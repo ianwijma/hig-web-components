@@ -1,0 +1,11 @@
+node_modules/
+dist/
+storybook-static/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Generated from the component source
+packages/core/custom-elements.json
+packages/react/src/components.ts
+packages/vue/src/components.ts

@@ -1,0 +1,23 @@
+{
+  "name": "@hig-web-components/core",
+  "version": "0.0.0",
+  "description": "Apple HIG styled web components in plain TypeScript, no framework.",
+  "type": "module",
+  "sideEffects": true,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./custom-elements.json": "./custom-elements.json"
+  },
+  "customElements": "custom-elements.json",
+  "files": [
+    "dist",
+    "custom-elements.json"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json && cem analyze",
+    "typecheck": "tsc --noEmit"
+  }
+}

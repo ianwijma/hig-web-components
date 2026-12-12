@@ -1,0 +1,32 @@
+{
+  "name": "hig-web-components",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "bun run build:core && bun run build:wrappers",
+    "build:core": "bun run --filter @hig-web-components/core build",
+    "build:wrappers": "bun run --filter @hig-web-components/react build && bun run --filter @hig-web-components/vue build",
+    "storybook": "storybook dev -p 6006",
+    "build:storybook": "storybook build --quiet",
+    "test:visual": "bun run build:storybook && playwright test --pass-with-no-tests",
+    "test:visual:update": "bun run build:storybook && playwright test --pass-with-no-tests --update-snapshots",
+    "test:visual:docker": "docker run --rm --ipc=host --user \"$(id -u):$(id -g)\" -e HOME=/tmp -e PATH=/work/node_modules/.bin:/usr/local/bin:/usr/bin:/bin -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v1.66.0-noble sh -c \"node node_modules/storybook/dist/bin/dispatcher.js build --quiet && node node_modules/@playwright/test/cli.js test --pass-with-no-tests\"",
+    "test:visual:docker:update": "docker run --rm --ipc=host --user \"$(id -u):$(id -g)\" -e HOME=/tmp -e PATH=/work/node_modules/.bin:/usr/local/bin:/usr/bin:/bin -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v1.66.0-noble sh -c \"node node_modules/storybook/dist/bin/dispatcher.js build --quiet && node node_modules/@playwright/test/cli.js test --pass-with-no-tests --update-snapshots\"",
+    "typecheck": "tsc --noEmit && bun run --filter '*' typecheck"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@custom-elements-manifest/analyzer": "^0.11.0",
+    "@playwright/test": "^1.66.0",
+    "@storybook/addon-a11y": "^11.0.5",
+    "@storybook/web-components-vite": "^11.0.5",
+    "@types/node": "^22.0.0",
+    "lit": "^3.3.3",
+    "storybook": "^11.0.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
