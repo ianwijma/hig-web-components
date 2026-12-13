@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glass CSS lab (T0/T1 baseline prototype)</title>
+<!--
+  Throwaway prototype. Tests how close plain CSS (no SVG displacement, no WebGL) gets to
+  Apple's Liquid Glass and the classic frosted materials. Not library code.
+  Layers per surface: backdrop blur+saturate+brightness, tint, rim (gradient border + inset
+  highlights, lit from above-left), sheen, soft outer shadow, optional noise.
+  Every glass surface is a custom element with Shadow DOM and shares one constructable stylesheet.
+-->
+<style>
+/* ---------- tokens (verified iOS 26 system colors from docs/hig/01-foundations.md 1a) ---------- */
+:root{
+  --g-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --spring:cubic-bezier(.34,1.56,.64,1);
+  --g-opaque:0; --g-blurmul:1; --g-satmul:1; --g-border:0; --g-fx:1; --g-noise:0;
+  --g-clear-label:#fff;
+  --panel-w:0px;
+}
+[data-theme="light"]{
+  color-scheme:light;
+  --g-tint:255 255 255; --g-ink:0 0 0; --g-rimc:255 255 255;
+  --g-label:#000; --g-label2:rgb(60 60 67 / .6); --g-sep:rgb(60 60 67 / .29);
+  --g-red:rgb(255 56 60); --g-green:rgb(52 199 89);
+  --ta-ut:.30; --ta-thin:.48; --ta-reg:.66; --ta-thick:.82; --ta-clear:.06;
+  --page-bg:#fff; --panel-bg:#f2f2f7; --panel-card:#fff;
+}
+[data-theme="dark"]{
+  color-scheme:dark;
+  --g-tint:28 28 30; --g-ink:255 255 255; --g-rimc:255 255 255;
+  --g-label:#fff; --g-label2:rgb(235 235 245 / .6); --g-sep:rgb(84 84 88 / .6);
+  --g-red:rgb(255 66 69); --g-green:rgb(48 209 88);
+  --ta-ut:.28; --ta-thin:.45; --ta-reg:.62; --ta-thick:.80; --ta-clear:.08;
+  --page-bg:#000; --panel-bg:#1c1c1e; --panel-card:#2c2c2e;
+}
+
+*{box-sizing:border-box}
+html{background:var(--page-bg)}
+body{margin:0;font:400 17px/1.35 var(--g-font);color:var(--g-label);-webkit-font-smoothing:antialiased;min-height:100vh}
+@media (min-width:761px){ body.panel-open{--panel-w:340px} }
+
+/* ---------- scenes (procedural; scroll with the page so glass has something to blur) ---------- */
+#page{position:relative;min-height:100vh;overflow:clip}
+#scene{position:absolute;inset:0;z-index:0;overflow:hidden}
+#scene>i{position:absolute;display:block}
+#scene[data-scene="mesh"]{
+  background:
+    radial-gradient(circle 120px at 76% 360px,#fffbe6 0 55%,rgb(255 236 170 / .0) 100%),
+    radial-gradient(ellipse 60% 9% at 12% 6%,rgb(255 56 60 / .95),transparent 72%),
+    radial-gradient(ellipse 55% 8% at 88% 14%,rgb(255 141 40 / .95),transparent 72%),
+    radial-gradient(ellipse 60% 9% at 30% 24%,rgb(203 48 224 / .9),transparent 72%),
+    radial-gradient(ellipse 55% 9% at 90% 34%,rgb(0 136 255 / .95),transparent 72%),
+    radial-gradient(ellipse 60% 9% at 10% 46%,rgb(255 45 85 / .9),transparent 72%),
+    radial-gradient(ellipse 55% 9% at 85% 56%,rgb(0 195 208 / .95),transparent 72%),
+    radial-gradient(ellipse 60% 9% at 20% 68%,rgb(97 85 245 / .95),transparent 72%),
+    radial-gradient(ellipse 55% 9% at 90% 80%,rgb(255 204 0 / .95),transparent 72%),
+    radial-gradient(ellipse 60% 9% at 15% 92%,rgb(52 199 89 / .95),transparent 72%),
+    linear-gradient(180deg,#ffb27a 0%,#ff5f8f 16%,#8a63ff 34%,#2b8cff 52%,#00bcd4 70%,#34c759 86%,#0a6b4a 100%);
+}
+#scene[data-scene="article"]{background:var(--page-bg)}
+#scene[data-scene="tiles"]{background:var(--panel-bg)}
+#scene[data-scene="dark"]{
+  background:
+    radial-gradient(ellipse 70% 10% at 20% 8%,rgb(0 90 255 / .55),transparent 70%),
+    radial-gradient(ellipse 60% 10% at 85% 28%,rgb(203 48 224 / .5),transparent 70%),
+    radial-gradient(ellipse 70% 10% at 15% 50%,rgb(255 45 85 / .4),transparent 70%),
+    radial-gradient(ellipse 60% 10% at 80% 74%,rgb(0 195 208 / .4),transparent 70%),
+    #050507;
+}
+#scene[data-scene="white"]{background:#fff}
+#scene[data-scene="photo"]{background:#222 var(--photo) center top/100% auto repeat-y}
+
+.art{padding:110px 20px 0;max-width:680px;margin:0 auto;color:var(--g-label)}
+.art h2{font:700 28px/1.15 var(--g-font);margin:34px 0 8px;letter-spacing:-.01em}
+.art p{margin:0 0 14px;font-size:17px;line-height:1.5}
+.art .fig{height:170px;border-radius:14px;margin:18px 0;background:linear-gradient(120deg,#ff3b3c,#ffcc00 40%,#34c759 70%,#0088ff)}
+.tilegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;padding:90px 14px 0;max-width:900px;margin:0 auto}
+.tile{aspect-ratio:1;border-radius:20px;display:grid;place-items:center;color:#fff;font:700 26px var(--g-font)}
+.lines{position:absolute;left:0;right:0;padding:0 24px;display:grid;gap:10px}
+.lines span{display:block;height:10px;border-radius:5px;background:rgb(255 255 255 / .22)}
+
+/* ---------- gallery (content above the scene, below the fixed glass chrome) ---------- */
+#gallery{position:relative;z-index:1;max-width:980px;margin:0 auto;padding:96px 16px 200px;display:grid;gap:44px}
+@media (min-width:761px){ #gallery{margin:0;max-width:none;width:calc(100% - var(--panel-w));padding-left:max(16px,calc((100% - 948px) / 2));padding-right:max(16px,calc((100% - 948px) / 2))} }
+.tag{display:inline-block;margin:0 0 12px;padding:4px 10px;border-radius:999px;background:#1c1c1e;box-shadow:0 0 0 1px rgb(255 255 255 / .25),0 2px 8px rgb(0 0 0 / .3);color:#fff;font:600 11px/1.3 var(--g-font);letter-spacing:.04em;text-transform:uppercase}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.two{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:640px){.two{grid-template-columns:1fr}}
+.hint{display:table;font:500 13px/1.3 var(--g-font);color:#fff;background:#1c1c1e;box-shadow:0 0 0 1px rgb(255 255 255 / .25),0 2px 8px rgb(0 0 0 / .3);padding:4px 10px;border-radius:12px;margin:10px 0 0}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block}
+svg.i.sm{width:18px;height:18px}
+.sheetbody{padding:6px 20px 20px}
+.sheetbody h3{margin:6px 0 2px;font:700 20px var(--g-font);text-align:center}
+.sheetbody p{margin:0 0 14px;text-align:center;color:var(--g-label2);font-size:15px}
+.cell{display:flex;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--g-sep);font-size:17px}
+.cell:first-of-type{border-top:0}
+.cell svg{color:var(--g-accent-text)}
+.btnrow{display:flex;gap:10px;margin-top:16px}
+.btn{flex:1;border:0;border-radius:999px;padding:13px 16px;font:600 17px var(--g-font);color:var(--g-label);background:rgb(var(--g-ink) / .08);cursor:pointer;transition:transform .35s var(--spring)}
+.btn.primary{background:var(--g-accent);color:#fff}
+.btn:active{transform:scale(.96);transition-duration:.1s}
+.bench{position:relative;border-radius:26px;padding:20px;overflow:hidden;color:var(--g-label);
+  background:
+    repeating-linear-gradient(90deg,#ff3b3c 0 46px,#ffcc00 46px 92px,#34c759 92px 138px,#0088ff 138px 184px,#8a63ff 184px 230px,#fff 230px 276px,#111 276px 322px);}
+.bench::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgb(0 0 0 / .0) 0 38px,rgb(255 255 255 / .35) 38px 40px);pointer-events:none}
+.bench .big{position:absolute;left:0;right:0;font:800 54px/1 var(--g-font);letter-spacing:-.02em;white-space:nowrap;color:#000;opacity:.85;mix-blend-mode:normal}
+.bench .big.w{color:#fff}
+.bench .grid{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:640px){.bench .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bench .lab{padding:14px 16px;display:grid;gap:2px}
+.bench .lab b{font:600 15px var(--g-font)}
+.bench .lab span{font:400 13px var(--g-font);color:var(--g-label2)}
+.benchname{font:600 12px var(--g-font);color:#fff;background:#1c1c1e;display:inline-block;padding:3px 9px;border-radius:999px;margin-bottom:10px;position:relative}
+
+/* ---------- fixed chrome ---------- */
+glass-toolbar{position:fixed;z-index:20;top:0;left:0;right:var(--panel-w)}
+glass-tabbar{position:fixed;z-index:20;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:var(--panel-w);width:max-content;margin:0 auto}
+glass-edge{position:fixed;z-index:10;left:0;right:var(--panel-w);pointer-events:none}
+glass-edge[side="top"]{top:0;height:132px}
+glass-edge[side="bottom"]{bottom:0;height:150px}
+body.no-edge glass-edge{display:none}
+glass-menu[floating]{position:fixed;z-index:60;opacity:0;pointer-events:none;transform:scale(.86);transform-origin:var(--ox,0) var(--oy,0);transition:opacity .18s ease,transform .45s var(--spring)}
+glass-menu[floating][open]{opacity:1;pointer-events:auto;transform:none}
+
+/* ---------- control panel (plain solid UI, deliberately not glass) ---------- */
+#panel{position:fixed;z-index:40;top:0;right:0;bottom:0;width:340px;overflow:auto;background:var(--panel-bg);color:var(--g-label);padding:16px 16px 40px;display:none;border-left:1px solid var(--g-sep);font:400 14px/1.35 var(--g-font)}
+body.panel-open #panel{display:block}
+@media (max-width:760px){
+  #panel{display:block;top:auto;left:8px;right:8px;bottom:8px;width:auto;height:64vh;border-radius:22px;border:1px solid var(--g-sep);box-shadow:0 10px 40px rgb(0 0 0 / .35);transform:translateY(120%);transition:transform .4s var(--spring)}
+  body.panel-open #panel{transform:none}
+}
+#panel h1{font:700 20px var(--g-font);margin:0 0 2px}
+#panel h4{font:600 12px var(--g-font);letter-spacing:.05em;text-transform:uppercase;color:var(--g-label2);margin:18px 0 8px}
+#panel .card{background:var(--panel-card);border-radius:12px;padding:4px 12px}
+#panel .chips{display:flex;flex-wrap:wrap;gap:6px}
+#panel .chip{border:0;border-radius:999px;padding:7px 12px;background:var(--panel-card);color:var(--g-label);font:500 13px var(--g-font);cursor:pointer}
+#panel .chip[aria-pressed="true"]{background:var(--g-accent);color:#fff}
+#panel .seg{display:grid;grid-template-columns:1fr 1fr;background:rgb(120 120 128 / .2);border-radius:9px;padding:2px}
+#panel .seg button{border:0;background:none;color:var(--g-label);padding:6px;border-radius:7px;font:500 13px var(--g-font);cursor:pointer}
+#panel .seg button[aria-pressed="true"]{background:var(--panel-card);box-shadow:0 1px 3px rgb(0 0 0 / .2)}
+#panel .sl{display:grid;grid-template-columns:96px 1fr 52px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--g-sep)}
+#panel .sl:first-child{border-top:0}
+#panel .sl output{text-align:right;font-variant-numeric:tabular-nums;color:var(--g-label2)}
+#panel input[type=range]{width:100%;accent-color:var(--g-accent)}
+#panel label.tg{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--g-sep)}
+#panel label.tg:first-child{border-top:0}
+#panel pre{margin:0;padding:12px;border-radius:12px;background:var(--panel-card);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:300px;overflow:auto;user-select:text}
+#panel .actions{display:flex;gap:8px;margin-top:8px}
+#panel .actions button,#panel .file{border:0;border-radius:9px;padding:8px 12px;background:var(--panel-card);color:var(--g-label);font:500 13px var(--g-font);cursor:pointer}
+#panel .file input{display:none}
+#panel .note{color:var(--g-label2);font-size:12px;margin:6px 0 0}
+</style>
+</head>
+<body class="panel-open">
+
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7L12 17l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+</svg>
+
+<div id="page">
+  <div id="scene" data-scene="mesh" aria-hidden="true"></div>
+
+  <div id="gallery">
+    <section>
+      <span class="tag">Glass buttons: regular, tinted, clear</span>
+      <div class="row">
+        <glass-button><span>Regular</span></glass-button>
+        <glass-button variant="tinted"><span>Tinted</span></glass-button>
+        <glass-button variant="clear"><span>Clear</span></glass-button>
+        <glass-button shape="circle" aria-label="Add"><svg class="i"><use href="#i-plus"/></svg></glass-button>
+        <glass-button shape="circle" variant="tinted" aria-label="Like"><svg class="i"><use href="#i-heart"/></svg></glass-button>
+        <glass-button shape="circle" variant="clear" aria-label="Share"><svg class="i"><use href="#i-share"/></svg></glass-button>
+      </div>
+      <p class="hint">Press and hold a button: scale, spring release, highlight from the touch point.</p>
+    </section>
+
+    <section>
+      <span class="tag">Sidebar panel + sheet / card</span>
+      <div class="two">
+        <glass-sidebar large>
+          <h3 slot="title">Library</h3>
+          <button aria-current="page"><svg class="i sm"><use href="#i-house"/></svg><span>Home</span></button>
+          <button><svg class="i sm"><use href="#i-search"/></svg><span>Search</span></button>
+          <button><svg class="i sm"><use href="#i-heart"/></svg><span>Favorites</span></button>
+          <button><svg class="i sm"><use href="#i-folder"/></svg><span>Folders</span></button>
+          <button><svg class="i sm"><use href="#i-gear"/></svg><span>Settings</span></button>
+        </glass-sidebar>
+        <glass-sheet large>
+          <div class="sheetbody">
+            <h3>Share Album</h3>
+            <p>Anyone with the link can view.</p>
+            <div class="cell"><svg class="i"><use href="#i-user"/></svg><span>Invite people</span></div>
+            <div class="cell"><svg class="i"><use href="#i-copy"/></svg><span>Copy link</span></div>
+            <div class="cell"><svg class="i"><use href="#i-star"/></svg><span>Add to Favorites</span></div>
+            <div class="btnrow"><button class="btn">Cancel</button><button class="btn primary">Share</button></div>
+          </div>
+        </glass-sheet>
+      </div>
+    </section>
+
+    <section>
+      <span class="tag">Context menu</span>
+      <glass-menu large style="width:min(260px,100%)">
+        <button><span>Copy</span><svg class="i sm"><use href="#i-copy"/></svg></button>
+        <button><span>Share</span><svg class="i sm"><use href="#i-share"/></svg></button>
+        <button><span>Add to Favorites</span><svg class="i sm"><use href="#i-star"/></svg></button>
+        <hr>
+        <button class="danger"><span>Delete</span><svg class="i sm"><use href="#i-trash"/></svg></button>
+      </glass-menu>
+      <p class="hint">Right-click (or long-press) anywhere for a live one.</p>
+    </section>
+
+    <section id="ladder">
+      <span class="tag">Material ladder (classic = standard materials, Liquid = glass)</span>
+      <div class="bench" data-theme="light" style="margin-bottom:18px">
+        <span class="benchname">Light</span>
+        <div class="big" style="top:44px">The quick brown fox 0123</div>
+        <div class="big w" style="top:110px">jumps over the lazy dog</div>
+        <div class="grid" data-ladder></div>
+      </div>
+      <div class="bench" data-theme="dark">
+        <span class="benchname">Dark</span>
+        <div class="big" style="top:44px">The quick brown fox 0123</div>
+        <div class="big w" style="top:110px">jumps over the lazy dog</div>
+        <div class="grid" data-ladder></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<glass-edge side="top"></glass-edge>
+<glass-edge side="bottom"></glass-edge>
+
+<glass-toolbar>
+  <glass-button slot="start" shape="circle" aria-label="Back"><svg class="i"><use href="#i-back"/></svg></glass-button>
+  <span slot="title">Glass lab</span>
+  <glass-button slot="end" shape="circle" aria-label="Toggle controls" id="panelBtn"><svg class="i"><use href="#i-sliders"/></svg></glass-button>
+  <glass-button slot="end" shape="circle" aria-label="More"><svg class="i"><use href="#i-more"/></svg></glass-button>
+</glass-toolbar>
+
+<glass-tabbar>
+  <button aria-selected="true"><svg class="i"><use href="#i-house"/></svg><span>Home</span></button>
+  <button aria-selected="false"><svg class="i"><use href="#i-search"/></svg><span>Search</span></button>
+  <button aria-selected="false"><svg class="i"><use href="#i-folder"/></svg><span>Library</span></button>
+  <button aria-selected="false"><svg class="i"><use href="#i-user"/></svg><span>Profile</span></button>
+</glass-tabbar>
+
+<glass-menu floating id="ctx" large style="width:250px">
+  <button><span>Copy</span><svg class="i sm"><use href="#i-copy"/></svg></button>
+  <button><span>Share</span><svg class="i sm"><use href="#i-share"/></svg></button>
+  <button><span>Add to Favorites</span><svg class="i sm"><use href="#i-star"/></svg></button>
+  <hr>
+  <button class="danger"><span>Delete</span><svg class="i sm"><use href="#i-trash"/></svg></button>
+</glass-menu>
+
+<aside id="panel" aria-label="Glass controls">
+  <h1>Glass lab</h1>
+  <div class="note">Plain CSS tier (T1). No refraction at the edges.</div>
+
+  <h4>Scene</h4>
+  <div class="chips" id="scenes"></div>
+  <div class="actions"><label class="file">Your wallpaper...<input type="file" accept="image/*" id="file"></label></div>
+
+  <h4>Appearance</h4>
+  <div class="seg" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+
+  <h4>Liquid Glass regular (per theme)</h4>
+  <div class="card" id="sliders"></div>
+  <div class="note">Radius applies to sidebar, sheet and menu. Capsules stay capsules.</div>
+
+  <h4>Accessibility simulation</h4>
+  <div class="card">
+    <label class="tg"><span>Reduce Transparency</span><input type="checkbox" id="rt"></label>
+    <label class="tg"><span>Increase Contrast</span><input type="checkbox" id="ic"></label>
+    <label class="tg"><span>Noise</span><input type="checkbox" id="noise"></label>
+    <label class="tg"><span>Scroll edge effect</span><input type="checkbox" id="edge" checked></label>
+    <label class="tg"><span>Clear: 35% dim layer</span><input type="checkbox" id="dim"></label>
+  </div>
+
+  <h4>Resulting CSS</h4>
+  <pre id="css"></pre>
+  <div class="actions"><button id="copy">Copy CSS</button><button id="reset">Reset theme values</button></div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+
+/* ======================= state ======================= */
+const DEFAULTS = {
+  light: { blur: 8, sat: 210, bright: 112, tint: 10, rim: 100, shadow: 70, radius: 34 },
+  dark:  { blur: 8, sat: 200, bright: 104, tint: 18, rim: 85,  shadow: 90, radius: 34 }
+};
+const S = {
+  scene: 'mesh', theme: 'light', rt: false, ic: false, noise: false, edge: true, dim: false,
+  light: { ...DEFAULTS.light }, dark: { ...DEFAULTS.dark }
+};
+const Q = new URLSearchParams(location.search);
+if (Q.get('scene')) S.scene = Q.get('scene');
+if (Q.get('theme')) S.theme = Q.get('theme');
+S.rt = Q.has('rt') ? Q.get('rt') === '1' : matchMedia('(prefers-reduced-transparency: reduce)').matches;
+S.ic = Q.has('ic') ? Q.get('ic') === '1' : matchMedia('(prefers-contrast: more)').matches;
+S.noise = Q.get('noise') === '1';
+S.edge = Q.get('edge') !== '0';
+S.dim = Q.get('dim') === '1';
+const phone = matchMedia('(max-width:760px)').matches;
+const panelOpen = Q.has('panel') ? Q.get('panel') === '1' : !phone;
+
+/* ======================= shared glass stylesheet ======================= */
+const noiseSvg = "<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(#n)'/></svg>";
+const NOISE_URL = 'url("data:image/svg+xml,' + encodeURIComponent(noiseSvg) + '")';
+
+const SHARED = new CSSStyleSheet();
+SHARED.replaceSync(`
+:host{
+  display:block; box-sizing:border-box;
+  /* default material = Liquid Glass regular, driven by the control panel */
+  --_blur:var(--g-blur); --_sat:var(--g-sat); --_bright:var(--g-bright); --_ta:var(--g-tint-a);
+  --_ta-add:0; --_bm:1; --_fg:var(--g-label);
+  --_a:calc(var(--_ta) + var(--_ta-add));
+  color:var(--_fg); font:400 17px/1.3 var(--g-font);
+}
+:host([large]){ --_ta-add:.26; --_bm:2.4 }                 /* big glass looks more opaque (WWDC25 219) */
+:host([material="ultrathin"]){ --_blur:14px; --_sat:1.8; --_bright:1; --_ta:var(--ta-ut);   --_ta-add:0 }
+:host([material="thin"]){      --_blur:20px; --_sat:1.8; --_bright:1; --_ta:var(--ta-thin); --_ta-add:0 }
+:host([material="regular"]){   --_blur:28px; --_sat:1.8; --_bright:1; --_ta:var(--ta-reg);  --_ta-add:0 }
+:host([material="thick"]){     --_blur:38px; --_sat:1.8; --_bright:1; --_ta:var(--ta-thick);--_ta-add:0 }
+:host([material="clear"]){     --_blur:3px;  --_sat:1.35; --_bright:1.06; --_ta:var(--ta-clear); --_ta-add:0; --_fg:var(--g-clear-label) }
+:host([material="clear"]) .glass{ text-shadow:0 1px 6px rgb(0 0 0 / .35) }
+:host([material="clear"][dim]) .glass{ background-image:linear-gradient(rgb(0 0 0 / .35),rgb(0 0 0 / .35)) }
+
+.glass{
+  position:relative; box-sizing:border-box; isolation:auto;
+  border-radius:var(--r,var(--g-radius));
+  background-color:rgb(var(--g-tint) / calc(var(--_a) + (1 - var(--_a)) * var(--g-opaque)));
+  -webkit-backdrop-filter:blur(calc(var(--_blur) * var(--_bm) * var(--g-blurmul))) saturate(calc(var(--_sat) * var(--g-satmul))) brightness(var(--_bright));
+          backdrop-filter:blur(calc(var(--_blur) * var(--_bm) * var(--g-blurmul))) saturate(calc(var(--_sat) * var(--g-satmul))) brightness(var(--_bright));
+  box-shadow:
+    var(--g-shadow),
+    inset 0 0 0 1px rgb(var(--g-ink) / var(--g-border)),                                           /* Increase Contrast border */
+    inset 3px 3px 3px -3px rgb(var(--g-rimc) / calc(.95 * var(--g-rim) * var(--g-fx))),           /* lit arc, top-left */
+    inset -3px -3px 3px -3px rgb(var(--g-rimc) / calc(.70 * var(--g-rim) * var(--g-fx))),         /* lit arc, bottom-right */
+    inset 0 1px 1px rgb(var(--g-rimc) / calc(.35 * var(--g-rim) * var(--g-fx))),                  /* top edge */
+    inset 0 0 26px rgb(var(--g-rimc) / calc(.16 * var(--g-rim) * var(--g-fx))),                   /* inner glow */
+    inset 0 -14px 20px -14px rgb(0 0 0 / calc(.08 * var(--g-fx)));                               /* depth at the bottom */
+  transition:transform .5s var(--spring);
+}
+/* gradient rim, bright top-left and bottom-right, drawn as a masked 1.25px border */
+.glass::before{
+  content:""; position:absolute; inset:0; border-radius:inherit; padding:1.5px; pointer-events:none; z-index:2;
+  background:linear-gradient(135deg,
+    rgb(var(--g-rimc) / calc(1 * var(--g-rim) * var(--g-fx))) 0%,
+    rgb(var(--g-rimc) / calc(.40 * var(--g-rim) * var(--g-fx))) 16%,
+    rgb(var(--g-rimc) / calc(.14 * var(--g-rim) * var(--g-fx))) 40%,
+    rgb(var(--g-rimc) / calc(.14 * var(--g-rim) * var(--g-fx))) 62%,
+    rgb(var(--g-rimc) / calc(.50 * var(--g-rim) * var(--g-fx))) 84%,
+    rgb(var(--g-rimc) / calc(.90 * var(--g-rim) * var(--g-fx))) 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+          mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+          mask-composite:exclude;
+}
+/* sheen: light from above */
+.glass::after{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:0;
+  background:
+    radial-gradient(120% 70% at 18% -10%, rgb(255 255 255 / calc(.26 * var(--g-rim) * var(--g-fx))), transparent 60%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(.08 * var(--g-rim) * var(--g-fx))), transparent 42%);
+}
+.noise{ position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:0; opacity:var(--g-noise); background-image:${NOISE_URL}; background-size:140px 140px }
+.content{ position:relative; z-index:1; border-radius:inherit }
+.glow{ position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:1; opacity:0; transition:opacity .5s ease;
+  background:radial-gradient(circle at var(--px,50%) var(--py,50%), rgb(255 255 255 / .55), rgb(255 255 255 / .12) 45%, transparent 70%) }
+:host([pressed]) .glass{ transform:scale(.93); transition-duration:.12s; transition-timing-function:ease-out }
+:host([pressed]) .glow{ opacity:1; transition-duration:.08s }
+@media (prefers-reduced-motion:reduce){ .glass{ transition:none } :host([pressed]) .glass{ transform:scale(.97) } }
+:focus-visible{ outline:2.5px solid var(--g-accent); outline-offset:2px }
+`);
+
+const mk = (css) => { const s = new CSSStyleSheet(); s.replaceSync(css); return s; };
+const GLASS_INNER = '<i class="noise"></i>';
+const spring = '.5s cubic-bezier(.34,1.56,.64,1)';
+
+/* press feedback shared by glass buttons, tab items, menu items */
+function pressable(host, target) {
+  const set = (e) => {
+    const r = target.getBoundingClientRect();
+    host.style.setProperty('--px', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+    host.style.setProperty('--py', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+  };
+  const down = (e) => { set(e); host.setAttribute('pressed', ''); };
+  const up = () => host.removeAttribute('pressed');
+  target.addEventListener('pointerdown', down);
+  target.addEventListener('pointermove', (e) => host.hasAttribute('pressed') && set(e));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => target.addEventListener(t, up));
+  target.addEventListener('keydown', (e) => (e.key === ' ' || e.key === 'Enter') && host.setAttribute('pressed', ''));
+  target.addEventListener('keyup', up);
+}
+
+/* ======================= <glass-surface> ======================= */
+class GlassSurface extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    r.adoptedStyleSheets = [SHARED, mk(`:host{--r:22px;min-height:84px}.glass{height:100%}`)];
+    r.innerHTML = `<div class="glass" part="glass">${GLASS_INNER}<div class="content"><slot></slot></div></div>`;
+  }
+}
+
+/* ======================= <glass-button> ======================= */
+class GlassButton extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open', delegatesFocus: true });
+    r.adoptedStyleSheets = [SHARED, mk(`
+      :host{display:inline-block;--r:999px;-webkit-tap-highlight-color:transparent}
+      :host([variant="clear"]){--_blur:3px;--_sat:1.35;--_bright:1.06;--_ta:var(--ta-clear);--_fg:var(--g-clear-label)}
+      :host([variant="clear"]) .glass{text-shadow:0 1px 6px rgb(0 0 0 / .35)}
+      :host([variant="tinted"]){--_fg:var(--g-on-accent)}
+      :host([variant="tinted"]) .glass{
+        background-image:linear-gradient(rgb(var(--g-accent-rgb) / calc(.74 + .26 * var(--g-opaque))),rgb(var(--g-accent-rgb) / calc(.74 + .26 * var(--g-opaque))))}
+      button{all:unset;display:flex;align-items:center;justify-content:center;gap:8px;min-width:44px;height:44px;padding:0 20px;
+        border-radius:inherit;font:500 17px/1 var(--g-font);color:inherit;cursor:pointer;position:relative;z-index:3;box-sizing:border-box}
+      :host([shape="circle"]) button{width:44px;padding:0}
+      .glass{display:inline-flex}
+    `)];
+    r.innerHTML = `<div class="glass" part="glass">${GLASS_INNER}<i class="glow"></i><button type="button" part="button"><slot></slot></button></div>`;
+    pressable(this, $('button', r));
+  }
+}
+
+/* ======================= <glass-tabbar> ======================= */
+class GlassTabbar extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    r.adoptedStyleSheets = [SHARED, mk(`
+      :host{--r:999px;-webkit-tap-highlight-color:transparent}
+      .glass{padding:4px;display:flex}
+      .content{display:flex}
+      /* selected pill: its own small glass layer (lighter body, own rim arcs and shadow) */
+      .pill{position:absolute;z-index:1;top:4px;bottom:4px;left:0;width:var(--w,0);transform:translateX(var(--x,0));border-radius:999px;
+        background:linear-gradient(180deg,rgb(var(--g-rimc) / calc(.30 * var(--g-fx))),rgb(var(--g-rimc) / calc(.12 * var(--g-fx))));
+        -webkit-backdrop-filter:brightness(1.12) saturate(1.3); backdrop-filter:brightness(1.12) saturate(1.3);
+        box-shadow:inset 2px 2px 2px -2px rgb(var(--g-rimc) / calc(.95 * var(--g-fx))), inset -2px -2px 2px -2px rgb(var(--g-rimc) / calc(.6 * var(--g-fx))),
+          inset 0 0 12px rgb(var(--g-rimc) / calc(.18 * var(--g-fx))), inset 0 0 0 1px rgb(var(--g-ink) / calc(.07 + .5 * var(--g-border))), 0 3px 10px rgb(0 0 0 / calc(.14 * var(--g-fx)));
+        opacity:0}
+      .ready .pill{opacity:1;transition:transform .55s cubic-bezier(.3,1.3,.5,1),width .55s cubic-bezier(.3,1.3,.5,1),scale .3s var(--spring)}
+      .pressing .pill{scale:1.07}
+      ::slotted(button){all:unset;box-sizing:border-box;position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;gap:4px;
+        min-width:76px;padding:8px 12px 7px;border-radius:999px;font:600 10px/1.1 var(--g-font);color:rgb(var(--g-ink) / .70);cursor:pointer;transition:color .25s,transform .4s var(--spring)}
+      ::slotted(button[aria-selected="true"]){color:var(--g-accent-text)}
+      ::slotted(button:active){transform:scale(.92);transition-duration:.1s}
+      ::slotted(button:focus-visible){outline:2.5px solid var(--g-accent);outline-offset:-2px}
+    `)];
+    r.innerHTML = `<div class="glass bar" part="bar">${GLASS_INNER}<span class="pill"></span><div class="content"><slot></slot></div></div>`;
+    this._bar = $('.bar', r); this._pill = $('.pill', r);
+    this.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.parentElement === this) this.select(b); });
+    this.addEventListener('pointerdown', () => this._bar.classList.add('pressing'));
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => this.addEventListener(t, () => this._bar.classList.remove('pressing')));
+    $('slot', r).addEventListener('slotchange', () => this.update());
+    new ResizeObserver(() => this.update()).observe(this);
+    requestAnimationFrame(() => { this.update(); requestAnimationFrame(() => this._bar.classList.add('ready')); });
+    document.fonts && document.fonts.ready.then(() => this.update());
+  }
+  select(b) {
+    $$('button', this).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    this.update();
+    this.dispatchEvent(new CustomEvent('change', { detail: b.textContent.trim() }));
+  }
+  update() {
+    const sel = this.querySelector('[aria-selected="true"]'); if (!sel || !this._bar) return;
+    const a = this._bar.getBoundingClientRect(), b = sel.getBoundingClientRect();
+    this._pill.style.setProperty('--x', (b.left - a.left) + 'px');
+    this._pill.style.setProperty('--w', b.width + 'px');
+  }
+}
+
+/* ======================= <glass-toolbar> (layout only; the buttons are glass) ======================= */
+class GlassToolbar extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    r.adoptedStyleSheets = [mk(`
+      :host{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;box-sizing:border-box;font:400 17px/1 var(--g-font)}
+      .s,.e{display:flex;gap:10px;align-items:center}.e{justify-content:flex-end}
+      ::slotted([slot="title"]){font:600 17px/1 var(--g-font);color:var(--g-label);letter-spacing:-.01em}
+    `)];
+    r.innerHTML = `<div class="s"><slot name="start"></slot></div><slot name="title"></slot><div class="e"><slot name="end"></slot></div>`;
+  }
+}
+
+/* ======================= <glass-edge> scroll edge effect: progressive blur + soft fade ======================= */
+class GlassEdge extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    const bottom = this.getAttribute('side') === 'bottom';
+    const blurs = [0.6, 1.2, 2.4, 4.5, 8, 14];
+    const n = blurs.length;
+    const dir = bottom ? 'to top' : 'to bottom';
+    const layers = blurs.map((b, i) => {
+      const a = (1 - (i + 1) / n) * 100, w = 100 / n * 1.6;
+      const m = `linear-gradient(${dir},#000 ${a.toFixed(1)}%,transparent ${Math.min(100, a + w).toFixed(1)}%)`;
+      return `.l${i}{-webkit-backdrop-filter:blur(${b}px);backdrop-filter:blur(${b}px);-webkit-mask-image:${m};mask-image:${m}}`;
+    }).join('');
+    r.adoptedStyleSheets = [mk(`
+      :host{display:block;pointer-events:none}
+      i{position:absolute;inset:0;display:block}
+      ${layers}
+      .fade{background:linear-gradient(${dir},rgb(var(--g-edge) / var(--g-edge-a)) 0%,rgb(var(--g-edge) / calc(var(--g-edge-a) * .45)) 40%,rgb(var(--g-edge) / 0) 100%)}
+    `)];
+    r.innerHTML = blurs.map((_, i) => `<i class="l${i}"></i>`).join('') + '<i class="fade"></i>';
+  }
+}
+
+/* ======================= <glass-sidebar> ======================= */
+class GlassSidebar extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    r.adoptedStyleSheets = [SHARED, mk(`
+      :host{--r:calc(var(--g-radius) * 1.05)}
+      .content{padding:14px 10px 12px;display:flex;flex-direction:column;gap:2px}
+      ::slotted([slot="title"]){font:700 22px/1.2 var(--g-font);margin:6px 10px 10px;color:var(--g-label)}
+      ::slotted(button){all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:999px;cursor:pointer;
+        font:500 17px/1.2 var(--g-font);color:var(--g-label);transition:background .2s,transform .4s var(--spring)}
+      ::slotted(button[aria-current="page"]){background:rgb(var(--g-ink) / .10);color:var(--g-accent-text);box-shadow:inset 2px 2px 2px -2px rgb(var(--g-rimc) / calc(.8 * var(--g-fx))),inset -2px -2px 2px -2px rgb(var(--g-rimc) / calc(.5 * var(--g-fx)))}
+      ::slotted(button:active){background:rgb(var(--g-ink) / .16);transform:scale(.97);transition-duration:.08s}
+      ::slotted(button:focus-visible){outline:2.5px solid var(--g-accent);outline-offset:-2px}
+    `)];
+    r.innerHTML = `<nav class="glass" part="glass">${GLASS_INNER}<div class="content"><slot name="title"></slot><slot></slot></div></nav>`;
+    this.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      $$('button', this).forEach((x) => x.toggleAttribute('aria-current', x === b));
+      if (b.hasAttribute('aria-current')) b.setAttribute('aria-current', 'page');
+    });
+  }
+}
+
+/* ======================= <glass-sheet> ======================= */
+class GlassSheet extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    r.adoptedStyleSheets = [SHARED, mk(`
+      :host{--r:calc(var(--g-radius) * 1.25)}
+      .grab{width:36px;height:5px;border-radius:3px;background:rgb(var(--g-ink) / .28);margin:8px auto 4px}
+      .content{padding-top:2px}
+    `)];
+    r.innerHTML = `<section class="glass" part="glass">${GLASS_INNER}<div class="content"><div class="grab"></div><slot></slot></div></section>`;
+  }
+}
+
+/* ======================= <glass-menu> ======================= */
+class GlassMenu extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const r = this.attachShadow({ mode: 'open' });
+    r.adoptedStyleSheets = [SHARED, mk(`
+      :host,:host([large]){--r:calc(var(--g-radius) * .8);--_ta-add:.4;--_bm:3}   /* menus carry text: frostier than other glass */
+      .content{padding:6px;display:flex;flex-direction:column}
+      ::slotted(button){all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 12px;border-radius:calc(var(--g-radius) * .55);
+        font:400 17px/1.2 var(--g-font);color:var(--g-label);cursor:pointer;transition:background .15s,transform .35s var(--spring)}
+      ::slotted(button:hover){background:rgb(var(--g-ink) / .07)}
+      ::slotted(button:active){background:rgb(var(--g-ink) / .16);transform:scale(.98);transition-duration:.06s}
+      ::slotted(button.danger){color:var(--g-red)}
+      ::slotted(hr){border:0;height:1px;margin:5px 12px;background:var(--g-sep)}
+      ::slotted(button:focus-visible){outline:2.5px solid var(--g-accent);outline-offset:-2px}
+    `)];
+    r.innerHTML = `<div class="glass" part="glass" role="menu">${GLASS_INNER}<div class="content"><slot></slot></div></div>`;
+  }
+}
+
+Object.entries({
+  'glass-surface': GlassSurface, 'glass-button': GlassButton, 'glass-tabbar': GlassTabbar, 'glass-toolbar': GlassToolbar,
+  'glass-edge': GlassEdge, 'glass-sidebar': GlassSidebar, 'glass-sheet': GlassSheet, 'glass-menu': GlassMenu
+}).forEach(([n, c]) => customElements.define(n, c));
+
+/* ======================= scenes ======================= */
+const SYS = ['255,56,60', '255,141,40', '255,204,0', '52,199,89', '0,200,179', '0,195,208', '0,192,232', '0,136,255', '97,85,245', '203,48,224', '255,45,85', '172,127,94'];
+function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+
+const SENT = [
+  'Liquid Glass blurs what is behind it, reflects the colour and light around it, and reacts to touch in real time.',
+  'Standard materials sit in the content layer; glass belongs to the controls that float above it.',
+  'A thicker material is more opaque and gives fine text better contrast, while a thinner one lets more context through.',
+  'Small controls such as tab bars flip between light and dark, but large surfaces like sidebars stay put and look more opaque.',
+  'When Reduce Transparency is on, the material gets frostier and hides more of the content behind it.',
+  'Increase Contrast turns elements predominantly black or white and outlines them with a contrasting border.',
+  'The scroll edge effect dissolves content into the background so controls stay legible without a hard divider.',
+  'On the web, backdrop-filter gives us the blur but not the bending of light at the rim.'
+];
+function article() {
+  let h = '<div class="art">';
+  for (let i = 0; i < 9; i++) {
+    h += `<h2>${['Materials', 'Depth and light', 'Legibility', 'Motion', 'Contrast', 'Edges', 'Content', 'Controls', 'Fallbacks'][i]}</h2>`;
+    h += `<p>${[0, 1, 2].map((k) => SENT[(i + k * 3) % SENT.length]).join(' ')}</p><p>${[1, 2].map((k) => SENT[(i * 2 + k) % SENT.length]).join(' ')}</p>`;
+    if (i % 3 === 1) h += '<div class="fig"></div>';
+  }
+  return h + '</div>';
+}
+function tiles() {
+  let h = '<div class="tilegrid">';
+  for (let i = 0; i < 96; i++) h += `<div class="tile" style="background:rgb(${SYS[(i * 5 + (i >> 2)) % SYS.length]})">${String.fromCharCode(65 + (i % 26))}</div>`;
+  return h + '</div>';
+}
+function shapes(neon) {
+  const r = rng(neon ? 7 : 42); let h = '';
+  for (let i = 0; i < 34; i++) {
+    const sz = 50 + r() * 190, c = SYS[Math.floor(r() * SYS.length)], round = r() > .45;
+    const st = `left:${(r() * 100 - 8).toFixed(1)}%;top:${(r() * 100).toFixed(1)}%;width:${sz.toFixed(0)}px;height:${(round ? sz : sz * (.25 + r() * .5)).toFixed(0)}px;border-radius:${round ? '50%' : '14px'};` +
+      (neon ? `border:3px solid rgb(${c});box-shadow:0 0 30px rgb(${c} / .5)` : `background:rgb(${c});opacity:${(.65 + r() * .35).toFixed(2)};` + (r() > .7 ? 'border:4px solid #fff' : ''));
+    h += `<i style="${st}"></i>`;
+  }
+  return h;
+}
+function lines() {
+  let h = '';
+  for (let k = 0; k < 8; k++) h += `<div class="lines" style="top:${(6 + k * 12).toFixed(0)}%">${'<span style="width:' + [70, 90, 55, 80][k % 4] + '%"></span>'.repeat(6)}</div>`;
+  return h;
+}
+const scene = $('#scene');
+function setScene(name) {
+  S.scene = name;
+  scene.dataset.scene = name;
+  scene.innerHTML = name === 'mesh' ? shapes(false) : name === 'dark' ? shapes(true) + lines() : name === 'article' ? article() : name === 'tiles' ? tiles()
+    : name === 'white' ? '<div class="lines" style="top:80px;opacity:.9">' + '<span style="background:#000;width:60%"></span>'.repeat(3) + '</div>' : '';
+  // scroll edge colour follows the scene so content dissolves into it
+  const dark = S.theme === 'dark';
+  const edge = { mesh: [dark ? '0 0 0' : '255 255 255', .22], article: [dark ? '0 0 0' : '255 255 255', .6], tiles: [dark ? '0 0 0' : '242 242 247', .6],
+    dark: ['5 5 7', .6], white: ['255 255 255', .7], photo: ['0 0 0', .12] }[name];
+  root.style.setProperty('--g-edge', edge[0]); root.style.setProperty('--g-edge-a', edge[1]);
+  $$('#scenes .chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.v === name)));
+  const fl = $('#file'); if (fl) fl.closest('.file').dataset.on = name === 'photo' ? '1' : '';
+}
+
+/* ======================= ladder ======================= */
+const LADDER = [['ultrathin', 'Ultra thin'], ['thin', 'Thin'], ['regular', 'Regular'], ['thick', 'Thick'], ['', 'Liquid regular'], ['clear', 'Liquid clear']];
+$$('[data-ladder]').forEach((g) => {
+  g.innerHTML = LADDER.map(([m, l]) => `<glass-surface ${m ? `material="${m}"` : ''} ${m === 'clear' ? 'dim-ladder' : ''}><div class="lab"><b>${l}</b><span>${m === '' || m === 'clear' ? 'Liquid Glass' : 'Standard material'}</span></div></glass-surface>`).join('');
+});
+
+/* ======================= panel ======================= */
+const SLIDERS = [['blur', 'Blur', 'px', 0, 60], ['sat', 'Saturation', '%', 50, 300], ['bright', 'Brightness', '%', 60, 140], ['tint', 'Tint opacity', '%', 0, 90],
+  ['rim', 'Rim strength', '%', 0, 200], ['shadow', 'Shadow', '%', 0, 200], ['radius', 'Corner radius', 'px', 0, 48]];
+$('#sliders').innerHTML = SLIDERS.map(([k, l, u, mn, mx]) => `<div class="sl"><label for="s-${k}">${l}</label><input type="range" id="s-${k}" data-k="${k}" min="${mn}" max="${mx}"><output id="o-${k}"></output></div>`).join('');
+$('#scenes').innerHTML = [['mesh', 'Gradient mesh'], ['article', 'Article'], ['tiles', 'Colour tiles'], ['dark', 'Dark'], ['white', 'White']]
+  .map(([v, l]) => `<button class="chip" data-v="${v}" aria-pressed="false">${l}</button>`).join('');
+
+const r2 = (n) => +n.toFixed(3);
+function shadowCss(s) {
+  const k = s.shadow / 100;
+  return `0 ${r2(4 + 12 * k)}px ${r2(12 + 36 * k)}px rgb(0 0 0 / ${r2(.17 * k)}), 0 1px 3px rgb(0 0 0 / ${r2(.10 * k)})`;
+}
+const ACCENT = { light: ['0 136 255', '30 110 244'], dark: ['0 145 255', '92 184 255'] };
+const dyn = document.createElement('style'); dyn.id = 'dyn'; document.head.append(dyn);
+
+function apply() {
+  root.dataset.theme = S.theme;
+  const f = root.style;
+  f.setProperty('--g-opaque', S.ic ? 1 : S.rt ? .78 : 0);
+  f.setProperty('--g-blurmul', S.ic ? 0 : S.rt ? 1.7 : 1);
+  f.setProperty('--g-satmul', S.rt ? .75 : 1);
+  f.setProperty('--g-border', S.ic ? 1 : 0);
+  f.setProperty('--g-fx', S.ic ? 0 : 1);
+  f.setProperty('--g-noise', S.noise ? .07 : 0);
+  f.setProperty('--g-clear-label', S.ic ? 'var(--g-label)' : '#fff');
+  document.body.classList.toggle('no-edge', !S.edge);
+  dyn.textContent = ['light', 'dark'].map((t) => {
+    const s = S[t], acc = ACCENT[t][S.ic ? 1 : 0];
+    return `[data-theme="${t}"]{--g-blur:${s.blur}px;--g-sat:${s.sat / 100};--g-bright:${s.bright / 100};--g-tint-a:${s.tint / 100};--g-rim:${s.rim / 100};` +
+      `--g-shadow:${S.ic ? '0 0 0 0 transparent' : shadowCss(s)};--g-radius:${s.radius}px;--g-accent-rgb:${acc};--g-accent:rgb(${acc});--g-accent-text:${t === 'dark' ? 'rgb(110 190 255)' : `rgb(${acc})`};` +
+      `--g-on-accent:${t === 'dark' && S.ic ? '#000' : '#fff'}}`;
+  }).join('\n');
+  $$('glass-surface[material="clear"],glass-surface[dim-ladder]').forEach((e) => e.toggleAttribute('dim', S.dim));
+  $$('glass-button[variant="clear"]').forEach((e) => e.toggleAttribute('dim', S.dim));
+  const s = S[S.theme];
+  SLIDERS.forEach(([k, , u]) => { $('#s-' + k).value = s[k]; $('#o-' + k).textContent = s[k] + u; });
+  $$('#theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === S.theme)));
+  $('#rt').checked = S.rt; $('#ic').checked = S.ic; $('#noise').checked = S.noise; $('#edge').checked = S.edge; $('#dim').checked = S.dim;
+  $('#css').textContent = cssText();
+  setScene(S.scene === 'photo' && !scene.style.getPropertyValue('--photo') ? 'mesh' : S.scene);
+}
+
+function cssText() {
+  const s = S[S.theme], L = S.theme === 'light', k = s.rim / 100;
+  const tint = L ? '255 255 255' : '28 28 30', a = (v) => r2(v);
+  const mode = S.ic ? 'Increase Contrast' : S.rt ? 'Reduce Transparency' : 'default';
+  if (S.ic) {
+    return `/* Liquid Glass regular, ${S.theme}, Increase Contrast (T0 floor) */\n.glass {\n  background: ${L ? '#fff' : '#1c1c1e'};\n  -webkit-backdrop-filter: none;\n          backdrop-filter: none;\n  box-shadow: inset 0 0 0 1px ${L ? '#000' : '#fff'};\n  border-radius: ${s.radius}px;\n}`;
+  }
+  const alpha = S.rt ? a(s.tint / 100 + (1 - s.tint / 100) * .78) : s.tint / 100;
+  const blur = S.rt ? r2(s.blur * 1.7) : s.blur, sat = S.rt ? r2(s.sat * .75) : s.sat;
+  return `/* Liquid Glass regular, ${S.theme}, ${mode} (T1) */
+.glass {
+  position: relative;
+  background: rgb(${tint} / ${a(alpha)});
+  -webkit-backdrop-filter: blur(${blur}px) saturate(${sat}%) brightness(${s.bright / 100});
+          backdrop-filter: blur(${blur}px) saturate(${sat}%) brightness(${s.bright / 100});
+  border-radius: ${s.radius}px;   /* capsules: 999px */
+  box-shadow:
+    ${shadowCss(s)},
+    inset 3px 3px 3px -3px rgb(255 255 255 / ${a(.95 * k)}),    /* lit arc top-left */
+    inset -3px -3px 3px -3px rgb(255 255 255 / ${a(.70 * k)}),  /* lit arc bottom-right */
+    inset 0 1px 1px rgb(255 255 255 / ${a(.35 * k)}),
+    inset 0 0 26px rgb(255 255 255 / ${a(.16 * k)}),            /* inner glow */
+    inset 0 -14px 20px -14px rgb(0 0 0 / .08);
+}
+.glass::before {            /* gradient rim: bright corners, dim sides */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: linear-gradient(135deg,
+    rgb(255 255 255 / ${a(1 * k)}) 0%, rgb(255 255 255 / ${a(.40 * k)}) 16%, rgb(255 255 255 / ${a(.14 * k)}) 40%,
+    rgb(255 255 255 / ${a(.14 * k)}) 62%, rgb(255 255 255 / ${a(.50 * k)}) 84%, rgb(255 255 255 / ${a(.90 * k)}) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+}
+.glass::after {             /* sheen from above */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 18% -10%, rgb(255 255 255 / ${a(.26 * k)}), transparent 60%),
+    linear-gradient(180deg, rgb(255 255 255 / ${a(.08 * k)}), transparent 42%);
+}
+/* Rim/arcs need a lit-from-above feel; keep blur low (8px) so the body reads thin and clear.
+   Classic materials (light): ultrathin blur 14 / a .30, thin 20 / .48, regular 28 / .66, thick 38 / .82,
+   all saturate(180%). Dark tint rgb(28 28 30) with a .28 / .45 / .62 / .80. Liquid clear: blur 3, a .06, brightness 1.06. */`;
+}
+
+function bind() {
+  $('#sliders').addEventListener('input', (e) => { const k = e.target.dataset.k; if (k) { S[S.theme][k] = +e.target.value; apply(); } });
+  $('#theme').addEventListener('click', (e) => { const v = e.target.dataset.v; if (v) { S.theme = v; apply(); } });
+  $('#scenes').addEventListener('click', (e) => { const v = e.target.dataset.v; if (!v) return; if (v === 'photo' && !scene.style.getPropertyValue('--photo')) return $('#file').click(); S.scene = v; apply(); });
+  ['rt', 'ic', 'noise', 'edge', 'dim'].forEach((id) => $('#' + id).addEventListener('change', (e) => { S[id] = e.target.checked; apply(); }));
+  $('#reset').addEventListener('click', () => { S[S.theme] = { ...DEFAULTS[S.theme] }; apply(); });
+  $('#copy').addEventListener('click', async (e) => {
+    try { await navigator.clipboard.writeText($('#css').textContent); e.target.textContent = 'Copied'; }
+    catch { const r = document.createRange(); r.selectNodeContents($('#css')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); e.target.textContent = 'Selected, press copy'; }
+    setTimeout(() => (e.target.textContent = 'Copy CSS'), 1600);
+  });
+  $('#file').addEventListener('change', (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    scene.style.setProperty('--photo', `url("${URL.createObjectURL(f)}")`);
+    S.scene = 'photo'; apply();
+  });
+  $('#panelBtn').addEventListener('click', () => document.body.classList.toggle('panel-open'));
+}
+
+/* ======================= context menu ======================= */
+const ctx = $('#ctx');
+function openMenu(x, y) {
+  const w = 250, h = 232, vw = innerWidth - (matchMedia('(min-width:761px)').matches && document.body.classList.contains('panel-open') ? 340 : 0);
+  const left = Math.min(Math.max(8, x), vw - w - 8), top = Math.min(Math.max(8, y), innerHeight - h - 8);
+  ctx.style.left = left + 'px'; ctx.style.top = top + 'px';
+  ctx.style.setProperty('--ox', (x - left) + 'px'); ctx.style.setProperty('--oy', (y - top) + 'px');
+  ctx.setAttribute('open', '');
+}
+const closeMenu = () => ctx.removeAttribute('open');
+const ignore = (t) => t.closest('#panel,glass-toolbar,glass-tabbar,glass-menu');
+document.addEventListener('contextmenu', (e) => { if (ignore(e.target)) return; e.preventDefault(); openMenu(e.clientX, e.clientY); });
+let lp;
+document.addEventListener('touchstart', (e) => { if (ignore(e.target)) return; const t = e.touches[0]; lp = setTimeout(() => openMenu(t.clientX, t.clientY), 450); }, { passive: true });
+['touchend', 'touchmove', 'touchcancel'].forEach((n) => document.addEventListener(n, () => clearTimeout(lp), { passive: true }));
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctx')) closeMenu(); });
+document.addEventListener('keydown', (e) => e.key === 'Escape' && closeMenu());
+ctx.addEventListener('click', closeMenu);
+addEventListener('scroll', closeMenu, { passive: true });
+
+/* ======================= init ======================= */
+document.body.classList.toggle('panel-open', panelOpen);
+bind(); apply();
+window.__glass = { S, apply, openMenu };
+})();
+</script>
+</body>
+</html>

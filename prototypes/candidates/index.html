@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Build our own or adopt? Candidates side by side</title>
+<style>
+  :root {
+    --bg: #f5f5f7; --card: #ffffff; --ink: #1d1d1f; --mute: #6e6e73; --line: #d2d2d7;
+    --blue: #0a64d8; --yes: #1a7f37; --no: #c9302c; --part: #b26a00; --unk: #6e6e73;
+    --yes-bg: #e3f5e8; --no-bg: #fbe6e5; --part-bg: #fdf0d9; --unk-bg: #ececf0;
+    --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000; --card: #1c1c1e; --ink: #f5f5f7; --mute: #a1a1a6; --line: #3a3a3c;
+      --blue: #4da3ff; --yes: #5bd47a; --no: #ff7b73; --part: #ffb84d; --unk: #a1a1a6;
+      --yes-bg: #12301b; --no-bg: #3a1614; --part-bg: #3a2a0c; --unk-bg: #2c2c2e;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: -.02em; }
+  h2 { font-size: 22px; margin: 40px 0 14px; letter-spacing: -.01em; }
+  .sub { color: var(--mute); margin: 0 0 8px; }
+  a { color: var(--blue); }
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 0; font-size: 14px; }
+
+  /* ticks */
+  .t { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .t i { font-style: normal; font-size: 15px; }
+  .y { color: var(--yes); background: var(--yes-bg); }
+  .n { color: var(--no); background: var(--no-bg); }
+  .p { color: var(--part); background: var(--part-bg); }
+  .u { color: var(--unk); background: var(--unk-bg); }
+
+  /* choices */
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .choice { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; box-shadow: var(--shadow); }
+  .choice .num { font-size: 13px; font-weight: 700; color: var(--mute); letter-spacing: .06em; }
+  .choice h3 { margin: 4px 0 8px; font-size: 20px; }
+  .choice p { margin: 0 0 8px; }
+  .choice .lean { font-size: 13px; color: var(--mute); }
+
+  /* matrix */
+  .scroll { overflow-x: auto; border-radius: 18px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; min-width: 860px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 13px; color: var(--mute); font-weight: 600; background: var(--card); position: sticky; top: 0; }
+  tr:last-child td { border-bottom: 0; }
+  td.name { font-weight: 700; }
+  td.name a { color: inherit; text-decoration: none; }
+  td.name a:hover { text-decoration: underline; }
+  td small { color: var(--mute); font-weight: 400; }
+
+  /* cards */
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 20px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }
+  .card header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .card h3 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
+  .card .kind { color: var(--mute); font-size: 14px; }
+  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .shots a { display: block; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: var(--unk-bg); }
+  .shots img { display: block; width: 100%; height: auto; aspect-ratio: 393 / 852; object-fit: cover; object-position: top; }
+  .nodemo { border: 2px dashed var(--no); background: var(--no-bg); color: var(--no); border-radius: 16px; padding: 28px 18px; text-align: center; font-weight: 700; }
+  .nodemo small { display: block; margin-top: 6px; font-weight: 400; color: var(--ink); }
+  .links { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { display: inline-block; text-decoration: none; font-weight: 700; border-radius: 999px; padding: 10px 20px; }
+  .btn.primary { background: var(--blue); color: #fff; }
+  @media (prefers-color-scheme: dark) { .btn.primary { color: #001b3d; } }
+  .btn.ghost { border: 2px solid var(--blue); color: var(--blue); }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 10px; }
+  .fact { background: var(--bg); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .fact .k { font-size: 12px; color: var(--mute); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .fact.wide { grid-column: 1 / -1; }
+  .fact .plain { font-weight: 600; font-size: 14px; }
+  .gm { display: grid; gap: 8px; }
+  .gm div { border-radius: 12px; padding: 10px 12px; }
+  .gm .g { background: var(--yes-bg); }
+  .gm .m { background: var(--no-bg); }
+  .gm b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 2px; }
+  .gm .g b { color: var(--yes); }
+  .gm .m b { color: var(--no); }
+  .src { font-size: 12px; color: var(--mute); margin: 0; }
+  footer { margin-top: 40px; color: var(--mute); font-size: 13px; }
+
+  @media (max-width: 1000px) {
+    .choices, .cards { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .facts { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Build our own, or adopt?</h1>
+  <p class="sub">9 candidates. Real demo screenshots, taken 2026-12-13 on a 393x852 phone viewport. Tap a screenshot to enlarge.</p>
+  <div class="legend" aria-label="Legend">
+    <span class="t y"><i>✔</i>yes</span>
+    <span class="t p"><i>~</i>partial</span>
+    <span class="t n"><i>✖</i>no</span>
+    <span class="t u"><i>?</i>unverified / not stated</span>
+  </div>
+
+  <h2>The 3 choices</h2>
+  <div class="choices">
+    <div class="choice">
+      <div class="num">CHOICE 1</div>
+      <h3>Build new, borrow pieces</h3>
+      <p>Most work: about 60 HIG components to write. Everything is ours: custom elements, refraction, springs, desktop controls.</p>
+      <p class="lean">Doc 08 leans here. Borrow ideas from glassy-liquid, Glisse, Ionic (all MIT). The owner decides.</p>
+    </div>
+    <div class="choice">
+      <div class="num">CHOICE 2</div>
+      <h3>Build on glassy-liquid</h3>
+      <p>Glass, springs and 19 custom elements on day one. Still to build: about 40 components, all desktop controls, a navigation stack.</p>
+      <p class="lean">Risk: 1 maintainer, version 0.1.0, 2 months old. Doc 08 calls it the nearest base for the glass layer.</p>
+    </div>
+    <div class="choice">
+      <div class="num">CHOICE 3</div>
+      <h3>Adopt Ionic + iOS 27 theme</h3>
+      <p>Fastest route to a phone app that looks close to iOS. No refraction, no desktop controls, flat springs.</p>
+      <p class="lean">Risk: the look rests on a one-person community theme. Ionic says it will not ship an official glass theme.</p>
+    </div>
+  </div>
+
+  <h2>All candidates at a glance</h2>
+  <div class="scroll"><table id="matrix"></table></div>
+
+  <h2>Each candidate</h2>
+  <div class="cards" id="cards"></div>
+
+  <footer>
+    Facts come from docs/hig/08-existing-libraries.md (fact-checked 2026-12-13) or from the screenshots. "?" means doc 08 marks it unverified or does not state it. Frame rate and animation quality were not measured: screenshots are still images. Not affiliated with any of the projects.
+  </footer>
+</main>
+
+<script>
+const S = {
+  y: ['✔', 'yes'], p: ['~', 'partial'], n: ['✖', 'no'], u: ['?', 'unverified']
+};
+const tick = (state, text) => {
+  const [icon, word] = S[state];
+  return `<span class="t ${state}"><i aria-hidden="true">${icon}</i>${text || word}</span>`;
+};
+
+const C = [
+  {
+    name: 'Ionic 9 + iOS 27 theme', kind: 'Adopt as is',
+    demo: 'https://ionic-theme-ios27.rdlabo.dev/', repo: 'https://github.com/webview-native-ui/ionic-theme-ios27',
+    shots: ['ionic-1', 'ionic-2', 'ionic-3'],
+    wc: ['y', 'yes'], comps: '97 dirs, mobile', glass: ['p', 'flat gradients, no refraction'], gs: 'flat', spring: ['p', 'partial'], desk: ['n', 'no'],
+    lic: 'MIT', who: 'Ionic team; theme: 1 person. Ionic 9.1.0 on 2026-12-09, theme 2.3.0 on 2026-12-02',
+    gain: 'Biggest ready set with React, Vue and Angular wrappers, very active.',
+    miss: 'Refraction, desktop controls, real springs.'
+  },
+  {
+    name: 'Framework7 9', kind: 'Adopt as is',
+    demo: 'https://framework7.io/kitchen-sink/core/?theme=ios', repo: 'https://github.com/framework7io/framework7',
+    shots: ['f7-1', 'f7-2', 'f7-3'],
+    wc: ['n', 'no'], comps: 'large mobile set', glass: ['p', 'blur only'], spring: ['p', 'partial (CSS)'], desk: ['n', 'no'],
+    lic: 'MIT', who: '1 maintainer in practice. 9.4.0 on 2026-11-27',
+    gain: 'Large mature mobile set with iOS 26 styles.',
+    miss: 'Custom elements, refraction, desktop controls.'
+  },
+  {
+    name: 'Konsta UI 5', kind: 'Adopt as is',
+    demo: 'https://konstaui.com/kitchen-sink/react/dist/index.html', repo: 'https://github.com/konstaui/konsta',
+    shots: ['konsta-1', 'konsta-2pre', 'konsta-3'],
+    wc: ['n', 'no (React/Vue/Svelte)'], comps: 'mobile set (not counted)', glass: ['p', 'blur only'], spring: ['n', 'no (CSS)'], desk: ['n', 'no'],
+    lic: 'MIT', who: '1 maintainer (same as Framework7). 5.6.0 on 2026-11-27',
+    gain: 'Tailwind-based iOS 26 look with a Glass component.',
+    miss: 'Custom elements, refraction, springs.'
+  },
+  {
+    name: 'GlassKit Elements', kind: 'Build on',
+    demo: 'https://glasskit-elements.jungherz.com/showcase.html', repo: 'https://github.com/JUNGHERZ/GlassKit-Elements',
+    shots: ['glasskit-1', 'glasskit-2', 'glasskit-3'],
+    wc: ['y', 'yes, Shadow DOM'], comps: '47 (site) / 56 tags', glass: ['p', 'blur + droplet'], spring: ['p', 'droplet only'], desk: ['p', 'rail / sidebar tab bar'],
+    lic: 'MIT', who: '1 maintainer. 1.44.2 on 2026-12-10',
+    gain: 'True custom elements with Shadow DOM and a wide set.',
+    miss: 'Refraction, spring engine, React/Vue wrappers.'
+  },
+  {
+    name: 'glassy-liquid', kind: 'Build on',
+    demo: 'https://9und30.github.io/glassy-liquid/', repo: 'https://github.com/9und30/glassy-liquid',
+    shots: ['glassy-1', 'glassy-2', 'glassy-3'],
+    wc: ['y', 'yes + React/Vue/Svelte'], comps: '19', glass: ['y', 'refraction (Chromium)'], spring: ['y', 'yes, retargetable'], desk: ['n', 'no'],
+    lic: 'MIT', who: '1 maintainer. 0.1.0 on 2026-10-18',
+    gain: 'Refraction, SwiftUI-style springs and custom elements in one small core.',
+    miss: 'About 40 components: navigation stack, lists, forms, desktop controls.'
+  },
+  {
+    name: 'amazing-glass', kind: 'Borrow from',
+    demo: 'https://tomacco.github.io/amazing-glass/', repo: 'https://github.com/tomacco/amazing-glass',
+    shots: ['amazing-1', 'amazing-4', 'amazing-3'],
+    wc: ['y', 'yes + React/Vue'], comps: '10', glass: ['y', 'refraction (Chromium only)'], spring: ['p', 'fixed curve'], desk: ['u', 'not stated'],
+    lic: 'MIT', who: 'Maintainers not stated. 0.1.0, pushed 2026-10-12, not on npm',
+    gain: 'Refraction tuned against Apple glass (author-reported).',
+    miss: 'Small set, Chromium only, no physics springs, not on npm.'
+  },
+  {
+    name: 'Glisse', kind: 'Borrow from',
+    demo: 'https://glisse.kelvinzhang.com', repo: 'https://github.com/0kzh/glisse',
+    shots: ['glisse-1', 'glisse-2', 'glisse-3'],
+    wc: ['n', 'no (React only)'], comps: 'about 25', glass: ['y', 'refraction'], spring: ['y', 'yes (source)'], desk: ['p', 'sidebar, toolbar, menus'],
+    lic: 'MIT', who: '1 maintainer. 1.0.2 on 2026-12-01, created 2026-10-23',
+    gain: 'Refraction, springs and sheet snap points, with some desktop-style parts.',
+    miss: 'React only: would need a rewrite for other frameworks.'
+  },
+  {
+    name: 'Glass-HQ liquid-glass', kind: 'Borrow from',
+    demo: 'https://liquid-glass.glassapp.dev', repo: 'https://github.com/Glass-HQ/liquid-glass',
+    shots: [], fail: 'Live demo not reachable: the address does not resolve (checked 2026-12-13). No screenshots. Judge it from the repo.',
+    wc: ['n', 'no (React + vanilla)'], comps: 'about 13', glass: ['y', 'refraction (WebGL2)'], spring: ['y', 'yes'], desk: ['p', 'toolbar, menus'],
+    lic: 'MIT', who: '1 dev. 0.0.2 on 2026-10-10 (beta line newer)',
+    gain: 'Best glass engine in doc 08: WebGL2 in a worker, fallback ladder.',
+    miss: 'Small set, GPU canvas per element (cost unverified), no custom elements.'
+  },
+  {
+    name: 'liquid-gpu', kind: 'Borrow from',
+    demo: 'https://liquid.shelia.me', repo: 'https://github.com/nshelia/liquid-gpu',
+    shots: ['gpu-1', 'gpu-2', 'gpu-3'],
+    wc: ['n', 'no (React 19 only)'], comps: 'about 70', glass: ['y', 'refraction (Chrome shader)'], spring: ['y', 'yes (UIKit-based)'], desk: ['n', 'not found'],
+    lic: 'NONE: nothing can be copied', who: '2 contributors. Pushed 2026-11-19, not on npm',
+    gain: 'Broadest iOS 27 coverage: navigation stack, lists, sheets, forms.',
+    miss: 'No licence, React only, 3 weeks old. Ideas only.'
+  }
+];
+
+// matrix
+const head = ['Library', 'Custom elements', 'Components', 'Glass', 'Springs + gestures', 'macOS-style', 'Licence'];
+document.getElementById('matrix').innerHTML =
+  '<thead><tr>' + head.map(h => `<th scope="col">${h}</th>`).join('') + '</tr></thead><tbody>' +
+  C.map((c, i) => `<tr>
+    <td class="name"><a href="#c${i}">${c.name}</a></td>
+    <td>${tick(c.wc[0], c.wc[0] === 'y' ? 'yes' : 'no')}</td>
+    <td>${c.comps}</td>
+    <td>${tick(c.glass[0], c.glass[0] === 'y' ? 'refraction' : (c.gs || 'blur'))}</td>
+    <td>${tick(c.spring[0])}</td>
+    <td>${tick(c.desk[0])}</td>
+    <td>${c.lic.startsWith('NONE') ? tick('n', 'none') : c.lic}</td>
+  </tr>`).join('') + '</tbody>';
+
+// cards
+const esc = s => s;
+document.getElementById('cards').innerHTML = C.map((c, i) => {
+  const shots = c.shots.length
+    ? `<div class="shots">${c.shots.map((s, j) =>
+        `<a href="shots/${s}.png" target="_blank" rel="noopener"><img src="shots/${s}.png" alt="${c.name} demo screenshot ${j + 1}" loading="lazy"></a>`).join('')}</div>`
+    : `<div class="nodemo">No screenshots<small>${c.fail}</small></div>`;
+  return `<article class="card" id="c${i}">
+    <header><h3>${c.name}</h3><span class="kind">${c.kind}</span></header>
+    ${shots}
+    <div class="links">
+      <a class="btn primary" href="${c.demo}" target="_blank" rel="noopener">Live demo</a>
+      <a class="btn ghost" href="${c.repo}" target="_blank" rel="noopener">Repo</a>
+    </div>
+    <div class="facts">
+      <div class="fact"><span class="k">Custom elements</span>${tick(c.wc[0], c.wc[1])}</div>
+      <div class="fact"><span class="k">Components</span><span class="plain">${c.comps}</span></div>
+      <div class="fact"><span class="k">Glass</span>${tick(c.glass[0], c.glass[1])}</div>
+      <div class="fact"><span class="k">Springs + gestures</span>${tick(c.spring[0], c.spring[1])}</div>
+      <div class="fact"><span class="k">macOS-style</span>${tick(c.desk[0], c.desk[1])}</div>
+      <div class="fact"><span class="k">Licence</span>${c.lic.startsWith('NONE') ? tick('n', c.lic) : `<span class="plain">${c.lic}</span>`}</div>
+      <div class="fact wide"><span class="k">Maintainers + last release</span><span class="plain">${c.who}</span></div>
+    </div>
+    <div class="gm">
+      <div class="g"><b>You would gain</b>${c.gain}</div>
+      <div class="m"><b>Missing</b>${c.miss}</div>
+    </div>
+  </article>`;
+}).join('');
+</script>
+</body>
+</html>

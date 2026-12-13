@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Glass text: CSS vs SVG lens vs WebGL</title>
+<style>
+:root{color-scheme:light dark;--ui:rgba(18,18,24,.58)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit}
+#scene{position:fixed;inset:0;overflow:hidden;background:#223}
+#wall{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;display:block}
+#dateline{position:absolute;left:0;right:0;text-align:center;font:600 17px/1.2 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;color:rgba(255,255,255,.88);text-shadow:0 1px 6px rgba(0,0,0,.35);letter-spacing:.01em}
+#stage{position:absolute}
+.lyr{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+#lenses{width:100%;height:100%}
+.cell{position:absolute;-webkit-backdrop-filter:none;backdrop-filter:none}
+#real{position:absolute;left:0;top:0;margin:0;color:transparent;background:transparent;white-space:pre;text-align:center;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text;pointer-events:auto;caret-color:transparent}
+#real::selection{background:rgba(120,170,255,.35)}
+.m-webgl #shSvg,.m-webgl #lenses,.m-webgl #rimSvg,.m-na #shSvg,.m-na #lenses,.m-na #rimSvg{display:none}
+#na{position:absolute;left:8px;right:8px;top:30%;padding:14px;border:2px dashed rgba(255,255,255,.7);border-radius:16px;background:rgba(0,0,0,.45);text-align:center;font-weight:600;pointer-events:none}
+/* UI chrome (never glass, never under the glass text) */
+#ui{position:fixed;inset:0;pointer-events:none;z-index:10}
+#ui>*{pointer-events:auto}
+#bar{position:absolute;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;display:flex;gap:6px;align-items:center;justify-content:space-between}
+.seg{display:flex;background:var(--ui);border-radius:999px;padding:2px}
+.seg button{border:0;background:transparent;color:#fff;padding:6px 10px;border-radius:999px;font-weight:600;font-size:12px;cursor:pointer}
+.seg button[aria-pressed=true]{background:rgba(255,255,255,.92);color:#111}
+.seg button[data-na=true]{opacity:.55;text-decoration:line-through}
+#status{position:absolute;top:46px;left:8px;right:8px;font-size:11px;line-height:1.3;background:var(--ui);padding:5px 10px;border-radius:12px;min-height:38px}
+#status b{font-weight:700}
+.ok{color:#8dffa8}.no{color:#ffb3a8}
+#dock{position:absolute;left:8px;right:8px;bottom:52px;display:none}
+[data-scene=text] #dock{display:block}
+#dock input{width:100%;padding:10px 14px;border-radius:14px;border:0;background:rgba(255,255,255,.92);color:#111;font-size:16px}
+#drawer{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center}
+#handle{width:min(100%,560px);border:0;background:var(--ui);color:#fff;padding:10px 14px;border-radius:16px 16px 0 0;text-align:left;font-weight:600;cursor:pointer;display:flex;justify-content:space-between}
+#panel{display:none;width:min(100%,560px);max-height:44vh;overflow:auto;background:rgba(14,14,20,.88);padding:8px 14px 16px}
+#drawer.open #panel{display:block}
+.row{display:grid;grid-template-columns:104px 1fr 44px;gap:8px;align-items:center;margin:3px 0;font-size:12px}
+.row input[type=range]{width:100%}
+.chk{display:inline-flex;gap:5px;align-items:center;margin:4px 12px 4px 0;font-size:12px}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.btns button,.btns label.btn{border:0;border-radius:10px;background:rgba(255,255,255,.16);color:#fff;padding:7px 11px;font-size:12px;cursor:pointer}
+table{border-collapse:collapse;width:100%;font-size:11px;margin-top:8px}
+th,td{border:1px solid rgba(255,255,255,.2);padding:4px 5px;vertical-align:top;text-align:left}
+th{background:rgba(255,255,255,.1)}
+h3{margin:12px 0 2px;font-size:13px}
+.hide{display:none!important}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body data-scene="lock">
+
+<!-- one hidden svg tree holds the clipPaths and lens filters. url(#id) must resolve in the same tree as the element, so this lives in the page, never in a shadow root. -->
+<svg id="defsSvg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+
+<div id="scene" class="m-webgl">
+  <canvas id="wall" aria-hidden="true"></canvas>
+  <div id="dateline" aria-hidden="true"></div>
+  <div id="stage">
+    <svg id="shSvg" class="lyr" aria-hidden="true">
+      <defs>
+        <mask id="shMask" maskUnits="userSpaceOnUse"><rect id="shMaskRect" fill="#fff"/><g id="shMaskG" fill="#000"></g></mask>
+        <filter id="shBlur" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur id="shStd" stdDeviation="6"/></filter>
+      </defs>
+      <g mask="url(#shMask)"><g id="shG" filter="url(#shBlur)" transform="translate(0 7)" fill="#000" fill-opacity=".28"></g></g>
+    </svg>
+    <div id="lenses" class="lyr" aria-hidden="true"></div>
+    <svg id="rimSvg" class="lyr" aria-hidden="true">
+      <defs>
+        <filter id="gtRim" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+          <feGaussianBlur in="SourceAlpha" id="rimStd" stdDeviation="1.6" result="h"/>
+          <feSpecularLighting in="h" id="rimL1" surfaceScale="4" specularConstant="1.8" specularExponent="16" lighting-color="#fff" result="s1"><feDistantLight azimuth="-125" elevation="38"/></feSpecularLighting>
+          <feSpecularLighting in="h" id="rimL2" surfaceScale="4" specularConstant=".7" specularExponent="18" lighting-color="#fff" result="s2"><feDistantLight azimuth="55" elevation="38"/></feSpecularLighting>
+          <feComposite in="s1" in2="s2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="s"/>
+          <feComposite in="s" in2="SourceAlpha" operator="in"/>
+        </filter>
+      </defs>
+      <g id="rimG" filter="url(#gtRim)" fill="#fff"></g>
+      <g id="rimS" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="1"></g>
+    </svg>
+    <div id="real"></div>
+    <div id="na" class="hide" role="status"></div>
+  </div>
+</div>
+
+<div id="ui">
+  <div id="bar">
+    <div class="seg" id="scenes" role="group" aria-label="Sample"><button data-s="lock" aria-pressed="true">Lock screen</button><button data-s="text" aria-pressed="false">Your text</button></div>
+    <div class="seg" id="methods" role="group" aria-label="Glass method"><button data-m="css" aria-pressed="false">CSS</button><button data-m="svg" aria-pressed="false">SVG</button><button data-m="webgl" aria-pressed="false">WebGL</button></div>
+  </div>
+  <div id="status" aria-live="polite"></div>
+  <div id="dock"><input id="txt" type="text" maxlength="12" value="Hello" aria-label="Text to render as glass" autocomplete="off"></div>
+  <div id="drawer">
+    <button id="handle" aria-expanded="false" aria-controls="panel"><span>Controls and findings</span><span id="fps">fps --</span></button>
+    <div id="panel">
+      <div class="row"><label for="refr">Refraction</label><input type="range" id="refr" min="0" max="2" step=".05"><output id="o-refr"></output></div>
+      <div class="row"><label for="bezel">Bezel / rim</label><input type="range" id="bezel" min="2" max="24" step="1"><output id="o-bezel"></output></div>
+      <div class="row"><label for="blur">Blur</label><input type="range" id="blur" min="0" max="24" step=".5"><output id="o-blur"></output></div>
+      <div class="row"><label for="tint">Tint</label><input type="range" id="tint" min="0" max=".5" step=".01"><output id="o-tint"></output></div>
+      <div class="row"><label for="spec">Specular</label><input type="range" id="spec" min="0" max="2" step=".05"><output id="o-spec"></output></div>
+      <div class="row"><label for="weight">Font weight</label><input type="range" id="weight" min="700" max="900" step="100"><output id="o-weight"></output></div>
+      <div class="row"><label for="size">Font size</label><input type="range" id="size" min="24" max="300" step="1"><output id="o-size"></output></div>
+      <div>
+        <label class="chk"><input type="checkbox" id="dark"> Dark</label>
+        <label class="chk"><input type="checkbox" id="pan"> Auto-pan wallpaper</label>
+        <label class="chk"><input type="checkbox" id="seconds"> Seconds</label>
+        <label class="chk"><input type="checkbox" id="stacked"> Stacked clock</label>
+        <label class="chk"><input type="checkbox" id="keep"> Keep sliders when switching method</label>
+        <label class="chk" id="hicWrap"><input type="checkbox" id="hic"> WebGL: live DOM backdrop (html-in-canvas)</label>
+        <label class="chk">CSS/SVG clip: <select id="clip"><option value="path">clip-path: url(#clipPath) with SVG text</option><option value="mask">mask-image from canvas PNG</option></select></label>
+      </div>
+      <div class="btns">
+        <button id="tick">Tick now (next minute)</button>
+        <button id="bench">Run update benchmark</button>
+        <button id="reset">Method defaults</button>
+        <label class="btn">Own wallpaper<input id="photo" type="file" accept="image/*" class="sr"></label>
+        <button id="nophoto">Procedural wallpaper</button>
+      </div>
+      <h3>Glass text: what each method can do</h3>
+      <table id="tbl"></table>
+      <p id="notes" style="font-size:11px;opacity:.8;margin:6px 0 0"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (s) => document.querySelector(s);
+const q = new URLSearchParams(location.search);
+const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif';
+const P = 32;                // pad around every glyph tile (px): room for the bezel, blur and shadow
+const BIG = 64;              // distance clamp (px)
+const OFFSCALE = 10;        // refraction strength in px, shared by the SVG map and the shader
+const MAXOFF = 40;           // map normalisation (px)
+const WALL_M = 60;           // wallpaper margin so the pan never shows an edge
+const errors = window.__gtErrors = [];
+window.addEventListener('error', (e) => errors.push('error: ' + e.message));
+window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' + e.reason));
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const pad2 = (n) => String(n).padStart(2, '0');
+const now = () => performance.now();
+const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in (a || {})) e.setAttribute(k, a[k]); if (p) p.append(e); return e; };
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+const f1 = (x) => (Number.isFinite(x) ? x.toFixed(x < 10 ? 2 : 1) : '-');
+let store = null; try { store = window.localStorage; store.getItem('x'); } catch (e) { store = null; }
+const load = (k, d) => { try { const v = store && store.getItem('gt.' + k); return v == null ? d : v; } catch (e) { return d; } };
+const save = (k, v) => { try { store && store.setItem('gt.' + k, v); } catch (e) { /* sandboxed */ } };
+
+/* ---------------- capabilities ---------------- */
+const UA = navigator.userAgent;
+const brands = navigator.userAgentData && navigator.userAgentData.brands;
+const isChromium = brands ? brands.some((b) => /Chromium|Google Chrome|Microsoft Edge/.test(b.brand)) : (/\bChrome\/\d+/.test(UA) && !/Firefox|FxiOS/.test(UA));
+const caps = { backdrop: false, svg: false, webgl: false, hic: false, gpu: '', soft: false, why: {} };
+caps.backdrop = !!(window.CSS && (CSS.supports('backdrop-filter', 'blur(2px)') || CSS.supports('-webkit-backdrop-filter', 'blur(2px)')));
+caps.svg = caps.backdrop && isChromium;
+(() => {
+  try {
+    const c = document.createElement('canvas'), g = c.getContext('webgl2');
+    if (g) {
+      const d = g.getExtension('WEBGL_debug_renderer_info');
+      caps.gpu = String(d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
+      caps.soft = /swiftshader|llvmpipe|software|softpipe/i.test(caps.gpu);
+      caps.webgl = true;
+      const l = g.getExtension('WEBGL_lose_context'); l && l.loseContext();
+    }
+  } catch (e) { caps.webgl = false; }
+  try {
+    const c = document.createElement('canvas'); c.setAttribute('content', 'drawable');
+    caps.hic = c.content === 'drawable' && typeof WebGL2RenderingContext !== 'undefined' && 'texElementSubImage2D' in WebGL2RenderingContext.prototype
+      && typeof c.requestPaint === 'function' && typeof c.getElementImageDefaultSize === 'function';
+  } catch (e) { caps.hic = false; }
+})();
+caps.why.css = caps.backdrop ? 'backdrop-filter supported' : 'no backdrop-filter in this browser';
+caps.why.svg = caps.svg ? 'Chromium: backdrop-filter: url() is rendered' : (caps.backdrop ? 'not Chromium: url() in backdrop-filter is ignored (WebKit bug 245510, Firefox bug 1972363)' : 'no backdrop-filter');
+caps.why.webgl = caps.webgl ? ('WebGL2 ok (' + caps.gpu + ')' + (caps.soft ? ', software GL: slow' : '')) : 'no WebGL2 context';
+const avail = { css: caps.backdrop, svg: caps.svg, webgl: caps.webgl };
+
+/* ---------------- state ---------------- */
+const DEF = {
+  css:   { refr: 0,   bezel: 3,  blur: 7,   tint: .12, spec: .85 },
+  svg:   { refr: 1,   bezel: 9, blur: 1.2, tint: .07, spec: .9 },
+  webgl: { refr: 1,   bezel: 9, blur: 1.2, tint: .07, spec: 1 },
+};
+const S = {
+  method: null, scene: q.get('scene') === 'text' ? 'text' : 'lock',
+  dark: q.has('dark') ? q.get('dark') !== '0' : (load('dark', null) != null ? load('dark') === '1' : matchMedia('(prefers-color-scheme: dark)').matches),
+  weight: 900, size: null, seconds: q.get('sec') !== '0', stacked: q.has('stacked') ? q.get('stacked') === '1' : innerWidth < 600,
+  pan: q.get('pan') !== '0', text: 'Hello', keep: false, hic: false, clip: 'path', par: Object.assign({}, DEF.webgl),
+};
+let frozen = null, offset = 0;
+if (q.get('t')) { const m = q.get('t').split(':').map(Number); const d = new Date(); d.setHours(m[0] || 0, m[1] || 0, m[2] || 0, 0); frozen = d.getTime(); }
+const clockMs = () => (frozen != null ? frozen : Date.now() + offset);
+const hhmmss = (ms) => { const d = new Date(ms); return [pad2(d.getHours()), pad2(d.getMinutes()), pad2(d.getSeconds())]; };
+
+/* measurements: sync cost and time until the second following frame (includes style/layout/paint scheduling) */
+const ST = { tile: [], map: [], css: { full: [], tick: [], fullF: [], tickF: [] }, svg: { full: [], tick: [], fullF: [], tickF: [] }, webgl: { full: [], tick: [], fullF: [], tickF: [] } };
+const push = (a, v) => { a.push(v); if (a.length > 40) a.shift(); };
+let tblTimer = 0;
+function timed(kind, fn) {
+  const m = S.method, t0 = now(); fn(); push(ST[m][kind], now() - t0);
+  requestAnimationFrame(() => requestAnimationFrame(() => { push(ST[m][kind + 'F'], now() - t0); scheduleTable(); }));
+}
+
+/* ---------------- glyph distance fields (cached per glyph) ---------------- */
+const tcv = document.createElement('canvas'), tctx = tcv.getContext('2d', { willReadFrequently: true });
+const tiles = new Map();
+function edt1(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -1e30; z[1] = 1e30;
+  for (let i = 1; i < n; i++) {
+    let s = ((f[i] + i * i) - (f[v[k]] + v[k] * v[k])) / (2 * i - 2 * v[k]);
+    while (s <= z[k]) { k--; s = ((f[i] + i * i) - (f[v[k]] + v[k] * v[k])) / (2 * i - 2 * v[k]); }
+    k++; v[k] = i; z[k] = s; z[k + 1] = 1e30;
+  }
+  k = 0;
+  for (let i = 0; i < n; i++) { while (z[k + 1] < i) k++; const dx = i - v[k]; d[i] = dx * dx + f[v[k]]; }
+}
+function edt2(g, w, h) {            // exact squared euclidean distance, two passes (Felzenszwalb)
+  const m = Math.max(w, h), f = new Float64Array(m), d = new Float64Array(m), v = new Int32Array(m), z = new Float64Array(m + 1);
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; edt1(f, h, d, v, z); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; edt1(f, w, d, v, z); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
+}
+function blur3(a, w, h) {           // [1 2 1] separable, smooths the stair-steps so normals are clean
+  const t = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; t[i] = (a[y * w + Math.max(x - 1, 0)] + 2 * a[i] + a[y * w + Math.min(x + 1, w - 1)]) / 4; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; a[i] = (t[Math.max(y - 1, 0) * w + x] + 2 * t[i] + t[Math.min(y + 1, h - 1) * w + x]) / 4; }
+}
+function sdFromAlpha(data, w, h) {  // signed distance in px: negative inside the glyph
+  const n = w * h, a = new Float32Array(n), b = new Float32Array(n), sd = new Float32Array(n), INF = 1e9;
+  for (let i = 0; i < n; i++) { const ins = data[i * 4 + 3] >= 128; a[i] = ins ? 0 : INF; b[i] = ins ? INF : 0; }
+  edt2(a, w, h); edt2(b, w, h);
+  for (let i = 0; i < n; i++) {
+    const al = data[i * 4 + 3];
+    let s = al >= 128 ? -(Math.sqrt(b[i]) - .5) : Math.sqrt(a[i]) - .5;
+    if (al > 0 && al < 255) s = .5 - al / 255;                     // sub-pixel edge from the antialiased coverage
+    sd[i] = clamp(s, -BIG, BIG);
+  }
+  blur3(sd, w, h); blur3(sd, w, h);
+  return sd;
+}
+function glyphFont(size) { return `${S.weight} ${size}px ${FONT}`; }
+function getTile(c) {
+  const key = [c.ch, c.size, S.weight, c.tw, c.th].join('|');
+  let t = tiles.get(key); if (t) return t;
+  const t0 = now();
+  tcv.width = c.tw; tcv.height = c.th;
+  tctx.clearRect(0, 0, c.tw, c.th); tctx.font = glyphFont(c.size); tctx.textAlign = 'center'; tctx.textBaseline = 'alphabetic'; tctx.fillStyle = '#000';
+  tctx.fillText(c.ch, c.tw / 2, c.A + P);
+  const img = tctx.getImageData(0, 0, c.tw, c.th);
+  t = { sd: sdFromAlpha(img.data, c.tw, c.th), tw: c.tw, th: c.th, maps: new Map(), mask: null };
+  tiles.set(key, t); if (tiles.size > 300) tiles.delete(tiles.keys().next().value);
+  push(ST.tile, now() - t0);
+  return t;
+}
+function maskUrl(c, t) {            // alpha PNG of the glyph, for the mask-image clip variant
+  if (t.mask) return t.mask;
+  const cv = document.createElement('canvas'); cv.width = c.tw; cv.height = c.th;
+  const x = cv.getContext('2d'); x.font = glyphFont(c.size); x.textAlign = 'center'; x.fillStyle = '#000'; x.fillText(c.ch, c.tw / 2, c.A + P);
+  return (t.mask = cv.toDataURL());
+}
+/* lens profile shared by the SVG map and the shader: convex circular bezel, refracted with n = 1.5 */
+function lensOff(dep, B, gx, gy) {
+  const tb = clamp(dep / B, 0, 1), u = 1 - tb, slope = Math.min(u / Math.sqrt(Math.max(1 - u * u, .0025)), 3.5);
+  let nx = gx * slope, ny = gy * slope, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+  const eta = 2 / 3, dn = -nz, k = 1 - eta * eta * (1 - dn * dn), c = eta * dn + Math.sqrt(Math.max(k, 0));
+  const rx = -c * nx, ry = -c * ny, rz = -eta - c * nz;
+  const s = OFFSCALE / Math.max(-rz, .3);
+  return [rx * s, ry * s];
+}
+function getMap(c, t, bezel) {      // displacement map PNG for one glyph, cached per bezel width
+  const key = bezel; let m = t.maps.get(key); if (m) return m;
+  const t0 = now(), w = t.tw, h = t.th, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const x = cv.getContext('2d'), img = x.createImageData(w, h), d = img.data, sd = t.sd;
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const i = y * w + xx, o = i * 4, dep = -sd[i]; let R = 127.5, G = 127.5;
+    if (dep > 0 && dep < bezel) {
+      const gx = sd[y * w + Math.min(xx + 1, w - 1)] - sd[y * w + Math.max(xx - 1, 0)], gy = sd[Math.min(y + 1, h - 1) * w + xx] - sd[Math.max(y - 1, 0) * w + xx];
+      const gl = Math.hypot(gx, gy) || 1, off = lensOff(dep, bezel, gx / gl, gy / gl);
+      R = 127.5 + clamp(off[0] / MAXOFF, -1, 1) * 127.5; G = 127.5 + clamp(off[1] / MAXOFF, -1, 1) * 127.5;
+    }
+    d[o] = R; d[o + 1] = G; d[o + 2] = 128; d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  m = cv.toDataURL('image/png'); t.maps.set(key, m);
+  push(ST.map, now() - t0);
+  return m;
+}
+
+/* ---------------- layout: lines -> glyph cells (tabular digits) ---------------- */
+const meas = document.createElement('canvas').getContext('2d');
+const dmCache = new Map();
+function dMetrics(size) {
+  const k = size + '|' + S.weight; let r = dmCache.get(k); if (r) return r;
+  meas.font = glyphFont(size); let wd = 0; for (let i = 0; i < 10; i++) wd = Math.max(wd, meas.measureText(String(i)).width);
+  r = { wd, wc: meas.measureText(':').width }; dmCache.set(k, r); if (dmCache.size > 200) dmCache.clear(); return r;
+}
+function specLines() {
+  if (S.scene === 'text') return { clock: false, lines: [{ t: S.text, f: 1 }], natural: S.text };
+  const [h, m, s] = hhmmss(clockMs());
+  let lines;
+  if (S.stacked) { lines = [{ t: h, f: 1 }, { t: m, f: 1 }]; if (S.seconds) lines.push({ t: s, f: .36 }); }
+  else lines = [{ t: S.seconds ? `${h}:${m}:${s}` : `${h}:${m}`, f: 1 }];
+  return { clock: true, lines, natural: S.seconds ? `${h}:${m}:${s}` : `${h}:${m}` };
+}
+function makeLayout() {
+  const sp = specLines(), W = Math.min(innerWidth, 760), clock = sp.clock;
+  const adv = (ch, size) => { if (clock) { const dm = dMetrics(size); return ch === ':' ? dm.wc : dm.wd; } meas.font = glyphFont(size); return meas.measureText(ch).width; };
+  let w100 = 1, h100 = 0;
+  for (const ln of sp.lines) { let w = 0; for (const ch of ln.t) w += adv(ch, Math.round(100 * ln.f)); w100 = Math.max(w100, w); h100 += .9 * 100 * ln.f; }
+  h100 += 20;
+  const fit = Math.floor(clamp(Math.min(W * .92 / w100 * 100, innerHeight * .4 / h100 * 100), 24, 360));
+  const base = S.size == null ? fit : clamp(Math.round(S.size), 24, fit);
+  const cells = []; let yc = P, lastSize = base;
+  sp.lines.forEach((ln, li) => {
+    const size = Math.round(base * ln.f); lastSize = size;
+    const chars = [...ln.t], advs = chars.map((ch) => adv(ch, size)), total = advs.reduce((a, b) => a + b, 0);
+    let x = (W - total) / 2; const gy = Math.round(yc + size * .8), A = Math.ceil(size * .82), D = Math.ceil(size * .25);
+    chars.forEach((ch, k) => {
+      if (ch !== ' ') { const tw = Math.ceil(advs[k]) + 2 * P, th = A + D + 2 * P, tx = Math.round(x + advs[k] / 2 - tw / 2);
+        cells.push({ ch, size, A, tw, th, tx, ty: gy - (A + P), gx: tx + tw / 2, gy, line: li }); }
+      x += advs[k];
+    });
+    yc += size * .9;
+  });
+  const H = Math.ceil(yc + lastSize * .2 + P);
+  const sig = [W, H, S.weight, base, cells.map((c) => [c.tx, c.ty, c.tw, c.th, c.size].join()).join('|')].join('#');
+  return { W, H, cells, fit, base, sig, natural: sp.natural, lines: sp.lines.map((l) => l.t), clock, top: S.scene === 'lock' ? 118 : 100, left: Math.round((innerWidth - W) / 2) };
+}
+
+/* ---------------- wallpaper ---------------- */
+const wall = $('#wall'), wctx = wall.getContext('2d');
+let photo = null, wallVer = 0, wallW = 0, wallH = 0, wallScale = 1;
+function procedural(c, W, H, dark) {
+  const vw = innerWidth, vh = innerHeight, X = (f) => WALL_M + f * vw, Y = (f) => WALL_M + f * vh;
+  const g = c.createLinearGradient(0, 0, W * .35, H);
+  if (dark) { g.addColorStop(0, '#2b1448'); g.addColorStop(.45, '#5a1f5f'); g.addColorStop(.75, '#142a66'); g.addColorStop(1, '#06303f'); }
+  else { g.addColorStop(0, '#ff9966'); g.addColorStop(.4, '#ff4f8b'); g.addColorStop(.72, '#7a5cff'); g.addColorStop(1, '#27b4ff'); }
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const blobs = dark ? [[.2, .15, .6, 'rgba(255,90,140,.45)'], [.85, .35, .55, 'rgba(70,120,255,.5)'], [.3, .7, .6, 'rgba(0,200,200,.35)'], [.9, .9, .5, 'rgba(160,80,255,.45)']]
+    : [[.15, .15, .6, 'rgba(255,230,120,.8)'], [.9, .3, .55, 'rgba(120,255,230,.65)'], [.25, .75, .6, 'rgba(255,120,200,.6)'], [.85, .85, .5, 'rgba(255,255,255,.5)']];
+  for (const [fx, fy, fr, col] of blobs) { const r = fr * Math.max(vw, vh), rg = c.createRadialGradient(X(fx), Y(fy), 0, X(fx), Y(fy), r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = rg; c.fillRect(0, 0, W, H); }
+  // sharp shapes: bending is only visible against hard edges
+  c.save(); c.translate(X(.5), Y(.3)); c.rotate(-.35);
+  for (let i = -10; i < 11; i++) { c.fillStyle = i % 2 ? (dark ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.55)') : (dark ? 'rgba(0,0,0,.35)' : 'rgba(30,20,80,.28)'); c.fillRect(-vw, i * 26, vw * 2, 13); }
+  c.restore();
+  c.fillStyle = dark ? '#ffb347' : '#fff3a8'; c.beginPath(); c.arc(X(.72), Y(.2), Math.min(vw, vh) * .17, 0, 7); c.fill();
+  c.lineWidth = 16; c.strokeStyle = dark ? '#6df' : '#1b1b4b'; c.beginPath(); c.arc(X(.26), Y(.34), Math.min(vw, vh) * .13, 0, 7); c.stroke();
+  c.strokeStyle = dark ? '#f6a' : '#fff'; c.lineWidth = 6; c.beginPath(); c.arc(X(.26), Y(.34), Math.min(vw, vh) * .2, 0, 7); c.stroke();
+  for (let i = 0; i < 9; i++) { c.fillStyle = i % 2 ? (dark ? '#3ef' : '#0d5') : (dark ? '#f5c' : '#e22'); c.fillRect(X(.06 + i * .105), Y(.5), vw * .05, vh * .16); }
+  c.fillStyle = dark ? 'rgba(255,255,255,.7)' : 'rgba(255,255,255,.95)';
+  for (let i = 0; i < 70; i++) { const a = i * 2.399, r = 10 + (i % 7) * 4; c.beginPath(); c.arc(X(.5 + .46 * Math.cos(a) * ((i * 37) % 100) / 100), Y(.62 + .34 * Math.sin(a) * ((i * 53) % 100) / 100), 3 + (i % 4), 0, 7); c.fill(); }
+  c.fillStyle = dark ? 'rgba(0,0,0,.45)' : 'rgba(20,10,60,.35)'; c.beginPath(); c.moveTo(X(0), Y(.82)); c.lineTo(X(.4), Y(.7)); c.lineTo(X(.75), Y(.86)); c.lineTo(X(1), Y(.74)); c.lineTo(X(1), Y(1)); c.lineTo(X(0), Y(1)); c.fill();
+}
+function drawWall() {
+  const W = innerWidth + 2 * WALL_M, H = innerHeight + 2 * WALL_M, s = Math.min(Math.min(devicePixelRatio || 1, 2), 2400 / Math.max(W, H));
+  wallW = W; wallH = H; wallScale = s;
+  wall.width = Math.round(W * s); wall.height = Math.round(H * s); wall.style.width = W + 'px'; wall.style.height = H + 'px';
+  wctx.setTransform(s, 0, 0, s, 0, 0);
+  if (photo) {
+    const k = Math.max(W / photo.width, H / photo.height), w = photo.width * k, h = photo.height * k;
+    wctx.drawImage(photo, (W - w) / 2, (H - h) / 2, w, h);
+    wctx.fillStyle = S.dark ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,0)'; wctx.fillRect(0, 0, W, H);
+  } else procedural(wctx, W, H, S.dark);
+  wallVer++; GL.dirty = true;
+}
+let panX = 0, panY = 0;
+function placeWall(t) {
+  if (S.pan) { panX = WALL_M * .8 * Math.sin(t / 1000 * 2 * Math.PI / 30); panY = WALL_M * .6 * Math.sin(t / 1000 * 2 * Math.PI / 41 + 1); }
+  wall.style.transform = `translate(${(-WALL_M + panX).toFixed(2)}px,${(-WALL_M + panY).toFixed(2)}px)`;
+}
+
+/* ---------------- DOM glass (CSS + SVG lens) ---------------- */
+const stage = $('#stage'), lensesEl = $('#lenses'), defs = $('#defs'), real = $('#real'), scene = $('#scene');
+const shG = $('#shG'), shMaskG = $('#shMaskG'), rimG = $('#rimG'), rimS = $('#rimS');
+let L = null, cellDom = [];
+function makeCellDom(i) {
+  const lens = document.createElement('div'); lens.className = 'cell';
+  const cp = el('clipPath', { id: 'gtcp' + i }, defs), cpT = el('text', { 'text-anchor': 'middle' }, cp);
+  const f = el('filter', { id: 'gtf' + i, x: 0, y: 0, width: '100%', height: '100%', 'color-interpolation-filters': 'sRGB' }, defs);
+  const fImg = el('feImage', { result: 'map', preserveAspectRatio: 'none', x: 0, y: 0 }, f);
+  const fD = el('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', xChannelSelector: 'R', yChannelSelector: 'G', scale: 0 }, f);
+  const tx = (p) => el('text', { 'text-anchor': 'middle' }, p);
+  const d = { lens, cp, cpT, f, fImg, fD, shT: tx(shG), mkT: tx(shMaskG), rimT: tx(rimG), rimS: tx(rimS) };
+  lensesEl.append(lens); return d;
+}
+function dropCellDom(d) { d.lens.remove(); d.cp.remove(); d.f.remove(); d.shT.remove(); d.mkT.remove(); d.rimT.remove(); d.rimS.remove(); }
+function syncGeometry(i, c) {
+  const d = cellDom[i], st = d.lens.style;
+  st.left = c.tx + 'px'; st.top = c.ty + 'px'; st.width = c.tw + 'px'; st.height = c.th + 'px';
+  const font = `${S.weight} ${c.size}px ${FONT}`;
+  for (const t of [d.cpT, d.shT, d.mkT, d.rimT, d.rimS]) t.style.font = font;
+  d.cpT.setAttribute('x', c.tw / 2); d.cpT.setAttribute('y', c.A + P);
+  for (const t of [d.shT, d.mkT, d.rimT, d.rimS]) { t.setAttribute('x', c.gx); t.setAttribute('y', c.gy); }
+  d.fImg.setAttribute('width', c.tw); d.fImg.setAttribute('height', c.th);
+}
+function syncGlyph(i, c) {
+  const d = cellDom[i];
+  for (const t of [d.cpT, d.shT, d.mkT, d.rimT, d.rimS]) t.textContent = c.ch;
+  if (S.clip === 'mask') { const u = `url(${maskUrl(c, getTile(c))})`; d.lens.style.clipPath = 'none'; d.lens.style.webkitMaskImage = u; d.lens.style.maskImage = u; d.lens.style.maskSize = '100% 100%'; d.lens.style.webkitMaskSize = '100% 100%'; }
+  else { d.lens.style.maskImage = 'none'; d.lens.style.webkitMaskImage = 'none'; d.lens.style.clipPath = `url(#gtcp${i})`; }
+}
+function syncMap(i, c) {
+  if (S.method !== 'svg') return;
+  const d = cellDom[i], url = getMap(c, getTile(c), S.par.bezel);
+  d.fImg.setAttribute('href', url);
+}
+function domFull(Ln) {
+  while (cellDom.length < Ln.cells.length) cellDom.push(makeCellDom(cellDom.length));
+  while (cellDom.length > Ln.cells.length) dropCellDom(cellDom.pop());
+  for (const id of ['shSvg', 'rimSvg']) { const s = $('#' + id); s.setAttribute('width', Ln.W); s.setAttribute('height', Ln.H); }
+  for (const id of ['shBlur', 'gtRim']) { const f = $('#' + id); f.setAttribute('x', 0); f.setAttribute('y', 0); f.setAttribute('width', Ln.W); f.setAttribute('height', Ln.H); }
+  const r = $('#shMaskRect'); r.setAttribute('width', Ln.W); r.setAttribute('height', Ln.H);
+  const m = $('#shMask'); m.setAttribute('x', 0); m.setAttribute('y', 0); m.setAttribute('width', Ln.W); m.setAttribute('height', Ln.H);
+  Ln.cells.forEach((c, i) => { syncGeometry(i, c); syncGlyph(i, c); syncMap(i, c); });
+  applyLook();
+}
+function applyLook() {
+  const p = S.par, dark = S.dark;
+  $('#rimStd').setAttribute('stdDeviation', (.8 + Math.min(p.bezel, 14) * .1).toFixed(2));
+  for (const id of ['rimL1', 'rimL2']) $('#' + id).setAttribute('surfaceScale', (2 + Math.min(p.bezel, 14) * .25).toFixed(2));
+  rimG.style.opacity = clamp(p.spec * (dark ? .75 : 1), 0, 1);
+  rimS.style.opacity = clamp(p.spec, 0, 1);
+  shG.setAttribute('fill-opacity', dark ? .45 : .26);
+  const bg = dark ? `rgba(14,16,26,${(p.tint * 2.4).toFixed(3)})` : `rgba(255,255,255,${p.tint})`;
+  const tail = `blur(${p.blur}px) saturate(${dark ? 1.5 : 1.7}) brightness(${dark ? .95 : 1.06})`;
+  cellDom.forEach((d, i) => {
+    const bf = (S.method === 'svg' ? `url(#gtf${i}) ` : '') + tail;
+    d.lens.style.backdropFilter = bf; d.lens.style.webkitBackdropFilter = bf; d.lens.style.background = bg;
+    d.fD.setAttribute('scale', (2 * MAXOFF * p.refr).toFixed(2));
+  });
+}
+
+/* ---------------- WebGL ---------------- */
+const VS = `#version 300 es
+void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.-1.,0.,1.); }`;
+const FS = `#version 300 es
+precision highp float;
+uniform vec2 u_cvSize, u_cvOrg, u_fOrg, u_fSize, u_vp; uniform float u_dpr, u_hic, u_texel;
+uniform vec4 u_wallR; uniform sampler2D u_fA, u_fB, u_scene;
+uniform int u_nc; uniform vec4 u_cr[16]; uniform float u_ct[16];
+uniform float u_refr, u_bezel, u_blur, u_tint, u_spec, u_dark;
+out vec4 o;
+float tAt(vec2 pv){ vec2 f=pv-u_fOrg; float t=1.;
+  for(int i=0;i<16;i++){ if(i>=u_nc) break; vec4 r=u_cr[i]; if(f.x>=r.x&&f.x<r.z&&f.y>=r.y&&f.y<r.w){ if(abs(u_ct[i]-1.)>abs(t-1.)) t=u_ct[i]; } } return t; }
+float sdf(vec2 pv, float t){ vec2 uv=(pv-u_fOrg)/u_fSize; float b=texture(u_fB,uv).r; return abs(t-1.)<.002 ? b : mix(texture(u_fA,uv).r,b,t); }
+vec3 bg(vec2 pv, float blur){
+  vec2 sz = u_hic>.5 ? u_vp : u_wallR.zw; vec2 uv = u_hic>.5 ? pv/u_vp : (pv-u_wallR.xy)/u_wallR.zw;
+  float lod = log2(max(blur*.6/u_texel,1.)); vec2 r = vec2(blur*.5)/sz;
+  vec3 s = textureLod(u_scene,uv,lod).rgb*.28;
+  s += textureLod(u_scene,uv+vec2(r.x,r.y),lod).rgb*.18; s += textureLod(u_scene,uv+vec2(-r.x,r.y),lod).rgb*.18;
+  s += textureLod(u_scene,uv+vec2(r.x,-r.y),lod).rgb*.18; s += textureLod(u_scene,uv+vec2(-r.x,-r.y),lod).rgb*.18;
+  return s; }
+void main(){
+  vec2 pv = u_cvOrg + vec2(gl_FragCoord.x, u_cvSize.y*u_dpr - gl_FragCoord.y)/u_dpr;
+  float t = tAt(pv), d = sdf(pv,t), cov = clamp(.5-d,0.,1.);
+  float ds = sdf(pv-vec2(0.,7.),t);
+  float shA = smoothstep(16.,-3.,ds)*mix(.20,.40,u_dark)*(1.-cov);
+  vec4 res = vec4(0.,0.,0.,shA);
+  if (cov > 0.) {
+    float dep = max(-d,0.), B = u_bezel;
+    vec2 gr = vec2(sdf(pv+vec2(1.,0.),t)-sdf(pv-vec2(1.,0.),t), sdf(pv+vec2(0.,1.),t)-sdf(pv-vec2(0.,1.),t));
+    vec2 g = gr/max(length(gr),1e-4);
+    float tb = clamp(dep/B,0.,1.), u = 1.-tb, slope = min(u/sqrt(max(1.-u*u,.0025)),3.5);
+    vec3 n = normalize(vec3(g*slope,1.));
+    vec3 r = refract(vec3(0.,0.,-1.), n, 1./1.5);
+    vec2 off = r.xy/max(-r.z,.3)*${OFFSCALE.toFixed(1)}*u_refr;
+    vec3 col = vec3(bg(pv+off*1.05,u_blur).r, bg(pv+off,u_blur).g, bg(pv+off*.95,u_blur).b);   // subtle dispersion
+    float lum = dot(col,vec3(.299,.587,.114));
+    col = mix(vec3(lum),col,u_dark>.5?1.45:1.65);
+    if (u_dark>.5) col = mix(col*.95, vec3(.055,.063,.1), clamp(u_tint*2.4,0.,1.)); else col = mix(col*1.04, vec3(1.), u_tint);
+    vec2 L = normalize(vec2(-.5,-.86));
+    float lit = pow(max(dot(g,L),0.),1.5) + .55*pow(max(dot(g,-L),0.),1.5);
+    float rim = lit*(exp(-dep/.8)*1.15 + exp(-dep/(max(B,2.)*.5))*.2);
+    col *= 1. - (u_dark>.5?.0:.10)*pow(max(dot(g,-L),0.),1.2)*exp(-dep/(B*.9));          // glass body: a little darker away from the light
+    col += vec3(rim*.85*u_spec*(u_dark>.5?.8:1.) + pow(1.-n.z,2.)*.14*u_spec);
+    res = vec4(col*cov, cov + shA*(1.-cov));
+  }
+  if (u_hic>.5) { vec3 sc = textureLod(u_scene, pv/u_vp, 0.).rgb; res = vec4(res.rgb + (1.-res.a)*sc, 1.); }
+  o = res;
+}`;
+const GL = { cv: null, gl: null, prog: null, loc: {}, ok: false, why: '', dirty: true, hic: false, lost: false, texA: null, texB: null, texS: null, texDom: null, wallVer: -1, domPaintOk: false, domSize: [1, 1], vao: null,
+  A: null, B: null, FW: 0, FH: 0, T: [], V: [], hold: null, morph: [] };
+let hicPh = null;
+function ensureGL() {
+  if (GL.cv) return GL.ok;
+  const cv = GL.cv = document.createElement('canvas'); cv.setAttribute('aria-hidden', 'true');
+  cv.style.cssText = 'position:fixed;left:0;top:0;z-index:5;pointer-events:none;display:none';
+  document.body.appendChild(cv);
+  const gl = GL.gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+  if (!gl) { GL.why = 'no WebGL2 context'; console.error('webgl: ' + GL.why); return false; }
+  const mk = (type, src, n) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const m = 'webgl: SHADER COMPILE ERROR [' + n + ']: ' + gl.getShaderInfoLog(s); errors.push(m); console.error(m); return null; } return s; };
+  const v = mk(gl.VERTEX_SHADER, VS, 'vs'), f = mk(gl.FRAGMENT_SHADER, FS, 'fs');
+  if (!v || !f) { GL.why = 'shader failed to compile'; return false; }
+  const pr = GL.prog = gl.createProgram(); gl.attachShader(pr, v); gl.attachShader(pr, f); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { const m = 'webgl: SHADER LINK ERROR: ' + gl.getProgramInfoLog(pr); errors.push(m); console.error(m); GL.why = 'shader failed to link'; return false; }
+  GL.vao = gl.createVertexArray(); gl.bindVertexArray(GL.vao);
+  const tex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  GL.texA = tex(); GL.texB = tex(); GL.texS = tex(); GL.texDom = tex();
+  cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); GL.lost = true; });
+  cv.addEventListener('webglcontextrestored', () => { GL.lost = false; GL.cv.remove(); GL.cv = null; GL.ok = false; if (S.method === 'webgl') { setMethod('webgl', true); } });
+  cv.addEventListener('paint', onPaint);
+  GL.ok = true; GL.wallVer = -1; return true;
+}
+const U = (n) => (n in GL.loc ? GL.loc[n] : (GL.loc[n] = GL.gl.getUniformLocation(GL.prog, n)));
+function uploadFieldFull(tex, arr) {
+  const gl = GL.gl; gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, GL.FW, GL.FH, 0, gl.RED, gl.FLOAT, arr);
+}
+function uploadRect(tex, arr, x0, y0, x1, y1) {
+  const gl = GL.gl; gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, GL.FW); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0, y1 - y0, gl.RED, gl.FLOAT, arr);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+}
+function blit(F, W, H, c, rx0, ry0, rx1, ry1) {
+  const t = getTile(c), x0 = Math.max(c.tx, rx0, 0), x1 = Math.min(c.tx + c.tw, rx1, W), y0 = Math.max(c.ty, ry0, 0), y1 = Math.min(c.ty + c.th, ry1, H);
+  for (let y = y0; y < y1; y++) { let i = y * W + x0, j = (y - c.ty) * c.tw + (x0 - c.tx); for (let x = x0; x < x1; x++, i++, j++) { const v = t.sd[j]; if (v < F[i]) F[i] = v; } }
+}
+function glFull(Ln) {
+  if (!ensureGL()) return;
+  if (GL.FW !== Ln.W || GL.FH !== Ln.H || !GL.B) { GL.FW = Ln.W; GL.FH = Ln.H; GL.B = new Float32Array(Ln.W * Ln.H); GL.A = new Float32Array(Ln.W * Ln.H); }
+  GL.B.fill(BIG); for (const c of Ln.cells) blit(GL.B, Ln.W, Ln.H, c, 0, 0, Ln.W, Ln.H);
+  GL.A.set(GL.B); uploadFieldFull(GL.texA, GL.A); uploadFieldFull(GL.texB, GL.B);
+  GL.T = Ln.cells.map(() => 1); GL.V = Ln.cells.map(() => 0); GL.morph = Ln.cells.map(() => false); GL.dirty = true;
+}
+function glChanged(Ln, idx, morph) {
+  if (!ensureGL()) return;
+  for (const i of idx) {
+    const c = Ln.cells[i], x0 = Math.max(c.tx, 0), y0 = Math.max(c.ty, 0), x1 = Math.min(c.tx + c.tw, Ln.W), y1 = Math.min(c.ty + c.th, Ln.H);
+    for (let y = y0; y < y1; y++) GL.A.set(GL.B.subarray(y * Ln.W + x0, y * Ln.W + x1), y * Ln.W + x0);      // A = what is on screen now
+    for (let y = y0; y < y1; y++) GL.B.fill(BIG, y * Ln.W + x0, y * Ln.W + x1);
+    for (const o of Ln.cells) blit(GL.B, Ln.W, Ln.H, o, x0, y0, x1, y1);                                        // B = new shape in this tile
+    uploadRect(GL.texA, GL.A, x0, y0, x1, y1); uploadRect(GL.texB, GL.B, x0, y0, x1, y1);
+    GL.T[i] = morph ? 0 : 1; GL.V[i] = 0; GL.morph[i] = !!morph;
+  }
+  GL.dirty = true;
+}
+function glDraw() {
+  const gl = GL.gl; if (!gl || !GL.ok || GL.lost || !L) return;
+  const cv = GL.cv, dpr = Math.min(devicePixelRatio || 1, 2), hic = GL.hic;
+  const vw = innerWidth, vh = innerHeight;
+  const cw = hic ? vw : L.W, ch = hic ? vh : L.H, cx = hic ? 0 : L.left, cy = hic ? 0 : L.top;
+  const W = Math.max(1, Math.round(cw * dpr)), H = Math.max(1, Math.round(ch * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; cv.style.left = cx + 'px'; cv.style.top = cy + 'px';
+  gl.viewport(0, 0, W, H); gl.useProgram(GL.prog); gl.bindVertexArray(GL.vao);
+  let texel = 1;
+  if (hic) {
+    if (!GL.domPaintOk) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, GL.texDom); texel = vw / GL.domSize[0];
+  } else {
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, GL.texS);
+    if (GL.wallVer !== wallVer) {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, wall);
+      gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); GL.wallVer = wallVer;
+    }
+    texel = wallW / wall.width;
+  }
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, GL.texA); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, GL.texB);
+  gl.uniform1i(U('u_fA'), 0); gl.uniform1i(U('u_fB'), 1); gl.uniform1i(U('u_scene'), 2);
+  gl.uniform2f(U('u_cvSize'), cw, ch); gl.uniform2f(U('u_cvOrg'), cx, cy); gl.uniform2f(U('u_fOrg'), L.left, L.top); gl.uniform2f(U('u_fSize'), L.W, L.H);
+  gl.uniform2f(U('u_vp'), vw, vh); gl.uniform1f(U('u_dpr'), W / cw); gl.uniform1f(U('u_hic'), hic ? 1 : 0); gl.uniform1f(U('u_texel'), texel);
+  gl.uniform4f(U('u_wallR'), -WALL_M + panX, -WALL_M + panY, wallW, wallH);
+  const n = Math.min(L.cells.length, 16), cr = new Float32Array(64), ct = new Float32Array(16);
+  for (let i = 0; i < n; i++) { const c = L.cells[i]; cr[i * 4] = c.tx; cr[i * 4 + 1] = c.ty; cr[i * 4 + 2] = c.tx + c.tw; cr[i * 4 + 3] = c.ty + c.th; ct[i] = GL.T[i] == null ? 1 : GL.T[i]; }
+  gl.uniform1i(U('u_nc'), n); gl.uniform4fv(U('u_cr[0]'), cr); gl.uniform1fv(U('u_ct[0]'), ct);
+  const p = S.par; gl.uniform1f(U('u_refr'), p.refr); gl.uniform1f(U('u_bezel'), p.bezel); gl.uniform1f(U('u_blur'), p.blur); gl.uniform1f(U('u_tint'), p.tint); gl.uniform1f(U('u_spec'), p.spec); gl.uniform1f(U('u_dark'), S.dark ? 1 : 0);
+  gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+/* html-in-canvas: the whole scene is moved INTO the canvas and snapshotted into a texture on every paint (same recipe as glass-switch/renderer-webgl.js) */
+function hicEnter() {
+  if (GL.hic || !caps.hic || !ensureGL()) return false;
+  hicPh = document.createComment('gt-scene'); scene.replaceWith(hicPh);
+  GL.cv.setAttribute('content', 'drawable'); scene.setAttribute('drawable', '');
+  scene.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:auto';
+  GL.cv.appendChild(scene); GL.hic = true; GL.domPaintOk = false; GL.dirty = true; return true;
+}
+function hicLeave() {
+  if (!GL.hic) return;
+  scene.style.cssText = ''; scene.removeAttribute('drawable'); GL.cv.removeAttribute('content');
+  hicPh.replaceWith(scene); GL.hic = false; GL.domPaintOk = false; GL.dirty = true;
+}
+function onPaint() {
+  if (!GL.hic || !GL.ok || GL.lost) return;
+  const gl = GL.gl;
+  try {
+    const sz = GL.cv.getElementImageDefaultSize(scene), w = Math.max(1, Math.ceil(sz.width)), h = Math.max(1, Math.ceil(sz.height));
+    gl.bindTexture(gl.TEXTURE_2D, GL.texDom);
+    if (GL.domSize[0] !== w || GL.domSize[1] !== h || !GL.domPaintOk) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); GL.domSize = [w, h]; }
+    gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, scene);
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    GL.domPaintOk = true;
+  } catch (e) { const m = 'webgl: html-in-canvas upload failed: ' + e; errors.push(m); console.error(m); S.hic = false; $('#hic').checked = false; hicLeave(); GL.hicErr = String(e); return; }
+  try { GL.cv.updateElementGeometry && GL.cv.updateElementGeometry(scene, { canvasTransform: new DOMMatrix() }); } catch (e) { /* hit-testing only */ }
+  glDraw();
+}
+
+/* ---------------- text update: full relayout or per-glyph change ---------------- */
+let pending = null;
+function applyText(forceFull) {
+  const Ln = makeLayout(), prev = L;
+  if (real.textContent !== Ln.natural) real.textContent = Ln.natural;      // the natural string ("09:41:27"), not the stacked lines, so readers and copy get one clean value
+  const full = forceFull || !prev || prev.sig !== Ln.sig || prev.cells.length !== Ln.cells.length;
+  const changed = []; if (!full) Ln.cells.forEach((c, i) => { if (c.ch !== prev.cells[i].ch) changed.push(i); });
+  L = Ln;
+  if (full) {
+    stage.style.cssText = `left:${Ln.left}px;top:${Ln.top}px;width:${Ln.W}px;height:${Ln.H}px`;
+    real.style.cssText = `width:${Ln.W}px;height:${Ln.H}px;overflow:hidden;padding-top:${P}px;font:${S.weight} ${Ln.base}px/${(Ln.base * .9).toFixed(1)}px ${FONT}`;
+    $('#dateline').style.top = (Ln.top - 8) + 'px';
+    const sz = $('#size'); sz.max = Ln.fit; sz.value = Ln.base; $('#o-size').textContent = Ln.base;
+  } else if (!changed.length) return;
+  if (!avail[S.method]) return;
+  timed(full ? 'full' : 'tick', () => {
+    if (S.method === 'webgl') { if (full) glFull(Ln); else glChanged(Ln, changed, true); }
+    else if (full) domFull(Ln);
+    else for (const i of changed) { syncGlyph(i, Ln.cells[i]); syncMap(i, Ln.cells[i]); }
+  });
+  if (full) scheduleWarm();
+}
+let warmTimer = 0;
+function scheduleWarm() {      // pre-build glyph fields (and maps) for 0-9 so the per-second change is a cache hit
+  clearTimeout(warmTimer); if (!L || !L.clock) return;
+  const seen = new Map(); for (const c of L.cells) if (/\d/.test(c.ch) && !seen.has(c.size)) seen.set(c.size, c);
+  const jobs = []; for (const c of seen.values()) for (let d = 0; d < 10; d++) jobs.push(Object.assign({}, c, { ch: String(d) }));
+  const sigAtStart = L.sig;
+  const step = () => { if (!L || L.sig !== sigAtStart) return; const c = jobs.shift(); if (!c) return; const t = getTile(c); if (S.method === 'svg') getMap(c, t, S.par.bezel); warmTimer = setTimeout(step, 6); };
+  warmTimer = setTimeout(step, 30);
+}
+
+/* ---------------- methods ---------------- */
+function describe(m) {
+  const ok = avail[m], tag = ok ? '<span class="ok">available</span>' : '<span class="no">NOT AVAILABLE in this browser</span>';
+  const t = {
+    css: '<b>CSS</b> ' + tag + ': backdrop blur + saturate clipped to the glyphs by an SVG clipPath, rim from an SVG lighting filter. Can: blur, tint, rim, shadow. Cannot: bend the backdrop (no refraction).',
+    svg: '<b>SVG lens</b> ' + tag + ': glyph distance field to feDisplacementMap map, clipped to glyphs. Can: real refraction of the live page. Cannot: run outside Chromium; no dispersion or morph.',
+    webgl: '<b>WebGL</b> ' + tag + ': glyph SDF shader. Can: refraction, dispersion, spring morph. Cannot: see the live page unless ' + (caps.hic ? 'live-DOM mode is on (html-in-canvas present)' : 'html-in-canvas exists (absent here), so it draws a declared wallpaper'),
+  };
+  return t[m] + (ok ? '' : '<br>Reason: ' + caps.why[m]);
+}
+function paintStatus() { $('#status').innerHTML = describe(S.method); }
+function setMethod(m, silent) {
+  S.method = m; save('method', m);
+  for (const b of document.querySelectorAll('#methods button')) { b.setAttribute('aria-pressed', String(b.dataset.m === m)); b.dataset.na = String(!avail[b.dataset.m]); }
+  scene.className = 'm-' + (avail[m] ? m : 'na'); if (GL.hic && m !== 'webgl') { hicLeave(); }
+  const na = $('#na'); na.classList.toggle('hide', avail[m]);
+  if (!avail[m]) na.textContent = (m === 'svg' ? 'SVG lens' : m === 'css' ? 'CSS' : 'WebGL') + ' glass is not available in this browser: ' + caps.why[m] + '. Nothing is substituted.';
+  if (GL.cv) GL.cv.style.display = (m === 'webgl' && avail[m]) ? 'block' : 'none';
+  if (!S.keep && !silent) { Object.assign(S.par, DEF[m]); syncControls(); }
+  $('#hicWrap').classList.toggle('hide', m !== 'webgl');
+  $('#refr').disabled = m === 'css'; $('#o-refr').textContent = m === 'css' ? 'n/a' : S.par.refr;
+  if (avail[m]) {
+    if (m === 'webgl') { if (ensureGL()) { GL.cv.style.display = 'block'; if (S.hic && caps.hic) hicEnter(); glFull(L || makeLayout()); } else { avail.webgl = false; caps.why.webgl = GL.why; setMethod('webgl', true); return; } }
+    else { cellDom.forEach((d) => { d.fImg.removeAttribute('href'); }); if (L) domFull(L); }
+  }
+  paintStatus(); applyText(true); scheduleTable();
+}
+function syncControls() {
+  const p = S.par;
+  for (const k of ['refr', 'bezel', 'blur', 'tint', 'spec']) { $('#' + k).value = p[k]; $('#o-' + k).textContent = (k === 'refr' && S.method === 'css') ? 'n/a' : p[k]; }
+  $('#weight').value = S.weight; $('#o-weight').textContent = S.weight;
+  $('#dark').checked = S.dark; $('#pan').checked = S.pan; $('#seconds').checked = S.seconds; $('#stacked').checked = S.stacked; $('#keep').checked = S.keep; $('#hic').checked = S.hic;
+  $('#hic').disabled = !caps.hic; if (!caps.hic) $('#hicWrap').title = 'html-in-canvas is not available in this browser';
+}
+function setDark(v) { S.dark = v; save('dark', v ? '1' : '0'); document.documentElement.style.colorScheme = v ? 'dark' : 'light'; drawWall(); applyLook(); }
+
+/* ---------------- loop ---------------- */
+let lastSec = -1, lastT = 0, frames = 0, fpsT = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  frames++; if (ts - fpsT > 1000) { $('#fps').textContent = 'fps ' + Math.round(frames * 1000 / (ts - fpsT)); frames = 0; fpsT = ts; }
+  const dt = Math.min((ts - lastT) / 1000, 1 / 20); lastT = ts;
+  placeWall(ts);
+  if (S.scene === 'lock') {
+    const ms = clockMs(), sec = Math.floor(ms / 1000);
+    if (sec !== lastSec) { lastSec = sec; $('#dateline').textContent = new Date(ms).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); applyText(false); }
+  }
+  let anim = S.pan;
+  if (GL.T.length) for (let i = 0; i < GL.T.length; i++) {
+    if (GL.hold != null && GL.morph[i]) { GL.T[i] = GL.hold; anim = true; continue; }
+    if (GL.T[i] === 1 && !GL.V[i]) continue;
+    const a = 220 * (1 - GL.T[i]) - 19 * GL.V[i]; GL.V[i] += a * dt; GL.T[i] += GL.V[i] * dt; anim = true;
+    if (Math.abs(1 - GL.T[i]) < .001 && Math.abs(GL.V[i]) < .02) { GL.T[i] = 1; GL.V[i] = 0; GL.morph[i] = false; }
+  }
+  if (S.method === 'webgl' && avail.webgl && GL.ok) {
+    if (GL.hic) { if (anim || GL.dirty || !GL.domPaintOk) { try { GL.cv.requestPaint(); } catch (e) { errors.push('requestPaint: ' + e); } GL.dirty = false; } }
+    else if (anim || GL.dirty) { glDraw(); GL.dirty = false; }
+  }
+}
+
+/* ---------------- measured findings table ---------------- */
+function scheduleTable() { clearTimeout(tblTimer); tblTimer = setTimeout(renderTable, 400); }
+function cell(m, k) { const a = ST[m][k]; return a.length ? `${f1(mean(a))} ms (n=${a.length})` : 'not measured yet (use this method, or Run update benchmark)'; }
+function renderTable() {
+  const yn = (b) => (b ? '<span class="ok">yes</span>' : '<span class="no">no</span>');
+  const rows = [
+    ['Works in this browser', yn(avail.css) + '<br>' + caps.why.css, yn(avail.svg) + '<br>' + caps.why.svg, yn(avail.webgl) + '<br>' + caps.why.webgl],
+    ['Real refraction (bends the backdrop)', 'no (blur, saturate, tint only)', 'yes (feDisplacementMap from a glyph map)', 'yes (SDF shader, plus subtle dispersion)'],
+    ['Live page behind the glass', 'yes (backdrop-filter sees the DOM)', 'yes (Chromium)', 'declared backdrop only (the wallpaper canvas). Live DOM: ' + (caps.hic ? 'html-in-canvas present, toggle in controls' : 'html-in-canvas absent here') ],
+    ['Cost: new text, size or weight (full rebuild)', cell('css', 'full') + '<br>frame: ' + cell('css', 'fullF'), cell('svg', 'full') + '<br>frame: ' + cell('svg', 'fullF'), cell('webgl', 'full') + '<br>frame: ' + cell('webgl', 'fullF')],
+    ['Cost: per-second digit change', cell('css', 'tick') + '<br>frame: ' + cell('css', 'tickF'), cell('svg', 'tick') + '<br>frame: ' + cell('svg', 'tickF'), cell('webgl', 'tick') + '<br>frame: ' + cell('webgl', 'tickF')],
+    ['Cache fills (glyph field / map, one-off per glyph)', `field ${f1(mean(ST.tile))} ms each (n=${ST.tile.length})`, `field + map PNG ${f1(mean(ST.map))} ms each (n=${ST.map.length})`, 'field only; texture sub-upload per change'],
+    ['Digit morph on change', 'no', 'no (map swap, no in-between frames)', 'yes (spring-blended SDFs per changed digit)'],
+    ['Real text for screen readers and selection', 'kept: transparent text element + aria-label', 'same', 'same; canvas is aria-hidden'],
+    ['Other engines (not tested here)', 'Safari 18+ and Firefox 103+ have backdrop-filter; clip-path url() on it per docs, unverified', 'Safari/Firefox ignore url() in backdrop-filter: shows plain element (docs 03:103-104)', 'any WebGL2 browser; live DOM only with html-in-canvas (Chrome/Edge 157+)'],
+  ];
+  $('#tbl').innerHTML = '<tr><th></th><th>CSS</th><th>SVG lens</th><th>WebGL</th></tr>' + rows.map((r) => '<tr><th>' + r[0] + '</th>' + r.slice(1).map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('');
+  $('#notes').textContent = 'Frame = ms from the change until the second following frame callback. Software rendering here: GPU numbers will differ. Browser: ' + (brands ? brands.map((b) => b.brand + ' ' + b.version).join(', ') : UA);
+}
+
+/* ---------------- benchmark: drive each method through ticks and full rebuilds ---------------- */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function bench() {
+  const keep = { m: S.method, scene: S.scene, fr: frozen, off: offset, w: S.weight, sec: S.seconds };
+  for (const m of ['css', 'svg', 'webgl']) { ST[m].full.length = ST[m].tick.length = ST[m].fullF.length = ST[m].tickF.length = 0; }
+  ST.tile.length = ST.map.length = 0;
+  S.scene = 'lock'; S.seconds = true; document.body.dataset.scene = 'lock';
+  for (const m of ['css', 'svg', 'webgl']) {
+    if (!avail[m]) continue;
+    frozen = new Date().setHours(10, 9, 30, 0); lastSec = -1; setMethod(m, true); await sleep(900);   // warm-up
+    for (let i = 0; i < 12; i++) { frozen += 1000; await sleep(110); }                                   // 12 per-second ticks
+    for (const w of [800, 900, 700, 900]) { S.weight = w; applyText(true); await sleep(160); }           // 4 full rebuilds
+    S.weight = 900; applyText(true); await sleep(200);
+  }
+  frozen = keep.fr; offset = keep.off; S.weight = keep.w; S.seconds = keep.sec; S.scene = keep.scene; document.body.dataset.scene = keep.scene; lastSec = -1;
+  setMethod(keep.m, true); renderTable();
+  return JSON.parse(JSON.stringify(ST));
+}
+
+/* ---------------- wiring ---------------- */
+function bind() {
+  for (const b of document.querySelectorAll('#methods button')) b.onclick = () => setMethod(b.dataset.m);
+  for (const b of document.querySelectorAll('#scenes button')) b.onclick = () => setScene(b.dataset.s);
+  for (const k of ['refr', 'bezel', 'blur', 'tint', 'spec']) $('#' + k).addEventListener('input', (e) => {
+    S.par[k] = +e.target.value; $('#o-' + k).textContent = e.target.value; GL.dirty = true; applyLook();
+    if (k === 'bezel' && S.method === 'svg') { clearTimeout(bind.t); bind.t = setTimeout(() => L && L.cells.forEach((c, i) => syncMap(i, c)), 90); }
+  });
+  $('#weight').addEventListener('input', (e) => { S.weight = +e.target.value; $('#o-weight').textContent = S.weight; applyText(true); });
+  $('#size').addEventListener('input', (e) => { S.size = +e.target.value; $('#o-size').textContent = S.size; applyText(true); });
+  $('#dark').onchange = (e) => setDark(e.target.checked);
+  $('#pan').onchange = (e) => { S.pan = e.target.checked; };
+  $('#seconds').onchange = (e) => { S.seconds = e.target.checked; applyText(true); };
+  $('#stacked').onchange = (e) => { S.stacked = e.target.checked; applyText(true); };
+  $('#keep').onchange = (e) => { S.keep = e.target.checked; };
+  $('#clip').onchange = (e) => { S.clip = e.target.value; if (L && avail[S.method] && S.method !== 'webgl') domFull(L); };
+  $('#hic').onchange = (e) => { S.hic = e.target.checked; if (S.method === 'webgl') { if (S.hic) hicEnter(); else hicLeave(); GL.dirty = true; } };
+  $('#txt').addEventListener('input', (e) => { S.text = e.target.value; applyText(false); });
+  $('#tick').onclick = tickNow;
+  $('#bench').onclick = () => { $('#bench').textContent = 'Running...'; bench().then(() => { $('#bench').textContent = 'Run update benchmark'; }); };
+  $('#reset').onclick = () => { Object.assign(S.par, DEF[S.method]); syncControls(); applyLook(); GL.dirty = true; if (S.method === 'svg') L.cells.forEach((c, i) => syncMap(i, c)); };
+  $('#handle').onclick = () => { const o = $('#drawer').classList.toggle('open'); $('#handle').setAttribute('aria-expanded', String(o)); if (o) renderTable(); };
+  $('#photo').onchange = (e) => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { photo = im; drawWall(); }; im.src = URL.createObjectURL(f); };
+  $('#nophoto').onclick = () => { photo = null; drawWall(); };
+  let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { drawWall(); applyText(true); }, 120); });
+}
+function setScene(s) {
+  S.scene = s; document.body.dataset.scene = s; lastSec = -1;
+  for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', String(b.dataset.s === s));
+  $('#dateline').style.display = s === 'lock' ? '' : 'none'; $('#seconds').parentElement.classList.toggle('hide', s !== 'lock'); $('#stacked').parentElement.classList.toggle('hide', s !== 'lock');
+  S.size = null; applyText(true);
+}
+function tickNow() {
+  const base = clockMs(), next = (Math.floor(base / 60000) + 1) * 60000;
+  if (frozen != null) frozen = next; else offset += next - base;
+  lastSec = -1;
+}
+window.__gt = { S, ST, caps, avail, GL, errors, setMethod, setScene, tickNow, bench, applyText, renderTable,
+  get layout() { return L; }, setTime(str) { const m = str.split(':').map(Number); frozen = new Date().setHours(m[0], m[1], m[2] || 0, 0); lastSec = -1; },
+  unfreeze() { frozen = null; }, hold(v) { GL.hold = v; GL.dirty = true; }, setText(t) { S.text = t; $('#txt').value = t; applyText(false); },
+  panelOpen() { if (!$('#drawer').classList.contains('open')) $('#handle').click(); } };
+
+/* ---------------- start ---------------- */
+bind(); syncControls(); document.documentElement.style.colorScheme = S.dark ? 'dark' : 'light';
+drawWall(); placeWall(0);
+setScene(S.scene);
+$('#dateline').textContent = new Date(clockMs()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+{
+  const want = q.get('m') || (avail.webgl ? 'webgl' : avail.svg ? 'svg' : 'css');
+  setMethod(want, false);
+}
+if (q.get('panel') === '1') window.__gt.panelOpen();
+renderTable();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

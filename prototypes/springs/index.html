@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Spring playground (throwaway prototype)</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f2f2f7, #000);
+  --card: light-dark(#fff, #1c1c1e);
+  --card2: light-dark(#f2f2f7, #2c2c2e);
+  --fg: light-dark(#000, #fff);
+  --fg2: light-dark(#6c6c70, #98989f);
+  --sep: light-dark(#d1d1d6, #38383a);
+  --blue: light-dark(#007aff, #0a84ff);
+  --green: light-dark(#34c759, #30d158);
+  --red: light-dark(#ff3b30, #ff453a);
+  --orange: light-dark(#ff9500, #ff9f0a);
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
+  --glass: light-dark(rgb(255 255 255 / .62), rgb(60 60 64 / .6));
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.35 var(--font); -webkit-font-smoothing: antialiased; }
+header.bar {
+  position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center;
+  padding: 10px 20px; background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(20px) saturate(1.8); border-bottom: .5px solid var(--sep);
+}
+header.bar h1 { font-size: 17px; margin: 0 auto 0 0; font-weight: 600; }
+.ctl { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 13px; }
+.seg { display: inline-flex; background: var(--card2); border-radius: 9px; padding: 2px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; padding: 4px 11px; border-radius: 7px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px rgb(0 0 0 / .2); font-weight: 600; }
+.fps { font-family: var(--mono); font-size: 13px; min-width: 62px; text-align: right; color: var(--fg); }
+main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 60px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+section.panel { background: var(--card); border-radius: 18px; padding: 16px 18px 18px; min-width: 0; }
+section.panel.wide { grid-column: 1 / -1; }
+section.panel h2 { margin: 0 0 2px; font-size: 20px; font-weight: 700; }
+section.panel p.sub { margin: 0 0 12px; color: var(--fg2); font-size: 13px; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+button.btn { font: inherit; font-size: 14px; border: 0; border-radius: 10px; background: var(--card2); color: var(--blue); padding: 7px 13px; cursor: pointer; }
+button.btn.fill { background: var(--blue); color: #fff; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.sliders { display: grid; grid-template-columns: auto 1fr 52px; gap: 6px 10px; align-items: center; font-size: 13px; color: var(--fg2); margin-top: 10px; background: var(--card2); border-radius: 12px; padding: 10px 12px; position: relative; }
+.sliders::before { content: "CONTROLS"; grid-column: 1 / -1; font-size: 10px; letter-spacing: .08em; font-weight: 700; color: var(--fg2); opacity: .8; }
+.demo { background: var(--bg); border-radius: 16px; padding: 14px 18px; margin-top: 4px; }
+.demo .tgl-row { padding: 4px 0; }
+.sliders output { font-family: var(--mono); color: var(--fg); text-align: right; font-size: 12px; }
+.sliders input { width: 100%; accent-color: var(--blue); }
+details.tun { margin-top: 10px; border-top: .5px solid var(--sep); padding-top: 8px; }
+details.tun summary { cursor: pointer; font-size: 13px; color: var(--orange); font-weight: 600; }
+.badge { color: var(--orange); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+
+/* Lab */
+.labgrid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 1.4fr); gap: 20px; }
+@media (max-width: 860px) { .labgrid { grid-template-columns: minmax(0, 1fr); } }
+svg.graph { width: 100%; height: auto; background: var(--card2); border-radius: 12px; display: block; }
+svg.graph .axis { stroke: var(--sep); stroke-width: 1; }
+svg.graph .tgt { stroke: var(--fg2); stroke-width: 1; stroke-dasharray: 4 4; }
+svg.graph .curve { stroke: var(--blue); stroke-width: 2.2; fill: none; }
+svg.graph .settle { stroke: var(--red); stroke-width: 1.5; }
+svg.graph .dur { stroke: var(--orange); stroke-width: 1; stroke-dasharray: 2 3; }
+svg.graph text { fill: var(--fg2); font: 10px var(--font); paint-order: stroke; stroke: var(--card2); stroke-width: 4px; stroke-linejoin: round; }
+.readout { font-family: var(--mono); font-size: 12px; background: var(--card2); border-radius: 10px; padding: 8px 10px; margin-top: 8px; word-break: break-all; color: var(--fg); }
+.readout b { color: var(--fg2); font-weight: 500; }
+.stage { margin-top: 12px; background: var(--card2); border-radius: 12px; padding: 10px 12px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.lane-label { font-size: 11px; color: var(--fg2); margin: 4px 0 3px; }
+.lane { position: relative; height: 46px; container-type: inline-size; border-radius: 10px; background: var(--card); overflow: hidden; }
+.box { position: absolute; left: 0; top: 3px; width: 40px; height: 40px; border-radius: 12px; will-change: transform; }
+.box.js { background: var(--blue); }
+.box.css { background: var(--green); transform: translateX(0); }
+
+/* Switch */
+.sw { position: relative; width: 51px; height: 31px; border-radius: 16px; background: light-dark(#e9e9ea, #39393d); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; flex: none; outline-offset: 3px; }
+.sw .on { position: absolute; inset: 0; border-radius: 16px; background: var(--green); opacity: 0; will-change: opacity; }
+.sw .thumb { position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff; box-shadow: 0 2px 4px rgb(0 0 0 / .25), 0 0 1px rgb(0 0 0 / .2); will-change: transform; }
+.tgl-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
+
+/* Button */
+.pressbtn { font: inherit; font-weight: 600; font-size: 17px; color: #fff; background: var(--blue); border: 0; border-radius: 14px; padding: 14px 34px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; will-change: transform; }
+
+/* Phone */
+.phones { display: flex; justify-content: center; padding: 18px; background: var(--bg); border-radius: 18px; flex: none; }
+.phone, .screen { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.screen { font-family: var(--font); letter-spacing: -.01em; }
+.phone { width: 300px; height: 560px; border-radius: 46px; border: 9px solid light-dark(#1d1d1f, #3a3a3c); background: #000; position: relative; overflow: hidden; flex: none; }
+.screen { position: absolute; inset: 0; overflow: hidden; border-radius: 36px; background: light-dark(#fff, #000); isolation: isolate; }
+.fakeapp { position: absolute; inset: 0; padding: 54px 16px 0; background: var(--bg); }
+.fakeapp h3 { margin: 0 0 12px; font-size: 34px; font-weight: 700; letter-spacing: .01em; }
+.fakeapp .tile { height: 56px; border-radius: 22px; background: var(--card); margin-bottom: 10px; }
+.backdrop { position: absolute; inset: 0; background: #000; opacity: 0; }
+.sheet { position: absolute; left: 0; right: 0; top: 0; height: 2000px; border-radius: 38px 38px 0 0; background: light-dark(#f2f2f7, #1c1c1e); box-shadow: 0 -2px 24px rgb(0 0 0 / .25); touch-action: none; will-change: transform; user-select: none; -webkit-user-select: none; transform: translateY(2000px); }
+.grabber { width: 36px; height: 5px; border-radius: 3px; background: light-dark(#c7c7cc, #48484a); margin: 7px auto 0; }
+.sheet-head { position: relative; height: 56px; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; }
+.glassbtn { border: 0; font: inherit; font-size: 17px; color: var(--blue); background: var(--glass); backdrop-filter: blur(12px) saturate(1.6); border-radius: 999px; padding: 7px 14px; box-shadow: inset 0 0 0 .5px light-dark(rgb(255 255 255 / .8), rgb(255 255 255 / .15)), 0 1px 6px rgb(0 0 0 / .12); cursor: pointer; line-height: 1.1; }
+.sheet-head .glassbtn { position: absolute; right: 14px; width: 34px; height: 34px; padding: 0; font-size: 20px; color: var(--fg); }
+.group { margin: 0 16px; border-radius: 22px; background: var(--card); overflow: hidden; }
+.sheet .line { height: 46px; margin-left: 16px; padding-right: 16px; border-bottom: .5px solid var(--sep); display: flex; align-items: center; font-size: 17px; }
+.group > :last-child { border-bottom: 0 !important; }
+.nav-root, .nav-detail { position: absolute; inset: 0; background: var(--bg); will-change: transform; }
+.nav-detail { background: var(--bg); touch-action: none; }
+.nav-detail::before { content: ""; position: absolute; left: -16px; top: 0; bottom: 0; width: 16px; background: linear-gradient(to right, transparent, rgb(0 0 0 / .18)); }
+.navbar { height: 96px; padding: 50px 14px 0; display: flex; align-items: center; justify-content: center; position: relative; font-weight: 600; font-size: 17px; }
+.navbar .back { position: absolute; left: 12px; bottom: 7px; padding: 7px 14px 7px 9px; }
+.navbar .back::before { content: "\2039"; font-size: 25px; vertical-align: -2px; margin-right: 4px; line-height: 0; }
+.largetitle { font-size: 34px; font-weight: 700; letter-spacing: .01em; padding: 0 20px 8px; margin-top: -4px; }
+.cell { height: 46px; margin-left: 16px; padding-right: 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: .5px solid var(--sep); font-size: 17px; cursor: pointer; }
+.cell:last-child { border-bottom: 0; }
+.cell::after { content: "\203A"; color: var(--fg2); font-size: 24px; }
+.dim { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.edge { position: absolute; left: 0; top: 96px; bottom: 0; width: 5px; background: var(--blue); opacity: .35; border-radius: 0 3px 3px 0; }
+.detail-body { padding: 4px 20px; color: var(--fg2); font-size: 15px; }
+.panelrow { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+.side { flex: 1 1 240px; min-width: 240px; background: var(--card2); border-radius: 16px; padding: 12px 14px; }
+.side::before { content: "CONTROLS"; display: block; font-size: 10px; letter-spacing: .08em; font-weight: 700; color: var(--fg2); margin-bottom: 4px; }
+.side .sliders { background: transparent; padding: 0; }
+.side .sliders::before { display: none; }
+.side details.tun { border-top-color: var(--sep); }
+.side .btn { background: var(--card); }
+.side .btn.fill { background: var(--blue); }
+
+/* nav */
+nav.jump { display: flex; gap: 6px; overflow-x: auto; flex: 1 0 100%; padding-bottom: 2px; scrollbar-width: none; }
+nav.jump a { color: var(--fg2); text-decoration: none; font-size: 12.5px; padding: 3px 11px; border-radius: 99px; background: var(--card2); white-space: nowrap; }
+nav.jump a:hover { color: var(--fg); }
+section.panel { scroll-margin-top: 104px; }
+
+/* colourful stage so glass shows up */
+.stagebg { position: relative; overflow: hidden; border-radius: 16px; background:
+  radial-gradient(circle at 18% 30%, #ff5e7e 0, transparent 38%), radial-gradient(circle at 80% 72%, #3b82f6 0, transparent 42%),
+  radial-gradient(circle at 58% 12%, #ffd24a 0, transparent 30%), linear-gradient(135deg, #2b1a5e, #0f3b6b); touch-action: none; user-select: none; -webkit-user-select: none; }
+.stagebg::before, .liquid::before { content: ""; position: absolute; inset: 0; pointer-events: none; background:
+  repeating-linear-gradient(0deg, rgb(255 255 255 / .12) 0 1px, transparent 1px 40px), repeating-linear-gradient(90deg, rgb(255 255 255 / .12) 0 1px, transparent 1px 40px); }
+.glassbg { background: light-dark(rgb(255 255 255 / .42), rgb(50 50 56 / .5)); backdrop-filter: blur(18px) saturate(1.7); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .5), 0 8px 24px rgb(0 0 0 / .25); color: var(--fg); }
+
+/* liquid */
+.liquid { position: relative; height: 400px; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; margin-top: 4px; background:
+  radial-gradient(circle at 18% 30%, #ff5e7e 0, transparent 38%), radial-gradient(circle at 80% 72%, #3b82f6 0, transparent 42%),
+  radial-gradient(circle at 58% 12%, #ffd24a 0, transparent 30%), linear-gradient(135deg, #2b1a5e, #0f3b6b); }
+.liquid .gfx { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* menu */
+#menuStage { height: 330px; }
+.morph { position: absolute; right: 18px; bottom: 18px; width: 56px; height: 56px; border-radius: 28px; overflow: hidden; cursor: pointer; touch-action: manipulation; outline-offset: 3px; }
+.morph { background: light-dark(rgb(255 255 255 / .5), rgb(50 50 56 / .55)); backdrop-filter: blur(18px) saturate(1.7); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .5), 0 8px 24px rgb(0 0 0 / .3); color: var(--fg); }
+.plus { position: absolute; right: 0; bottom: 0; width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: 300; }
+.menuitems { position: absolute; right: 0; bottom: 0; width: 220px; padding: 10px 6px; }
+.menuitems div { padding: 11px 16px; font-size: 17px; border-radius: 14px; }
+.menuitems div + div { border-top: .5px solid light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .15)); border-radius: 0; }
+
+/* tab bar */
+#tabStage { height: 190px; display: flex; align-items: flex-end; justify-content: center; padding: 22px; }
+.tabbar { position: relative; display: flex; width: 340px; padding: 4px; border-radius: 999px; touch-action: none; cursor: pointer; background: light-dark(rgb(255 255 255 / .45), rgb(50 50 56 / .55)); backdrop-filter: blur(18px) saturate(1.7); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .5), 0 8px 24px rgb(0 0 0 / .3); }
+.tab { flex: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; font-weight: 500; color: var(--fg); position: relative; z-index: 1; }
+.tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab.on { color: var(--blue); }
+.pill { position: absolute; top: 4px; bottom: 4px; left: 0; width: 80px; border-radius: 999px; background: light-dark(rgb(255 255 255 / .7), rgb(255 255 255 / .2)); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .7), 0 2px 8px rgb(0 0 0 / .18); will-change: transform; }
+
+/* slider + segmented */
+#sliderStage { padding: 26px 28px 24px; }
+.sl { position: relative; height: 44px; max-width: 380px; touch-action: none; cursor: pointer; }
+.sl-track { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: rgb(255 255 255 / .35); overflow: hidden; }
+.sl-fill { position: absolute; inset: 0; background: #fff; transform-origin: left; will-change: transform; }
+.sl-thumb { position: absolute; left: 0; top: 8px; width: 28px; height: 28px; will-change: transform; }
+.sl-thumb .base, .sl-thumb .glassk { position: absolute; inset: 0; border-radius: 50%; }
+.sl-thumb .base { background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / .3); }
+.sl-thumb .glassk { opacity: 0; background: rgb(255 255 255 / .22); backdrop-filter: blur(6px) saturate(1.8); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .75), inset 0 -4px 8px rgb(255 255 255 / .35), 0 4px 14px rgb(0 0 0 / .3); }
+.segc { position: relative; display: flex; max-width: 380px; padding: 3px; border-radius: 999px; touch-action: none; cursor: pointer; background: rgb(255 255 255 / .22); backdrop-filter: blur(12px); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .4); }
+.segc > div:not(.segpill) { flex: 1; text-align: center; padding: 8px 0; font-size: 14px; font-weight: 600; color: #fff; position: relative; z-index: 1; }
+.segpill { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4); border-radius: 999px; background: rgb(255 255 255 / .92); box-shadow: 0 2px 8px rgb(0 0 0 / .25); will-change: transform; }
+.segc > div.sel { color: #111 !important; }
+
+/* island */
+#pillStage { height: 260px; }
+.isl { position: absolute; left: 50%; top: 18px; width: 126px; height: 36px; border-radius: 18px; background: #000; color: #fff; overflow: hidden; touch-action: none; cursor: pointer; transform: translateX(-50%); box-shadow: 0 8px 28px rgb(0 0 0 / .4); }
+.islc { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; opacity: 0; }
+.islc.c0 { width: 126px; height: 36px; justify-content: space-between; padding: 0 16px; }
+.islc.c1 { width: 300px; height: 96px; padding: 0 20px; }
+.islc.c2 { width: 320px; height: 190px; padding: 0 24px; align-items: flex-start; padding-top: 28px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #34c759; }
+.bars { display: flex; gap: 3px; align-items: center; height: 16px; } .bars b { width: 3px; border-radius: 2px; background: #ff9f0a; } .bars b:nth-child(1) { height: 8px; } .bars b:nth-child(2) { height: 14px; } .bars b:nth-child(3) { height: 10px; } .bars b:nth-child(4) { height: 6px; }
+.art { width: 56px; height: 56px; border-radius: 14px; background: linear-gradient(135deg, #ff375f, #ff9f0a); flex: none; } .art.big { width: 92px; height: 92px; border-radius: 22px; }
+.txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; } .txt strong { font-size: 17px; } .txt span { font-size: 13px; color: #a1a1a6; }
+.prog { height: 4px; border-radius: 2px; background: #3a3a3c; margin-top: 6px; overflow: hidden; } .prog i { display: block; width: 40%; height: 100%; background: #fff; }
+.ctrls { font-size: 22px; letter-spacing: 14px; margin-top: 10px; }
+
+/* pull to refresh */
+.pull-view { position: absolute; left: 0; right: 0; top: 96px; bottom: 0; overflow: hidden; touch-action: none; }
+.pull-content { will-change: transform; position: relative; }
+.ptr { position: absolute; left: 0; right: 0; top: -56px; height: 56px; display: flex; align-items: center; justify-content: center; }
+.spin { width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid var(--fg2); border-right-color: transparent; }
+.pull-content { padding: 8px 0 40px; }
+.prow { height: 54px; display: flex; align-items: center; gap: 12px; margin-left: 14px; border-bottom: .5px solid var(--sep); font-size: 17px; }
+.prow:last-child { border-bottom: 0; }
+.prow i { width: 34px; height: 34px; border-radius: 50%; flex: none; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Spring playground</h1>
+  <div class="ctl">Slow motion
+    <span class="seg" id="slow">
+      <button aria-pressed="true" data-s="1">1x</button><button aria-pressed="false" data-s="0.5">0.5x</button><button aria-pressed="false" data-s="0.1">0.1x</button>
+    </span>
+  </div>
+  <label class="ctl">Reduce motion
+    <span class="sw" id="reduceSw" role="switch" aria-checked="false" tabindex="0" style="transform:scale(.8)"><span class="on"></span><span class="thumb"></span></span>
+  </label>
+  <div class="ctl">fps <span class="fps" id="fps">--</span></div>
+  <nav class="jump" aria-label="Panels">
+    <a href="#lab">Spring lab</a><a href="#liquidPanel">Liquid dots</a><a href="#switchPanel">Switch</a><a href="#buttonPanel">Button</a><a href="#sheetPanel">Sheet</a><a href="#pushPanel">Push / pop</a><a href="#menuPanel">Menu</a><a href="#tabPanel">Tab bar</a><a href="#sliderPanel">Slider</a><a href="#pillPanel">Pill morph</a><a href="#pullPanel">Pull to refresh</a>
+  </nav>
+</header>
+
+<main>
+  <!-- LAB -->
+  <section class="panel wide" id="lab">
+    <h2>Spring lab</h2>
+    <p class="sub">Apple duration/bounce spring. Click the stage to move the boxes. Blue = JS spring (keeps velocity). Green = CSS <code>linear()</code> (restarts, velocity lost).</p>
+    <div class="labgrid">
+      <div>
+        <div class="seg" id="presets">
+          <button data-p="smooth">smooth</button><button data-p="snappy">snappy</button><button data-p="bouncy">bouncy</button><button data-p="custom">custom</button>
+        </div>
+        <div class="sliders" id="labSliders"></div>
+        <div class="readout" id="labRead"></div>
+      </div>
+      <div>
+        <svg class="graph" id="graph" viewBox="0 0 400 170" role="img" aria-label="Spring position over time"></svg>
+        <div class="readout" id="labCss"></div>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn fill" id="labToggle">Toggle</button>
+      <button class="btn" id="labRapid">Tap rapidly x6</button>
+      <span class="ctl">Tapping mid-flight: the blue box keeps its speed, the green one restarts from rest.</span>
+    </div>
+    <div class="stage" id="stage">
+      <div class="lane-label">JS spring (rAF, closed form, retargeted with velocity)</div>
+      <div class="lane"><div class="box js" id="boxJs"></div></div>
+      <div class="lane-label">CSS transition with generated linear()</div>
+      <div class="lane"><div class="box css" id="boxCss"></div></div>
+    </div>
+  </section>
+
+  <!-- LIQUID DOTS -->
+  <section class="panel wide" id="liquidPanel">
+    <h2>Liquid dots</h2>
+    <p class="sub">Glass blobs drift, bridge when close and snap apart. Drag a blob (it follows on a spring and keeps your throw). Tap the big blob or the button to split it and merge it again.</p>
+    <div class="row">
+      <div class="seg" id="liquidMode"><button data-m="svg" aria-pressed="false">A: SVG goo filter (no WebGL)</button><button data-m="gl" aria-pressed="true">B: WebGL SDF smooth-min</button></div>
+      <button class="btn fill" id="liquidSplit">Split / merge</button>
+      <span class="ctl" id="liquidInfo"></span>
+    </div>
+    <div class="liquid" id="liquidStage">
+      <svg class="gfx" id="liquidSvg" aria-hidden="true">
+        <defs>
+          <filter id="goo" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="9" result="blur" id="gooBlur"/>
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo"/>
+            <feGaussianBlur in="goo" stdDeviation="3" result="soft"/>
+            <feSpecularLighting in="soft" surfaceScale="6" specularConstant="1.1" specularExponent="22" lighting-color="#fff" result="spec"><feDistantLight azimuth="235" elevation="50"/></feSpecularLighting>
+            <feComposite in="spec" in2="goo" operator="in" result="specIn"/>
+            <feFlood flood-color="#fff" flood-opacity=".24" result="fill"/>
+            <feComposite in="fill" in2="goo" operator="in" result="fillIn"/>
+            <feMerge><feMergeNode in="fillIn"/><feMergeNode in="specIn"/></feMerge>
+          </filter>
+        </defs>
+        <g id="liquidG" filter="url(#goo)" fill="#fff"></g>
+      </svg>
+      <canvas class="gfx" id="liquidGl"></canvas>
+    </div>
+    <div class="sliders" id="liquidSliders"></div>
+    <div class="readout" id="liquidVerdict"></div>
+  </section>
+
+  <!-- SWITCH -->
+  <section class="panel" id="switchPanel">
+    <h2>Switch</h2>
+    <p class="sub">Tap or drag the thumb. It stretches while pressed. Release hands finger velocity to the spring.</p>
+    <div class="demo"><div class="tgl-row"><div class="sw" id="sw" role="switch" aria-checked="false" tabindex="0" aria-label="Demo switch"><div class="on"></div><div class="thumb"></div></div><span class="ctl" id="swState">Off</span></div></div>
+    <div class="sliders" id="swSliders"></div>
+  </section>
+
+  <!-- BUTTON -->
+  <section class="panel" id="buttonPanel">
+    <h2>Button press</h2>
+    <p class="sub">Scales down on press, springs back on release. Press again mid-flight to interrupt.</p>
+    <div class="demo"><div class="row"><button class="pressbtn" id="pressbtn">Press and hold</button><span class="ctl" id="pressCount">0 taps</span></div></div>
+    <div class="sliders" id="btnSliders"></div>
+  </section>
+
+  <!-- SHEET -->
+  <section class="panel" id="sheetPanel">
+    <h2>Sheet</h2>
+    <p class="sub">Drag the sheet. Rubber band above large. Flick to throw it to a detent. Drag down to dismiss.</p>
+    <div class="panelrow">
+      <div class="phones"><div class="phone"><div class="screen" id="sheetScreen">
+        <div class="fakeapp"><h3>Library</h3><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div></div>
+        <div class="backdrop" id="backdrop"></div>
+        <div class="sheet" id="sheet"><div class="grabber"></div><div class="sheet-head">Details<button class="glassbtn" id="sheetX" aria-label="Close">&times;</button></div><div class="group"><div class="line">First row</div><div class="line">Second row</div><div class="line">Third row</div><div class="line">Fourth row</div><div class="line">Fifth row</div></div></div>
+      </div></div></div>
+      <div class="side">
+        <div class="row"><button class="btn fill" id="sheetOpen">Reopen</button><button class="btn" id="sheetMed">Medium</button><button class="btn" id="sheetLarge">Large</button><button class="btn" id="sheetClose">Close</button></div>
+        <div class="readout" id="sheetRead"></div>
+        <details class="tun" open><summary>Tunables (unverified)</summary><div class="sliders" id="sheetSliders"></div></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- PUSH -->
+  <section class="panel" id="pushPanel">
+    <h2>Push / pop</h2>
+    <p class="sub">Tap a row to push. Swipe back from the left edge (blue hint). Release by velocity to complete or cancel.</p>
+    <div class="panelrow">
+      <div class="phones"><div class="phone"><div class="screen" id="pushScreen">
+        <div class="nav-root" id="navRoot"><div class="navbar" style="height:90px"></div><div class="largetitle">Inbox</div>
+          <div class="group"><div class="cell" data-t="Alice">Alice</div><div class="cell" data-t="Bob">Bob</div><div class="cell" data-t="Carol">Carol</div><div class="cell" data-t="Dave">Dave</div></div>
+          <div class="dim" id="navDim"></div></div>
+        <div class="nav-detail" id="navDetail"><div class="navbar"><button class="back glassbtn" id="navBack">Inbox</button><span id="navTitle">Alice</span></div><div class="detail-body">Swipe from the left edge to go back. Drag slowly and release to cancel, or flick to complete.</div><div class="edge"></div></div>
+      </div></div></div>
+      <div class="side">
+        <div class="row"><button class="btn fill" id="pushBtn">Push</button><button class="btn" id="popBtn">Pop</button></div>
+        <div class="readout" id="pushRead"></div>
+        <details class="tun" open><summary>Tunables (unverified)</summary><div class="sliders" id="pushSliders"></div></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- MENU -->
+  <section class="panel" id="menuPanel">
+    <h2>Expanding menu</h2>
+    <p class="sub">A round button morphs into a menu: size, radius and content spring together. Tap again mid-flight to reverse.</p>
+    <div class="demo stagebg" id="menuStage"><div class="morph" id="menuMorph" role="button" tabindex="0" aria-expanded="false" aria-label="Menu"><span class="plus" id="menuPlus">+</span><div class="menuitems" id="menuItems"><div>New Message</div><div>Scan Document</div><div>Share Link</div><div>Settings</div></div></div></div>
+    <div class="sliders" id="menuSliders"></div>
+  </section>
+
+  <!-- TAB BAR -->
+  <section class="panel" id="tabPanel">
+    <h2>Tab bar pill</h2>
+    <p class="sub">The selection pill stretches while it travels (leading edge first) and settles with overshoot. Tap a tab or drag the pill.</p>
+    <div class="demo stagebg" id="tabStage"><div class="tabbar" id="tabbar" role="tablist">
+      <div class="pill" id="tabPill"></div>
+      <div class="tab on" role="tab"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9h-6v-6H9v6H3z"/></svg>Home</div>
+      <div class="tab" role="tab"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg>Search</div>
+      <div class="tab" role="tab"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M4 10h16"/></svg>Library</div>
+      <div class="tab" role="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg>Profile</div>
+    </div></div>
+    <div class="sliders" id="tabSliders"></div>
+  </section>
+
+  <!-- SLIDER + SEGMENTED -->
+  <section class="panel" id="sliderPanel">
+    <h2>Slider and segmented control</h2>
+    <p class="sub">The thumb grows into a glass knob while held. The segmented selection slides, and can be dragged.</p>
+    <div class="demo stagebg" id="sliderStage">
+      <div class="sl" id="sl"><div class="sl-track"><div class="sl-fill" id="slFill"></div></div><div class="sl-thumb" id="slThumb"><div class="base"></div><div class="glassk"></div></div></div>
+      <div class="ctl" id="slVal" style="color:#fff;margin:2px 0 18px">50</div>
+      <div class="segc" id="segc"><div class="segpill" id="segPill"></div><div>Day</div><div>Week</div><div>Month</div><div>Year</div></div>
+    </div>
+    <div class="sliders" id="sliderSliders"></div>
+  </section>
+
+  <!-- PILL MORPH -->
+  <section class="panel" id="pillPanel">
+    <h2>Pill morph</h2>
+    <p class="sub">Compact capsule to card and back. Tap toggles the card, long press opens the large one. Width, height and radius spring separately.</p>
+    <div class="demo stagebg" id="pillStage"><div class="isl" id="isl">
+      <div class="islc c0"><i class="dot"></i><span class="bars"><b></b><b></b><b></b><b></b></span></div>
+      <div class="islc c1"><div class="art"></div><div class="txt"><strong>Now Playing</strong><span>Spring Theory, 2:14</span><div class="prog"><i></i></div></div></div>
+      <div class="islc c2"><div class="art big"></div><div class="txt"><strong>Spring Theory</strong><span>The Damped Oscillators</span><div class="prog"><i></i></div><div class="ctrls">&#9198; &#9208; &#9197;</div></div></div>
+    </div></div>
+    <div class="sliders" id="pillSliders"></div>
+  </section>
+
+  <!-- PULL TO REFRESH -->
+  <section class="panel" id="pullPanel">
+    <h2>Pull to refresh / rubber band list</h2>
+    <p class="sub">Drag the list (touch, mouse, or wheel). Overscroll rubber-bands and springs back. Pull past the threshold to refresh.</p>
+    <div class="panelrow">
+      <div class="phones"><div class="phone"><div class="screen" id="pullScreen">
+        <div class="navbar" style="position:absolute;left:0;right:0;top:0;z-index:2;background:var(--bg);height:96px">Feed</div>
+        <div class="pull-view" id="pullView"><div class="pull-content" id="pullContent"><div class="ptr"><div class="spin" id="pullSpin"></div></div><div class="group" id="pullList"></div></div></div>
+      </div></div></div>
+      <div class="side">
+        <div class="readout" id="pullRead"></div>
+        <details class="tun" open><summary>Tunables (unverified)</summary><div class="sliders" id="pullSliders"></div></details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+/* ===== Tunables: unverified in docs/hig/02-motion.md, tune by eye ===== */
+const TUN = {
+  sheet: { duration: 0.45, bounce: 0.05, rubberC: 0.55, rubberD: 1, mediumFrac: 0.5, largeFrac: 0.9, decel: 0.998, backdropMax: 0.4 },
+  push:  { duration: 0.45, bounce: 0, parallax: 0.33, dimMax: 0.2, edge: 24, projectMs: 150 },
+  press: { scale: 0.96, downDur: 0.12, duration: 0.35, bounce: 0.3 },
+  sw:    { duration: 0.4, bounce: 0.25, stretch: 1.3, projectMs: 120 },
+  vel:   { windowMs: 100 },
+  liquid:{ soft: 0.5, count: 5, drift: 1, size: 34, duration: 0.7, bounce: 0.25 },
+  menu:  { duration: 0.5, bounce: 0.2, closed: 56, openW: 220, openH: 212, openR: 26 },
+  tab:   { duration: 0.5, bounce: 0.2, lead: 0.8, trail: 1.4, lift: 0.1, projectMs: 120 },
+  slider:{ grow: 1.55, growDur: 0.3, growBounce: 0.3, segDur: 0.4, segBounce: 0.2 },
+  island:{ duration: 0.5, bounce: 0.3, medW: 300, medH: 96, largeH: 190, hRatio: 1.2, longMs: 450, squish: 0.97 },
+  pull:  { duration: 0.5, bounce: 0, rubberC: 0.55, rubberD: 1, threshold: 70, hold: 56, decel: 0.998, refreshMs: 1500 }
+};
+
+/* ===== Global state ===== */
+const G = { scale: 1, reduce: matchMedia('(prefers-reduced-motion: reduce)').matches };
+const effB = b => G.reduce ? Math.min(b, 0) : b;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const $ = (s, r = document) => r.querySelector(s);
+
+/* ===== Spring maths (verified in 02-motion.md 2.1) ===== */
+const zetaOf = b => b >= 0 ? 1 - b : 1 / (1 + b);
+const omegaOf = d => 2 * Math.PI / d;
+const dampingOf = (d, b) => b >= 0 ? 4 * Math.PI * (1 - b) / d : 4 * Math.PI / (d * (1 + b));
+// displacement from target d(t) and velocity, closed form
+function solve(w, z, x0, v0, t) {
+  if (z < 1 - 1e-6) {
+    const a = z * w, wd = w * Math.sqrt(1 - z * z), e = Math.exp(-a * t), c = Math.cos(wd * t), s = Math.sin(wd * t);
+    const B = (v0 + a * x0) / wd;
+    return [e * (x0 * c + B * s), e * (-a * (x0 * c + B * s) + (-x0 * wd * s + B * wd * c))];
+  }
+  if (z <= 1 + 1e-6) {
+    const e = Math.exp(-w * t), B = v0 + w * x0;
+    return [e * (x0 + B * t), e * (B - w * (x0 + B * t))];
+  }
+  const s = w * Math.sqrt(z * z - 1), r1 = -z * w + s, r2 = -z * w - s;
+  const c2 = (v0 - r1 * x0) / (r2 - r1), c1 = x0 - c2, e1 = Math.exp(r1 * t), e2 = Math.exp(r2 * t);
+  return [c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2];
+}
+function settleTime(d, b, eps = 0.001) {
+  const w = omegaOf(d), z = zetaOf(b); let last = 0;
+  for (let t = 0; t < 30; t += 0.002) if (Math.abs(solve(w, z, 1, 0, t)[0]) > eps) last = t;
+  return last + 0.002;
+}
+function curveSamples(d, b, T, n) {
+  const w = omegaOf(d), z = zetaOf(b), out = [];
+  for (let i = 0; i <= n; i++) out.push(1 - solve(w, z, 1, 0, T * i / n)[0]);
+  return out;
+}
+function linearString(d, b) {
+  const T = settleTime(d, b), s = curveSamples(d, b, T, 40);
+  s[s.length - 1] = 1; s[0] = 0;
+  return { T, css: 'linear(' + s.map(v => String(+v.toFixed(4))).join(', ') + ')' };
+}
+
+/* ===== Spring object + engine ===== */
+const engine = { springs: new Set(), pre: [], post: [], last: 0, fpsFrames: 0, fpsT: 0 };
+class Spring {
+  constructor(x, getParams, eps, onUpdate, onRest) {
+    Object.assign(this, { x, v: 0, target: x, getParams, eps, onUpdate, onRest, active: false, t: 0, d0: 0, v0: 0 });
+  }
+  to(target, vel, params) {
+    const p = params || this.getParams();
+    this.w = omegaOf(p.duration); this.z = zetaOf(effB(p.bounce));
+    this.d0 = this.x - target; this.v0 = vel === undefined ? this.v : vel;
+    this.target = target; this.t = 0; this.active = true; engine.springs.add(this);
+  }
+  set(x) { this.x = x; this.v = 0; this.target = x; this.active = false; engine.springs.delete(this); this.onUpdate(x); }
+  step(dt) {
+    this.t += dt;
+    const [d, v] = solve(this.w, this.z, this.d0, this.v0, this.t);
+    this.x = this.target + d; this.v = v;
+    if (Math.abs(d) < this.eps && Math.abs(v) < this.eps * 10) {
+      this.x = this.target; this.v = 0; this.active = false; engine.springs.delete(this);
+      this.onUpdate(this.x); this.onRest && this.onRest(); return;
+    }
+    this.onUpdate(this.x);
+  }
+}
+function frame(now) {
+  const dt = Math.min((now - engine.last) / 1000, 1 / 30) * G.scale;
+  engine.last = now;
+  for (const h of engine.pre) h(dt);
+  for (const s of [...engine.springs]) s.step(dt);
+  for (const h of engine.post) h(dt);
+  engine.fpsFrames++;
+  if (now - engine.fpsT > 500) {
+    $('#fps').textContent = (engine.fpsFrames * 1000 / (now - engine.fpsT)).toFixed(0);
+    engine.fpsFrames = 0; engine.fpsT = now;
+  }
+  requestAnimationFrame(frame);
+}
+engine.last = performance.now(); engine.fpsT = engine.last;
+requestAnimationFrame(frame);
+
+class Tracker {
+  constructor() { this.s = []; }
+  reset() { this.s = []; }
+  add(x) { const t = performance.now(); this.s.push({ t, x }); while (this.s.length > 2 && t - this.s[0].t > TUN.vel.windowMs) this.s.shift(); }
+  v() { // units per ms
+    const n = this.s.length; if (n < 2) return 0;
+    if (performance.now() - this.s[n - 1].t > 80) return 0;
+    const a = this.s[0], b = this.s[n - 1], dt = b.t - a.t; return dt < 4 ? 0 : (b.x - a.x) / dt;
+  }
+}
+
+/* ===== UI helpers ===== */
+function addSlider(box, label, obj, key, min, max, step, onChange) {
+  const l = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
+  l.textContent = label; i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = obj[key];
+  const show = () => o.textContent = (+obj[key]).toFixed(step < 0.01 ? 3 : 2);
+  i.addEventListener('input', () => { obj[key] = +i.value; show(); onChange && onChange(); });
+  show(); box.append(l, i, o);
+  return { input: i, show };
+}
+function pressSeg(seg, fn) {
+  seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    fn(b);
+  });
+}
+
+/* ===== Global controls ===== */
+pressSeg($('#slow'), b => { G.scale = +b.dataset.s; applyCssTwin(); });
+const reduceSw = $('#reduceSw');
+function setReduce(on) {
+  G.reduce = on; reduceSw.setAttribute('aria-checked', on);
+  $('.on', reduceSw).style.opacity = on ? 1 : 0;
+  $('.thumb', reduceSw).style.transform = `translateX(${on ? 20 : 0}px)`;
+  labUpdate(); pushRender(); sheetRender();
+}
+reduceSw.addEventListener('click', () => setReduce(!G.reduce));
+reduceSw.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setReduce(!G.reduce); } });
+
+/* ===== 1. Spring lab ===== */
+const PRESETS = { smooth: [0.5, 0], snappy: [0.5, 0.15], bouncy: [0.5, 0.3] };
+const lab = { duration: 0.5, bounce: 0, preset: 'smooth', at: 0 };
+const laneEl = $('#boxJs').parentElement;
+let laneW = 300;
+new ResizeObserver(() => { laneW = laneEl.clientWidth; boxRender(boxSpring.x); }).observe(laneEl);
+const labP = () => ({ duration: lab.duration, bounce: lab.bounce });
+function boxRender(p) {
+  const el = $('#boxJs'), max = laneW - 40;
+  if (G.reduce) { el.style.transform = `translateX(${(p < 0.5 ? 0 : 1) * max}px)`; el.style.opacity = Math.abs(2 * p - 1); }
+  else { el.style.transform = `translateX(${p * max}px)`; el.style.opacity = 1; }
+}
+const boxSpring = new Spring(0, labP, 0.0005, boxRender);
+const sl = $('#labSliders');
+const sDur = addSlider(sl, 'duration', lab, 'duration', 0.1, 2, 0.01, () => { setPreset('custom'); labUpdate(); });
+const sBnc = addSlider(sl, 'bounce', lab, 'bounce', -0.9, 0.95, 0.01, () => { setPreset('custom'); labUpdate(); });
+function setPreset(n) {
+  lab.preset = n;
+  $('#presets').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === n));
+}
+pressSeg($('#presets'), b => {
+  const n = b.dataset.p; lab.preset = n;
+  if (PRESETS[n]) { [lab.duration, lab.bounce] = PRESETS[n]; sDur.input.value = lab.duration; sBnc.input.value = lab.bounce; sDur.show(); sBnc.show(); }
+  labUpdate();
+});
+setPreset('smooth');
+function labUpdate() {
+  const d = lab.duration, b = effB(lab.bounce), T = settleTime(d, b), z = zetaOf(b), w = omegaOf(d);
+  $('#labRead').innerHTML = `<b>stiffness</b> ${(w * w).toFixed(1)}<br><b>damping</b> ${dampingOf(d, b).toFixed(1)} <b>(mass 1)</b><br><b>zeta</b> ${z.toFixed(2)}<br><b>settle (eps 0.001)</b> ${T.toFixed(3)} s` + (G.reduce && lab.bounce > 0 ? '<br><b>reduce motion: bounce clamped to 0</b>' : '');
+  // graph
+  const W = 400, H = 170, L = 26, R = 8, Tp = 12, Bt = 22, Tw = Math.max(T * 1.2, d * 1.1, 0.3);
+  const s = curveSamples(d, b, Tw, 200), lo = Math.min(0, ...s) - 0.05, hi = Math.max(1.05, ...s) + 0.05;
+  const X = t => L + (W - L - R) * t / Tw, Y = v => Tp + (H - Tp - Bt) * (1 - (v - lo) / (hi - lo));
+  const path = s.map((v, i) => (i ? 'L' : 'M') + X(Tw * i / 200).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
+  $('#graph').innerHTML = `<line class="axis" x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}"/><line class="tgt" x1="${L}" x2="${W - R}" y1="${Y(1)}" y2="${Y(1)}"/>
+    <line class="dur" x1="${X(d)}" x2="${X(d)}" y1="${Tp}" y2="${H - Bt}"/><line class="settle" x1="${X(T)}" x2="${X(T)}" y1="${Tp}" y2="${H - Bt}"/>
+    <path class="curve" d="${path}"/>
+    <text x="${L - 4}" y="${Y(1) + 3}" text-anchor="end">1</text><text x="${L - 4}" y="${Y(0) + 3}" text-anchor="end">0</text>
+    <text x="${X(T) - 5}" y="${Tp + 9}" text-anchor="end" style="fill:var(--red)">settle ${T.toFixed(2)} s</text>
+    <text x="${X(d) - 5}" y="${H - Bt - 5}" text-anchor="end" style="fill:var(--orange)">duration ${d.toFixed(2)} s</text>
+    <text x="${L}" y="${H - 6}">0 s</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${Tw.toFixed(2)} s</text>`;
+  $('#labCss').innerHTML = `<b>transition:</b> transform ${T.toFixed(3)}s ${linearString(d, b).css}`;
+  applyCssTwin();
+}
+const twin = $('#boxCss');
+let twinAt = 0;
+function applyCssTwin() {
+  const T = settleTime(lab.duration, effB(lab.bounce)) / G.scale;
+  twin.style.transition = G.reduce ? 'none' : `transform ${T}s ${linearString(lab.duration, effB(lab.bounce)).css}`;
+}
+function labGo(to) {
+  lab.at = to;
+  boxSpring.to(to);
+  applyCssTwin();
+  twin.style.transform = `translateX(calc((100cqw - 40px) * ${to}))`;
+  if (G.reduce) twin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 / G.scale });
+}
+let rapidTimer = null;
+$('#stage').addEventListener('click', () => labGo(1 - lab.at));
+$('#labToggle').addEventListener('click', () => labGo(1 - lab.at));
+$('#labRapid').addEventListener('click', () => {
+  clearInterval(rapidTimer); let n = 0;
+  rapidTimer = setInterval(() => { labGo(1 - lab.at); if (++n >= 6) clearInterval(rapidTimer); }, 130);
+});
+labUpdate();
+
+/* ===== 2. Switch ===== */
+(function () {
+  const sw = $('#sw'), on = $('.on', sw), th = $('.thumb', sw), TR = 20;
+  let isOn = false, down = false, startX = 0, startP = 0, moved = false;
+  const trk = new Tracker();
+  const pos = new Spring(0, () => TUN.sw, 0.0005, p => { on.style.opacity = clamp(p, 0, 1); draw(); });
+  const str = new Spring(0, () => ({ duration: 0.18, bounce: 0 }), 0.001, () => draw());
+  function draw() {
+    th.style.transformOrigin = `${clamp(pos.x, 0, 1) * 100}% 50%`;
+    th.style.transform = `translateX(${pos.x * TR}px) scaleX(${1 + str.x * (TUN.sw.stretch - 1)})`;
+  }
+  const label = () => { sw.setAttribute('aria-checked', isOn); $('#swState').textContent = isOn ? 'On' : 'Off'; };
+  sw.addEventListener('pointerdown', e => {
+    sw.setPointerCapture(e.pointerId); down = true; moved = false; startX = e.clientX; startP = pos.x;
+    pos.set(pos.x); trk.reset(); trk.add(pos.x); str.to(1);
+  });
+  sw.addEventListener('pointermove', e => {
+    if (!down) return;
+    const dx = e.clientX - startX; if (Math.abs(dx) > 3) moved = true;
+    if (moved) { pos.set(clamp(startP + dx / TR, 0, 1)); trk.add(pos.x); }
+  });
+  const up = e => {
+    if (!down) return; down = false; str.to(0);
+    if (e.type === 'pointercancel') { pos.to(isOn ? 1 : 0, 0); return; }
+    if (!moved) { isOn = !isOn; pos.to(isOn ? 1 : 0, 0); }
+    else {
+      const v = trk.v(); // p per ms
+      isOn = pos.x + v * TUN.sw.projectMs > 0.5; pos.to(isOn ? 1 : 0, v * 1000);
+    }
+    label();
+  };
+  sw.addEventListener('pointerup', up); sw.addEventListener('pointercancel', up);
+  sw.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); isOn = !isOn; pos.to(isOn ? 1 : 0, 0); label(); } });
+  const b = $('#swSliders');
+  addSlider(b, 'duration', TUN.sw, 'duration', 0.1, 1, 0.01);
+  addSlider(b, 'bounce', TUN.sw, 'bounce', -0.5, 0.8, 0.01);
+  addSlider(b, 'stretch', TUN.sw, 'stretch', 1, 1.8, 0.01, draw);
+  addSlider(b, 'project ms', TUN.sw, 'projectMs', 0, 300, 5);
+  draw();
+})();
+
+/* ===== 3. Button press ===== */
+(function () {
+  const btn = $('#pressbtn'); let taps = 0;
+  const sc = new Spring(1, () => TUN.press, 0.0005, v => { btn.style.transform = `scale(${v})`; });
+  btn.addEventListener('pointerdown', e => {
+    btn.setPointerCapture(e.pointerId);
+    sc.to(TUN.press.scale, undefined, { duration: TUN.press.downDur, bounce: 0 });
+  });
+  const rel = e => {
+    if (e.type === 'pointerup') $('#pressCount').textContent = ++taps + ' taps';
+    sc.to(1, undefined, { duration: TUN.press.duration, bounce: TUN.press.bounce });
+  };
+  btn.addEventListener('pointerup', rel); btn.addEventListener('pointercancel', rel);
+  const b = $('#btnSliders');
+  addSlider(b, 'pressed scale', TUN.press, 'scale', 0.8, 1, 0.005);
+  addSlider(b, 'down duration', TUN.press, 'downDur', 0.05, 0.5, 0.01);
+  addSlider(b, 'release dur.', TUN.press, 'duration', 0.1, 1, 0.01);
+  addSlider(b, 'release bounce', TUN.press, 'bounce', 0, 0.8, 0.01);
+})();
+
+/* ===== 4. Sheet ===== */
+let sheetRender;
+(function () {
+  const screen = $('#sheetScreen'), sheet = $('#sheet'), back = $('#backdrop');
+  let H = screen.clientHeight, detent = 'medium', down = false, startY = 0, rawStart = 0, fadeOnly = false;
+  const trk = new Tracker();
+  const top = d => d === 'large' ? H * (1 - TUN.sheet.largeFrac) : d === 'medium' ? H * (1 - TUN.sheet.mediumFrac) : H;
+  // doc 2.4: f(x) = (1 - 1/(x*c/d + 1)) * d, d = viewport dimension (scaled by rubberD)
+  const rubber = x => { const d = H * TUN.sheet.rubberD; return (1 - 1 / (x * TUN.sheet.rubberC / d + 1)) * d; };
+  const fade = new Spring(1, () => ({ duration: 0.3, bounce: 0 }), 0.001, () => draw());
+  const y = new Spring(top('medium'), () => TUN.sheet, 0.05, () => draw());
+  function draw() {
+    const prog = clamp((H - y.x) / (H - top('medium')), 0, 1);
+    sheet.style.transform = `translateY(${y.x}px)`;
+    sheet.style.opacity = fade.x; back.style.opacity = TUN.sheet.backdropMax * prog * fade.x;
+    sheet.style.pointerEvents = fade.x < 0.02 ? 'none' : '';
+    $('#sheetRead').textContent = `detent ${detent}  y ${y.x.toFixed(0)}px  v ${y.v.toFixed(0)} px/s`;
+  }
+  sheetRender = draw;
+  const go = (d, vel) => {
+    const opening = detent === 'closed' && d !== 'closed'; detent = d;
+    if (G.reduce && (opening || d === 'closed') && vel === undefined) {
+      if (opening) { y.set(top(d)); fade.set(0); fade.to(1); } else fade.to(0);
+      return;
+    }
+    if (opening) { fade.set(1); if (y.x > H - 1 || fade.x === 0) y.set(H); }
+    fade.to(1); y.to(top(d), vel);
+  };
+  $('#sheetOpen').onclick = () => go('medium');
+  $('#sheetMed').onclick = () => go('medium');
+  $('#sheetLarge').onclick = () => go('large');
+  $('#sheetClose').onclick = () => go('closed');
+  $('#sheetX').addEventListener('pointerdown', e => e.stopPropagation());
+  $('#sheetX').onclick = () => go('closed');
+  back.addEventListener('click', () => detent !== 'closed' && go('closed'));
+  sheet.addEventListener('pointerdown', e => {
+    sheet.setPointerCapture(e.pointerId); down = true; startY = e.clientY;
+    y.set(y.x); rawStart = Math.max(y.x, top('large')); trk.reset(); trk.add(y.x);
+  });
+  sheet.addEventListener('pointermove', e => {
+    if (!down) return;
+    const raw = Math.min(H, rawStart + e.clientY - startY), L = top('large');
+    y.set(raw >= L ? raw : L - rubber(L - raw)); trk.add(y.x);
+  });
+  const up = e => {
+    if (!down) return; down = false;
+    const v = e.type === 'pointercancel' ? 0 : trk.v(), r = TUN.sheet.decel;
+    const proj = y.x + v * r / (1 - r);
+    let best = 'large';
+    for (const d of ['large', 'medium', 'closed']) if (Math.abs(proj - top(d)) < Math.abs(proj - top(best))) best = d;
+    detent = best; fade.to(1); y.to(top(best), v * 1000);
+  };
+  sheet.addEventListener('pointerup', up); sheet.addEventListener('pointercancel', up);
+  const retarget = () => { H = screen.clientHeight; y.to(top(detent)); };
+  const b = $('#sheetSliders');
+  addSlider(b, 'duration', TUN.sheet, 'duration', 0.15, 1.2, 0.01);
+  addSlider(b, 'bounce', TUN.sheet, 'bounce', -0.3, 0.5, 0.01);
+  addSlider(b, 'rubber c', TUN.sheet, 'rubberC', 0.1, 1, 0.01);
+  addSlider(b, 'rubber range d', TUN.sheet, 'rubberD', 0.1, 2, 0.05);
+  addSlider(b, 'medium frac', TUN.sheet, 'mediumFrac', 0.3, 0.7, 0.01, retarget);
+  addSlider(b, 'large frac', TUN.sheet, 'largeFrac', 0.7, 0.98, 0.01, retarget);
+  addSlider(b, 'decel rate', TUN.sheet, 'decel', 0.98, 0.999, 0.001);
+  addSlider(b, 'backdrop max', TUN.sheet, 'backdropMax', 0, 0.8, 0.01, draw);
+  draw();
+})();
+
+/* ===== 5. Push / pop ===== */
+let pushRender;
+(function () {
+  const screen = $('#pushScreen'), root = $('#navRoot'), det = $('#navDetail'), dim = $('#navDim');
+  let W = screen.clientWidth, pushed = false, down = false, startX = 0, startP = 1, slide = false;
+  const trk = new Tracker();
+  const p = new Spring(0, () => TUN.push, 0.0005, () => draw(), () => { slide = false; draw(); });
+  function draw() {
+    const v = p.x;
+    if (G.reduce && !slide) {
+      root.style.transform = 'none'; dim.style.opacity = 0;
+      det.style.transform = 'none'; det.style.opacity = clamp(v, 0, 1);
+    } else {
+      root.style.transform = `translateX(${-TUN.push.parallax * W * v}px)`; dim.style.opacity = TUN.push.dimMax * v;
+      det.style.transform = `translateX(${(1 - v) * W}px)`; det.style.opacity = 1;
+    }
+    det.style.pointerEvents = v < 0.02 ? 'none' : '';
+    $('#pushRead').textContent = `progress ${v.toFixed(3)}  ${pushed ? 'pushed' : 'root'}`;
+  }
+  pushRender = draw;
+  const set = (on, title) => {
+    if (title) $('#navTitle').textContent = title;
+    pushed = on; p.to(on ? 1 : 0);
+  };
+  root.addEventListener('click', e => { const c = e.target.closest('.cell'); if (c && !pushed) set(true, c.dataset.t); });
+  $('#pushBtn').onclick = () => set(true);
+  $('#popBtn').onclick = () => set(false);
+  $('#navBack').onclick = () => set(false);
+  screen.addEventListener('pointerdown', e => {
+    const r = screen.getBoundingClientRect();
+    if (e.clientX - r.left > TUN.push.edge || p.x < 0.5 || e.target.closest('.back')) return;
+    screen.setPointerCapture(e.pointerId); down = true; slide = true; startX = e.clientX; startP = p.x;
+    p.set(p.x); trk.reset(); trk.add(p.x);
+  });
+  screen.addEventListener('pointermove', e => {
+    if (!down) return;
+    p.set(clamp(startP - (e.clientX - startX) / W, 0, 1)); trk.add(p.x);
+  });
+  const up = e => {
+    if (!down) return; down = false;
+    const v = e.type === 'pointercancel' ? 0 : trk.v();
+    pushed = p.x + v * TUN.push.projectMs >= 0.5; p.to(pushed ? 1 : 0, v * 1000);
+  };
+  screen.addEventListener('pointerup', up); screen.addEventListener('pointercancel', up);
+  const b = $('#pushSliders');
+  addSlider(b, 'duration', TUN.push, 'duration', 0.15, 1.2, 0.01);
+  addSlider(b, 'bounce', TUN.push, 'bounce', -0.3, 0.4, 0.01);
+  addSlider(b, 'parallax', TUN.push, 'parallax', 0, 0.6, 0.01, draw);
+  addSlider(b, 'dim', TUN.push, 'dimMax', 0, 0.6, 0.01, draw);
+  addSlider(b, 'edge zone px', TUN.push, 'edge', 8, 80, 1);
+  addSlider(b, 'project ms', TUN.push, 'projectMs', 0, 400, 5);
+  draw();
+})();
+
+/* ===== shared helpers for the extra panels ===== */
+const lerp = (a, b, t) => a + (b - a) * t;
+const rubberFn = (x, c, d) => (1 - 1 / (x * c / d + 1)) * d;
+
+/* ===== 6. Liquid dots: A = SVG goo, B = WebGL SDF smooth-min ===== */
+(function () {
+  const Lq = TUN.liquid, NS = 'http://www.w3.org/2000/svg';
+  const stage = $('#liquidStage'), grp = $('#liquidG'), cv = $('#liquidGl'), svg = $('#liquidSvg'), gooBlur = $('#gooBlur');
+  let W = stage.clientWidth || 700, H = stage.clientHeight || 400, visible = true, mode = 'gl', split = false, T = 0, orb = 0, drag = null;
+  const KIDS = 4;
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const P = () => ({ duration: Lq.duration, bounce: Lq.bounce });
+  const freePos = (b, t) => [W / 2 + W * (b.mother ? .2 : .38) * Math.sin(b.fa * t + b.p), H / 2 + H * (b.mother ? .18 : .34) * Math.sin(b.fb * t + b.q)];
+  function mk(rf, mother) {
+    const b = { rf, mother, fa: .16 + rnd() * .3, fb: .13 + rnd() * .3, p: rnd() * 6.28, q: rnd() * 6.28 };
+    const [x, y] = freePos(b, T);
+    b.x = new Spring(x, P, 0.05, () => {}); b.y = new Spring(y, P, 0.05, () => {});
+    b.el = document.createElementNS(NS, 'circle'); grp.appendChild(b.el); return b;
+  }
+  const mother = mk(1.35, true), kids = [], frees = [];
+  for (let i = 0; i < KIDS; i++) kids.push(mk(.75, false));
+  function ensure() {
+    const want = Lq.count - 1;
+    while (frees.length < want) frees.push(mk(.7 + rnd() * .5, false));
+    while (frees.length > want) frees.pop().el.remove();
+  }
+  ensure();
+  const all = () => [mother, ...kids, ...frees];
+
+  /* WebGL */
+  let gl = null, glOk = false, loc = {}, dpr = 1;
+  const arr = new Float32Array(48);
+  const VS = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }';
+  const FS = `precision highp float;
+uniform vec2 u_res; uniform float u_dpr; uniform float u_fbh; uniform float u_k; uniform int u_n; uniform vec3 u_b[16];
+float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+float field(vec2 p){ float d = 1e5; for (int i = 0; i < 16; i++){ if (i >= u_n) break; d = smin(d, length(p - u_b[i].xy) - u_b[i].z, u_k); } return d; }
+vec3 bg(vec2 p){
+  // mirrors the CSS gradient stack of .liquid (radial circles, farthest-corner, linear alpha falloff)
+  vec2 uv = p / u_res;
+  float t = clamp(dot(p - u_res * .5, vec2(.7071)) / ((u_res.x + u_res.y) * .7071) + .5, 0., 1.);
+  vec3 c = mix(vec3(.169,.102,.369), vec3(.059,.231,.420), t);
+  vec2 c1 = u_res * vec2(.58,.12); c = mix(c, vec3(1.,.824,.29), clamp(1. - length(p - c1) / (.30 * length(max(c1, u_res - c1))), 0., 1.));
+  vec2 c2 = u_res * vec2(.80,.72); c = mix(c, vec3(.231,.510,.965), clamp(1. - length(p - c2) / (.42 * length(max(c2, u_res - c2))), 0., 1.));
+  vec2 c3 = u_res * vec2(.18,.30); c = mix(c, vec3(1.,.369,.494), clamp(1. - length(p - c3) / (.38 * length(max(c3, u_res - c3))), 0., 1.));
+  vec2 g = abs(fract(p / 40.) - .5); c += .12 * smoothstep(.475, .5, max(g.x, g.y));
+  return c;
+}
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, u_fbh - gl_FragCoord.y) / u_dpr;
+  float d = field(p);
+  vec3 col = bg(p);
+  float sh = (1. - smoothstep(0., 28., field(p - vec2(0., 12.)))) * .3;
+  col *= 1. - sh * smoothstep(-1., 3., d);
+  if (d < 2.){
+    float e = 1.2;
+    vec2 g = vec2(field(p + vec2(e,0.)) - field(p - vec2(e,0.)), field(p + vec2(0.,e)) - field(p - vec2(0.,e)));
+    vec2 n = g / max(length(g), 1e-4);
+    float depth = max(-d, 0.);
+    float rim = 1. - smoothstep(0., 16., depth);
+    vec2 off = -n * rim * rim * 26.;
+    vec3 inner = vec3(bg(p + off).r, bg(p + off * 1.07).g, bg(p + off * 1.14).b);
+    inner = mix(inner, vec3(1.), .10 + .10 * rim);
+    vec2 L = normalize(vec2(-.6, -.8));
+    float thin = exp(-depth / 2.2);
+    inner += vec3(pow(max(dot(n, L), 0.), 2.5) * thin * .95 + pow(max(dot(n, -L), 0.), 2.5) * thin * .27);
+    col = mix(col, inner, 1. - smoothstep(-1., 1., d));
+  }
+  gl_FragColor = vec4(col, 1.);
+}`;
+  function initGl() {
+    try { gl = cv.getContext('webgl', { antialias: false, alpha: false }); } catch (e) { gl = null; }
+    if (!gl) return false;
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) { console.error('shader: ' + gl.getShaderInfoLog(o)); return null; } return o; };
+    const v = sh(gl.VERTEX_SHADER, VS), f = sh(gl.FRAGMENT_SHADER, FS); if (!v || !f) return false;
+    const pr = gl.createProgram(); gl.attachShader(pr, v); gl.attachShader(pr, f); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.error('shader link: ' + gl.getProgramInfoLog(pr)); return false; }
+    gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    for (const n of ['u_res', 'u_dpr', 'u_fbh', 'u_k', 'u_n', 'u_b']) loc[n] = gl.getUniformLocation(pr, n);
+    return true;
+  }
+  glOk = initGl();
+  function resize() {
+    W = stage.clientWidth; H = stage.clientHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    if (glOk) gl.viewport(0, 0, cv.width, cv.height);
+  }
+  new ResizeObserver(resize).observe(stage); resize();
+  new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(stage);
+
+  function setMode(m) {
+    if (m === 'gl' && !glOk) { m = 'svg'; $('#liquidInfo').textContent = 'WebGL unavailable here, showing SVG'; }
+    mode = m; svg.style.display = m === 'svg' ? '' : 'none'; cv.style.display = m === 'gl' ? '' : 'none';
+    $('#liquidMode').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+    document.documentElement.dataset.liquid = m;
+  }
+  pressSeg($('#liquidMode'), b => setMode(b.dataset.m));
+  setMode(glOk ? 'gl' : 'svg');
+  $('#liquidSplit').onclick = () => { split = !split; };
+
+  engine.pre.push(dt => {
+    T += dt * (G.reduce ? 0 : Lq.drift); orb += dt * (G.reduce ? 0 : 1);
+    const R = split ? Lq.size * 2.4 : 0, mx = mother.x.x, my = mother.y.x;
+    all().forEach(b => {
+      let tx, ty;
+      if (drag && drag.b === b) { tx = clamp(drag.px + drag.ox, 10, W - 10); ty = clamp(drag.py + drag.oy, 10, H - 10); }
+      else if (b !== mother && kids.includes(b)) { const k = kids.indexOf(b), a = orb * .9 + k * Math.PI * 2 / KIDS; tx = mx + R * Math.cos(a); ty = my + R * Math.sin(a); }
+      else [tx, ty] = freePos(b, T);
+      b.x.to(tx); b.y.to(ty);
+    });
+  });
+  engine.post.push(() => {
+    if (!visible) return;
+    const bs = all();
+    if (mode === 'svg') {
+      for (const b of bs) { b.el.setAttribute('cx', b.x.x.toFixed(1)); b.el.setAttribute('cy', b.y.x.toFixed(1)); b.el.setAttribute('r', (Lq.size * b.rf).toFixed(1)); }
+    } else if (glOk) {
+      bs.forEach((b, i) => { arr[i * 3] = b.x.x; arr[i * 3 + 1] = b.y.x; arr[i * 3 + 2] = Lq.size * b.rf; });
+      gl.uniform3fv(loc.u_b, arr); gl.uniform1i(loc.u_n, bs.length); gl.uniform1f(loc.u_k, 6 + Lq.soft * 70);
+      gl.uniform2f(loc.u_res, W, H); gl.uniform1f(loc.u_dpr, dpr); gl.uniform1f(loc.u_fbh, cv.height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  });
+
+  stage.addEventListener('pointerdown', e => {
+    stage.setPointerCapture(e.pointerId);
+    const r = stage.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null, bd = 1e9;
+    for (const b of all()) { const d = Math.hypot(px - b.x.x, py - b.y.x) - Lq.size * b.rf; if (d < bd) { bd = d; best = b; } }
+    drag = { b: bd < 14 ? best : null, px, py, sx: px, sy: py, ox: 0, oy: 0, moved: false };
+    if (drag.b) { drag.ox = drag.b.x.x - px; drag.oy = drag.b.y.x - py; }
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const r = stage.getBoundingClientRect(); drag.px = e.clientX - r.left; drag.py = e.clientY - r.top;
+    if (Math.hypot(drag.px - drag.sx, drag.py - drag.sy) > 5) drag.moved = true;
+  });
+  const end = e => {
+    if (!drag) return;
+    if (e.type === 'pointerup' && !drag.moved && (!drag.b || drag.b === mother)) split = !split;
+    drag = null;
+  };
+  stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+
+  const b = $('#liquidSliders');
+  const applyBlur = () => gooBlur.setAttribute('stdDeviation', 3 + Lq.soft * 14);
+  addSlider(b, 'merge softness', Lq, 'soft', 0, 1, 0.01, applyBlur);
+  addSlider(b, 'blob count', Lq, 'count', 2, 10, 1, ensure);
+  addSlider(b, 'drift speed', Lq, 'drift', 0, 3, 0.05);
+  addSlider(b, 'blob size', Lq, 'size', 20, 60, 1);
+  addSlider(b, 'spring duration', Lq, 'duration', 0.2, 1.5, 0.01);
+  addSlider(b, 'spring bounce', Lq, 'bounce', 0, 0.6, 0.01);
+  applyBlur();
+  $('#liquidVerdict').innerHTML = '<b>Which is better:</b> B (WebGL) looks clearly better: real edge refraction, crisp rim light, a clean bridge that keeps its size. A (SVG goo) is a flat threshold look, blobs shrink as softness grows, and the blur and lighting filter is rasterised on the CPU every frame. Speed (software GL, headless, 10 blobs): B 37-40 fps, A 46-55 fps, so B should be faster on a real GPU; measure on device. Use A only as a no-WebGL fallback.';
+})();
+
+/* ===== 7. Expanding menu ===== */
+(function () {
+  const M = TUN.menu, el = $('#menuMorph'), plus = $('#menuPlus'), items = [...$('#menuItems').children];
+  let open = false;
+  const p = new Spring(0, () => M, 0.0005, draw);
+  function draw() {
+    const v = p.x; let w, h, r;
+    if (G.reduce) { w = open ? M.openW : M.closed; h = open ? M.openH : M.closed; r = open ? M.openR : M.closed / 2; }
+    else { w = lerp(M.closed, M.openW, v); h = lerp(M.closed, M.openH, v); r = Math.max(0, lerp(M.closed / 2, M.openR, v)); }
+    el.style.width = w + 'px'; el.style.height = h + 'px'; el.style.borderRadius = r + 'px';
+    plus.style.opacity = clamp(1 - v * 3, 0, 1); plus.style.transform = `rotate(${G.reduce ? 0 : v * 90}deg)`;
+    items.forEach((it, i) => { const o = clamp((v - .25 - .06 * i) / .4, 0, 1); it.style.opacity = o; it.style.transform = G.reduce ? 'none' : `translateY(${(1 - o) * 10}px)`; });
+  }
+  const set = o => { open = o; el.setAttribute('aria-expanded', o); p.to(o ? 1 : 0); };
+  el.addEventListener('click', () => set(!open));
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(!open); } });
+  document.addEventListener('click', e => { if (open && !el.contains(e.target)) set(false); });
+  const b = $('#menuSliders');
+  addSlider(b, 'duration', M, 'duration', 0.15, 1.2, 0.01);
+  addSlider(b, 'bounce', M, 'bounce', -0.3, 0.6, 0.01);
+  addSlider(b, 'open width', M, 'openW', 120, 300, 1, draw);
+  addSlider(b, 'open height', M, 'openH', 120, 300, 1, draw);
+  addSlider(b, 'open radius', M, 'openR', 8, 40, 1, draw);
+  draw();
+})();
+
+/* ===== 8. Tab bar pill ===== */
+(function () {
+  const Tb = TUN.tab, bar = $('#tabbar'), pill = $('#tabPill'), tabs = [...bar.querySelectorAll('.tab')];
+  let sel = 0, down = false, moved = false, startX = 0, c0 = 0, pw = 80;
+  const trk = new Tracker(); let lp = { duration: .5, bounce: .2 }, rp = lp;
+  const geo = i => [tabs[i].offsetLeft, tabs[i].offsetLeft + tabs[i].offsetWidth];
+  const [g0, g1] = geo(0);
+  const L = new Spring(g0, () => lp, 0.05, draw), R = new Spring(g1, () => rp, 0.05, draw);
+  const lift = new Spring(0, () => ({ duration: .25, bounce: .3 }), 0.001, draw);
+  function draw() { pill.style.width = Math.max(R.x - L.x, 8) + 'px'; pill.style.transform = `translateX(${L.x}px) scale(${1 + lift.x * Tb.lift})`; }
+  const mark = i => tabs.forEach((t, k) => { t.classList.toggle('on', k === i); t.setAttribute('aria-selected', k === i); });
+  function select(i, vel) {
+    sel = i; mark(i);
+    const [a, z] = geo(i), dir = a >= L.x ? 1 : -1;
+    const lead = { duration: Tb.duration * (G.reduce ? 1 : Tb.lead), bounce: Tb.bounce }, trail = { duration: Tb.duration * (G.reduce ? 1 : Tb.trail), bounce: Tb.bounce };
+    lp = dir > 0 ? trail : lead; rp = dir > 0 ? lead : trail;
+    L.to(a, vel, lp); R.to(z, vel, rp);
+  }
+  const near = c => { let best = 0; tabs.forEach((t, k) => { if (Math.abs(c - (geo(k)[0] + geo(k)[1]) / 2) < Math.abs(c - (geo(best)[0] + geo(best)[1]) / 2)) best = k; }); return best; };
+  bar.addEventListener('pointerdown', e => {
+    bar.setPointerCapture(e.pointerId); down = true; moved = false; startX = e.clientX; pw = R.x - L.x; c0 = (L.x + R.x) / 2;
+    lift.to(1); trk.reset(); trk.add(c0);
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!down) return;
+    const dx = e.clientX - startX; if (Math.abs(dx) > 4) moved = true;
+    if (!moved) return;
+    const lo = geo(0)[0] + pw / 2, hi = geo(tabs.length - 1)[1] - pw / 2, c = clamp(c0 + dx, lo, hi);
+    L.set(c - pw / 2); R.set(c + pw / 2); trk.add(c); mark(near(c));
+  });
+  const up = e => {
+    if (!down) return; down = false; lift.to(0);
+    if (e.type === 'pointercancel') { select(sel); return; }
+    if (!moved) { const r = bar.getBoundingClientRect(); select(near(e.clientX - r.left)); return; }
+    const v = trk.v(), c = (L.x + R.x) / 2; select(near(c + v * Tb.projectMs), v * 1000);
+  };
+  bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  new ResizeObserver(() => { const [a, z] = geo(sel); L.set(a); R.set(z); }).observe(bar);
+  const b = $('#tabSliders');
+  addSlider(b, 'duration', Tb, 'duration', 0.15, 1.2, 0.01);
+  addSlider(b, 'bounce', Tb, 'bounce', -0.2, 0.6, 0.01);
+  addSlider(b, 'leading edge x', Tb, 'lead', 0.4, 1.2, 0.01);
+  addSlider(b, 'trailing edge x', Tb, 'trail', 0.8, 2.4, 0.01);
+  addSlider(b, 'lift while held', Tb, 'lift', 0, 0.3, 0.01, draw);
+  addSlider(b, 'project ms', Tb, 'projectMs', 0, 300, 5);
+  draw();
+})();
+
+/* ===== 9. Slider + segmented ===== */
+(function () {
+  const S = TUN.slider, sl = $('#sl'), thumb = $('#slThumb'), fill = $('#slFill'), glass = $('.glassk', thumb), base = $('.base', thumb), valEl = $('#slVal');
+  const TH = 28; let W = sl.clientWidth;
+  const val = new Spring(.5, () => ({ duration: .35, bounce: .15 }), 0.0005, drawS);
+  const grow = new Spring(0, () => ({ duration: S.growDur, bounce: S.growBounce }), 0.001, drawS);
+  function drawS() {
+    const v = val.x, g = grow.x, x = v * (W - TH);
+    thumb.style.transform = `translateX(${x}px) scale(${1 + (S.grow - 1) * g})`;
+    glass.style.opacity = clamp(g, 0, 1); base.style.opacity = 1 - clamp(g, 0, 1) * .9;
+    fill.style.transform = `scaleX(${clamp((x + TH / 2) / W, 0, 1)})`;
+    valEl.textContent = Math.round(clamp(v, 0, 1) * 100);
+  }
+  new ResizeObserver(() => { W = sl.clientWidth; drawS(); }).observe(sl);
+  const vAt = e => { const r = sl.getBoundingClientRect(); return clamp((e.clientX - r.left - TH / 2) / (W - TH), 0, 1); };
+  let down = false, catching = false, off = 0;
+  sl.addEventListener('pointerdown', e => {
+    sl.setPointerCapture(e.pointerId); down = true; grow.to(1);
+    const r = thumb.getBoundingClientRect();
+    if (Math.abs(e.clientX - (r.left + r.width / 2)) < r.width) { off = val.x - vAt(e); catching = false; val.set(val.x); }
+    else { off = 0; catching = true; val.to(vAt(e), undefined, { duration: .18, bounce: 0 }); }
+  });
+  sl.addEventListener('pointermove', e => {
+    if (!down) return;
+    const v = clamp(vAt(e) + off, 0, 1);
+    if (catching) { if (Math.abs(val.x - v) < .01) { catching = false; val.set(v); } else val.to(v, undefined, { duration: .12, bounce: 0 }); }
+    else val.set(v);
+  });
+  const up = () => { if (down) { down = false; grow.to(0); } };
+  sl.addEventListener('pointerup', up); sl.addEventListener('pointercancel', up);
+
+  const segc = $('#segc'), segPill = $('#segPill'), segs = [...segc.children].filter(c => c !== segPill), N = segs.length;
+  const pos = new Spring(1, () => ({ duration: S.segDur, bounce: S.segBounce }), 0.0005, drawSeg);
+  const prs = new Spring(0, () => ({ duration: .2, bounce: .2 }), 0.001, drawSeg);
+  function drawSeg() {
+    segPill.style.transform = `translateX(${pos.x * 100}%) scale(${1 + .06 * prs.x})`;
+    const n = Math.round(clamp(pos.x, 0, N - 1)); segs.forEach((s, i) => s.classList.toggle('sel', i === n));
+  }
+  const idxAt = e => { const r = segc.getBoundingClientRect(); return clamp((e.clientX - r.left - 3) / ((r.width - 6) / N) - .5, 0, N - 1); };
+  const trk = new Tracker(); let sdown = false, moved = false, sx = 0, p0 = 0;
+  segc.addEventListener('pointerdown', e => { segc.setPointerCapture(e.pointerId); sdown = true; moved = false; sx = e.clientX; p0 = pos.x; prs.to(1); trk.reset(); trk.add(pos.x); });
+  segc.addEventListener('pointermove', e => {
+    if (!sdown) return;
+    if (Math.abs(e.clientX - sx) > 4) moved = true;
+    if (moved) { pos.set(idxAt(e)); trk.add(pos.x); }
+  });
+  const sup = e => {
+    if (!sdown) return; sdown = false; prs.to(0);
+    if (e.type === 'pointercancel') { pos.to(Math.round(pos.x)); return; }
+    if (!moved) pos.to(Math.round(idxAt(e)));
+    else { const v = trk.v(); pos.to(Math.round(clamp(pos.x + v * 150, 0, N - 1)), v * 1000); }
+  };
+  segc.addEventListener('pointerup', sup); segc.addEventListener('pointercancel', sup);
+  const b = $('#sliderSliders');
+  addSlider(b, 'knob grow scale', S, 'grow', 1, 2.2, 0.01, drawS);
+  addSlider(b, 'grow duration', S, 'growDur', 0.1, 0.8, 0.01);
+  addSlider(b, 'grow bounce', S, 'growBounce', 0, 0.6, 0.01);
+  addSlider(b, 'segment duration', S, 'segDur', 0.15, 1, 0.01);
+  addSlider(b, 'segment bounce', S, 'segBounce', -0.2, 0.6, 0.01);
+  drawS(); drawSeg();
+})();
+
+/* ===== 10. Pill morph (Dynamic-Island-like) ===== */
+(function () {
+  const I = TUN.island, isl = $('#isl'), layers = [...isl.querySelectorAll('.islc')];
+  let state = 0, timer = 0, fired = false, moved = false, sx = 0, sy = 0;
+  const S = () => [[126, 36, 18], [I.medW, I.medH, 32], [320, I.largeH, 40]];
+  const pw = () => ({ duration: I.duration, bounce: I.bounce }), ph = () => ({ duration: I.duration * I.hRatio, bounce: I.bounce });
+  const w = new Spring(126, pw, 0.05, draw), h = new Spring(36, ph, 0.05, draw), r = new Spring(18, pw, 0.05, draw);
+  const st = new Spring(0, () => ({ duration: I.duration, bounce: 0 }), 0.001, draw);
+  const prs = new Spring(0, () => ({ duration: .2, bounce: .2 }), 0.001, draw);
+  function draw() {
+    isl.style.width = w.x + 'px'; isl.style.height = h.x + 'px'; isl.style.borderRadius = Math.max(0, r.x) + 'px';
+    isl.style.transform = `translateX(-50%) scale(${1 - (1 - I.squish) * prs.x})`;
+    const s = st.x;
+    layers[0].style.opacity = clamp(1 - s * 2, 0, 1); layers[1].style.opacity = clamp(1 - Math.abs(s - 1) * 2, 0, 1); layers[2].style.opacity = clamp((s - 1.5) * 2, 0, 1);
+  }
+  function setState(i) {
+    state = i; const [tw, th, tr] = S()[i];
+    if (G.reduce) { w.set(tw); h.set(th); r.set(tr); } else { w.to(tw); h.to(th); r.to(tr); }
+    st.to(i);
+  }
+  isl.addEventListener('pointerdown', e => {
+    isl.setPointerCapture(e.pointerId); fired = false; moved = false; sx = e.clientX; sy = e.clientY; prs.to(1);
+    timer = setTimeout(() => { fired = true; prs.to(0); setState(state === 2 ? 0 : 2); }, I.longMs);
+  });
+  isl.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) { moved = true; clearTimeout(timer); } });
+  const up = e => {
+    clearTimeout(timer); prs.to(0);
+    if (e.type === 'pointerup' && !fired && !moved) setState(state === 0 ? 1 : 0);
+  };
+  isl.addEventListener('pointerup', up); isl.addEventListener('pointercancel', up);
+  const b = $('#pillSliders'), re = () => setState(state);
+  addSlider(b, 'duration', I, 'duration', 0.15, 1.2, 0.01);
+  addSlider(b, 'bounce', I, 'bounce', -0.2, 0.6, 0.01);
+  addSlider(b, 'card width', I, 'medW', 180, 320, 1, re);
+  addSlider(b, 'card height', I, 'medH', 60, 160, 1, re);
+  addSlider(b, 'large height', I, 'largeH', 120, 260, 1, re);
+  addSlider(b, 'height lag x', I, 'hRatio', 0.8, 1.8, 0.01);
+  addSlider(b, 'long press ms', I, 'longMs', 200, 900, 10);
+  addSlider(b, 'press squish', I, 'squish', 0.9, 1, 0.005, draw);
+  draw();
+})();
+
+/* ===== 11. Pull to refresh / rubber band list ===== */
+(function () {
+  const Pl = TUN.pull, view = $('#pullView'), content = $('#pullContent'), list = $('#pullList'), spin = $('#pullSpin'), readEl = $('#pullRead');
+  const cols = ['#ff453a', '#ff9f0a', '#30d158', '#0a84ff', '#bf5af2', '#64d2ff'];
+  let n = 0, newN = 0;
+  const row = t => { const d = document.createElement('div'); d.className = 'prow'; d.innerHTML = `<i style="background:${cols[n++ % cols.length]}"></i><span>${t}</span>`; return d; };
+  for (let i = 1; i <= 24; i++) list.append(row('Item ' + i));
+  let viewH = view.clientHeight, down = false, refreshing = false, angle = 0, rawStart = 0, startY = 0, finishTimer = 0;
+  new ResizeObserver(() => { viewH = view.clientHeight; }).observe(view);
+  const trk = new Tracker(), mom = { on: false, v: 0 };
+  const y = new Spring(0, () => Pl, 0.05, draw);
+  const minY = () => Math.min(0, viewH - content.offsetHeight);
+  const rub = x => rubberFn(x, Pl.rubberC, viewH * Pl.rubberD);
+  const disp = raw => { const mn = minY(); return raw > 0 ? rub(raw) : raw < mn ? mn - rub(mn - raw) : raw; };
+  function draw() {
+    content.style.transform = `translateY(${y.x}px)`;
+    const pull = Math.max(0, y.x), pr = clamp(pull / Pl.threshold, 0, 1);
+    spin.style.opacity = refreshing ? 1 : clamp(pull / 30, 0, 1);
+    if (!refreshing) angle = pr * 270;
+    spin.style.transform = `rotate(${angle}deg)`;
+    readEl.textContent = `y ${y.x.toFixed(0)}px  ${refreshing ? 'refreshing' : pull >= Pl.threshold ? 'release to refresh' : 'idle'}`;
+  }
+  function finish() {
+    refreshing = false;
+    if (down) { draw(); return; }
+    list.insertBefore(row('New item ' + (++newN)), list.firstChild);
+    y.set(y.x - 54); y.to(0, 0);
+  }
+  function startRefresh(v) { refreshing = true; y.to(Pl.hold, v); clearTimeout(finishTimer); finishTimer = setTimeout(finish, Pl.refreshMs / G.scale); }
+  function release(v) {
+    const mn = minY();
+    if (y.x > 0 || y.x < mn) {
+      if (y.x > Pl.threshold && !refreshing) { startRefresh(v); return; }
+      y.to(y.x > 0 ? (refreshing ? Pl.hold : 0) : mn, v); return;
+    }
+    if (refreshing) { y.to(Pl.hold, v); return; }
+    if (Math.abs(v) > 40) { mom.on = true; mom.v = v; }
+  }
+  engine.pre.push(dt => {
+    if (refreshing) { angle += dt * 540; spin.style.transform = `rotate(${angle}deg)`; }
+    if (!mom.on || down) return;
+    mom.v *= Math.pow(Pl.decel, dt * 1000);
+    const nx = y.x + mom.v * dt, mn = minY();
+    y.set(nx);
+    if (nx > 0 || nx < mn) { mom.on = false; y.to(nx > 0 ? 0 : mn, mom.v); }
+    else if (Math.abs(mom.v) < 8) mom.on = false;
+  });
+  view.addEventListener('pointerdown', e => {
+    view.setPointerCapture(e.pointerId); down = true; mom.on = false; y.set(y.x);
+    rawStart = refreshing ? y.x : clamp(y.x, minY(), 0); startY = e.clientY; trk.reset(); trk.add(y.x);
+  });
+  view.addEventListener('pointermove', e => {
+    if (!down) return;
+    y.set(disp(rawStart + e.clientY - startY)); trk.add(y.x);
+  });
+  const up = e => { if (!down) return; down = false; release(e.type === 'pointercancel' ? 0 : trk.v() * 1000); };
+  view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  let wRaw = 0, wTimer = 0, wheeling = false;
+  view.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!wheeling) { wheeling = true; mom.on = false; y.set(y.x); wRaw = clamp(y.x, minY(), 0); }
+    wRaw = clamp(wRaw - e.deltaY * (e.deltaMode === 1 ? 16 : 1), minY() - 400, 400); y.set(disp(wRaw));
+    clearTimeout(wTimer); wTimer = setTimeout(() => { wheeling = false; release(0); }, 120);
+  }, { passive: false });
+  const b = $('#pullSliders');
+  addSlider(b, 'duration', Pl, 'duration', 0.15, 1.2, 0.01);
+  addSlider(b, 'bounce', Pl, 'bounce', -0.2, 0.5, 0.01);
+  addSlider(b, 'rubber c', Pl, 'rubberC', 0.1, 1, 0.01);
+  addSlider(b, 'rubber range d', Pl, 'rubberD', 0.1, 2, 0.05);
+  addSlider(b, 'refresh threshold', Pl, 'threshold', 30, 140, 1);
+  addSlider(b, 'hold height', Pl, 'hold', 30, 100, 1);
+  addSlider(b, 'decel rate', Pl, 'decel', 0.98, 0.999, 0.001);
+  addSlider(b, 'refresh ms', Pl, 'refreshMs', 300, 4000, 50);
+  draw();
+})();
+</script>
+</body>
+</html>
