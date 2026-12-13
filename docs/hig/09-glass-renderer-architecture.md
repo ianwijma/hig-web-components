@@ -72,7 +72,7 @@ M = measured here (software GL, SwiftShader). R = research (doc:line). ? = unkno
 |---|---|---|---|---|---|
 | CSS blur, GPU | R yes (03:72) | R yes (03:119) | R yes, 18+ (03:72) | R yes, 103+ (03:72) | R yes, 2.30+ (03:121) |
 | CSS blur, no GPU | M renders (Chromium), not benched | ? | ? | ? | R slow (03:121) |
-| SVG lens, GPU | R yes (03:102); Electron ? (03:118) | ? (03:119) | R no, bug 245510 (03:103) | R no, bug 1972363 (03:104) | ? (03:89) |
+| SVG lens, GPU | R yes (03:102); Electron ? (03:118) | ? (03:119) | R no, bug 245510 (03:103) | R no, bug 1961378 (03:104) | ? (03:89) |
 | SVG lens, no GPU | M ok, bench passed (Chromium 159/160) | ? | n/a | n/a | n/a |
 | WebGL, declared backdrop, GPU | R yes (07:154) | R yes | R yes (07:177) | R yes (07:177) | R yes if GPU on (07:164) |
 | WebGL, live DOM (html-in-canvas) | M yes in CfT 160; Electron no (07:34) | R 157+ (07:35) | R no (07:32) | R no (07:33) | R no (07:36) |
@@ -108,7 +108,8 @@ Chromium 156 had no html-in-canvas. We tested Chromium 159 with the feature swit
 ## Rough edges in the prototype
 
 - Overlapping glass (sheet over tab bar) and glass inside the adopted live root fall back from WebGL.
-- Benchmark numbers come from software rendering, not a real GPU. Auto picked SVG with a p90 of about 17 ms.
+- Benchmark numbers above come from software rendering, not a real GPU. Auto picked SVG with a p90 of about 17 ms.
+- Real-device results are in [12](./12-benchmark-results.md). "WebGL is the fastest": tie with CSS on desktop (both 64+ surfaces), yes on Android (48 vs 16), yes on iPhone (64+ vs 12, 1 repetition). Holds only over a declared backdrop. Limits: every run capped at 60 Hz, Full app test ran once on iPhone only, live-content WebGL not available on iPhone.
 - Headless rAF is capped at 60 Hz, so this bench cannot tell the tiers apart well.
 - html-in-canvas moves the app DOM into the canvas. This is invasive.
 

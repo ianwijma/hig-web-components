@@ -77,9 +77,41 @@ Earlier runs: iPhone Safari engine (iOS 18.7, DPR 3, 440x756) and desktop Brave 
 
 Brave on WebKit, export ver 3, Apple GPU, DPR 3, 440x712, rAF capped at 60 Hz. Ramp only: no fixed matrix, no Full app, human visual check unanswered. Main-thread cost per frame: CSS 0.0 to 0.1 ms, SVG 0.6 to 2.4, WebGL 0.7 to 6.3. Not re-analysed with `analyze.py` (no file on disk).
 
+## Full app test: first iPhone run
+
+Upload `20261213T174834hghq`, analysed with `analyze.py`. Brave on WebKit (UA Safari 27.2.1, iOS 18.7 as reported by UA), Apple GPU, DPR 3, 440x708, frames capped at 60 Hz. "Quick" preset only: 2 scene sizes, 20 s scripted timeline each, single run. Ramp and matrix not part of this run. Smooth = 90% of frames <= 20 ms.
+
+| Scene | Renderer asked | Glass really drawn by it | fps | p95 ms | main ms/frame |
+|---|---|---|---|---|---|
+| 300 DOM / 8 glass (10 real, 7 visible) | CSS | 10 of 10 | 60 | 17.0 | 1.04 |
+| same | WebGL (page DOM) | 0 of 10 | 60 | 17.0 | 1.07 |
+| same | WebGL best case (wallpaper) | 2 of 10 | 60 | 17.0 | 1.47 |
+| 1000 DOM / 40 glass (39 real, 10 visible) | CSS | 39 of 39 | 60 | 17.0 | 2.45 |
+| same | WebGL (page DOM) | 0 of 39 | 60 | 17.0 | 4.46 |
+| same | WebGL best case (wallpaper) | 2 of 39 | 60 | 17.0 | 5.23 |
+
+Why WebGL drew so little (heaviest scene, page DOM mode):
+
+| Glass surfaces | Count | Reason |
+|---|---|---|
+| Off screen | 29 | Not drawn, no cost |
+| No declared backdrop under them | 4 | Fell back to CSS |
+| Overlap a sibling glass surface | 6 | Canvas cannot sit between two glass layers |
+
+Everything that fell back was drawn by CSS.
+
+What it means:
+- All three modes were smooth at 60 fps, but the WebGL rows are really CSS speed. This run says nothing about WebGL speed in an app.
+- It shows a layout limit: in an app-like scene on WebKit (no html-in-canvas) WebGL could take only 0 to 2 of the visible surfaces; CSS carried the rest.
+- The WebGL modes cost more main-thread time (4.5 to 5.2 ms vs 2.5 ms) while drawing almost nothing.
+
+Limits: one run, quick preset only (bigger presets up to 3000 DOM / 400 glass not run), 60 Hz cap, the overlap count depends on this test scene's layout.
+
+A second iPhone upload (`20261213T174941zg4r`) was a manual recording without ramp or app data; not used.
+
 ## What the data cannot say yet
 
-- **Live page content.** All ramps use a test page; "declared" WebGL needs the backdrop told to it. Real pages (text, video, scrolling) are untested. The Full app test did not run on any device.
+- **Live page content.** All ramps use a test page; "declared" WebGL needs the backdrop told to it. Real pages (text, video, scrolling) are untested. The Full app test ran once, on iPhone only (quick preset; see "Full app test: first iPhone run"). Not run on desktop or Android.
 - **120 Hz.** Every run was capped at 60 Hz, so a method needing under 16.7 ms looks equal to one needing 4 ms. A 8.3 ms budget is untested.
 - **Older iPhone** and other Android or desktop GPUs.
 - **Limits above 64 surfaces** for CSS and WebGL declared on desktop, and WebGL declared on iPhone.
@@ -116,6 +148,6 @@ Brave on WebKit, export ver 3, Apple GPU, DPR 3, 440x712, rAF capped at 60 Hz. R
 
 1. Fix bugs 1 to 5, then rerun iPhone, Android and desktop with the blur ramp for WebGL.
 2. Raise the top surface level (96, 128) so CSS and WebGL declared on desktop and iPhone break.
-3. Run the Full app test and a live-content page on all three devices.
+3. Run the Full app test on desktop and Android, and the bigger presets on iPhone; also a live-content page on all three devices.
 4. Run a 120 Hz iPhone (Low Power Mode off) and an older iPhone.
 5. Interleave method order and repeat 3 times.

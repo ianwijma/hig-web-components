@@ -5,8 +5,8 @@ Priority from owner: animation fidelity.
 
 **Status legend (fact-checked 2026-12-13, see "Verification log" at the end).** Every claim carries one of:
 - **verified (URL)**: read in a primary source (Apple page JSON / WWDC transcript / MDN compat data / source code) or recomputed by script from a primary formula.
-- **secondary (URL)**: community or third-party source, or a primary source that only implies it. Plausible, not proven for iOS 26 / macOS 26.
-- **unverified, needs device measurement**: no source found. Treat as a placeholder, never as a spec. Confirm with 240 fps screen recordings on a real iOS 26 / macOS 26 device before freezing tokens.
+- **secondary (URL)**: community or third-party source, or a primary source that only implies it. Plausible, not proven for iOS 27 / macOS 27.
+- **unverified, needs device measurement**: no source found. Treat as a placeholder, never as a spec. Confirm with 240 fps screen recordings on a real iOS 27 / macOS 27 device before freezing tokens.
 
 Older `Src` labels (`A` / `M`) from the first draft are replaced by these. Where a row has no status, it is design analysis or a proposal (marked as such), not a factual claim.
 
@@ -331,7 +331,7 @@ Not verified in this pass: licenses of Silk and other commercial sheet libs; con
 ## 6. Gaps in this research (to close next)
 Closed on 2026-12-13: transcripts of WWDC18 #803, WWDC23 #10158, WWDC25 #219/#323/#356 read and quoted; browser versions in 3.1 re-verified; spring formulas verified numerically; presets and `interactiveSpring` defaults verified from Apple API pages.
 
-Still open (cannot be settled from documents; needs a real device on iOS 26 / macOS 26, recorded at 240 fps, then spring fits per component):
+Still open (cannot be settled from documents; needs a real device on iOS 27 / macOS 27, recorded at 240 fps, then spring fits per component):
 - push/pop duration and curve, parallax distance and dimming, sheet present/dismiss spring, dismiss threshold
 - context-menu long-press time, lift scale, menu spring; alert scale/duration; switch knob timing; button press scale and release time; list-row highlight fade
 - keyboard show/hide curve and duration (curve 7 is undocumented, may be a spring)

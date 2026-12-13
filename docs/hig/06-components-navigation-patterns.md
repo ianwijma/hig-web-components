@@ -353,7 +353,7 @@ Status 2026-12-13: **no Apple-published value exists** for any item below except
 3. Screenshot measurement of the simulator at 1x/3x.
 Do not source from Ionic/Framework7 alone: they disagree with each other (row 44 vs 52, sheet radius 10 vs 32).
 
-Measure on iOS 26 / iPadOS 26 / macOS 26 (simulator + real device, light and dark, with and without Reduce Transparency/Increase Contrast):
+Measure on iOS 27 / iPadOS 27 / macOS 27 (simulator + real device, light and dark, with and without Reduce Transparency/Increase Contrast):
 
 - iOS: nav bar (inline and large) height, bar item capsule size and gap, tab bar height/inset/corner/label size (compact and regular, minimized, with accessory), search tab button size, sheet corner radius (large and medium detent), medium detent height ratio, grabber size, alert width/radius/button height, action sheet radius/gaps, list row heights (single/two-line), inset grouped margins and radius, section header/footer typography and spacing, swipe action width and full-swipe threshold.
 - iPadOS: sidebar width, form/page sheet sizes, popover default widths/radius, toolbar+tab bar combined row.

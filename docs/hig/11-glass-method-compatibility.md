@@ -7,7 +7,7 @@ Checked 2026-12-13. Tags: **verified [S#]** (source opened today, URLs in the li
 | # | Claim | Verdict | One line why |
 |---|---|---|---|
 | 1 | "WebGL is well supported everywhere" | **Partly true** | The API: yes, 97.5% global (S1). As a glass method: no. It cannot read the pixels behind it (07:42), and only Chrome/Edge 157+ can pull DOM into a canvas. |
-| 2 | "WebGL was one of the fastest" | **Partly true, unproven** | No source ranks the three. Our numbers came from software rendering (SwiftShader, no GPU), so they say little about a real GPU. |
+| 2 | "WebGL was one of the fastest" | **Partly true** | No published source ranks the three. Our first numbers came from software rendering (SwiftShader, no GPU). Real-device runs in [12](./12-benchmark-results.md): tie with CSS on desktop (both 64+), yes on Android (48 vs 16 surfaces), yes on iPhone (64+ vs 12, 1 repetition). Only over a declared backdrop; 60 Hz cap, Full app test ran once on iPhone only, no live-content WebGL on iPhone. |
 | 3 | "Therefore always WebGL" | **False** | The premise fails on Safari, Firefox, WebKitGTK and Electron stable for live page content. CSS is the only method in every engine. |
 
 ## 1. Claim 1a: WebGL as an API
@@ -76,7 +76,7 @@ Sources: CSS row [S3][from repo 03:72,121]; SVG row [S20][S19][S21], Chromium-on
 - Hurt most by software rendering (inference, not measured): **WebGL**, because a multi-pass fragment shader over the whole canvas runs on CPU cores through a JIT'd emulator. Next, SVG and CSS blur, which also fall to CPU raster/compositing.
 - On a real GPU all three are cheap at small sizes, so ranking can flip: WebGL cost tracks canvas pixels x passes, CSS/SVG cost tracks the glass area. Many small glass pieces vs one big pane may rank differently.
 - Chrome's plan to drop SwiftShader fallback means the no-GPU case may have no WebGL at all, while CSS still renders (S6, S7).
-- Verdict on the claim: **no published benchmark ranks these methods**. The benchmark page for real hardware is the way to settle it.
+- Verdict on the claim: **no published benchmark ranks these methods**. Our own real-device benchmark is in [12](./12-benchmark-results.md): WebGL ties CSS on desktop, wins on Android and iPhone, over a declared backdrop only (60 Hz cap; Full app test ran once, on iPhone only).
 
 ## 4. Claim 3: where "WebGL first" is right and where it fails
 
@@ -110,7 +110,7 @@ Sources: CSS row [S3][from repo 03:72,121]; SVG row [S20][S19][S21], Chromium-on
 | An API that reads the backdrop behind a canvas | Would remove the "move root" cost | None exists in the explainer (07:42) |
 | WebKit 245510 / Mozilla 1961378 fixed | SVG lens beyond Chromium | Open, PRs in review [S20][S19] |
 | Chrome removes SwiftShader fallback | WebGL gone on no-GPU desktops | Deprecated, removal date unverified [S6][S9] |
-| Real-GPU benchmark | Settles claim 2 | Page being built |
+| Real-GPU benchmark | Settles claim 2 | Done for 3 devices, see [12](./12-benchmark-results.md); Full app test and 120 Hz still open |
 
 ## 6. Open questions (no decisions)
 
