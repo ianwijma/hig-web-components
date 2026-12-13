@@ -1,0 +1,4 @@
+{
+  "$comment": "Fixture list.",
+  "events": [{ "name": "glass-reasonless", "tag": "glass-button", "reason": "Listed, but the @fires line has no reason." }]
+}

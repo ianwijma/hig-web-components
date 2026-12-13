@@ -1,0 +1,4 @@
+{
+  "$comment": "Fixture list.",
+  "events": [{ "name": "glass-a", "tag": "glass-button", "reason": "Listed, but the class has no @fires." }]
+}

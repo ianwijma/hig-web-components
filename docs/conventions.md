@@ -8,7 +8,7 @@ Decision IDs are written as (D: Q23).
 - One package holds everything (D: Q24).
 - Components are built on Lit (D: P5).
 - `package.json` has `"sideEffects": false`. Importing a file never registers an element.
-- Apps register what they use:
+- Importing a component registers nothing. The app calls `define(...)` (D: G1-b). Apps register what they use:
 
 ```ts
 import { GlassButton, define } from '@hig-web-components/core';
@@ -16,12 +16,14 @@ define(GlassButton);
 ```
 
 - `define(...)` skips a tag that is already registered, so calling it twice is safe.
-- No `@customElement(...)` decorator. It registers on import.
-- No top-level calls in source files. Calls inside functions, methods and classes are fine. Lit `css` tagged templates in a `const` are fine.
+- No `@customElement(...)` decorator. It registers on import. Renamed and namespace imports (`import * as d`, `@d.customElement`) are caught too.
+- No code that runs when the module loads. That means any call or `new`, also in variable initialisers, `if`/`try`/loops, top-level `await`, `export default` expressions, static fields, static blocks and computed keys. Function and method bodies, instance fields and decorators are fine.
+- Allowed at load time: tagged templates `css`, `html`, `svg` (their `${...}` parts are still checked), and calls to `unsafeCSS`, `Symbol`, `Symbol.for`, `Object.freeze`.
+- `customElements.define` is never allowed at load time, in any form (`window.`/`globalThis.`/`self.`, `?.`, `['define']`, an alias like `const ce = customElements`, or `const { define: d } = customElements`).
 
 ## 2. Folder and file names
 
-Each component has one folder in `src/components/`.
+Each component has one folder in `src/components/` (D: G1-a).
 
 | File | Use |
 | --- | --- |
@@ -63,16 +65,33 @@ Each component has one folder in `src/components/`.
 
 ## 6. Events (D: P6, P17)
 
-- Native events first. Allowed native names: `input`, `change`, `toggle`, `beforetoggle`, `close`, `cancel`, `command`, `invalid`, `scroll`, `scrollend`, `focus`, `blur`, `click`.
-- To re-dispatch a native event, use `new Event('change')`.
-- A custom event is only added when no native event fits. Its name is `glass-<kebab>` and it uses `new CustomEvent`. It never reuses a native name.
-- The name must be a string literal (or a template literal without expressions).
-- Document each custom event in a JSDoc block in the same file:
+- Native events first. The decided native names (P6): `input`, `change`, `toggle`, `beforetoggle`, `close`, `cancel`, `command`, `invalid`, `scroll`, `scrollend`, `focus`, `blur`, `click`. The checker also knows other standard DOM event names (pointer, mouse, keyboard, drag, touch, animation, transition and so on). The full list is `STANDARD_DOM_EVENTS` in `scripts/conventions/dom-events.ts`.
+- To re-dispatch a native event, use `new Event('change')` or the matching constructor (`KeyboardEvent`, `PointerEvent`, ...).
+- A custom event is only added when no native event fits. Its name is `glass-<kebab>` and it uses `new CustomEvent`. A `CustomEvent` never reuses a standard name. Any other name must be `glass-<kebab>` too.
+- The name must be a string literal (or a template literal without expressions). This also applies to `super(...)` in your own event subclasses (a class that extends `Event`, `CustomEvent` and so on). `new MyEvent()` counts as dispatching the name its `super` call uses.
+- A custom event is documented in two places (D: G1-c), and the check keeps them in step:
+  1. A `@fires` line in the JSDoc of the class that dispatches it (the class whose body contains the `new ...`), in the same file. A custom event built outside any class is a violation.
+  2. An entry in the central list `packages/core/custom-events.json`.
 
 ```ts
 /**
  * @fires glass-reorder - No native event reports a changed item order.
  */
+```
+
+The list file looks like this (it starts empty). `tag` is the component that dispatches the event, so it must be `glass-<folder>` of an existing component, and that class must have the `@fires` line:
+
+```json
+{
+  "$comment": "Central list of custom glass- events. See docs/conventions.md.",
+  "events": [
+    {
+      "name": "glass-reorder",
+      "tag": "glass-list",
+      "reason": "No native event reports a changed item order."
+    }
+  ]
+}
 ```
 
 - `@fires` is the Custom Elements Manifest syntax, so the CEM analyzer (set up in G22) picks the event and its reason up from the same tag. The reason says why no native event fits.
@@ -94,15 +113,21 @@ bun run test:unit          # tests the checker with fixtures
 | `layout/nested-folder` | A component folder has a sub-folder. |
 | `layout/missing-main` | Folder has no `<name>.ts`. |
 | `layout/unexpected-file` | File is not one of the four allowed names. |
-| `tag/prefix` | A tag in `customElements.define` or `static tagName` does not start with `glass-`. |
+| `tag/prefix` | A tag in `customElements.define` (any alias form) or `static tagName` does not start with `glass-`. |
 | `tag/missing` | `<name>.ts` has no exported `Glass<Pascal>` class with `static tagName`. |
 | `tag/mismatch` | `tagName` is not `glass-<name>`. |
-| `event/dynamic-name` | An event name is not a plain string literal. |
-| `event/prefix` | A non-native event name is not `glass-<kebab>`, or a `CustomEvent` reuses a native name. |
-| `event/undocumented` | A `glass-*` event has no `@fires <name> - <reason>` (or `@event`) in the same file. |
+| `event/dynamic-name` | An event name (in `new ...Event(...)` or an event subclass `super(...)`) is not a plain string literal. |
+| `event/prefix` | A non-standard event name is not `glass-<kebab>`, or a `CustomEvent` reuses a standard name. |
+| `event/undocumented` | A `glass-*` event has no `@fires <name>` (or `@event`) in the JSDoc of the class that dispatches it, or is built outside a class. |
+| `event/no-reason` | A `@fires glass-x` / `@event glass-x` line has no ` - <reason>`. |
+| `event-list/missing` | `custom-events.json` is absent, not valid JSON, has the wrong shape, an entry lacks string `name` or `tag`, or a name + tag pair is listed twice. |
+| `event-list/not-listed` | A dispatched `glass-*` event has no entry in `custom-events.json`. |
+| `event-list/no-reason` | A list entry has an empty or missing `reason`. |
+| `event-list/unknown-tag` | A list entry's `tag` is not `glass-<folder>` of an existing component. |
+| `event-list/no-fires` | A list entry's component class has no `@fires` / `@event` line for the event. |
 | `side-effects/package-json` | `sideEffects` is not `false` or an array of `*.css` globs. |
-| `side-effects/top-level` | A top-level `customElements.define` or bare call. |
-| `side-effects/decorator` | A `@customElement(` decorator. |
+| `side-effects/top-level` | Code that runs at load: a call, `new` or `await` at module top level, in a static field, static block or computed key (see section 1 for what is allowed). |
+| `side-effects/decorator` | A `@customElement` decorator (also renamed or namespace imports). |
 | `parse-error` | The checker could not parse a source file. |
 
-Adding a native event to the allowlist needs a decision.
+Adding a name to the P6 native list needs a decision. Other standard DOM names are added in `dom-events.ts` with a link to their spec or MDN page.

@@ -28,10 +28,61 @@ describe('checkConventions', () => {
     ['tag-mismatch', ['tag/mismatch']],
     ['event-dynamic-name', ['event/dynamic-name', 'event/dynamic-name']],
     ['event-prefix', ['event/prefix', 'event/prefix']],
-    ['event-undocumented', ['event/undocumented', 'event/undocumented']],
+    [
+      'event-undocumented',
+      [
+        'event-list/not-listed',
+        'event-list/not-listed',
+        'event/no-reason',
+        'event/undocumented',
+        'event/undocumented',
+      ],
+    ],
+    ['event-no-reason', ['event/no-reason']],
+    ['event-list-missing', ['event-list/missing']],
+    ['event-list-invalid-json', ['event-list/missing']],
+    ['event-list-bad-shape', ['event-list/missing', 'event-list/missing']],
+    ['event-list-not-listed', ['event-list/not-listed']],
+    ['event-list-no-reason', ['event-list/no-reason', 'event-list/no-reason']],
+    ['event-list-unknown-tag', ['event-list/unknown-tag', 'event-list/unknown-tag']],
+    ['event-list-no-fires', ['event-list/no-fires']],
     ['side-effects-package-json', ['side-effects/package-json']],
     ['side-effects-top-level', ['side-effects/top-level', 'side-effects/top-level']],
     ['side-effects-decorator', ['side-effects/decorator']],
+    [
+      'event-standard',
+      [
+        'event-list/not-listed',
+        'event-list/not-listed',
+        'event/prefix',
+        'event/prefix',
+        'event/prefix',
+        'event/prefix',
+        'event/undocumented',
+        'event/undocumented',
+      ],
+    ],
+    [
+      'event-subclass',
+      [
+        ...Array(4).fill('event-list/not-listed'),
+        'event/dynamic-name',
+        'event/prefix',
+        'event/prefix',
+        'event/undocumented',
+        'event/undocumented',
+        'event/undocumented',
+      ],
+    ],
+    ['side-effects-load-time', Array(14).fill('side-effects/top-level')],
+    [
+      'side-effects-aliases',
+      [
+        ...Array(2).fill('side-effects/decorator'),
+        ...Array(8).fill('tag/prefix'),
+        ...Array(7).fill('side-effects/top-level'),
+      ].sort(),
+    ],
   ];
 
   for (const [fixture, expected] of cases) {

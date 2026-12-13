@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
+import { KNOWN_EVENT_CONSTRUCTORS, STANDARD_DOM_EVENTS } from './dom-events';
 
 export interface Violation {
   rule: string;
@@ -16,32 +17,30 @@ export interface Violation {
   message: string;
 }
 
-// P6: events the browser already has. Re-dispatch with `new Event`; a
-// `CustomEvent` never reuses these names. Adding one needs a decision.
-const NATIVE_EVENTS = new Set([
-  'input',
-  'change',
-  'toggle',
-  'beforetoggle',
-  'close',
-  'cancel',
-  'command',
-  'invalid',
-  'scroll',
-  'scrollend',
-  'focus',
-  'blur',
-  'click',
-]);
-
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const GLASS_EVENT = /^glass-[a-z0-9]+(-[a-z0-9]+)*$/;
 const ALLOWED_SUFFIXES = ['.ts', '.styles.ts', '.stories.ts', '.test.ts'];
+
+// Side effects (Q24): calls that are fine at load time. Tagged templates are
+// pure (their interpolations are still checked). The rest only create values.
+const ALLOWED_TEMPLATE_TAGS = new Set(['css', 'html', 'svg']);
+const ALLOWED_CALL_NAMES = new Set(['unsafeCSS', 'Symbol']);
+const ALLOWED_MEMBER_CALLS = new Set(['Symbol.for', 'Object.freeze']);
+
+const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
+const CUSTOM_ELEMENT_IMPORT_SOURCES = new Set(['lit/decorators.js', 'lit/decorators/custom-element.js']);
 
 // Loose AST node: only the fields we read.
 type AnyNode = { type: string; loc?: { start: { line: number } }; [key: string]: any };
 
 const SKIP_KEYS = new Set(['loc', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
+
+interface ParsedFile {
+  path: string;
+  rel: string;
+  program: AnyNode;
+  comments: AnyNode[];
+}
 
 function parseSource(raw: string): { program: AnyNode; comments: AnyNode[] } {
   const file = parse(raw, {
@@ -73,17 +72,28 @@ function walkTs(dir: string): string[] {
   return out.sort();
 }
 
+const TS_EXPRESSION_WRAPPERS = new Set([
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'TSInstantiationExpression',
+]);
+
+/** TS nodes that hold only types (skipped at load time). Enums and modules emit code. */
+const TS_RUNTIME_NODES = new Set([
+  'TSEnumDeclaration',
+  'TSEnumBody',
+  'TSEnumMember',
+  'TSModuleDeclaration',
+  'TSModuleBlock',
+  'TSExportAssignment',
+]);
+
 /** Removes TS-only wrappers: `x as const`, `x satisfies T`, `x!`, `(x)`. */
 function unwrap(node: AnyNode | undefined | null): AnyNode | undefined {
   let n = node ?? undefined;
-  while (
-    n &&
-    (n.type === 'TSAsExpression' ||
-      n.type === 'TSSatisfiesExpression' ||
-      n.type === 'TSNonNullExpression' ||
-      n.type === 'TSTypeAssertion' ||
-      n.type === 'ParenthesizedExpression')
-  ) {
+  while (n && (TS_EXPRESSION_WRAPPERS.has(n.type) || n.type === 'ParenthesizedExpression')) {
     n = n.expression;
   }
   return n;
@@ -100,54 +110,46 @@ function staticString(node: AnyNode | undefined | null): string | undefined {
   return undefined;
 }
 
-/** Visits every node. `visit` returns false to skip the node's children. */
-function visitAll(node: AnyNode, visit: (n: AnyNode) => boolean | void): void {
-  if (visit(node) === false) return;
+/**
+ * Visits every node with its ancestors (nearest last). `visit` returns false
+ * to skip the node's children.
+ */
+function visitAll(
+  node: AnyNode,
+  visit: (n: AnyNode, ancestors: AnyNode[]) => boolean | void,
+  ancestors: AnyNode[] = [],
+): void {
+  if (visit(node, ancestors) === false) return;
+  ancestors.push(node);
   for (const key of Object.keys(node)) {
     if (SKIP_KEYS.has(key)) continue;
     const value = node[key];
     if (Array.isArray(value)) {
       for (const child of value) {
-        if (child && typeof child.type === 'string') visitAll(child, visit);
+        if (child && typeof child.type === 'string') visitAll(child, visit, ancestors);
       }
     } else if (value && typeof value.type === 'string') {
-      visitAll(value, visit);
+      visitAll(value, visit, ancestors);
     }
   }
+  ancestors.pop();
 }
 
-/** `customElements.define`, `window.customElements.define`, `globalThis.customElements.define`. */
-function isCustomElementsDefine(node: AnyNode | undefined): boolean {
-  if (node?.type !== 'CallExpression') return false;
-  const callee = node.callee as AnyNode;
-  if (callee.type !== 'MemberExpression' || callee.computed) return false;
-  if (callee.property.type !== 'Identifier' || callee.property.name !== 'define') return false;
-  const obj = callee.object as AnyNode;
-  if (obj.type === 'Identifier') return obj.name === 'customElements';
-  return (
-    obj.type === 'MemberExpression' &&
-    !obj.computed &&
-    obj.property.type === 'Identifier' &&
-    obj.property.name === 'customElements' &&
-    obj.object.type === 'Identifier' &&
-    (obj.object.name === 'window' || obj.object.name === 'globalThis')
-  );
+function isMember(node: AnyNode): boolean {
+  return node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression';
 }
 
-function isFunctionOrClass(node: AnyNode): boolean {
-  return (
-    node.type === 'FunctionDeclaration' ||
-    node.type === 'FunctionExpression' ||
-    node.type === 'ArrowFunctionExpression' ||
-    node.type === 'ObjectMethod' ||
-    node.type === 'ClassMethod' ||
-    node.type === 'ClassPrivateMethod' ||
-    node.type === 'ClassDeclaration' ||
-    node.type === 'ClassExpression'
-  );
+function isCall(node: AnyNode): boolean {
+  return node.type === 'CallExpression' || node.type === 'OptionalCallExpression';
 }
 
-/** A `static tagName = '...'` member (also `static readonly` / `override`). */
+/** Name of `x.name` or `x['name']`. */
+function memberName(node: AnyNode): string | undefined {
+  if (!isMember(node)) return undefined;
+  if (!node.computed) return node.property.type === 'Identifier' ? node.property.name : undefined;
+  return staticString(node.property);
+}
+
 function isStaticTagName(node: AnyNode): boolean {
   return (
     (node.type === 'ClassProperty' || node.type === 'ClassAccessorProperty') &&
@@ -158,19 +160,197 @@ function isStaticTagName(node: AnyNode): boolean {
   );
 }
 
-/** Documented event names: `@fires name - reason` or `@event name - reason`. */
-function documentedEvents(comments: AnyNode[]): Set<string> {
-  const names = new Set<string>();
+/**
+ * Names from `@fires name - reason` or `@event name - reason` in JSDoc comments.
+ * The value says whether the line has a non-empty reason.
+ */
+function documentedEvents(comments: AnyNode[]): Map<string, boolean> {
+  const names = new Map<string, boolean>();
   for (const comment of comments) {
     if (comment.type !== 'CommentBlock' || !String(comment.value).startsWith('*')) continue;
     for (const line of String(comment.value).split('\n')) {
       const text = line.replace(/^\s*\*?\s?/, '').trim();
-      const m = /^@(?:fires|event)\s+(?:\{[^}]*\}\s+)?(\S+)\s+-\s+(\S.*)$/.exec(text);
-      if (m?.[1]) names.add(m[1]);
+      const m = /^@(?:fires|event)\s+(?:\{[^}]*\}\s+)?(\S+)(.*)$/.exec(text);
+      if (!m?.[1]) continue;
+      const hasReason = /^\s+-\s+\S/.test(m[2] ?? '');
+      names.set(m[1], (names.get(m[1]) ?? false) || hasReason);
     }
   }
   return names;
 }
+
+/** The JSDoc comments that belong to a class (they sit on the `export` when there is one). */
+function classComments(cls: AnyNode, parent: AnyNode | undefined): AnyNode[] {
+  const comments = [...(cls.leadingComments ?? [])];
+  if (parent && (parent.type === 'ExportNamedDeclaration' || parent.type === 'ExportDefaultDeclaration')) {
+    comments.push(...(parent.leadingComments ?? []));
+  }
+  return comments;
+}
+
+// ---------------------------------------------------------------------------
+// Aliases (per file): customElement decorator imports, customElements objects.
+
+interface Aliases {
+  decoratorNames: Set<string>;
+  decoratorNamespaces: Set<string>;
+  /** Local names that hold the customElements registry (`const ce = customElements`). */
+  registryNames: Set<string>;
+  /** Local names bound to `customElements.define` (`const { define: d } = customElements`). */
+  defineNames: Set<string>;
+}
+
+function isRegistry(node: AnyNode | undefined | null, aliases: Aliases): boolean {
+  const n = unwrap(node);
+  if (!n) return false;
+  if (n.type === 'Identifier') return n.name === 'customElements' || aliases.registryNames.has(n.name);
+  if (isMember(n) && memberName(n) === 'customElements') {
+    const obj = unwrap(n.object);
+    return obj?.type === 'Identifier' && GLOBAL_OBJECTS.has(obj.name);
+  }
+  return false;
+}
+
+function collectAliases(program: AnyNode): Aliases {
+  const aliases: Aliases = {
+    decoratorNames: new Set(),
+    decoratorNamespaces: new Set(),
+    registryNames: new Set(),
+    defineNames: new Set(),
+  };
+  for (const stmt of program.body as AnyNode[]) {
+    if (stmt.type !== 'ImportDeclaration' || !CUSTOM_ELEMENT_IMPORT_SOURCES.has(stmt.source.value)) continue;
+    for (const spec of stmt.specifiers as AnyNode[]) {
+      if (spec.type === 'ImportNamespaceSpecifier') aliases.decoratorNamespaces.add(spec.local.name);
+      else if (spec.type === 'ImportSpecifier') {
+        const imported = spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value;
+        if (imported === 'customElement') aliases.decoratorNames.add(spec.local.name);
+      }
+    }
+  }
+  // Two passes so an alias used before a later alias of it still resolves.
+  for (let pass = 0; pass < 2; pass++) {
+    visitAll(program, (node) => {
+      if (node.type !== 'VariableDeclarator' || !isRegistry(node.init, aliases)) return;
+      if (node.id.type === 'Identifier') aliases.registryNames.add(node.id.name);
+      if (node.id.type === 'ObjectPattern') {
+        for (const prop of node.id.properties as AnyNode[]) {
+          if (prop.type !== 'ObjectProperty') continue;
+          const key = prop.computed ? staticString(prop.key) : prop.key.name ?? prop.key.value;
+          if (key !== 'define') continue;
+          const local = prop.value.type === 'AssignmentPattern' ? prop.value.left : prop.value;
+          if (local.type === 'Identifier') aliases.defineNames.add(local.name);
+        }
+      }
+    });
+  }
+  return aliases;
+}
+
+function isDefineCall(node: AnyNode, aliases: Aliases): boolean {
+  if (!isCall(node)) return false;
+  const callee = unwrap(node.callee);
+  if (!callee) return false;
+  if (callee.type === 'Identifier') return aliases.defineNames.has(callee.name);
+  return memberName(callee) === 'define' && isRegistry(callee.object, aliases);
+}
+
+function isCustomElementDecorator(node: AnyNode, aliases: Aliases): boolean {
+  let expr = unwrap(node.expression);
+  if (expr && isCall(expr)) expr = unwrap(expr.callee);
+  if (!expr) return false;
+  if (expr.type === 'Identifier') return expr.name === 'customElement' || aliases.decoratorNames.has(expr.name);
+  if (isMember(expr) && memberName(expr) === 'customElement') {
+    const obj = unwrap(expr.object);
+    return obj?.type === 'Identifier' && aliases.decoratorNamespaces.has(obj.name);
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Event classes (across all files).
+
+interface EventClassInfo {
+  /** The known constructor at the bottom of the extends chain. */
+  root: string;
+  /** Static names passed to `super(...)`. Empty when the class has no own constructor. */
+  names: string[];
+  hasConstructor: boolean;
+}
+
+/** `Foo`, `window.Foo`, `globalThis.Foo`, `self.Foo` -> "Foo". */
+function constructorName(node: AnyNode | undefined | null): string | undefined {
+  const n = unwrap(node);
+  if (!n) return undefined;
+  if (n.type === 'Identifier') return n.name;
+  if (isMember(n)) {
+    const obj = unwrap(n.object);
+    if (obj?.type === 'Identifier' && GLOBAL_OBJECTS.has(obj.name)) return memberName(n);
+  }
+  return undefined;
+}
+
+function superCalls(cls: AnyNode): AnyNode[] {
+  const calls: AnyNode[] = [];
+  for (const member of cls.body.body as AnyNode[]) {
+    if (member.type === 'ClassMethod' && member.kind === 'constructor') {
+      visitAll(member.body, (n) => {
+        if (n.type === 'CallExpression' && n.callee.type === 'Super') calls.push(n);
+      });
+    }
+  }
+  return calls;
+}
+
+function hasConstructor(cls: AnyNode): boolean {
+  return (cls.body.body as AnyNode[]).some((m) => m.type === 'ClassMethod' && m.kind === 'constructor');
+}
+
+/** Classes that extend a known event constructor or another such class, by name, across files. */
+function collectEventClasses(files: ParsedFile[]): Map<string, EventClassInfo> {
+  const classes: AnyNode[] = [];
+  for (const file of files) {
+    visitAll(file.program, (n) => {
+      if ((n.type === 'ClassDeclaration' || n.type === 'ClassExpression') && n.id) classes.push(n);
+    });
+  }
+  const result = new Map<string, EventClassInfo>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const cls of classes) {
+      const name = cls.id.name as string;
+      if (result.has(name)) continue;
+      const parentName = constructorName(cls.superClass);
+      if (!parentName) continue;
+      let root: string | undefined;
+      let inherited: EventClassInfo | undefined;
+      if (KNOWN_EVENT_CONSTRUCTORS.has(parentName)) root = parentName;
+      else if (result.has(parentName)) {
+        inherited = result.get(parentName);
+        root = inherited?.root;
+      }
+      if (!root) continue;
+      const own = hasConstructor(cls);
+      const names = own
+        ? superCalls(cls).flatMap((c) => {
+            const s = staticString(c.arguments[0]);
+            return s === undefined ? [] : [s];
+          })
+        : (inherited?.names ?? []);
+      result.set(name, {
+        root,
+        names,
+        hasConstructor: own || (inherited?.hasConstructor ?? false),
+      });
+      changed = true;
+    }
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Layout and tag rules.
 
 function checkLayout(root: string, violations: Violation[]): void {
   const componentsDir = join(root, 'src', 'components');
@@ -224,27 +404,19 @@ function checkLayout(root: string, violations: Violation[]): void {
   }
 }
 
-function checkMainFile(root: string, violations: Violation[]): void {
+function checkMainFile(root: string, files: Map<string, ParsedFile>, violations: Violation[]): void {
   const componentsDir = join(root, 'src', 'components');
   if (!existsSync(componentsDir)) return;
   for (const entry of readdirSync(componentsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const name = entry.name;
-    const file = join(componentsDir, name, `${name}.ts`);
-    if (!existsSync(file)) continue; // layout/missing-main covers it
-    const relFile = relative(root, file);
+    const parsed = files.get(join(componentsDir, name, `${name}.ts`));
+    if (!parsed) continue; // layout/missing-main or parse-error covers it
     const className = `Glass${toPascal(name)}`;
-
-    let program: AnyNode;
-    try {
-      program = parseSource(readFileSync(file, 'utf8')).program;
-    } catch {
-      continue; // reported by the per-file scan
-    }
 
     const exported = new Set<string>();
     const classes = new Map<string, AnyNode>();
-    for (const stmt of program.body as AnyNode[]) {
+    for (const stmt of parsed.program.body as AnyNode[]) {
       if (stmt.type === 'ClassDeclaration' && stmt.id) classes.set(stmt.id.name, stmt);
       if (stmt.type === 'ExportNamedDeclaration') {
         const decl = stmt.declaration as AnyNode | null;
@@ -263,7 +435,7 @@ function checkMainFile(root: string, violations: Violation[]): void {
     if (!cls || !tagField || tag === undefined) {
       violations.push({
         rule: 'tag/missing',
-        file: relFile,
+        file: parsed.rel,
         message: `Must export class ${className} with a string literal \`static tagName\`.`,
       });
       continue;
@@ -271,7 +443,7 @@ function checkMainFile(root: string, violations: Violation[]): void {
     if (tag !== `glass-${name}`) {
       violations.push({
         rule: 'tag/mismatch',
-        file: relFile,
+        file: parsed.rel,
         line: tagField.loc?.start.line,
         message: `tagName "${tag}" must be "glass-${name}".`,
       });
@@ -279,95 +451,243 @@ function checkMainFile(root: string, violations: Violation[]): void {
   }
 }
 
-function checkSourceFile(root: string, file: string, violations: Violation[]): void {
-  const relFile = relative(root, file);
-  const skipEventsAndEffects = isStoryOrTest(file);
+// ---------------------------------------------------------------------------
+// Side effects at load time.
 
-  let program: AnyNode;
-  let comments: AnyNode[];
-  try {
-    ({ program, comments } = parseSource(readFileSync(file, 'utf8')));
-  } catch (error) {
-    violations.push({
-      rule: 'parse-error',
-      file: relFile,
-      message: `Could not parse file: ${error instanceof Error ? error.message : String(error)}`,
-    });
-    return;
+type Report = (node: AnyNode, message: string) => void;
+
+function scanLoadTime(node: AnyNode | undefined | null, aliases: Aliases, report: Report): void {
+  if (!node || typeof node.type !== 'string') return;
+  if (node.declare) return;
+  const scan = (n: AnyNode | undefined | null) => scanLoadTime(n, aliases, report);
+  const scanAll = (list: AnyNode[] | undefined | null) => list?.forEach(scan);
+
+  switch (node.type) {
+    case 'ImportDeclaration':
+    case 'ExportAllDeclaration':
+    case 'FunctionDeclaration':
+    case 'FunctionExpression':
+    case 'ArrowFunctionExpression':
+      return;
+    case 'ExportNamedDeclaration':
+      if (!node.source) scan(node.declaration);
+      return;
+    case 'ObjectMethod':
+      if (node.computed) scan(node.key);
+      return;
+    case 'ClassDeclaration':
+    case 'ClassExpression': {
+      // Decorators are skipped on purpose. @customElement is its own rule.
+      scan(node.superClass);
+      for (const member of node.body.body as AnyNode[]) {
+        if (member.type === 'StaticBlock') {
+          scanAll(member.body);
+          continue;
+        }
+        if (member.computed) scan(member.key);
+        const isStaticField =
+          (member.type === 'ClassProperty' ||
+            member.type === 'ClassAccessorProperty' ||
+            member.type === 'ClassPrivateProperty') &&
+          member.static;
+        if (isStaticField) scan(member.value);
+      }
+      return;
+    }
+    case 'AwaitExpression':
+      report(node, 'Top-level await runs on import. Move it into a function.');
+      return;
+    case 'TaggedTemplateExpression': {
+      const tag = unwrap(node.tag);
+      if (tag?.type === 'Identifier' && ALLOWED_TEMPLATE_TAGS.has(tag.name)) {
+        scanAll(node.quasi.expressions);
+      } else {
+        report(node, 'Top-level tagged template calls a function on import. Move it into a function.');
+      }
+      return;
+    }
+    case 'CallExpression':
+    case 'OptionalCallExpression': {
+      if (isDefineCall(node, aliases)) {
+        report(node, 'customElements.define at load time runs on import. Use define() from src/define.ts.');
+        return;
+      }
+      const callee = unwrap(node.callee);
+      const calleeName =
+        callee?.type === 'Identifier'
+          ? callee.name
+          : callee && isMember(callee) && !callee.computed && unwrap(callee.object)?.type === 'Identifier'
+            ? `${unwrap(callee.object)?.name}.${memberName(callee)}`
+            : undefined;
+      if (calleeName && (ALLOWED_CALL_NAMES.has(calleeName) || ALLOWED_MEMBER_CALLS.has(calleeName))) {
+        scanAll(node.arguments);
+        return;
+      }
+      report(node, 'Call at load time runs on import. Move it into a function.');
+      return;
+    }
+    case 'NewExpression':
+      report(node, '`new` at load time runs on import. Move it into a function.');
+      return;
+    default:
   }
 
-  const add = (rule: string, message: string, node?: AnyNode) =>
+  if (node.type.startsWith('TS') && !TS_EXPRESSION_WRAPPERS.has(node.type) && !TS_RUNTIME_NODES.has(node.type)) {
+    return; // type-only
+  }
+  for (const key of Object.keys(node)) {
+    if (SKIP_KEYS.has(key) || key === 'decorators') continue;
+    const value = node[key];
+    if (Array.isArray(value)) scanAll(value);
+    else if (value && typeof value.type === 'string') scan(value);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Per-file rules.
+
+function checkSourceFile(
+  parsed: ParsedFile,
+  eventClasses: Map<string, EventClassInfo>,
+  listedNames: Set<string> | undefined,
+  violations: Violation[],
+): void {
+  const { program, comments, rel: relFile } = parsed;
+  const skipEventsAndEffects = isStoryOrTest(parsed.path);
+  const aliases = collectAliases(program);
+
+  const addRule = (rule: string, node: AnyNode, message: string) => {
     violations.push({
       rule,
       file: relFile,
-      ...(node?.loc ? { line: node.loc.start.line } : {}),
+      ...(node.loc ? { line: node.loc.start.line } : {}),
       message,
     });
+  };
 
-  const documented = documentedEvents(comments);
+  // `@fires` docs live in the leading JSDoc of the class that contains the `new`.
+  const docCache = new Map<AnyNode, Map<string, boolean>>();
+  const classDocs = (cls: AnyNode, parent: AnyNode | undefined): Map<string, boolean> => {
+    let docs = docCache.get(cls);
+    if (!docs) {
+      docs = documentedEvents(classComments(cls, parent));
+      docCache.set(cls, docs);
+    }
+    return docs;
+  };
 
-  visitAll(program, (node) => {
-    // side-effects/decorator: `@customElement(...)` on any class.
-    if (!skipEventsAndEffects && node.type === 'Decorator') {
-      let expr = node.expression as AnyNode;
-      if (expr.type === 'CallExpression') expr = expr.callee;
-      if (expr.type === 'Identifier' && expr.name === 'customElement') {
-        add(
-          'side-effects/decorator',
-          '@customElement registers on import. Use define() instead.',
-          node,
-        );
+  /** Name rules for one event. `ancestors` is only used when `requireDoc` is set. */
+  const checkEvent = (
+    kind: string,
+    nameNode: AnyNode | undefined,
+    site: AnyNode,
+    requireDoc: boolean,
+    ancestors: AnyNode[],
+  ) => {
+    const name = staticString(nameNode);
+    if (name === undefined) {
+      addRule(
+        'event/dynamic-name',
+        site,
+        `Event name must be a string literal or a template literal without expressions.`,
+      );
+      return;
+    }
+    checkEventName(kind, name, site, requireDoc, ancestors);
+  };
+
+  const checkEventName = (
+    kind: string,
+    name: string,
+    site: AnyNode,
+    requireDoc: boolean,
+    ancestors: AnyNode[],
+  ) => {
+    if (STANDARD_DOM_EVENTS.has(name)) {
+      if (kind === 'CustomEvent') {
+        addRule('event/prefix', site, `CustomEvent may not reuse the standard DOM event name "${name}".`);
       }
+      return;
+    }
+    if (!GLASS_EVENT.test(name)) {
+      addRule('event/prefix', site, `Event "${name}" must be a standard DOM event or match glass-<kebab-name>.`);
+      return;
+    }
+    if (!requireDoc) return;
+    let clsIndex = -1;
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      const t = ancestors[i]?.type;
+      if (t === 'ClassDeclaration' || t === 'ClassExpression') {
+        clsIndex = i;
+        break;
+      }
+    }
+    if (clsIndex < 0) {
+      addRule(
+        'event/undocumented',
+        site,
+        `Event "${name}" is built outside a class. Custom events must be dispatched from a class with "@fires ${name} - <reason>" in its JSDoc.`,
+      );
+    } else {
+      const cls = ancestors[clsIndex] as AnyNode;
+      const reason = classDocs(cls, ancestors[clsIndex - 1]).get(name);
+      if (reason === undefined) {
+        addRule(
+          'event/undocumented',
+          site,
+          `Event "${name}" needs "@fires ${name} - <reason>" in the JSDoc of the class that dispatches it.`,
+        );
+      } else if (!reason) {
+        addRule('event/no-reason', site, `"@fires ${name}" needs " - <reason>" (why no native event fits).`);
+      }
+    }
+    if (listedNames && !listedNames.has(name)) {
+      addRule(
+        'event-list/not-listed',
+        site,
+        `Event "${name}" must also be listed in custom-events.json.`,
+      );
+    }
+  };
+
+  visitAll(program, (node, ancestors) => {
+    // side-effects/decorator
+    if (!skipEventsAndEffects && node.type === 'Decorator' && isCustomElementDecorator(node, aliases)) {
+      addRule('side-effects/decorator', node, '@customElement registers on import. Use define() instead.');
     }
 
     // tag/prefix: applies to every file in src/.
-    if (isCustomElementsDefine(node)) {
+    if (isDefineCall(node, aliases)) {
       const tag = staticString(node.arguments[0]);
       if (tag !== undefined && !tag.startsWith('glass-')) {
-        add('tag/prefix', `Tag "${tag}" must start with "glass-".`, node);
+        addRule('tag/prefix', node, `Tag "${tag}" must start with "glass-".`);
       }
     }
     if (isStaticTagName(node)) {
       const tag = staticString(node.value);
       if (tag !== undefined && !tag.startsWith('glass-')) {
-        add('tag/prefix', `Tag "${tag}" must start with "glass-".`, node);
+        addRule('tag/prefix', node, `Tag "${tag}" must start with "glass-".`);
       }
     }
 
-    // Events: not in stories or tests.
-    if (
-      !skipEventsAndEffects &&
-      node.type === 'NewExpression' &&
-      node.callee.type === 'Identifier' &&
-      (node.callee.name === 'CustomEvent' || node.callee.name === 'Event')
-    ) {
-      const kind = node.callee.name as 'CustomEvent' | 'Event';
-      const name = staticString(node.arguments[0]);
-      if (name === undefined) {
-        add(
-          'event/dynamic-name',
-          `new ${kind}() name must be a string literal or a template literal without expressions.`,
-          node,
-        );
-      } else {
-        const native = NATIVE_EVENTS.has(name);
-        if (native && kind === 'Event') {
-          // Re-dispatching a native event is fine.
-        } else if (!GLASS_EVENT.test(name)) {
-          add(
-            'event/prefix',
-            native
-              ? `CustomEvent may not reuse the native event name "${name}".`
-              : `Event "${name}" must be a native event or match glass-<kebab-name>.`,
-            node,
-          );
-        } else if (!documented.has(name)) {
-          add(
-            'event/undocumented',
-            `Event "${name}" needs a JSDoc "@fires ${name} - <reason>" in the same file.`,
-            node,
-          );
-        }
+    if (skipEventsAndEffects) return true;
+
+    // Event subclasses: the name rules apply to their super(...) calls.
+    if ((node.type === 'ClassDeclaration' || node.type === 'ClassExpression') && node.id) {
+      const info = eventClasses.get(node.id.name);
+      if (info && hasConstructor(node)) {
+        for (const call of superCalls(node)) checkEvent(info.root, call.arguments[0], call, false, ancestors);
+      }
+    }
+
+    if (node.type === 'NewExpression') {
+      const ctor = constructorName(node.callee);
+      if (ctor && KNOWN_EVENT_CONSTRUCTORS.has(ctor)) {
+        checkEvent(ctor, node.arguments[0], node, true, ancestors);
+      } else if (ctor && eventClasses.has(ctor)) {
+        const info = eventClasses.get(ctor) as EventClassInfo;
+        if (!info.hasConstructor) checkEvent(info.root, node.arguments[0], node, true, ancestors);
+        else for (const name of info.names) checkEventName(info.root, name, node, true, ancestors);
       }
     }
     return true;
@@ -375,32 +695,82 @@ function checkSourceFile(root: string, file: string, violations: Violation[]): v
 
   if (skipEventsAndEffects) return;
 
-  // side-effects/top-level: run-at-load code. Functions and classes are skipped
-  // (so are their decorators, which are fine except @customElement above).
+  // side-effects/top-level: code that runs when the module loads.
   for (const stmt of program.body as AnyNode[]) {
-    if (stmt.type === 'ExpressionStatement') {
-      let expr = stmt.expression as AnyNode;
-      while (expr.type === 'AwaitExpression') expr = expr.argument;
-      // customElements.define is reported below, with its own message.
-      if (expr.type === 'CallExpression' && !isCustomElementsDefine(expr)) {
-        add('side-effects/top-level', 'Top-level call runs on import. Move it into a function.', stmt);
-      }
+    scanLoadTime(stmt, aliases, (node, message) => addRule('side-effects/top-level', node, message));
+  }
+}
+
+/**
+ * G1-c: the central list of custom events (custom-events.json).
+ * Returns the listed names, or undefined when the list is unusable
+ * (then `event-list/not-listed` is not reported, `event-list/missing` is).
+ */
+function checkEventList(
+  root: string,
+  files: Map<string, ParsedFile>,
+  violations: Violation[],
+): Set<string> | undefined {
+  const file = 'custom-events.json';
+  const path = join(root, file);
+  const report = (rule: string, message: string) => violations.push({ rule, file, message });
+  if (!existsSync(path)) {
+    report('event-list/missing', 'custom-events.json is missing.');
+    return undefined;
+  }
+  let json: any;
+  try {
+    json = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    report('event-list/missing', 'custom-events.json is not valid JSON.');
+    return undefined;
+  }
+  if (!json || typeof json !== 'object' || !Array.isArray(json.events)) {
+    report('event-list/missing', 'custom-events.json must be { "$comment": "...", "events": [] }.');
+    return undefined;
+  }
+
+  const names = new Set<string>();
+  const seen = new Set<string>();
+  for (const entry of json.events as unknown[]) {
+    const e = entry as Record<string, unknown> | null;
+    if (!e || typeof e !== 'object' || typeof e.name !== 'string' || typeof e.tag !== 'string') {
+      report('event-list/missing', 'Each entry needs string "name" and "tag" (and a "reason").');
+      continue;
+    }
+    const key = `${e.name}|${e.tag}`;
+    if (seen.has(key)) {
+      report('event-list/missing', `Duplicate entry for "${e.name}" on "${e.tag}".`);
+      continue;
+    }
+    seen.add(key);
+    names.add(e.name);
+
+    if (typeof e.reason !== 'string' || !e.reason.trim()) {
+      report('event-list/no-reason', `Entry "${e.name}" needs a reason (why no native event fits).`);
     }
 
-    let reported = false;
-    visitAll(stmt, (node) => {
-      if (isFunctionOrClass(node)) return false;
-      if (!reported && isCustomElementsDefine(node)) {
-        reported = true;
-        add(
-          'side-effects/top-level',
-          'customElements.define at top level runs on import. Use define() from src/define.ts.',
-          node,
+    const folder = /^glass-(.+)$/.exec(e.tag)?.[1];
+    const parsed = folder
+      ? files.get(join(root, 'src', 'components', folder, `${folder}.ts`))
+      : undefined;
+    if (!folder || !parsed) {
+      report('event-list/unknown-tag', `Entry "${e.name}": tag "${e.tag}" is not a component (glass-<folder>).`);
+      continue;
+    }
+    const className = `Glass${toPascal(folder)}`;
+    for (const stmt of parsed.program.body as AnyNode[]) {
+      const decl = stmt.type === 'ExportNamedDeclaration' ? (stmt.declaration as AnyNode | null) : stmt;
+      if (decl?.type !== 'ClassDeclaration' || decl.id?.name !== className) continue;
+      if (!documentedEvents(classComments(decl, stmt)).has(e.name)) {
+        report(
+          'event-list/no-fires',
+          `Entry "${e.name}": class ${className} has no "@fires ${e.name} - <reason>" in its JSDoc.`,
         );
       }
-      return true;
-    });
+    }
   }
+  return names;
 }
 
 function checkPackageJson(root: string, violations: Violation[]): void {
@@ -427,11 +797,29 @@ export function checkConventions(packageRoot: string): Violation[] {
   const violations: Violation[] = [];
   checkPackageJson(packageRoot, violations);
   checkLayout(packageRoot, violations);
-  checkMainFile(packageRoot, violations);
+
   const srcDir = join(packageRoot, 'src');
+  const files = new Map<string, ParsedFile>();
   if (existsSync(srcDir)) {
-    for (const file of walkTs(srcDir)) checkSourceFile(packageRoot, file, violations);
+    for (const path of walkTs(srcDir)) {
+      const rel = relative(packageRoot, path);
+      try {
+        files.set(path, { path, rel, ...parseSource(readFileSync(path, 'utf8')) });
+      } catch (error) {
+        violations.push({
+          rule: 'parse-error',
+          file: rel,
+          message: `Could not parse file: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
   }
+
+  checkMainFile(packageRoot, files, violations);
+  const listedNames = checkEventList(packageRoot, files, violations);
+  const eventClasses = collectEventClasses([...files.values()]);
+  for (const parsed of files.values()) checkSourceFile(parsed, eventClasses, listedNames, violations);
+
   return violations.sort(
     (a, b) =>
       a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0) || a.rule.localeCompare(b.rule),

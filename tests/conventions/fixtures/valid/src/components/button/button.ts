@@ -1,5 +1,6 @@
 import { LitElement, css, html } from 'lit';
 import { property, state } from 'lit/decorators.js';
+import { GlassPressEvent } from '../../events/press-event';
 import { styles } from './button.styles';
 
 const extra = css`
@@ -21,6 +22,8 @@ export class GlassButton extends LitElement {
   press(): void {
     this.dispatchEvent(new CustomEvent('glass-press', { bubbles: true }));
     this.dispatchEvent(new Event('change', { bubbles: true }));
+    this.dispatchEvent(new GlassPressEvent());
+    this.dispatchEvent(new KeyboardEvent('keydown'));
   }
 
   override render() {

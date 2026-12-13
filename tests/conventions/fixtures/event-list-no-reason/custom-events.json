@@ -1,0 +1,7 @@
+{
+  "$comment": "Fixture list.",
+  "events": [
+    { "name": "glass-a", "tag": "glass-button", "reason": "   " },
+    { "name": "glass-b", "tag": "glass-button" }
+  ]
+}

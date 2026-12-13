@@ -1,0 +1,4 @@
+{
+  "$comment": "Fixture list.",
+  "events": [{ "name": "glass-ok", "tag": "glass-button", "reason": "Documented and listed." }]
+}
