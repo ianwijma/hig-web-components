@@ -1,0 +1,117 @@
+import { describe, expect, test } from 'bun:test';
+import { join, resolve } from 'node:path';
+import { checkConventions } from '../../scripts/conventions/check';
+
+const fixtures = join(import.meta.dir, 'fixtures');
+const rulesFor = (name: string) =>
+  checkConventions(join(fixtures, name))
+    .map((v) => v.rule)
+    .sort();
+
+describe('checkConventions', () => {
+  test('valid fixture has no violations', () => {
+    expect(checkConventions(join(fixtures, 'valid'))).toEqual([]);
+  });
+
+  test('the real packages/core passes', () => {
+    expect(checkConventions(resolve(import.meta.dir, '../../packages/core'))).toEqual([]);
+  });
+
+  const cases: Array<[string, string[]]> = [
+    ['layout-loose-file', ['layout/loose-file']],
+    ['layout-folder-name', ['layout/folder-name']],
+    ['layout-nested-folder', ['layout/nested-folder']],
+    ['layout-missing-main', ['layout/missing-main']],
+    ['layout-unexpected-file', ['layout/unexpected-file']],
+    ['tag-prefix', ['side-effects/top-level', 'tag/prefix']],
+    ['tag-missing', ['tag/missing']],
+    ['tag-mismatch', ['tag/mismatch']],
+    ['event-dynamic-name', ['event/dynamic-name', 'event/dynamic-name']],
+    ['event-prefix', ['event/prefix', 'event/prefix']],
+    [
+      'event-undocumented',
+      [
+        'event-list/not-listed',
+        'event-list/not-listed',
+        'event/no-reason',
+        'event/undocumented',
+        'event/undocumented',
+      ],
+    ],
+    ['event-no-reason', ['event/no-reason']],
+    ['event-list-missing', ['event-list/missing']],
+    ['event-list-invalid-json', ['event-list/missing']],
+    ['event-list-bad-shape', ['event-list/missing', 'event-list/missing']],
+    ['event-list-not-listed', ['event-list/not-listed']],
+    ['event-list-no-reason', ['event-list/no-reason', 'event-list/no-reason']],
+    ['event-list-unknown-tag', ['event-list/unknown-tag', 'event-list/unknown-tag']],
+    ['event-list-no-fires', ['event-list/no-fires']],
+    ['side-effects-package-json', ['side-effects/package-json']],
+    ['side-effects-top-level', ['side-effects/top-level', 'side-effects/top-level']],
+    ['side-effects-decorator', ['side-effects/decorator']],
+    [
+      'event-standard',
+      [
+        'event-list/not-listed',
+        'event-list/not-listed',
+        'event/prefix',
+        'event/prefix',
+        'event/prefix',
+        'event/prefix',
+        'event/undocumented',
+        'event/undocumented',
+      ],
+    ],
+    [
+      'event-subclass',
+      [
+        ...Array(3).fill('event-list/not-listed'),
+        'event/dynamic-name',
+        'event/prefix',
+        'event/prefix',
+        'event/undocumented',
+        'event/undocumented',
+        'event/undocumented',
+      ],
+    ],
+    ['event-list-fires-only', ['event-list/not-listed']],
+    ['event-list-wrong-tag', ['event-list/no-fires', 'event-list/not-listed']],
+    [
+      'event-classes',
+      [
+        'event-list/not-listed',
+        'event-list/not-listed',
+        'event/prefix',
+        'event/prefix',
+        'event/prefix',
+        'event/undocumented',
+        'event/undocumented',
+        'event/unresolved',
+        'event/unresolved',
+      ],
+    ],
+    ['side-effects-class-decorator', ['side-effects/decorator']],
+    ['side-effects-globals', Array(5).fill('side-effects/top-level')],
+    ['side-effects-load-time', Array(14).fill('side-effects/top-level')],
+    [
+      'side-effects-aliases',
+      [
+        ...Array(2).fill('side-effects/decorator'),
+        ...Array(8).fill('tag/prefix'),
+        ...Array(7).fill('side-effects/top-level'),
+      ].sort(),
+    ],
+  ];
+
+  for (const [fixture, expected] of cases) {
+    test(`${fixture} reports ${expected[0]}`, () => {
+      expect(rulesFor(fixture)).toEqual(expected);
+    });
+  }
+
+  test('violation paths are relative to the package root', () => {
+    const [violation] = checkConventions(join(fixtures, 'tag-mismatch'));
+    expect(violation?.file).toBe('src/components/button/button.ts');
+    expect(violation?.line).toBe(2);
+  });
+});

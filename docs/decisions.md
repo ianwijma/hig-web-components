@@ -35,3 +35,6 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | Q26 | 2026-12-13 | The owner signs off the licence reading from a one-page summary by the lead. Summary not written yet. | docs/decisions.md |
 | Q26 (revised) | 2026-12-13 | No licence summary. Owner: Apple's design is only used as an example for the library, so this is not worth worrying about. Replaces the row above. Unchanged: no Apple fonts, icons or artwork are shipped (Q14, Q16). | docs/decisions.md |
 | Q29 | 2026-12-13 | No straight copying of other people's code. Being heavily inspired by it is fine. | docs/decisions.md |
+| G1-a | 2026-12-14 | Component file layout: one folder per component, `src/components/<name>/`, holding only `<name>.ts`, `<name>.styles.ts`, `<name>.stories.ts` and `<name>.test.ts`. Class `Glass<Name>`, tag `glass-<name>`. | docs/conventions.md |
+| G1-b | 2026-12-14 | Registration: importing a component registers nothing. The app calls `define(GlassButton)`. No register-on-import. | docs/conventions.md |
+| G1-c | 2026-12-14 | A custom `glass-` event is documented in two places: a `@fires glass-x - reason` line on the component class, and one central list of all custom events. The check keeps the two in step. | docs/conventions.md |

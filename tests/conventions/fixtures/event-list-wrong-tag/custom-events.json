@@ -1,0 +1,4 @@
+{
+  "$comment": "Fixture list.",
+  "events": [{ "name": "glass-x", "tag": "glass-beta", "reason": "Listed under the wrong component." }]
+}

@@ -1,0 +1,10 @@
+{
+  "$comment": "Fixture list.",
+  "events": [
+    {
+      "name": "glass-press",
+      "tag": "glass-button",
+      "reason": "A press needs the pointer position, which click does not carry."
+    }
+  ]
+}

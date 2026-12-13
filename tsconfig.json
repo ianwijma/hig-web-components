@@ -2,8 +2,9 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node", "vite/client"]
+    "types": ["node", "bun", "vite/client"]
   },
+  "exclude": ["tests/conventions/fixtures"],
   "include": [
     "scripts",
     "tests",
