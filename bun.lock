@@ -23,6 +23,9 @@
     "packages/core": {
       "name": "@hig-web-components/core",
       "version": "0.0.0",
+      "dependencies": {
+        "lit": "^3.3.3",
+      },
     },
     "packages/react": {
       "name": "@hig-web-components/react",

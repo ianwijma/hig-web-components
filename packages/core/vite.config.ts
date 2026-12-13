@@ -8,5 +8,7 @@ export default defineConfig({
       formats: ['es'],
       fileName: 'index',
     },
+    // Lit is a dependency of the package; apps share one copy.
+    rollupOptions: { external: [/^lit(\/|$)/] },
   },
 });
