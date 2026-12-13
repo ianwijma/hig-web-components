@@ -30,3 +30,11 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | Q11 | Motion tokens | One TS token source generates CSS `linear()`; duration/bounce vocabulary | Matches Apple, one source for CSS and JS |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
 | Q20 | Sheets, gestures, router | JS pointer-driven sheets and swipes; router by events only | Scroll snap cannot be tuned |
+
+From task G2 (base element class), 2026-12-14. Proposals by the lead; not decisions.
+
+| # | Question | Proposed decision | Reason |
+|---|---|---|---|
+| G2-a | How do components declare their properties? Standard `@property` decorators do not work with our build (Vite 8 does not convert them), although conventions.md says `@property` is fine. | Legacy TypeScript decorators (`experimentalDecorators`), so `@property` works as conventions.md says | Shortest component code; the route Lit recommends for production. Other options: plain `static properties` (what G2 uses now), or an extra Babel step |
+| G2-b | How does the core package depend on Lit? | Normal `dependencies`, not bundled | Apps install one package and get one copy of Lit (Q24: no extra work for apps). Other options: peer dependency, or bundle Lit |
+| G2-c | Where do the real-browser tests run in CI until G21 builds the test setup? | In the existing `stories` job; G21 moves them into its own runner | No new CI job to maintain for a temporary setup. Other options: own CI job now, or no CI run until G21 |

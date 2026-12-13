@@ -41,29 +41,40 @@ export abstract class GlassElement extends LitElement {
     controlSize: { attribute: 'control-size', reflect: true },
   };
 
-  /** Platform for this component. G3 resolves the other levels (component, area, global). */
-  declare platform: GlassPlatformSetting;
+  /**
+   * Platform set on this component. Unset by default (no attribute), so G3 can
+   * look at the area, global and default levels (D: P1).
+   */
+  declare platform: GlassPlatformSetting | undefined;
 
-  /** Size step for this component. G3 resolves the other levels. */
-  declare controlSize: GlassControlSize;
+  /** Size step set on this component. Unset by default, same as `platform`. */
+  declare controlSize: GlassControlSize | undefined;
 
   readonly #internals: ElementInternals = this.attachInternals();
   #unsubscribeConfig: (() => void) | undefined;
   #touchQuery: MediaQueryList | undefined;
   readonly #onTouchChange = () => {
-    if (this.platform === 'auto') this.requestUpdate();
+    if (this.platform === undefined || this.platform === 'auto') this.requestUpdate();
   };
 
-  /** The platform in use: the `platform` value, or the device guess when it is `auto`. */
+  /**
+   * ElementInternals of this element. An element can only call `attachInternals()`
+   * once, so mixins and subclasses (forms, a11y) must use this.
+   */
+  protected get internals(): ElementInternals {
+    return this.#internals;
+  }
+
+  /** The platform in use: the `platform` value, or the device guess when unset or `auto`. */
   get resolvedPlatform(): GlassPlatform {
     if (this.platform === 'ios' || this.platform === 'macos') return this.platform;
     const touch = this.#touchQuery?.matches ?? globalThis.matchMedia?.(TOUCH_QUERY).matches;
     return touch ? 'ios' : 'macos';
   }
 
-  /** The size step in use. G4b maps it to a size set. */
+  /** The size step in use: the `controlSize` value, or `medium`. G4b maps it to a size set. */
   get resolvedControlSize(): GlassControlSize {
-    return this.controlSize;
+    return this.controlSize ?? 'medium';
   }
 
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */
@@ -87,12 +98,6 @@ export abstract class GlassElement extends LitElement {
   /** Called when a config value changed. Default: render again. G3 may refine it. */
   protected configChanged(): void {
     this.requestUpdate();
-  }
-
-  constructor() {
-    super();
-    this.platform = 'auto';
-    this.controlSize = 'medium';
   }
 
   override connectedCallback(): void {

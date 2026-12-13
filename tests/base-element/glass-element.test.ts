@@ -1,13 +1,21 @@
 // Runs GlassElement in real Chromium. Needs the Playwright browser (see test:browser).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+// Every test gets a fresh page, so each one runs on its own.
+import { afterAll, beforeAll, beforeEach, afterEach, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 
-type RolldownOutput = Rollup.RollupOutput;
+type TestElement = InstanceType<typeof window.GlassTestElement>;
+
+declare global {
+  interface Window {
+    __defineCalls: number;
+  }
+}
 
 let browser: Browser;
 let page: Page;
+let code: string;
 
 beforeAll(async () => {
   // The fixture is bundled with Vite, the same tool as the package build.
@@ -20,32 +28,52 @@ beforeAll(async () => {
       lib: { entry: fileURLToPath(new URL('./fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
     },
   });
-  const bundle = (Array.isArray(output) ? output[0]! : output) as RolldownOutput;
-  const code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
   browser = await chromium.launch();
-  page = await browser.newPage();
-  await page.setContent('<body></body>');
-  await page.addScriptTag({ content: code });
 });
 
 afterAll(async () => {
   await browser?.close();
 });
 
-test('importing registers nothing; define registers once', async () => {
-  const before = await page.evaluate(() => customElements.get('glass-test-element') === undefined);
-  expect(before).toBe(true);
-  const after = await page.evaluate(() => {
-    window.defineTestElement();
-    window.defineTestElement();
-    return customElements.get('glass-test-element') === window.GlassTestElement;
+beforeEach(async () => {
+  page = await browser.newPage();
+  // Count customElements.define calls from before the core module loads.
+  await page.addInitScript(() => {
+    window.__defineCalls = 0;
+    const original = customElements.define.bind(customElements);
+    customElements.define = (...args: Parameters<typeof customElements.define>) => {
+      window.__defineCalls++;
+      original(...args);
+    };
   });
-  expect(after).toBe(true);
+  await page.goto('about:blank'); // init scripts run on navigation
+  await page.addScriptTag({ content: code });
+});
+
+afterEach(async () => {
+  await page.close();
+});
+
+test('importing registers nothing; define registers once', async () => {
+  const result = await page.evaluate(() => {
+    const afterImport = window.__defineCalls;
+    window.defineTestElement();
+    window.defineTestElement();
+    return {
+      afterImport,
+      afterDefine: window.__defineCalls,
+      registered: customElements.get('glass-test-element') === window.GlassTestElement,
+    };
+  });
+  expect(result).toEqual({ afterImport: 0, afterDefine: 1, registered: true });
 });
 
 test('an empty test element extends GlassElement and renders', async () => {
   const result = await page.evaluate(async () => {
-    const el = document.createElement('glass-test-element') as InstanceType<typeof window.GlassTestElement>;
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
     document.body.append(el);
     await el.updateComplete;
     return {
@@ -58,35 +86,61 @@ test('an empty test element extends GlassElement and renders', async () => {
 
 test('attributes reflect to properties and back', async () => {
   const result = await page.evaluate(async () => {
-    const el = document.createElement('glass-test-element') as InstanceType<typeof window.GlassTestElement>;
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
     document.body.append(el);
     el.setAttribute('label', 'Hi');
     el.setAttribute('control-size', 'large');
+    el.setAttribute('platform', 'ios');
     el.setAttribute('active', '');
     await el.updateComplete;
-    const fromAttr = [el.label, el.controlSize, el.active, el.platform];
+    const fromAttr = [el.label, el.controlSize, el.platform, el.active];
     el.label = 'Bye';
     el.controlSize = 'small';
-    el.active = false;
     el.platform = 'macos';
+    el.active = false;
     await el.updateComplete;
     return {
       fromAttr,
       toAttr: [
         el.getAttribute('label'),
         el.getAttribute('control-size'),
-        el.hasAttribute('active'),
         el.getAttribute('platform'),
+        el.hasAttribute('active'),
       ],
     };
   });
-  expect(result.fromAttr).toEqual(['Hi', 'large', true, 'auto']);
-  expect(result.toAttr).toEqual(['Bye', 'small', false, 'macos']);
+  expect(result.fromAttr).toEqual(['Hi', 'large', 'ios', true]);
+  expect(result.toAttr).toEqual(['Bye', 'small', 'macos', false]);
+});
+
+test('a fresh element has no platform or control-size, and still resolves', async () => {
+  const result = await page.evaluate(async () => {
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
+    document.body.append(el);
+    await el.updateComplete;
+    return {
+      hasPlatform: el.hasAttribute('platform'),
+      hasSize: el.hasAttribute('control-size'),
+      platform: el.platform,
+      controlSize: el.controlSize,
+      resolvedPlatform: el.resolvedPlatform,
+      resolvedSize: el.resolvedControlSize,
+    };
+  });
+  expect(result.hasPlatform).toBe(false);
+  expect(result.hasSize).toBe(false);
+  expect(result.platform).toBeUndefined();
+  expect(result.controlSize).toBeUndefined();
+  expect(['ios', 'macos']).toContain(result.resolvedPlatform);
+  expect(result.resolvedSize).toBe('medium');
 });
 
 test('custom states show in :state()', async () => {
   const result = await page.evaluate(() => {
-    const el = document.createElement('glass-test-element') as InstanceType<typeof window.GlassTestElement>;
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
     document.body.append(el);
     const off = el.matches(':state(busy)');
     el.toggleState('busy', true);
@@ -97,9 +151,29 @@ test('custom states show in :state()', async () => {
   expect(result).toEqual({ off: false, on: true, offAgain: false });
 });
 
+test('subclasses reach ElementInternals through the protected getter', async () => {
+  const result = await page.evaluate(() => {
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
+    let secondAttach = 'no error';
+    try {
+      el.attachInternals();
+    } catch {
+      secondAttach = 'throws';
+    }
+    return {
+      isInternals: el.exposedInternals instanceof ElementInternals,
+      secondAttach,
+      public: 'internals' in el && Object.keys(el).includes('internals'),
+    };
+  });
+  expect(result).toEqual({ isInternals: true, secondAttach: 'throws', public: false });
+});
+
 test('shadow root uses delegatesFocus', async () => {
   const result = await page.evaluate(async () => {
-    const el = document.createElement('glass-test-element') as InstanceType<typeof window.GlassTestElement>;
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
     document.body.append(el);
     await el.updateComplete;
     el.focus();
@@ -111,26 +185,82 @@ test('shadow root uses delegatesFocus', async () => {
   expect(result).toEqual({ delegates: true, innerFocused: 'inner' });
 });
 
-test('platform hook: auto follows the pointer, explicit wins', async () => {
+test('platform hook: explicit value wins over the device', async () => {
   const result = await page.evaluate(() => {
-    const el = document.createElement('glass-test-element') as InstanceType<typeof window.GlassTestElement>;
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
     document.body.append(el);
-    const auto = el.resolvedPlatform;
-    const coarse = matchMedia('(pointer: coarse)').matches;
     el.platform = 'ios';
     const ios = el.resolvedPlatform;
     el.platform = 'macos';
-    return { auto, coarse, ios, macos: el.resolvedPlatform, size: el.resolvedControlSize };
+    const macos = el.resolvedPlatform;
+    el.platform = 'auto';
+    return { ios, macos, auto: el.resolvedPlatform, coarse: matchMedia('(pointer: coarse)').matches };
   });
-  expect(result.auto).toBe(result.coarse ? 'ios' : 'macos');
   expect(result.ios).toBe('ios');
   expect(result.macos).toBe('macos');
-  expect(result.size).toBe('medium');
+  expect(result.auto).toBe(result.coarse ? 'ios' : 'macos');
+});
+
+test('platform hook: touch device is iOS, mouse is macOS, change re-renders, disconnect unlistens', async () => {
+  const result = await page.evaluate(async () => {
+    window.defineTestElement();
+    // A stand-in for matchMedia('(pointer: coarse)') that we can flip.
+    let coarse = true;
+    const listeners = new Set<() => void>();
+    const fake = {
+      get matches() {
+        return coarse;
+      },
+      addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+    };
+    const original = window.matchMedia;
+    window.matchMedia = (() => fake) as unknown as typeof window.matchMedia;
+    try {
+      const el = document.createElement('glass-test-element') as TestElement;
+      document.body.append(el);
+      await el.updateComplete;
+      const touch = el.resolvedPlatform;
+      const listening = listeners.size;
+
+      let updates = 0;
+      const requestUpdate = el.requestUpdate.bind(el);
+      el.requestUpdate = (...args: Parameters<typeof el.requestUpdate>) => {
+        updates++;
+        return requestUpdate(...args);
+      };
+      coarse = false;
+      listeners.forEach((fn) => fn());
+      const mouse = el.resolvedPlatform;
+      const updatesAuto = updates;
+
+      el.platform = 'ios';
+      await el.updateComplete;
+      updates = 0;
+      listeners.forEach((fn) => fn());
+      const updatesExplicit = updates;
+
+      el.remove();
+      return { touch, listening, mouse, updatesAuto, updatesExplicit, afterRemove: listeners.size };
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+  expect(result).toEqual({
+    touch: 'ios',
+    listening: 1,
+    mouse: 'macos',
+    updatesAuto: 1,
+    updatesExplicit: 0,
+    afterRemove: 0,
+  });
 });
 
 test('config hook subscribes on connect and unsubscribes on disconnect', async () => {
   const result = await page.evaluate(() => {
-    const el = document.createElement('glass-test-element') as InstanceType<typeof window.GlassTestElement>;
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
     document.body.append(el);
     const connected = [el.configSubscribed, el.configUnsubscribed];
     el.remove();

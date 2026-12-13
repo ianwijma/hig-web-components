@@ -9,6 +9,6 @@ export default defineConfig({
       fileName: 'index',
     },
     // Lit is a dependency of the package; apps share one copy.
-    rollupOptions: { external: [/^lit(\/|$)/] },
+    rolldownOptions: { external: [/^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//] },
   },
 });

@@ -30,6 +30,10 @@ export class GlassTestElement extends GlassElement {
     };
   }
 
+  get exposedInternals() {
+    return this.internals;
+  }
+
   toggleState(name: string, on: boolean) {
     this.setCustomState(name, on);
   }
