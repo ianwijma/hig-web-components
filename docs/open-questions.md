@@ -9,9 +9,8 @@ Questions the lead cannot answer alone.
 
 | # | Question | Asked |
 |---|---|---|
-| Q22 | Which webviews are first-class; may Linux WebKitGTK degrade? | round 1: owner wants a WebKitGTK test of the prototypes first |
-| Q27 | May provisional third-party sizes ship until the Figma kit and device recordings are measured? (route itself is decided) | round 2 |
-| Q30 | Glass method policy. Owner's lean (2026-12-13, not a decision): prefer WebGL for its quality, with fallbacks when a page cannot handle it; possibly WebGL only for prominent elements (clock, hero surfaces, tab bar) and CSS/SVG for the rest. Decide after the ramp and Full app benchmark runs. Replaces the lead's proposal under Q4. | after benchmarks |
+| Q22 | Which webviews are first-class; may Linux WebKitGTK degrade? | round 1: owner wanted a WebKitGTK test first. Test done: blur works, SVG lens falls back, WebGL works; speed unknown (no GPU in the test). Ready to ask. |
+| Q30 | Glass method policy. Owner's lean (2026-12-13, not a decision): prefer WebGL for its quality, with fallbacks when a page cannot handle it; possibly WebGL only for prominent elements (clock, hero surfaces, tab bar) and CSS/SVG for the rest. Benchmarks are closed (doc 12); the iPhone Full app run fits the "prominent elements only" idea. Replaces the lead's proposal under Q4. | ready to ask, first thing in the build phase |
 | Q23 | Tag prefix and library name | later |
 | Q26 | Who signs off the licence reading (fonts, icons)? | later |
 
