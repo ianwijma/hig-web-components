@@ -35,6 +35,24 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | Q26 | 2026-12-13 | The owner signs off the licence reading from a one-page summary by the lead. Summary not written yet. | docs/decisions.md |
 | Q26 (revised) | 2026-12-13 | No licence summary. Owner: Apple's design is only used as an example for the library, so this is not worth worrying about. Replaces the row above. Unchanged: no Apple fonts, icons or artwork are shipped (Q14, Q16). | docs/decisions.md |
 | Q29 | 2026-12-13 | No straight copying of other people's code. Being heavily inspired by it is fine. | docs/decisions.md |
+| P1 | 2026-12-14 | Config resolution order: setting on the component, then the nearest config area, then the global config, then the built-in default. | docs/plan/component-registry.md |
+| P2 | 2026-12-14 | A config area is a `<glass-config>` wrapper element. | docs/plan/component-registry.md |
+| P3 | 2026-12-14 | Default platform is automatic: touch devices get iOS sizes, mouse devices get macOS sizes. | docs/plan/component-registry.md |
+| P4 | 2026-12-14 | Default glass render mode is CSS. | docs/plan/component-registry.md |
+| P5 | 2026-12-14 | Components are built on Lit. | docs/plan/component-registry.md |
+| P6 | 2026-12-14 | Events: rely on browser native technology and native events wherever one exists; ideally no events of our own. A custom event is only added when no native event fits, and it is then `glass-` prefixed so it never clashes with a browser event. | docs/plan/component-registry.md |
+| P7 | 2026-12-14 | Build order follows dependencies (the "Suggested build order" table in the plan), not tier numbers. | docs/plan/component-registry.md |
+| P8 | 2026-12-14 | Non-HIG extras are shipped and marked "extra". Not limited to badge, skeleton, card and toast; the lead may propose more. | docs/plan/component-registry.md |
+| P9 | 2026-12-14 | Apple service buttons (Sign in with Apple, Apple Pay and the like) are skipped. This narrows Q2. | docs/plan/component-registry.md |
+| P10 | 2026-12-14 | System experiences: use the real browser feature where one exists, and always offer an in-page look-alike component. | docs/plan/component-registry.md |
+| P11 | 2026-12-14 | Touch gestures (sheet drag, back swipe, swipe actions, pull to refresh) are on by default, with keyboard alternatives. | docs/plan/component-registry.md |
+| P12 | 2026-12-14 | Charts: first research existing chart libraries against our animation and display needs. Use one if it fits; build our own only if none does. Research not done yet. | docs/plan/component-registry.md |
+| P13 | 2026-12-14 | Accent colour is a setting on all three levels (global, area, component). Values: Apple system blue (default), the browser accent colour, or a custom colour. This allows both multi-colour and uniform UIs. | docs/plan/component-registry.md |
+| P14 | 2026-12-14 | Variants are separate tags (for example an own tag for icon button, secure field, time picker), not attributes on one tag. | docs/plan/component-registry.md |
+| P15 | 2026-12-14 | The global-only versus per-component split in plan section A2 is accepted, with two changes. (1) The icon set is not a setting: each supported set gets its own icon wrapper, and sets can be mixed freely. (2) Glass gets about five preset see-through levels, from lightly frosted and not see-through up to clear, instead of only regular and clear. Names of the levels are still open. | docs/plan/component-registry.md |
+| P16 | 2026-12-14 | Tag versus attribute: a variant with different behaviour or structure gets its own tag. A variant that only looks different (style, size, colour, role) stays an attribute on the same tag. Refines P14. | docs/plan/component-registry.md |
+| P17 | 2026-12-14 | Custom `glass-` events start with: sheet detent change, reorder, sort, swipe action, refresh, navigation push and pop. Each is re-checked against native events when built. Everything else uses native events (P6). | docs/plan/component-registry.md |
+| P18 | 2026-12-14 | The 12 proposed extras are kept, marked "extra": svg-icon, avatar, kbd, link, chip, number-field, tree, accordion, carousel, form-row, command-palette, banner. | docs/plan/component-registry.md |
 | G1-a | 2026-12-14 | Component file layout: one folder per component, `src/components/<name>/`, holding only `<name>.ts`, `<name>.styles.ts`, `<name>.stories.ts` and `<name>.test.ts`. Class `Glass<Name>`, tag `glass-<name>`. | docs/conventions.md |
 | G1-b | 2026-12-14 | Registration: importing a component registers nothing. The app calls `define(GlassButton)`. No register-on-import. | docs/conventions.md |
 | G1-c | 2026-12-14 | A custom `glass-` event is documented in two places: a `@fires glass-x - reason` line on the component class, and one central list of all custom events. The check keeps the two in step. | docs/conventions.md |
