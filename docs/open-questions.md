@@ -11,9 +11,6 @@ Follow-ups from the answers of 2026-12-13.
 
 | # | Question | Status |
 |---|---|---|
-| Icons | Which open icon set is closest to Apple's and becomes the supported one? | needs research, then ask |
-| Q24 | "One package" and "optional add-ons" (Inter, icons, native window helper): are separate entry points inside one package what the owner means? | to confirm |
-| Q26 | Licence summary for the owner to sign off. Must cover activity rings and Apple service buttons (Apple Pay, Sign in with Apple), now in scope and bound by Apple's own usage rules. | lead writes summary |
 | Scope order | Everything in the HIG is in scope. In which order are the parts built? | build phase |
 | Q6 | Owner thinks WebGL seeing the live page on iPhone may be solvable by other means. Not researched. | later |
 

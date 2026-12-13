@@ -26,10 +26,12 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | Q14 | 2026-12-13 | Fonts: apps use their own fonts. Inter is offered as an optional add-on. Lead's reading: with no font set, the system font stack applies. | docs/decisions.md |
 | Q15 | 2026-12-13 | Text sizes: scalable by default. Apple's fixed point sizes can be switched on through the global configuration. | docs/decisions.md |
 | Q16 | 2026-12-13 | Icons: no own icon set in the first release. Support one open icon set, the one closest to Apple's, including icon buttons tailored to it. Apple-like animated icons are a follow-up. Which set is still to be researched. | docs/decisions.md |
+| Q16 (icon set) | 2026-12-13 | The supported open icon set is Tabler Icons (MIT). Chosen from a side-by-side picture of Tabler, Ionicons, Lucide, Phosphor and Material Symbols Rounded. Framework7 Icons and Cupertino Icons are excluded: they appear derived from Apple's icons. | docs/hig/13-icon-sets.md |
 | Q18 | 2026-12-13 | Inputs wrap and restyle the browser's own inputs; fully custom only where the browser one cannot be styled. | docs/decisions.md |
 | Q19 | 2026-12-13 | All value controls work in a normal HTML form from day one. | docs/decisions.md |
 | Q23 | 2026-12-13 | Tag prefix is `glass-`. | docs/decisions.md |
-| Q24 | 2026-12-13 | One package. Lead's reading, to be confirmed: the optional parts (Inter font, icon set, native window helper) are separate entry points inside that one package. | docs/decisions.md |
+| Q24 | 2026-12-13 | One package that contains everything (components, all glass methods, Inter font, icon support, native window helper). Apps rely on their bundler's tree shaking to drop what they do not use. No extra work for apps without tree shaking. | docs/decisions.md |
 | Q25 | 2026-12-13 | Theming: apps set an accent color and their own font. Shapes, spacing and glass stay Apple-like. | docs/decisions.md |
 | Q26 | 2026-12-13 | The owner signs off the licence reading from a one-page summary by the lead. Summary not written yet. | docs/decisions.md |
+| Q26 (revised) | 2026-12-13 | No licence summary. Owner: Apple's design is only used as an example for the library, so this is not worth worrying about. Replaces the row above. Unchanged: no Apple fonts, icons or artwork are shipped (Q14, Q16). | docs/decisions.md |
 | Q29 | 2026-12-13 | No straight copying of other people's code. Being heavily inspired by it is fine. | docs/decisions.md |
