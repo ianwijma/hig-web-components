@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 600" width="940" height="600" role="img" aria-labelledby="t d" font-family="system-ui, sans-serif">
+<title id="t">Most moving glass surfaces held at 60 fps, per method and device</title>
+<desc id="d">Desktop: CSS 64 or more, SVG 16, WebGL declared 64 or more, WebGL live 48. Android: CSS 16, SVG 4, WebGL declared 48, WebGL live 48. iPhone: CSS 12, SVG 12 (probably plain blur), WebGL declared 64 or more, WebGL live not run. 64 is the top level of the test.</desc>
+<rect width="940" height="600" fill="#fff"/>
+<text x="20" y="26" font-size="17" font-weight="700" fill="#111">Most moving glass surfaces held at 60 fps (longer is better)</text>
+<text x="20" y="44" font-size="12" fill="#444">Ramp test: 1, 2, 4, 8, 12, 16, 24, 32, 48, 64 surfaces. 64 is the top level. Arrow = never broke, so the real limit is higher.</text>
+<g font-size="12" fill="#111">
+<rect x="20" y="56" width="12" height="12" fill="#0072B2"/><text x="38" y="67">CSS</text>
+<rect x="90" y="56" width="12" height="12" fill="#E69F00"/><text x="108" y="67">SVG</text>
+<rect x="160" y="56" width="12" height="12" fill="#009E73"/><text x="178" y="67">WebGL declared backdrop</text>
+<rect x="350" y="56" width="12" height="12" fill="#CC79A7"/><text x="368" y="67">WebGL live DOM</text>
+</g>
+<!-- axis: x0=200, 7 px per surface; 64 -> 648 -->
+<g stroke="#ddd" stroke-width="1">
+<line x1="200" y1="82" x2="200" y2="500"/><line x1="284" y1="82" x2="284" y2="500"/><line x1="368" y1="82" x2="368" y2="500"/><line x1="452" y1="82" x2="452" y2="500"/><line x1="536" y1="82" x2="536" y2="500"/><line x1="648" y1="82" x2="648" y2="500"/>
+</g>
+<g font-size="11" fill="#444" text-anchor="middle">
+<text x="200" y="514">0</text><text x="284" y="514">12</text><text x="368" y="514">24</text><text x="452" y="514">36</text><text x="536" y="514">48</text><text x="648" y="514">64 (top)</text>
+</g>
+
+<text x="20" y="100" font-size="14" font-weight="700" fill="#111">Desktop (Chrome 158, Linux, 60 Hz)</text>
+<g font-size="12" fill="#111">
+<text x="190" y="118" text-anchor="end">CSS</text><rect x="200" y="106" width="448" height="16" fill="#0072B2"/><text x="660" y="119">64 or more (never broke) &#8594;</text>
+<text x="190" y="142" text-anchor="end">SVG</text><rect x="200" y="130" width="112" height="16" fill="#E69F00"/><text x="324" y="143">16 (fails at 24)</text>
+<text x="190" y="166" text-anchor="end">WebGL declared</text><rect x="200" y="154" width="448" height="16" fill="#009E73"/><text x="660" y="167">64 or more (never broke) &#8594;</text>
+<text x="190" y="190" text-anchor="end">WebGL live</text><rect x="200" y="178" width="336" height="16" fill="#CC79A7"/><text x="548" y="191">48 (fails at 64)</text>
+</g>
+
+<text x="20" y="232" font-size="14" font-weight="700" fill="#111">Android 10 (Chrome 158, DPR 2.25, 60 Hz)</text>
+<g font-size="12" fill="#111">
+<text x="190" y="250" text-anchor="end">CSS</text><rect x="200" y="238" width="112" height="16" fill="#0072B2"/><text x="324" y="251">16 (fails at 24)</text>
+<text x="190" y="274" text-anchor="end">SVG</text><rect x="200" y="262" width="28" height="16" fill="#E69F00"/><text x="240" y="275">4 (fails at 8)</text>
+<text x="190" y="298" text-anchor="end">WebGL declared</text><rect x="200" y="286" width="336" height="16" fill="#009E73"/><text x="548" y="299" font-weight="700">48 (fails at 64), 3 times CSS</text>
+<text x="190" y="322" text-anchor="end">WebGL live</text><rect x="200" y="310" width="336" height="16" fill="#CC79A7"/><text x="548" y="323">48 (fails at 64)</text>
+</g>
+
+<text x="20" y="364" font-size="14" font-weight="700" fill="#111">iPhone (Safari engine, Apple GPU, DPR 3, capped at 60 Hz)</text>
+<g font-size="12" fill="#111">
+<text x="190" y="382" text-anchor="end">CSS</text><rect x="200" y="370" width="84" height="16" fill="#0072B2"/><text x="296" y="383">12 (51 fps at 16, fails at 24)</text>
+<text x="190" y="406" text-anchor="end">SVG (likely plain blur)</text><rect x="200" y="394" width="84" height="16" fill="#E69F00" fill-opacity="0.55"/><text x="296" y="407">12 (same as CSS)</text>
+<text x="190" y="430" text-anchor="end">WebGL declared</text><rect x="200" y="418" width="448" height="16" fill="#009E73"/><text x="660" y="431" font-weight="700">64 or more, 60.0 fps at every level &#8594;</text>
+<text x="190" y="454" text-anchor="end">WebGL live</text><text x="200" y="455" fill="#b3261e">not supported (no html-in-canvas)</text>
+</g>
+
+<g font-size="12" fill="#222">
+<text x="20" y="544">Desktop and iPhone WebGL declared never broke: the benchmark ceiling (64 surfaces, 60 Hz) hides the real limit.</text>
+<text x="20" y="562">Desktop frames show 2 to 14 ms of script per frame for WebGL at 48 to 64 surfaces, against 2 to 3 ms for CSS. The fps stay at 60 anyway.</text>
+<text x="20" y="580">iPhone: first repetition only for WebGL (second failed at setup). Declared = the page behind the glass is a known image, not live content.</text>
+</g>
+</svg>
