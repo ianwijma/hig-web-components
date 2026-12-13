@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glass switch: one component, swappable glass renderer</title>
+<style>
+  :root { color-scheme: light; --glass-ink: #111; --page: #f2f2f7; --card: #fff; --ink-2: #6b6b76; --line: rgb(0 0 0 / .1); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  [data-theme="dark"] { color-scheme: dark; --glass-ink: #fff; --page: #0c0c10; --card: #1c1c22; --ink-2: #a0a0ac; --line: rgb(255 255 255 / .14); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page); color: CanvasText; }
+
+  /* ---------- mock app ---------- */
+  #wall, #hero { overflow: hidden; background: #2b2f7a; }
+  #wall canvas, #hero canvas { display: block; width: 100%; height: 100%; }
+  #wall { position: fixed; inset: 0; z-index: 0; display: none; }
+  #scroll { position: fixed; inset: 0; z-index: 1; overflow: auto; overscroll-behavior: contain; }
+  #hero { display: none; height: 340px; }
+  body[data-scene="mixed"] #hero { display: block; }
+  body[data-scene="wallpaper"] #wall { display: block; }
+  body[data-scene="wallpaper"] #scroll { display: none; }
+  .content { max-width: 720px; margin: 0 auto; padding: 84px 16px 190px; }
+  body[data-scene="mixed"] .content { padding-top: 16px; }
+  h1 { font: 800 clamp(34px, 8vw, 54px)/1.02 system-ui, sans-serif; letter-spacing: -.03em; margin: 8px 0 14px; }
+  h2 { font: 700 21px/1.2 system-ui, sans-serif; margin: 26px 0 10px; }
+  p { margin: 0 0 12px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .card { min-height: 130px; border-radius: 22px; padding: 14px; color: #fff; font-weight: 700; display: flex; align-items: flex-end; text-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+  .photo { height: 190px; border-radius: 26px; margin: 12px 0; background:
+      radial-gradient(circle at 74% 24%, #fff7c2 0 5%, #ffd76a 6%, rgb(255 160 60 / .85) 14%, transparent 34%),
+      linear-gradient(180deg, #2b2f7a 0%, #7a3fa0 30%, #ee6a7b 55%, #ffb36b 78%, #ffe3a1 100%); }
+  .list { background: var(--card); border-radius: 20px; overflow: hidden; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
+  .row:last-child { border-bottom: 0; }
+  .row small { display: block; color: var(--ink-2); }
+  .grid-lines { height: 120px; border-radius: 18px; background: repeating-linear-gradient(90deg, CanvasText 0 2px, transparent 2px 22px), repeating-linear-gradient(0deg, rgb(127 127 127 / .5) 0 1px, transparent 1px 22px); opacity: .8; }
+
+  /* ---------- floating chrome (built from glass components) ---------- */
+  body[data-scene="wallpaper"] #top { --glass-ink: #fff; }
+  #top { position: fixed; z-index: 10; top: 0; left: 0; right: 0; padding-top: env(safe-area-inset-top); pointer-events: none; }
+  #top glass-toolbar { max-width: 720px; margin: 0 auto; } #top glass-toolbar > * { pointer-events: auto; }
+  #bottom { position: fixed; z-index: 10; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); padding: 0 12px; pointer-events: none; }
+  #bottom glass-tabbar { pointer-events: auto; }
+  .sheet-body { padding-bottom: 40px; }
+  .sheet-body h3 { margin: 4px 0 10px; font-size: 20px; }
+
+  /* ---------- control panel (plain HTML, not glass) ---------- */
+  #open-panel { position: fixed; z-index: 60; left: 50%; margin-left: -18px; top: 12px; width: 36px; height: 36px; border-radius: 18px; border: 1px solid var(--line); background: Canvas; color: CanvasText; font-size: 18px; cursor: pointer; }
+  #panel { position: fixed; z-index: 59; top: 8px; right: 8px; width: 340px; max-height: calc(100dvh - 16px); overflow: auto; padding: 12px; border-radius: 14px; background: Canvas; color: CanvasText; border: 1px solid var(--line); box-shadow: 0 8px 30px rgb(0 0 0 / .25); font-size: 12.5px; }
+  #panel[hidden] { display: none; }
+  #panel h2 { font: 700 11px/1 system-ui; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 14px 0 6px; }
+  #panel .head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .seg button, #panel select, #panel .head button { font: inherit; padding: 6px 4px; border-radius: 8px; border: 1px solid var(--line); background: Canvas; color: CanvasText; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #0a84ff; color: #fff; border-color: #0a84ff; }
+  #panel table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  #panel td, #panel th { text-align: left; vertical-align: top; padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  #panel td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { color: var(--ink-2); margin: 6px 0; }
+  #notice.warn { color: #b25e00; font-weight: 600; }
+  @media (max-width: 600px) { #panel { left: 8px; right: 8px; width: auto; top: 112px; max-height: calc(100dvh - 130px); } }
+</style>
+</head>
+<body data-scene="live">
+
+<div id="wall"></div>
+
+<div id="scroll">
+  <div id="hero"></div>
+  <main class="content">
+    <h1>Today</h1>
+    <p>One component, three ways to draw glass. Scroll this page under the bar, the toolbar and the sheet.</p>
+    <div class="cards" id="cards"></div>
+    <div class="photo"></div>
+    <h2>Settings</h2>
+    <div class="list">
+      <div class="row"><div>Wi-Fi<small>Home network</small></div><glass-toggle id="toggle" checked></glass-toggle></div>
+      <div class="row"><div>Bluetooth<small>Off</small></div><glass-toggle></glass-toggle></div>
+      <div class="row"><div>Focus<small>Do not disturb</small></div><glass-button id="plain-btn">Edit</glass-button></div>
+    </div>
+    <h2>Straight lines bend at the rim</h2>
+    <div class="grid-lines"></div>
+    <p style="margin-top:12px">The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump.</p>
+    <h2>Library</h2>
+    <div class="list" id="rows"></div>
+  </main>
+</div>
+
+<div id="top">
+  <glass-toolbar id="toolbar">
+    <glass-button round aria-label="Back">&#8249;</glass-button>
+    <span class="grow"></span>
+    <glass-button round id="btn-sheet" aria-label="Open sheet">+</glass-button>
+    <glass-menu id="menu"><span slot="trigger">&#8943;</span><div>Share</div><div>Duplicate</div><div>Rename</div><div>Delete</div></glass-menu>
+  </glass-toolbar>
+</div>
+<div id="bottom"><glass-tabbar id="tabbar" selected="0"></glass-tabbar></div>
+<glass-sheet id="sheet" detent="1">
+  <div class="sheet-body"><h3>Sheet</h3><p>Drag the handle. Detents at 15%, 50% and 90% of the height, with velocity hand-off to a spring.</p><p>Content scrolls here. The sheet is one glass surface.</p></div>
+</glass-sheet>
+
+<button id="open-panel" aria-label="Controls">&#9881;</button>
+<aside id="panel">
+  <div class="head">Glass switch <button id="close-panel">hide</button></div>
+  <h2>Renderer</h2>
+  <div class="seg" id="seg"><button data-r="auto">Auto</button><button data-r="css">CSS</button><button data-r="svg">SVG</button><button data-r="webgl">WebGL</button></div>
+  <p class="note" id="active">-</p>
+  <p class="note" id="fps">fps -</p>
+  <p class="note" id="sees"></p>
+  <p class="note" id="notice"></p>
+  <h2>Scene</h2>
+  <select id="scene"><option value="live">Live DOM app</option><option value="wallpaper">Wallpaper (declared backdrop)</option><option value="mixed">Mixed</option></select>
+  <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
+  <h2>Why this renderer</h2>
+  <table id="reasons"></table>
+  <h2>Code size</h2>
+  <div id="sizes"></div>
+</aside>
+
+<script src="spring.js"></script>
+<script src="glass-core.js"></script>
+<script src="renderer-css.js"></script>
+<script src="renderer-svg.js"></script>
+<script src="renderer-webgl.js"></script>
+<script src="components.js"></script>
+<script src="sizes.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+
+/* ----- mock content ----- */
+$('#cards').innerHTML = ['#ff5f6d,#ffc371', '#36d1dc,#5b86e5', '#a18cd1,#fbc2eb', '#11998e,#38ef7d', '#f12711,#f5af19', '#614385,#516395']
+  .map((g, i) => `<div class="card" style="background:linear-gradient(${120 + i * 20}deg,${g})">Card ${i + 1}</div>`).join('');
+$('#rows').innerHTML = Array.from({ length: 18 }, (_, i) => `<div class="row"><div>Item ${i + 1}<small>Subtitle for item ${i + 1}</small></div><span style="color:var(--ink-2)">&#8250;</span></div>`).join('');
+
+/* ----- animated scene, drawn the same way for the DOM (canvas child) and for a declared WebGL backdrop ----- */
+function drawScene(ctx, w, h, t) {
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#2b2f7a'); g.addColorStop(0.35, '#7a3fa0'); g.addColorStop(0.65, '#ee6a7b'); g.addColorStop(1, '#ffe3a1');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  const cols = ['#ffd76a', '#5ee7df', '#ff6b9a', '#7aa2ff'];
+  cols.forEach((c, i) => {
+    const x = (0.5 + 0.38 * Math.sin(t * 0.00031 * (i + 1) + i * 2)) * w, y = (0.5 + 0.32 * Math.cos(t * 0.00027 * (i + 2) + i)) * h, r = Math.min(w, h) * 0.28;
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, c); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+  });
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for (let x = 0; x < w; x += w / 24) ctx.fillRect(x, h * 0.55, Math.max(2, w / 160), h * 0.08);
+  ctx.font = `900 ${Math.round(h * 0.16)}px system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+  ctx.fillText('LIQUID GLASS', w * 0.05, h * 0.3);
+}
+const walls = new Map();
+function addWall(el) {                                  // el must stay a pure background: only a data-glass-ignore canvas inside
+  const cv = document.createElement('canvas'); cv.setAttribute('data-glass-ignore', ''); el.append(cv);
+  const ctx = cv.getContext('2d'); let on = true;
+  const loop = t => {
+    if (!on) return;
+    const w = Math.max(1, Math.round(el.clientWidth / 2)), h = Math.max(1, Math.round(el.clientHeight / 2));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    if (el.clientWidth) drawScene(ctx, w, h, t);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  Glass.backdrop.register(el, { type: 'canvas', draw: drawScene });
+  walls.set(el, () => { on = false; cv.remove(); Glass.backdrop.unregister(el); });
+}
+function setScene(name) {
+  document.body.dataset.scene = name; $('#scene').value = name;
+  walls.forEach(stop => stop()); walls.clear();
+  if (name === 'wallpaper') addWall($('#wall'));
+  if (name === 'mixed') addWall($('#hero'));
+  $('#scroll').scrollTop = 0; if (window.syncLive) syncLive();
+  if (Glass.mode === 'auto' && document.readyState === 'complete') Glass.use('auto');   // coverage changed: detect again
+}
+window.setScene = setScene;
+setScene(new URLSearchParams(location.search).get('scene') || 'live');
+
+/* ----- demo wiring ----- */
+$('#btn-sheet').addEventListener('click', () => { $('#sheet').open = !$('#sheet').open; });
+$('#theme').addEventListener('change', e => { document.documentElement.dataset.theme = e.target.value; });
+$('#scene').addEventListener('change', e => setScene(e.target.value));
+$('#seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) Glass.use(b.dataset.r); });
+const showPanel = on => { $('#panel').hidden = !on; $('#open-panel').hidden = on; };
+$('#open-panel').onclick = () => showPanel(true); $('#close-panel').onclick = () => showPanel(false);
+showPanel(innerWidth > 700);
+
+/* ----- bench: scroll the page while Glass measures, so backdrop-filter has real work to do ----- */
+let wiggle = 0;
+addEventListener('glass-bench', e => {
+  cancelAnimationFrame(wiggle);
+  const sc = $('#scroll');
+  if (!e.detail) { sc.scrollTop = 0; return; }
+  const tick = () => { sc.scrollTop = 60 + 50 * Math.sin(performance.now() / 120); wiggle = requestAnimationFrame(tick); };
+  tick();
+});
+
+/* ----- html-in-canvas: while webgl is wanted over the live DOM, the app root moves into the canvas ----- */
+var adopted = false;
+function syncLive() {
+  const W = window.GlassWebGL; if (!W || !W.hicSupported()) return;
+  const wants = document.body.dataset.scene !== 'wallpaper' && (Glass.active === 'webgl' || (Glass.detecting && Glass.mode === 'auto' && !Glass.caps.noGpu) ||
+    [...Glass.surfaces].some(s => s.getAttribute('renderer') === 'webgl'));
+  if (wants && !adopted) adopted = W.adoptLiveDom($('#scroll'));
+  else if (!wants && adopted) { W.releaseLiveDom(); adopted = false; }
+}
+addEventListener('glass-change', syncLive);
+
+/* ----- panel rendering ----- */
+function renderPanel() {
+  const st = Glass.state(), c = Glass.caps;
+  document.querySelectorAll('#seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === Glass.mode)));
+  $('#active').textContent = Glass.detecting ? 'detecting... (bench runs ~1 s per candidate)' : `Mode ${Glass.mode}. Drawing with: ${Glass.active}`;
+  const fb = st.perSurface.filter(s => s.fallback);
+  $('#sees').textContent = `WebGL sees only: ${c.hic ? 'live DOM (html-in-canvas)' : 'declared backdrops'}. Surfaces over other content fall back: ${fb.length} surfaces now.`;
+  $('#notice').textContent = fb.length ? 'Fallback: ' + [...new Set(fb.map(s => s.fallback))].join(' | ') : 'No surface is falling back.';
+  $('#notice').className = 'note' + (fb.length ? ' warn' : '');
+  const t = $('#reasons'); t.replaceChildren();
+  t.insertAdjacentHTML('beforeend', '<tr><th>step</th><th>result</th><th>effect</th></tr>');
+  for (const r of st.reasons) { const tr = t.insertRow(); [r.step, r.result, r.effect].forEach(v => { tr.insertCell().textContent = v; }); }
+}
+let pending = 0;
+addEventListener('glass-change', () => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; renderPanel(); }); });
+setInterval(() => {
+  $('#fps').textContent = `${Glass.fps.toFixed(0)} fps${Glass.caps.noGpu ? ' (software rendering, not a real GPU: ' + Glass.caps.gpu + ')' : ' (' + Glass.caps.gpu + ')'}`;
+  renderPanel();
+}, 500);
+
+/* ----- sizes: files from sizes.js (written by hand from wc/gzip), components measured live ----- */
+function renderSizes() {
+  const S = window.GLASS_SIZES, el = $('#sizes');
+  let h = '';
+  if (S) {
+    h += `<table><tr><th>file</th><th class="n">lines</th><th class="n">bytes</th><th class="n">gzip</th></tr>` +
+      Object.entries(S.files).map(([n, f]) => `<tr><td>${n}</td><td class="n">${f.lines}</td><td class="n">${f.bytes}</td><td class="n">${f.gzip}</td></tr>`).join('') +
+      `</table><p class="note">measured ${S.generated}</p>`;
+  } else h += '<p class="note">sizes.js missing</p>';
+  h += '<table><tr><th>component (live)</th><th class="n">lines</th></tr>' +
+    Object.entries(window.GlassComponents || {}).map(([n, C]) => `<tr><td>${n}</td><td class="n">${C.toString().split('\n').length}</td></tr>`).join('') + '</table>';
+  el.innerHTML = h;
+}
+renderSizes(); renderPanel();
+</script>
+</body>
+</html>

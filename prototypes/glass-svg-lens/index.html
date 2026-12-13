@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glass SVG lens prototype (throwaway)</title>
+<style>
+  :root {
+    color-scheme: light;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --page: #f4f4f7;
+    --ink: #17171c;
+    --ink-2: #55555f;
+    --line: rgb(0 0 0 / .22);
+    --side: #ffffff;
+    --side-line: rgb(0 0 0 / .1);
+    --tint: 255 255 255;
+    --tint-a: .14;
+    --glass-ink: #101014;
+    --shadow-a: .22;
+    --scene-dim: 0;
+    --spec: .7;
+    --blur: 3px;
+    --sat: 1.6;
+    --os: 0px;
+    --ok: #137a3b;
+    --bad: #b3261e;
+    --warn: #9a6700;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --page: #121216;
+    --ink: #f2f2f7;
+    --ink-2: #a5a5b2;
+    --line: rgb(255 255 255 / .25);
+    --side: #1c1c22;
+    --side-line: rgb(255 255 255 / .12);
+    --tint: 20 20 24;
+    --tint-a: .22;
+    --glass-ink: #fff;
+    --shadow-a: .5;
+    --scene-dim: .45;
+    --ok: #5fd68a;
+    --bad: #ff8a80;
+    --warn: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.4 var(--font); background: var(--page); color: var(--ink); }
+
+  /* ---------- layout ---------- */
+  .app { display: flex; flex-direction: column; }
+  .stage { position: relative; height: 560px; overflow: hidden; background: var(--page); touch-action: pan-y; }
+  .side { background: var(--side); padding: 14px; border-top: 1px solid var(--side-line); }
+  @media (min-width: 820px) {
+    .app { display: grid; grid-template-columns: 1fr 360px; height: 100dvh; }
+    .stage { height: 100%; }
+    .side { overflow: auto; border-top: 0; border-left: 1px solid var(--side-line); }
+  }
+
+  /* ---------- live backdrop content ---------- */
+  .scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+  .bk { position: relative; padding: 18px; }
+  [data-mode="text"] .bk:not(.bk-text),
+  [data-mode="grid"] .bk:not(.bk-grid),
+  [data-mode="tiles"] .bk:not(.bk-tiles),
+  [data-mode="scene"] .bk:not(.bk-scene),
+  [data-mode="image"] .bk:not(.bk-image) { display: none; }
+  .bk-image { display: none; padding: 0; }
+  [data-mode="image"] .bk-image { display: block; }
+  .bk-image img { display: block; width: 100%; height: auto; min-height: 100%; object-fit: cover; }
+
+  .bk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  [data-mode="mixed"] .bk-tiles { max-height: 250px; overflow: hidden; }
+  .tile { aspect-ratio: 1; border-radius: 14px; display: grid; place-items: center; font: 800 26px/1 var(--font); color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / .4); }
+
+  .bk-text h1 { font: 800 clamp(34px, 7vw, 64px)/1.02 var(--font); letter-spacing: -.03em; margin: 8px 0 14px; }
+  .bk-text h2 { font: 700 22px/1.2 var(--font); margin: 22px 0 8px; }
+  .bk-text p { margin: 0 0 12px; max-width: 62ch; font-size: 15px; }
+  .bk-text .mono { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink-2); }
+  .bk-text .big { font: 900 clamp(40px, 9vw, 96px)/.95 var(--font); letter-spacing: -.04em; color: #e5322d; margin: 10px 0; }
+
+  .bk-grid { min-height: 520px; background:
+      repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 24px),
+      repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 24px),
+      repeating-linear-gradient(0deg, var(--ink) 0 2px, transparent 2px 120px),
+      repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 120px); }
+  [data-mode="grid"] .bk-grid { min-height: 2400px; }
+  .bk-grid .rings { position: absolute; left: 12%; top: 18%; width: 260px; height: 260px; border-radius: 50%;
+      background: repeating-radial-gradient(circle, #e5322d 0 3px, transparent 3px 14px); }
+  .bk-grid .diag { position: absolute; right: 8%; top: 8%; width: 300px; height: 200px;
+      background: repeating-linear-gradient(45deg, #1b6ef3 0 6px, #ffd400 6px 12px); border-radius: 24px; }
+  .bk-grid .lbl { position: absolute; left: 40%; top: 46%; font: 900 72px/1 var(--font); color: var(--ink); letter-spacing: -.03em; }
+
+  .bk-scene { min-height: 700px; background:
+      radial-gradient(circle at 74% 24%, #fff7c2 0 5%, #ffd76a 6%, rgb(255 160 60 / .85) 14%, transparent 34%),
+      radial-gradient(ellipse at 20% 30%, rgb(255 255 255 / .55), transparent 40%),
+      linear-gradient(180deg, #2b2f7a 0%, #7a3fa0 28%, #ee6a7b 52%, #ffb36b 72%, #ffe3a1 100%);
+      overflow: hidden; }
+  [data-mode="scene"] .bk-scene { min-height: 2200px; }
+  .bk-scene .m { position: absolute; left: -5%; right: -5%; bottom: 0; height: 46%; }
+  .bk-scene .m1 { background: #3d2467; clip-path: polygon(0 62%, 12% 30%, 24% 58%, 38% 16%, 55% 60%, 70% 28%, 84% 56%, 100% 22%, 100% 100%, 0 100%); }
+  .bk-scene .m2 { height: 30%; background: #1d1240; clip-path: polygon(0 50%, 16% 20%, 30% 56%, 48% 10%, 64% 58%, 82% 24%, 100% 54%, 100% 100%, 0 100%); }
+  .bk-scene .stripes { position: absolute; left: 0; right: 0; top: 36%; height: 90px; background: repeating-linear-gradient(90deg, rgb(255 255 255 / .85) 0 6px, transparent 6px 18px); }
+  .bk-scene .dim, .bk-tiles .dim { pointer-events: none; }
+  .bk-scene::after { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / var(--scene-dim)); pointer-events: none; }
+
+  /* ---------- glass surfaces ---------- */
+  .surfaces { position: absolute; inset: 0; pointer-events: none; }
+  .gl { position: absolute; left: 0; top: 0; pointer-events: auto; touch-action: none; cursor: grab; color: var(--glass-ink); user-select: none; -webkit-user-select: none; }
+  .gl.drag { cursor: grabbing; }
+  .gl-shadow { position: absolute; inset: 0; border-radius: var(--r); box-shadow: 0 12px 32px rgb(0 0 0 / var(--shadow-a)), 0 2px 6px rgb(0 0 0 / calc(var(--shadow-a) * .5)); }
+  .gl-lens { position: absolute; inset: calc(var(--os) * -1); border-radius: var(--r);
+      background: rgb(var(--tint) / var(--tint-a));
+      -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--sat));
+      backdrop-filter: blur(var(--blur)) saturate(var(--sat)); }
+  .gl.os .gl-lens { border-radius: 0; clip-path: inset(var(--os) round var(--r)); }
+  .stage[data-mode="plain"] .gl-lens { background: rgb(var(--tint) / calc(var(--tint-a) + .05)); }
+  .gl-frost { position: absolute; inset: 0; border-radius: var(--r);
+      -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%); mask-image: radial-gradient(closest-side, #000 55%, transparent 100%); }
+  .stage[data-mode="plain"] .gl-frost { display: none !important; }
+  .gl-rim { position: absolute; inset: 0; border-radius: var(--r); pointer-events: none;
+      box-shadow:
+        inset 0 0 0 1px rgb(255 255 255 / calc(var(--spec) * .30)),
+        inset 1.5px 1.5px 1px -1px rgb(255 255 255 / calc(var(--spec) * 1)),
+        inset -1.5px -1.5px 1px -1px rgb(255 255 255 / calc(var(--spec) * .75)),
+        inset 0 6px 8px -6px rgb(255 255 255 / calc(var(--spec) * .35)),
+        inset 0 0 0 1px rgb(0 0 0 / .04); }
+  .gl-rim::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+      background: linear-gradient(135deg, rgb(255 255 255 / var(--spec)) 0%, rgb(255 255 255 / 0) 32%, rgb(255 255 255 / 0) 62%, rgb(255 255 255 / calc(var(--spec) * .8)) 100%);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  .gl-body { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: var(--r); overflow: hidden; font-weight: 600; text-shadow: 0 0 8px rgb(var(--tint) / .55), 0 1px 1px rgb(var(--tint) / .35); }
+  .gl-body .grip { width: 5px; height: 22px; border-radius: 3px; background: currentColor; opacity: .45; margin-right: 12px; }
+  .gl-body.col { flex-direction: column; align-items: flex-start; justify-content: center; padding: 22px 26px; gap: 4px; text-align: left; }
+  .gl-body.col b { font-size: 20px; }
+  .gl-body.col span { font-size: 13px; font-weight: 500; opacity: .85; }
+  .tabs { display: flex; width: 100%; justify-content: space-around; padding: 0 8px; }
+  .tabs div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; padding: 7px 9px; border-radius: 26px; }
+  .tabs div.sel { background: rgb(255 255 255 / .28); }
+  .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .plus { font: 300 36px/1 var(--font); }
+
+  .fps { position: absolute; left: 10px; top: 10px; z-index: 5; padding: 3px 8px; border-radius: 8px; background: rgb(0 0 0 / .7); color: #fff; font: 600 11px/1.3 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
+  .badge { position: absolute; right: 10px; bottom: 10px; z-index: 5; padding: 3px 8px; border-radius: 8px; background: rgb(0 0 0 / .7); color: #fff; font: 600 11px/1.3 var(--font); pointer-events: none; }
+
+  /* T0 floor, same idea as doc 03 */
+  @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+    .gl-lens { background: Canvas; -webkit-backdrop-filter: none; backdrop-filter: none !important; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .gl-lens { background: color-mix(in srgb, Canvas 88%, transparent); }
+  }
+
+  /* ---------- controls and results ---------- */
+  .side h2 { font: 700 13px/1 var(--font); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 16px 0 8px; }
+  .side h2:first-child { margin-top: 0; }
+  .ctl { display: grid; grid-template-columns: 112px 1fr 44px; align-items: center; gap: 8px; margin: 4px 0; }
+  .ctl label { font-size: 13px; }
+  .ctl output { font: 12px ui-monospace, Menlo, Consolas, monospace; text-align: right; color: var(--ink-2); }
+  .ctl input[type=range] { width: 100%; }
+  .ctl select, .ctl input[type=file] { grid-column: 2 / 4; width: 100%; font: inherit; font-size: 13px; }
+  .ctl.sw { grid-template-columns: 1fr auto; }
+  .ctl.sw span { font-size: 13px; }
+  .note { font-size: 12px; color: var(--ink-2); margin: 6px 0; }
+  .status { padding: 8px 10px; border-radius: 10px; background: rgb(127 127 127 / .12); font-size: 12.5px; margin: 8px 0; }
+  table.res { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.res thead { display: none; }
+  table.res tbody, table.res tr { display: block; }
+  table.res tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 7px 0; border-bottom: 1px solid var(--side-line); }
+  table.res td { display: block; padding: 0; }
+  table.res td.r { grid-column: 1 / -1; }
+  table.res td.sw:empty { display: none; }
+  .st { font-weight: 700; }
+  .st.ok { color: var(--ok); } .st.bad { color: var(--bad); } .st.warn { color: var(--warn); } .st.pending { color: var(--ink-2); }
+  .det { color: var(--ink-2); display: block; font-size: 11.5px; }
+
+  /* probes */
+  .pb { position: relative; width: 64px; height: 64px; background: linear-gradient(90deg, #f00 50%, #00f 50%); border-radius: 4px; overflow: hidden; }
+  .pb.wide { width: 128px; background: #f00; }
+  .pb.os { background: linear-gradient(90deg, #f00 0 40px, #00f 40px); }
+  .pb .g { position: absolute; inset: 8px; }
+  .ph { position: absolute; inset: 0; }
+</style>
+</head>
+<body data-theme="light">
+
+<!-- Document-level (light DOM) filter definitions. Per-surface lens filters are added here by script. -->
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="pr-swap" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/>
+  </filter>
+</svg>
+
+<div class="app">
+  <main class="stage" id="stage" data-mode="lens">
+    <div class="scroller" id="scroller" data-mode="mixed">
+      <section class="bk bk-tiles" id="tiles"></section>
+      <section class="bk bk-text">
+        <h1>Light bends at the rim.</h1>
+        <p>Liquid Glass is not a blur. It is a thick, clear lens: the centre stays almost untouched while the edge folds the world behind it. Watch the letters, the lines and the colours near the border of each surface.</p>
+        <div class="big">HELLO GLASS 0123456789</div>
+        <h2>Straight lines make bending obvious</h2>
+        <p>The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump. Sphinx of black quartz, judge my vow. The five boxing wizards jump quickly.</p>
+        <p class="mono">const lens = backdrop-filter: url(#lens) blur(3px) saturate(1.6);<br>feDisplacementMap(map, scale = 2 x strength, R -> x, G -> y)</p>
+        <p>Pellentesque habitant morbi tristique senectus et netus et malesuada fames ac turpis egestas. Vestibulum tortor quam, feugiat vitae, ultricies eget, tempor sit amet, ante. Donec eu libero sit amet quam egestas semper. Aenean ultricies mi vitae est.</p>
+        <h2>Smaller text, for legibility checks</h2>
+        <p style="font-size:12px">Mauris placerat eleifend leo. Quisque sit amet est et sapien ullamcorper pharetra. Vestibulum erat wisi, condimentum sed, commodo vitae, ornare sit amet, wisi. Aenean fermentum, elit eget tincidunt condimentum, eros ipsum rutrum orci, sagittis tempus lacus enim ac dui.</p>
+        <p>One more paragraph so single-text mode scrolls. Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem. Proin ut ligula vel nunc egestas porttitor.</p>
+        <h2>Another heading</h2>
+        <p>Morbi lectus risus, iaculis vel, suscipit quis, luctus non, massa. Fusce ac turpis quis ligula lacinia aliquet. Mauris ipsum. Nulla metus metus, ullamcorper vel, tincidunt sed, euismod in, nibh. Quisque volutpat condimentum velit.</p>
+        <p>Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Nam nec ante. Sed lacinia, urna non tincidunt mattis, tortor neque adipiscing diam, a cursus ipsum ante quis turpis.</p>
+        <p>Nulla facilisi. Ut fringilla. Suspendisse potenti. Nunc feugiat mi a tellus consequat imperdiet. Vestibulum sapien. Proin quam. Etiam ultrices. Suspendisse in justo eu magna luctus suscipit. Sed lectus. Integer euismod lacus luctus magna.</p>
+        <p>Quisque cursus, metus vitae pharetra auctor, sem massa mattis sem, at interdum magna augue eget diam. Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia curae.</p>
+      </section>
+      <section class="bk bk-grid"><div class="rings"></div><div class="diag"></div><div class="lbl">GRID 24</div></section>
+      <section class="bk bk-scene"><div class="stripes"></div><div class="m m1"></div><div class="m m2"></div></section>
+      <section class="bk bk-image"><img id="userImg" alt="Your own backdrop image" hidden></section>
+    </div>
+    <div class="surfaces" id="surfaces"></div>
+    <div class="fps" id="fps">fps -</div>
+    <div class="badge" id="badge">-</div>
+  </main>
+
+  <aside class="side" id="side">
+    <h2>Mode</h2>
+    <div class="ctl sw"><span>Lens on (off = plain blur, A/B)</span><input type="checkbox" id="lensOn" checked></div>
+    <div class="status" id="status">detecting...</div>
+    <h2>Backdrop</h2>
+    <div class="ctl"><label for="bkSel">Content</label>
+      <select id="bkSel">
+        <option value="mixed">Mixed (scroll down)</option>
+        <option value="text">Text</option>
+        <option value="grid">Line grid</option>
+        <option value="tiles">Colour tiles</option>
+        <option value="scene">Gradient scene</option>
+        <option value="image" disabled>Your image (pick a file)</option>
+      </select></div>
+    <div class="ctl"><label for="file">Own image</label><input type="file" id="file" accept="image/*"></div>
+    <div class="ctl"><label for="themeSel">Theme</label>
+      <select id="themeSel"><option value="light">Light</option><option value="dark">Dark</option></select></div>
+    <h2>Lens</h2>
+    <div id="sliders"></div>
+    <div class="ctl"><label for="profSel">Profile</label>
+      <select id="profSel"><option value="smooth" selected>Smooth (eased, calm)</option><option value="convex">Convex (circle, n=2)</option><option value="squircle">Squircle (convex, n=4)</option><option value="concave">Concave</option></select></div>
+    <div class="ctl"><label for="dirSel">Sample from</label>
+      <select id="dirSel"><option value="1">Inside (rim smears inward)</option><option value="-1" selected>Outside (rim pulls the world in)</option></select></div>
+    <div class="ctl"><label for="osSel">Overscan</label>
+      <select id="osSel"><option value="0">0 px (gap at edge)</option><option value="16">16 px</option><option value="32" selected>32 px</option></select></div>
+    <p class="note">Drag any glass surface. Drag one over another to see glass on glass. Maps regenerate when size, radius, bezel, profile or overscan change. Strength, direction and dispersion only change the filter <code>scale</code>.</p>
+
+    <h2>Test results</h2>
+    <p class="note" id="resnote">Filled by script at load. Pixel rows need a screenshot of the colour swatch: the swatch shows what the engine really drew.</p>
+    <table class="res" id="res"><thead><tr><th>Question</th><th>Swatch</th><th>Result</th></tr></thead><tbody></tbody></table>
+  </aside>
+</div>
+
+<script>
+'use strict';
+const SVGNS = 'http://www.w3.org/2000/svg';
+const $ = (s, r = document) => r.querySelector(s);
+const stage = $('#stage'), scroller = $('#scroller'), defs = $('#defs'), surfacesEl = $('#surfaces');
+
+/* ====================== engine detection ====================== */
+const uaBrands = (navigator.userAgentData && navigator.userAgentData.brands || []).map(b => b.brand);
+const isChromium = uaBrands.some(b => /Chromium|Google Chrome|Microsoft Edge/i.test(b)) || !!window.chrome;
+const engine = isChromium ? 'Chromium' : (/Firefox/.test(navigator.userAgent) ? 'Gecko' : (/AppleWebKit/.test(navigator.userAgent) ? 'WebKit' : 'unknown'));
+const supBlur = CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)');
+const supUrl = CSS.supports('backdrop-filter', 'url(#x)');
+// Lens only where we have positive knowledge it renders: url() accepted AND Chromium. CSS.supports alone is not trusted.
+const lensCapable = supBlur && supUrl && isChromium;
+
+/* ====================== state ====================== */
+const P = {
+  mode: lensCapable ? 'lens' : 'plain',
+  strength: 26, bezel: 26, blur: 1, frost: 5, sat: 1.5, dispersion: 0.08, spec: 0.85, radius: 36,
+  profile: 'smooth', dir: -1, overscan: 32,
+};
+const sliderDefs = [
+  { k: 'strength', label: 'Refraction', min: 0, max: 90, step: 1, fmt: v => v + 'px' },
+  { k: 'bezel', label: 'Rim width', min: 4, max: 70, step: 1, fmt: v => v + 'px' },
+  { k: 'blur', label: 'Blur (all)', min: 0, max: 24, step: .5, fmt: v => v + 'px' },
+  { k: 'frost', label: 'Centre frost', min: 0, max: 20, step: .5, fmt: v => v + 'px' },
+  { k: 'sat', label: 'Saturation', min: .5, max: 2.5, step: .05, fmt: v => (+v).toFixed(2) },
+  { k: 'dispersion', label: 'Dispersion', min: 0, max: 1, step: .05, fmt: v => Math.round(v * 100) + '%' },
+  { k: 'spec', label: 'Specular', min: 0, max: 1, step: .05, fmt: v => Math.round(v * 100) + '%' },
+  { k: 'radius', label: 'Radius', min: 0, max: 60, step: 1, fmt: v => v + 'px' },
+];
+
+/* ====================== backdrop content ====================== */
+(function fillTiles() {
+  const el = $('#tiles'); let h = '';
+  for (let i = 0; i < 160; i++) {
+    const hue = (i * 47 + (i % 7) * 13) % 360;
+    h += `<div class="tile" style="background:hsl(${hue} ${70 + (i % 3) * 10}% ${45 + (i % 4) * 5}%)">${i + 1}</div>`;
+  }
+  el.innerHTML = h;
+})();
+
+/* ====================== displacement map ====================== */
+const mapCache = new Map();
+function profileH(t, kind) {
+  if (kind === 'convex') return Math.sqrt(Math.max(0, 1 - (1 - t) * (1 - t)));
+  return Math.pow(Math.max(0, 1 - Math.pow(1 - t, 4)), 1 / 4); // squircle and concave use this height, concave flips sign
+}
+// Snell's law magnitude table (0..1), 1 at the very edge, 0 at the inner end of the bezel
+function magTable(kind, N = 256) {
+  const n = 1.5, k = 1, e = 1e-3, tab = new Float32Array(N + 1);
+  if (kind === 'smooth') { // calm profile: 1 at the edge, eased to 0 with zero slope at both ends
+    for (let i = 0; i <= N; i++) { const t = i / N, s = t * t * (3 - 2 * t); tab[i] = Math.pow(1 - s, 1.6); }
+    return tab;
+  }
+  const raw = t => {
+    const slope = (profileH(Math.min(1, t + e), kind) - profileH(t, kind)) / e;
+    const th = Math.atan(slope * k);
+    const ph = Math.asin(Math.sin(th) / n);
+    return Math.tan(th - ph);
+  };
+  const m0 = raw(0.0005);
+  for (let i = 0; i <= N; i++) tab[i] = Math.min(1, Math.max(0, raw(Math.min(0.9995, i / N)) / m0));
+  tab[N] = 0;
+  return tab;
+}
+function genMap(W, H, r, bezel, pad, kind, q) {
+  const key = [W, H, r, bezel, pad, kind, q].join('|');
+  if (mapCache.has(key)) return mapCache.get(key);
+  const cw = Math.max(1, Math.round(W * q)), ch = Math.max(1, Math.round(H * q));
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(cw, ch), d = img.data;
+  const tab = magTable(kind), N = tab.length - 1, sign = kind === 'concave' ? -1 : 1;
+  const hw = W / 2, hh = H / 2, sw = hw - pad, sh = hh - pad;
+  for (let y = 0; y < ch; y++) {
+    const py = (y + .5) / q - hh;
+    for (let x = 0; x < cw; x++) {
+      const px = (x + .5) / q - hw, o = (y * cw + x) * 4;
+      const qx = Math.abs(px) - (sw - r), qy = Math.abs(py) - (sh - r);
+      const ox = Math.max(qx, 0), oy = Math.max(qy, 0), outer = Math.hypot(ox, oy);
+      const dist = -(outer + Math.min(Math.max(qx, qy), 0) - r); // distance inside the shape edge
+      let R = 128, G = 128;
+      if (dist > 0 && dist < bezel) {
+        let nx, ny;
+        if (outer > 0) { nx = Math.sign(px) * ox / outer; ny = Math.sign(py) * oy / outer; }
+        else if (qx > qy) { nx = Math.sign(px); ny = 0; }
+        else { nx = 0; ny = Math.sign(py); }
+        const f = Math.min(N - 1e-6, dist / bezel * N), i0 = Math.floor(f);
+        const m = (tab[i0] + (tab[i0 + 1] - tab[i0]) * (f - i0)) * sign; // linear interpolation keeps the map smooth
+        R = 128 - nx * m * 127; G = 128 - ny * m * 127; // vector points inward
+      }
+      d[o] = R; d[o + 1] = G; d[o + 2] = 128; d[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const url = cv.toDataURL('image/png');
+  mapCache.set(key, url);
+  if (mapCache.size > 60) mapCache.delete(mapCache.keys().next().value);
+  return url;
+}
+
+/* ====================== surfaces ====================== */
+let zTop = 10, surfaceCount = 0;
+const surfaces = [];
+const tabIcons = [
+  '<path d="M4 11l8-7 8 7v9H4z"/>', '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+  '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/>', '<path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z"/>',
+  '<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>',
+];
+const tabNames = ['Home', 'Search', 'Library', 'Alerts', 'Me'];
+
+function addSurface(def) {
+  const el = document.createElement('div');
+  el.className = 'gl'; el.dataset.kind = def.kind;
+  el.innerHTML = '<div class="gl-shadow"></div><div class="gl-lens"></div><div class="gl-frost"></div><div class="gl-rim"></div><div class="gl-body"></div>';
+  const s = { def, el, lens: $('.gl-lens', el), frost: $('.gl-frost', el), body: $('.gl-body', el), id: 'lens-' + (surfaceCount++), x: 0, y: 0, w: 0, h: 0, r: 0, disp: null, f: null };
+  s.body.innerHTML = def.html;
+  if (def.bodyClass) s.body.className += ' ' + def.bodyClass;
+  surfacesEl.append(el);
+  s.f = document.createElementNS(SVGNS, 'filter');
+  s.f.id = s.id;
+  s.f.setAttribute('x', '0'); s.f.setAttribute('y', '0'); s.f.setAttribute('width', '100%'); s.f.setAttribute('height', '100%');
+  s.f.setAttribute('color-interpolation-filters', 'sRGB');
+  defs.append(s.f);
+  surfaces.push(s);
+  attachDrag(s);
+  return s;
+}
+function svgFrag(str) { const g = document.createElementNS(SVGNS, 'g'); g.innerHTML = str; return [...g.childNodes]; }
+
+function buildFilter(s) {
+  const three = P.dispersion > 0;
+  if (s.f.dataset.three === String(three)) return;
+  s.f.dataset.three = String(three);
+  const m = '<feImage id="__ID__-img" result="map" preserveAspectRatio="none"/>';
+  const dm = (id, res) => `<feDisplacementMap id="__ID__-${id}" in="SourceGraphic" in2="map" xChannelSelector="R" yChannelSelector="G"${res ? ` result="${res}"` : ''}/>`;
+  const ch = (res, vals) => `<feColorMatrix in="d${res}" type="matrix" values="${vals}" result="${res}"/>`;
+  let body;
+  if (!three) body = m + dm('g');
+  else body = m + dm('r', 'dr') + dm('g', 'dg') + dm('b', 'db') +
+    ch('r', '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0').replace('in="dr"', 'in="dr"') +
+    ch('g', '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0') +
+    ch('b', '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0') +
+    '<feComposite in="r" in2="g" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="rg"/>' +
+    '<feComposite in="rg" in2="b" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>';
+  s.f.replaceChildren(...svgFrag(body.replaceAll('__ID__', s.id)));
+}
+
+function updateSurface(s, regenMap = true) {
+  const pad = P.overscan, W = s.w + 2 * pad, H = s.h + 2 * pad;
+  s.el.style.width = s.w + 'px'; s.el.style.height = s.h + 'px';
+  s.el.style.setProperty('--r', s.r + 'px');
+  s.el.classList.toggle('os', pad > 0);
+  buildFilter(s);
+  const bezel = Math.max(2, Math.min(P.bezel, Math.min(s.w, s.h) / 2 - 1));
+  const q = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+  const map = genMap(W, H, s.r, bezel, pad, P.profile, q);
+  const S = 2 * P.strength * P.dir, dd = P.dispersion * 0.25;
+  const set = (id, a, v) => { const n = s.f.querySelector('#' + CSS.escape(s.id + '-' + id)); if (n) n.setAttribute(a, v); };
+  const img = s.f.querySelector('#' + CSS.escape(s.id + '-img'));
+  if (img && img.getAttribute('href') !== map) img.setAttribute('href', map);
+  if (P.dispersion > 0) { set('r', 'scale', S * (1 + dd)); set('g', 'scale', S); set('b', 'scale', S * (1 - dd)); }
+  else set('g', 'scale', S);
+  applyLensStyle(s);
+}
+function applyLensStyle(s) {
+  const useLens = P.mode === 'lens' && lensCapable;
+  // plain blur gets the frost folded in so the A/B look has the same overall softness
+  const base = `blur(${useLens ? P.blur : P.blur + P.frost}px) saturate(${P.sat})`;
+  s.frost.style.backdropFilter = s.frost.style.webkitBackdropFilter = `blur(${P.frost}px)`;
+  s.frost.style.display = useLens && P.frost > 0 ? '' : 'none';
+  s.lens.style.backdropFilter = useLens ? `url(#${s.id}) ${base}` : base;
+  s.lens.style.webkitBackdropFilter = base;
+}
+
+function layout(initial) {
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  for (const s of surfaces) {
+    const d = s.def;
+    s.w = d.w(sw, sh); s.h = d.h(sw, sh);
+    s.r = d.r(s.w, s.h);
+    if (initial) { const p = d.pos(sw, sh, s.w, s.h); s.x = p[0]; s.y = p[1]; }
+    s.x = Math.max(0, Math.min(sw - s.w, s.x)); s.y = Math.max(0, Math.min(sh - s.h, s.y));
+    place(s);
+  }
+}
+function place(s) { s.el.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`; }
+
+function attachDrag(s) {
+  let sx, sy, ox, oy, id = null;
+  s.el.addEventListener('pointerdown', e => {
+    id = e.pointerId; s.el.setPointerCapture(id); s.el.classList.add('drag');
+    sx = e.clientX; sy = e.clientY; ox = s.x; oy = s.y; s.el.style.zIndex = ++zTop;
+  });
+  s.el.addEventListener('pointermove', e => {
+    if (id !== e.pointerId) return;
+    s.x = Math.max(0, Math.min(stage.clientWidth - s.w, ox + e.clientX - sx));
+    s.y = Math.max(0, Math.min(stage.clientHeight - s.h, oy + e.clientY - sy));
+    place(s);
+  });
+  const end = e => { if (id === e.pointerId) { id = null; s.el.classList.remove('drag'); } };
+  s.el.addEventListener('pointerup', end); s.el.addEventListener('pointercancel', end);
+}
+
+const tabsHtml = '<div class="tabs">' + tabNames.map((n, i) => `<div class="${i === 0 ? 'sel' : ''}"><svg viewBox="0 0 24 24">${tabIcons[i]}</svg>${n}</div>`).join('') + '</div>';
+addSurface({ kind: 'panel', html: '<b>Large panel</b><span>Big surfaces kink straight lines at the corners.</span>', bodyClass: 'col',
+  w: (sw) => Math.min(300, sw * .72), h: () => 170, r: (w, h) => Math.min(P.radius, h / 2), pos: () => [18, 70] });
+addSurface({ kind: 'button', html: '<span class="plus">+</span>',
+  w: () => 64, h: () => 64, r: () => 32, pos: (sw) => [sw - 64 - 18, 30] });
+addSurface({ kind: 'capsule', html: '<i class="grip"></i>Drag me',
+  w: (sw) => Math.min(230, sw - 40), h: () => 68, r: (w, h) => Math.min(P.radius, h / 2), pos: (sw, sh) => [Math.round(sw * .18), Math.round(sh * .46)] });
+addSurface({ kind: 'tabbar', html: tabsHtml,
+  w: (sw) => Math.min(390, sw - 24), h: () => 70, r: () => 35, pos: (sw, sh, w, h) => [(sw - w) / 2, sh - h - 16] });
+
+function refreshAll() { for (const s of surfaces) updateSurface(s); }
+let raf = 0;
+function refreshSoon() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { layout(false); refreshAll(); }); }
+
+/* ====================== controls ====================== */
+const slidersEl = $('#sliders');
+for (const d of sliderDefs) {
+  const row = document.createElement('div'); row.className = 'ctl';
+  row.innerHTML = `<label for="s-${d.k}">${d.label}</label><input type="range" id="s-${d.k}" min="${d.min}" max="${d.max}" step="${d.step}" value="${P[d.k]}"><output>${d.fmt(P[d.k])}</output>`;
+  slidersEl.append(row);
+  const inp = $('input', row), out = $('output', row);
+  inp.addEventListener('input', () => {
+    P[d.k] = +inp.value; out.textContent = d.fmt(P[d.k]);
+    if (d.k === 'blur') stage.style.setProperty('--blur', P.blur + 'px');
+    if (d.k === 'sat') stage.style.setProperty('--sat', P.sat);
+    if (d.k === 'spec') stage.style.setProperty('--spec', P.spec);
+    refreshSoon();
+  });
+}
+function bindSelect(id, fn) { const e = $(id); e.addEventListener('change', () => { fn(e.value); refreshSoon(); }); }
+bindSelect('#profSel', v => P.profile = v);
+bindSelect('#dirSel', v => P.dir = +v);
+bindSelect('#osSel', v => { P.overscan = +v; stage.style.setProperty('--os', P.overscan + 'px'); });
+bindSelect('#bkSel', v => { scroller.dataset.mode = v; scroller.scrollTop = 0; });
+bindSelect('#themeSel', v => setTheme(v));
+function setTheme(v) { document.body.dataset.theme = v; $('#themeSel').value = v; }
+const lensOn = $('#lensOn');
+function setMode(m) { P.mode = (m === 'lens' && lensCapable) ? 'lens' : 'plain'; stage.dataset.mode = P.mode; lensOn.checked = P.mode === 'lens'; surfaces.forEach(applyLensStyle); badge(); }
+lensOn.addEventListener('change', () => setMode(lensOn.checked ? 'lens' : 'plain'));
+$('#file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = $('#userImg'); img.src = URL.createObjectURL(f); img.hidden = false;
+  const opt = $('#bkSel option[value="image"]'); opt.disabled = false; $('#bkSel').value = 'image'; scroller.dataset.mode = 'image'; scroller.scrollTop = 0;
+});
+function badge() { $('#badge').textContent = (P.mode === 'lens' ? 'SVG lens' : 'plain blur') + ' | ' + engine; }
+
+if (!lensCapable) {
+  lensOn.disabled = true;
+  $('#status').innerHTML = `<b>Automatic fallback: plain blur.</b> Engine ${engine}; CSS.supports(backdrop-filter:url()) = ${supUrl}; backdrop-filter = ${supBlur}. The lens is not offered here because this engine ignores or does not render SVG filters in backdrop-filter. Everything else works.`;
+} else {
+  $('#status').innerHTML = `<b>Lens active.</b> Engine ${engine}; backdrop-filter:url() accepted. Untick "Lens on" for the plain-blur look (same blur and tint).`;
+}
+
+/* ====================== fps meter ====================== */
+const fpsEl = $('#fps');
+(function () {
+  let last = performance.now(), frames = 0, acc = 0, worst = 0;
+  function tick(now) {
+    const dt = now - last; last = now; frames++; acc += dt; worst = Math.max(worst, dt);
+    if (acc >= 500) { fpsEl.textContent = `${Math.round(frames * 1000 / acc)} fps | worst ${worst.toFixed(0)} ms`; frames = 0; acc = 0; worst = 0; }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+
+/* ====================== results table ====================== */
+const tbody = $('#res tbody');
+const rows = {};
+function addRow(id, q, swatchEl) {
+  const tr = document.createElement('tr'); tr.dataset.row = id;
+  tr.innerHTML = `<td class="q">${q}</td><td class="sw"></td><td class="r"><span class="st pending">pending</span><span class="det"></span></td>`;
+  if (swatchEl) $('.sw', tr).append(swatchEl);
+  tbody.append(tr); rows[id] = tr; return tr;
+}
+function setRow(id, status, text, detail) {
+  const tr = rows[id]; if (!tr) return;
+  const st = $('.st', tr); st.className = 'st ' + status; st.textContent = text;
+  $('.det', tr).textContent = detail || '';
+}
+
+/* ====================== probes ====================== */
+const filterMarkup = (id, inner) => `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">${inner}</filter>`;
+const SWAP = '<feColorMatrix type="matrix" values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/>';
+const isBlue = c => c && c[2] > 200 && c[0] < 70 && c[1] < 70;
+const isRed = c => c && c[0] > 200 && c[2] < 70 && c[1] < 70;
+const cname = c => !c ? '?' : isBlue(c) ? 'blue' : isRed(c) ? 'red' : `rgb(${c.slice(0, 3).join(',')})`;
+const dataUrlFilter = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="${SVGNS}">${filterMarkup('f', SWAP)}</svg>`) + '#f';
+function constMap(r, g) { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.fillStyle = `rgb(${r},${g},128)`; x.fillRect(0, 0, 1, 1); return c.toDataURL('image/png'); }
+
+function pb(cls) { const d = document.createElement('div'); d.className = 'pb ' + (cls || ''); return d; }
+function glassIn(parent, css, extraClass) { const g = document.createElement('div'); g.className = 'g ' + (extraClass || ''); g.style.cssText = css; parent.append(g); return g; }
+function shadowHost(parent) { const h = document.createElement('div'); h.className = 'ph'; parent.append(h); return h.attachShadow({ mode: 'open' }); }
+const SHADOW_CSS = '<style>:host{position:absolute;inset:0;display:block}.g{position:absolute;inset:8px;backdrop-filter:%F}</style>';
+
+const probes = {}; // id -> { el, samples:[{k,x,y}], eval(colors) -> [status,text,detail] }
+function defProbe(id, q, el, samples, evalFn) {
+  el.dataset.probe = id;
+  addRow(id, q, el);
+  probes[id] = { el, samples, eval: evalFn };
+}
+const swapEval = (applied, notApplied) => c => {
+  const a = isBlue(c.L) && isRed(c.R);
+  if (a) return ['ok', 'filter drawn', `left ${cname(c.L)}, right ${cname(c.R)} (swapped = drawn)`];
+  if (isRed(c.L) && isBlue(c.R)) return ['bad', 'NOT drawn', `left ${cname(c.L)}, right ${cname(c.R)} (unchanged)`];
+  return ['warn', 'other', `left ${cname(c.L)}, right ${cname(c.R)}`];
+};
+const swapSamples = [{ k: 'L', x: 18, y: 32 }, { k: 'R', x: 46, y: 32 }];
+
+function buildProbes() {
+  // a: plain light DOM, document-level svg (this is the baseline "does url() draw at all")
+  { const p = pb(); glassIn(p, 'backdrop-filter:url(#pr-swap)');
+    defProbe('a-swap', 'a. Does <code>backdrop-filter:url(#id)</code> draw? (light DOM, doc-level svg, colour swap)', p, swapSamples,
+      c => swapEval()(c)); }
+  // a: feImage + feDisplacementMap pipeline (the one Firefox silently ignores)
+  { const m = constMap(255, 128);
+    defs.append(...svgFrag(filterMarkup('pr-disp', `<feImage href="${m}" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="24" xChannelSelector="R" yChannelSelector="G"/>`)));
+    const p = pb(); glassIn(p, 'backdrop-filter:url(#pr-disp)');
+    defProbe('a-disp', 'a. Does <code>feImage</code> data-URL map + <code>feDisplacementMap</code> draw? (shifts 12 px)', p, [{ k: 'S', x: 24, y: 32 }],
+      c => isBlue(c.S) ? ['ok', 'displacement drawn', `sample ${cname(c.S)} (shifted = drawn, plain = red)`] : isRed(c.S) ? ['bad', 'NOT drawn', 'sample red = no displacement'] : ['warn', 'other', cname(c.S)]); }
+  // b: shadow root with its own svg
+  { const p = pb(); const sr = shadowHost(p);
+    sr.innerHTML = SHADOW_CSS.replace('%F', 'url(#pr-own)') + `<svg width="0" height="0" style="position:absolute">${filterMarkup('pr-own', SWAP)}</svg><div class="g"></div>`;
+    defProbe('b-own', 'b. Shadow root, <code>&lt;svg&gt;</code> inside the same shadow root', p, swapSamples, c => swapEval()(c)); }
+  // b: shadow root referencing document-level svg
+  { const p = pb(); const sr = shadowHost(p);
+    sr.innerHTML = SHADOW_CSS.replace('%F', 'url(#pr-swap)') + '<div class="g"></div>';
+    defProbe('b-doc', 'b. Shadow root, <code>&lt;svg&gt;</code> in the light DOM of the document', p, swapSamples, c => swapEval()(c)); }
+  // b: data URL
+  { const p = pb(); const sr = shadowHost(p);
+    sr.innerHTML = SHADOW_CSS.replace('%F', `url("${dataUrlFilter}")`) + '<div class="g"></div>';
+    defProbe('b-data', 'b. Shadow root, <code>data:</code> URL filter (no id lookup)', p, swapSamples, c => swapEval()(c)); }
+  // c: nested shadow, svg in the inner root
+  { const p = pb(); const outer = shadowHost(p);
+    const h2 = document.createElement('div'); h2.style.cssText = 'position:absolute;inset:0'; outer.append(h2);
+    const inner = h2.attachShadow({ mode: 'open' });
+    inner.innerHTML = SHADOW_CSS.replace('%F', 'url(#pr-in)') + `<svg width="0" height="0" style="position:absolute">${filterMarkup('pr-in', SWAP)}</svg><div class="g"></div>`;
+    defProbe('c-nin', 'c. Nested shadow roots (2 deep), <code>&lt;svg&gt;</code> in the innermost root', p, swapSamples, c => swapEval()(c)); }
+  { const p = pb(); const outer = shadowHost(p);
+    outer.innerHTML = `<svg width="0" height="0" style="position:absolute">${filterMarkup('pr-out', SWAP)}</svg>`;
+    const h2 = document.createElement('div'); h2.style.cssText = 'position:absolute;inset:0'; outer.append(h2);
+    const inner = h2.attachShadow({ mode: 'open' });
+    inner.innerHTML = SHADOW_CSS.replace('%F', 'url(#pr-out)') + '<div class="g"></div>';
+    defProbe('c-nout', 'c. Nested shadow: glass in inner root, <code>&lt;svg&gt;</code> in the OUTER root', p, swapSamples, c => swapEval()(c)); }
+  // c: slotted content, styled from the document, doc-level svg
+  { const p = pb(); const host = document.createElement('div'); host.className = 'ph'; p.append(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{position:absolute;inset:0;display:block}</style><slot></slot>';
+    glassIn(host, 'backdrop-filter:url(#pr-swap)'); // light-DOM child, slotted
+    defProbe('c-slot', 'c. Slotted light-DOM child with the filter, svg in document', p, swapSamples, c => swapEval()(c)); }
+  { const p = pb(); const host = document.createElement('div'); host.className = 'ph'; p.append(host);
+    const sr = host.attachShadow({ mode: 'open' });
+    sr.innerHTML = `<style>:host{position:absolute;inset:0;display:block}::slotted(.g){backdrop-filter:url(#pr-own2)}</style><svg width="0" height="0" style="position:absolute">${filterMarkup('pr-own2', SWAP)}</svg><slot></slot>`;
+    glassIn(host, '');
+    defProbe('c-slot2', 'c. Slotted child styled via <code>::slotted</code>, svg in the host shadow root', p, swapSamples, c => swapEval()(c)); }
+  // d: overscan
+  for (const pad of [0, 16]) {
+    const p = pb('os'); p.style.width = '64px';
+    const wrap = document.createElement('div'); wrap.style.cssText = 'position:absolute;left:8px;top:8px;width:32px;height:48px'; p.append(wrap);
+    const lens = document.createElement('div');
+    lens.style.cssText = `position:absolute;inset:${-pad}px;backdrop-filter:url(#pr-disp)` + (pad ? `;clip-path:inset(${pad}px)` : '');
+    wrap.append(lens);
+    defProbe('d-' + pad, `d. Overscan ${pad}px: constant +12 px shift near the right edge`, p, [{ k: 'E', x: 37, y: 32 }],
+      c => {
+        const blue = isBlue(c.E);
+        return [blue ? 'ok' : 'warn', blue ? 'real pixels sampled' : 'edge gap / clamp', `edge sample ${cname(c.E)}; blue = content beyond the box was sampled`];
+      });
+  }
+  // e: glass on glass
+  const oneOverTwo = c => {
+    const A = c.A, O = c.O, B = c.B;
+    const dbl = isRed(O), sgl = isBlue(O);
+    return [dbl || sgl ? 'ok' : 'warn',
+      dbl ? 'upper sees lower (filtered twice)' : sgl ? 'upper ignores lower (filtered once)' : 'other',
+      `lower only ${cname(A)}, overlap ${cname(O)}, upper only ${cname(B)}; swapped twice = red`];
+  };
+  const eSamples = [{ k: 'A', x: 20, y: 32 }, { k: 'O', x: 64, y: 32 }, { k: 'B', x: 106, y: 32 }];
+  { const p = pb('wide');
+    glassIn(p, 'inset:8px 56px 8px 8px;backdrop-filter:url(#pr-swap)');
+    glassIn(p, 'inset:8px 8px 8px 56px;backdrop-filter:url(#pr-swap)');
+    defProbe('e-sib', 'e. Glass over glass, siblings (upper overlaps lower)', p, eSamples, oneOverTwo); }
+  { const p = pb('wide');
+    const a = glassIn(p, 'inset:8px 56px 8px 8px;backdrop-filter:url(#pr-swap)');
+    const b = document.createElement('div'); b.style.cssText = 'position:absolute;left:48px;top:0;bottom:0;width:64px;backdrop-filter:url(#pr-swap)'; a.append(b);
+    defProbe('e-nest', 'e. Glass inside glass (child of the lower surface)', p, eSamples, oneOverTwo); }
+}
+
+/* called by the page itself for non-pixel facts, and by the screenshot harness for pixel facts */
+const overscanSeen = {};
+window.glassTest = {
+  engine, lensCapable, probes,
+  report(id, colors) {
+    const pr = probes[id]; if (!pr) return;
+    const [st, text, det] = pr.eval(colors);
+    setRow(id, st, text, det);
+    if (id.startsWith('d-')) {
+      overscanSeen[id] = colors.E;
+      if ('d-0' in overscanSeen && 'd-16' in overscanSeen) {
+        const z = isBlue(overscanSeen['d-0']), s = isBlue(overscanSeen['d-16']);
+        const verdict = z ? 'No overscan needed for this sample (edge pixels fetched real content)' : s ? 'Overscan NEEDED: without it the edge reads empty/clamped, with 16px it is correct' : 'Neither variant sampled real content';
+        setRow('d-16', s ? 'ok' : 'warn', s ? 'real pixels sampled' : 'edge gap / clamp', verdict);
+        $('.det', rows['d-0']).textContent += ' | ' + verdict;
+      }
+    }
+    return [st, text, det];
+  },
+  perf: {}, perfDone: null,
+};
+
+/* ====================== frame cost ====================== */
+function measure(driver, dur) {
+  return new Promise(res => {
+    const dts = []; let last = performance.now(); const t0 = last;
+    function f(now) {
+      dts.push(now - last); last = now;
+      const u = Math.min(1, (now - t0) / dur); driver(u);
+      if (now - t0 < dur) requestAnimationFrame(f); else {
+        const a = dts.slice(3).sort((x, y) => x - y), mean = a.reduce((x, y) => x + y, 0) / a.length;
+        res({ fps: 1000 / mean, p95: a[Math.floor(a.length * .95)] || 0, worst: a[a.length - 1] || 0, n: a.length });
+      }
+    }
+    requestAnimationFrame(f);
+  });
+}
+async function runPerf() {
+  const cap = surfaces.find(s => s.def.kind === 'capsule');
+  const keepMode = P.mode, keepScroll = scroller.scrollTop, cx = cap.x, cy = cap.y;
+  const scrollDrv = u => { scroller.scrollTop = 40 + Math.round((1 - Math.cos(u * Math.PI * 4)) / 2 * 700); };
+  const dragDrv = u => { const sw = stage.clientWidth - cap.w, sh = stage.clientHeight - cap.h; cap.x = sw * (.5 - .5 * Math.cos(u * Math.PI * 4)); cap.y = sh * (.5 - .5 * Math.sin(u * Math.PI * 3)); place(cap); };
+  const fmt = r => `${r.fps.toFixed(0)} fps, p95 ${r.p95.toFixed(1)} ms, worst ${r.worst.toFixed(0)} ms`;
+  const plan = [['f-scroll-lens', 'lens', scrollDrv], ['f-scroll-plain', 'plain', scrollDrv], ['f-drag-lens', 'lens', dragDrv], ['f-drag-plain', 'plain', dragDrv]];
+  for (const [id, mode, drv] of plan) {
+    if (mode === 'lens' && !lensCapable) { setRow(id, 'warn', 'n/a', 'lens not available in this engine'); continue; }
+    setRow(id, 'pending', 'running...');
+    setMode(mode); await new Promise(r => setTimeout(r, 150));
+    const r = await measure(drv, 1500); window.glassTest.perf[id] = r;
+    setRow(id, r.fps > 50 ? 'ok' : r.fps > 30 ? 'warn' : 'bad', fmt(r), `${r.n} frames, ${stage.clientWidth}x${stage.clientHeight} stage, 4 glass surfaces`);
+  }
+  setMode(keepMode); scroller.scrollTop = keepScroll; cap.x = cx; cap.y = cy; place(cap);
+}
+
+/* ====================== boot ====================== */
+function boot() {
+  stage.style.setProperty('--blur', P.blur + 'px'); stage.style.setProperty('--sat', P.sat); stage.style.setProperty('--spec', P.spec);
+  stage.style.setProperty('--os', P.overscan + 'px');
+  document.documentElement.style.setProperty('--blur', P.blur + 'px'); document.documentElement.style.setProperty('--sat', P.sat); document.documentElement.style.setProperty('--spec', P.spec);
+  layout(true); refreshAll(); setMode(P.mode); badge();
+
+  // build results table
+  addRow('a-sup', 'a. <code>CSS.supports("backdrop-filter","url(#x)")</code>');
+  setRowPlain('a-sup', supUrl ? 'ok' : 'bad', String(supUrl), 'Only says the syntax parses. Reported true by an engine that renders nothing, so it is not trusted alone.');
+  addRow('a-ua', 'a. Engine (UA-CH brands, then <code>window.chrome</code>)');
+  setRowPlain('a-ua', isChromium ? 'ok' : 'warn', engine, 'brands: ' + (uaBrands.join(', ') || 'none') + ' | lens offered: ' + lensCapable);
+  addRow('a-cs', 'a. Computed style keeps <code>url()</code> after set');
+  { const t = document.createElement('div'); document.body.append(t); t.style.backdropFilter = 'url(#pr-swap) blur(2px)'; const v = getComputedStyle(t).backdropFilter; t.remove();
+    setRowPlain('a-cs', /url\(/.test(v) ? 'ok' : 'bad', /url\(/.test(v) ? 'kept' : 'dropped', v); }
+  buildProbes();
+  // rows for pixel probes start pending; harness fills them. Label so a human knows what to look at.
+  for (const id of Object.keys(probes)) $('.det', rows[id]).textContent = 'needs pixel read (screenshot harness) or eyeball the swatch: ' + hint(id);
+  addRow('f-scroll-lens', 'f. Frame cost, scrolling, lens on'); addRow('f-scroll-plain', 'f. Frame cost, scrolling, plain blur');
+  addRow('f-drag-lens', 'f. Frame cost, dragging capsule, lens on'); addRow('f-drag-plain', 'f. Frame cost, dragging capsule, plain blur');
+  addRow('f-note', 'f. Caveat'); setRowPlain('f-note', 'warn', 'indicative only', 'rAF intervals on this machine, 4 surfaces. Software or headless rendering is slower than a real GPU.');
+  // add #noperf to the URL to skip the 6 s frame-cost run (used when iterating on looks)
+  window.glassTest.perfDone = location.hash.includes('noperf') ? Promise.resolve() : new Promise(res => setTimeout(() => runPerf().then(res), 900));
+}
+function setRowPlain(id, st, text, det) { setRow(id, st, text, det); }
+function hint(id) {
+  if (id.startsWith('e-')) return 'blue strips = filtered once, red overlap = filtered twice';
+  if (id.startsWith('d-')) return 'blue near right edge = content beyond the box was sampled';
+  if (id === 'a-disp') return 'blue = displaced, red = not drawn';
+  return 'left half blue / right half red = drawn, left red / right blue = not drawn';
+}
+
+boot();
+new ResizeObserver(() => refreshSoon()).observe(stage);
+</script>
+</body>
+</html>

@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Glass benchmark</title>
+<style>
+  :root { color-scheme: light; --ink: #111; --mute: #555; --line: #d0d0d8; --blue: #0a63d8; --ok: #0b7a3b; --bad: #b3261e; --warn: #9a5b00;
+    font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f5f7; color: var(--ink); }
+  body.stage { overflow: hidden; }
+  body.stage #report { display: none; }
+  main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 90px; }
+  h1 { font-size: 36px; line-height: 1.1; margin: 0 0 12px; }
+  h2 { font-size: 26px; margin: 44px 0 10px; }
+  h3 { font-size: 19px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  .mute { color: var(--mute); }
+  .steps { display: grid; gap: 8px; padding: 0; margin: 0 0 18px; list-style: none; counter-reset: s; }
+  .steps li { counter-increment: s; display: flex; gap: 12px; align-items: center; font-size: 22px; font-weight: 600; }
+  .steps li::before { content: counter(s); flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font-size: 20px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0; }
+  .btn { font: 700 22px/1 system-ui, sans-serif; min-height: 62px; padding: 0 30px; border-radius: 16px; border: 0; background: var(--blue); color: #fff; cursor: pointer; }
+  .btn.sec { background: #fff; color: var(--blue); border: 2px solid var(--blue); }
+  .btn.small { font-size: 17px; min-height: 44px; padding: 0 16px; border-radius: 12px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn:focus-visible, .chip input:focus-visible { outline: 4px solid #ffbf00; outline-offset: 2px; }
+  #status { font-size: 20px; font-weight: 600; min-height: 32px; margin: 8px 0; }
+  #sendnote, #dlnote { font-size: 17px; min-height: 22px; margin: 4px 0 10px; }
+  #sendnote { font-weight: 700; font-size: 20px; }
+  #sendnote.warn { color: var(--warn); } #sendnote.bad { color: var(--bad); } #sendnote.good { color: var(--ok); }
+  #send { min-height: 78px; font-size: 26px; flex: 1 1 100%; }
+  #status.warn { color: var(--warn); } #status.bad { color: var(--bad); } #status.good { color: var(--ok); }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 17px; }
+  .chip input { width: 22px; height: 22px; }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .badge { display: inline-block; font: 800 20px/1.2 system-ui; padding: 10px 16px; border-radius: 12px; color: #fff; margin: 4px 0 10px; }
+  .badge.real { background: var(--ok); } .badge.software { background: var(--bad); } .badge.unknown, .badge.none { background: var(--warn); }
+  table { border-collapse: collapse; width: 100%; background: #fff; font-size: 15px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #ececf1; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td.best { font-weight: 800; color: var(--ok); }
+  .env td:first-child { width: 250px; color: var(--mute); }
+  .env td.warn { color: var(--warn); font-weight: 700; } .env td.bad { color: var(--bad); font-weight: 700; }
+  .note { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 10px 0; font-size: 16px; }
+  .note.warn { border-color: var(--warn); }
+  /* visual test */
+  #vgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+  .vcard { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+  .vstage { position: relative; height: 300px; border-radius: 12px; overflow: hidden; background: #e8e8ee; }
+  .vstage .bd { position: absolute; inset: 0; }
+  .vstage .bd canvas { display: block; width: 100%; height: 100%; }
+  .vcannot { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 16px; background: #fbe9e7; color: var(--bad); font-weight: 800; font-size: 20px; z-index: 7; }
+  .vcannot small { font: 500 14px/1.3 system-ui; color: var(--ink); margin-top: 6px; display: block; }
+  .vstate { margin: 8px 0 4px; font-weight: 700; }
+  .vstate.ok { color: var(--ok); } .vstate.cannot { color: var(--bad); } .vstate.wait { color: var(--mute); }
+  .vcard .hint { font-size: 15px; color: var(--mute); margin: 0 0 8px; }
+  .own { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .own button { font: 700 19px system-ui; min-height: 54px; padding: 8px 18px; border-radius: 12px; border: 2px solid var(--line); background: #fff; cursor: pointer; flex: 1 1 40%; }
+  .vcard.ask { outline: 4px solid var(--bad); }
+  #h-bar { height: 6px; background: #333; border-radius: 3px; margin: 6px 0 2px; overflow: hidden; }
+  #h-bar i { display: block; height: 100%; width: 0; background: #7ee2a0; }
+  #shorttext { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: 13px/1.35 ui-monospace, monospace; margin: 6px 0; }
+  #sendnote.bad ~ .bar .btn:not(.sec) , #sendnote.bad ~ .bar #download, #sendnote.bad ~ .bar #share { box-shadow: 0 0 0 4px #ffbf00; }
+  .own button[aria-pressed="true"] { background: var(--blue); color: #fff; border-color: var(--blue); }
+  /* results */
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0; font-size: 16px; }
+  #charts { display: flex; flex-wrap: wrap; gap: 12px; }
+  #charts svg { background: #fff; border: 1px solid var(--line); border-radius: 12px; max-width: 100%; height: auto; }
+  #verdicts { padding: 0; list-style: none; margin: 0 0 12px; display: grid; gap: 6px; }
+  #verdicts li { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 19px; }
+  #verdicts b { color: var(--ok); }
+  textarea { width: 100%; height: 160px; font: 12px/1.3 ui-monospace, monospace; }
+  .runtable td, .runtable th { padding: 6px 8px; }
+  .runtable td.off { color: var(--mute); }
+
+  /* ---------- stage (benchmark arena; direct body children, no stacking wrappers: the WebGL canvas sits at z 5) ---------- */
+  #scroll { position: fixed; inset: 0; z-index: 1; overflow: auto; overflow-x: hidden; display: none; background: #fff; scrollbar-width: none; overscroll-behavior: contain; }
+  #scroll::-webkit-scrollbar { display: none; }
+  body.stage #scroll { display: block; }
+  #page { position: relative; width: 100%; }
+  #chrome { position: fixed; inset: 0; z-index: 10; pointer-events: none; display: none; }
+  body.stage #chrome { display: block; }
+  .gs { position: absolute; z-index: 6; pointer-events: none; }
+  .lab { display: flex; align-items: center; justify-content: center; height: 100%; font: 600 14px system-ui, sans-serif; color: #111; white-space: nowrap; overflow: hidden; }
+  /* live HUD: big, top band, readable in a screen recording. The glass test area starts below it. */
+  #hud { position: fixed; z-index: 20; left: 0; right: 0; top: 0; display: none; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-left)) 10px max(12px, env(safe-area-inset-left)); background: #111; color: #fff; font-family: system-ui, -apple-system, sans-serif; }
+  body.stage #hud { display: block; }
+  #hud .h-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font: 600 14px/1.3 system-ui; color: #b8b8c4; }
+  #hud .h-name { font: 800 34px/1.1 system-ui; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud .h-sub { font: 600 17px/1.3 system-ui; color: #ffd60a; min-height: 22px; }
+  #hud .h-awake { font: 600 13px/1.3 system-ui; color: #b8b8c4; }
+  #hud .h-awake.ok { color: #7ee2a0; } #hud .h-awake.bad { color: #ff8a80; font-weight: 800; font-size: 15px; }
+  #hud .h-grid { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 8px; margin-top: 6px; align-items: end; }
+  #hud .h-grid div { min-width: 0; }
+  #hud .h-grid b { display: block; font: 800 30px/1 ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+  #hud .h-grid small { font: 600 12px/1.2 system-ui; color: #b8b8c4; }
+  #hud button { font: 700 17px system-ui; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 0; background: #fff; color: #111; cursor: pointer; }
+  #hud.demo .h-name { font-size: 44px; }
+  #hud .h-ctl { display: none; margin-top: 8px; gap: 6px; flex-wrap: wrap; align-items: center; }
+  body.scene-play #hud .h-ctl { display: flex; }
+  #hud .h-ctl span { display: contents; }
+  #hud .h-ctl button { font: 700 15px system-ui; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 2px solid #555; background: #222; color: #fff; cursor: pointer; }
+  #hud .h-ctl button[aria-pressed="true"] { background: #0a63d8; border-color: #0a63d8; }
+  #hud .h-ctl #h-rec { background: #fff; color: #111; border-color: #fff; margin-left: auto; }
+  #hud .h-ctl #h-rec.on { background: #d70015; color: #fff; border-color: #d70015; }
+  body.hudoff:not(.scene) #hud { left: auto; background: transparent; padding: 8px; }
+  body.hudoff:not(.scene) #hud > :not(.h-grid) { display: none; }
+  body.hudoff #hud .h-grid { display: block; }
+  body.hudoff #hud .h-grid > div, body.hudoff #hud .h-row, body.hudoff #hud .h-name, body.hudoff #hud .h-sub { display: none; }
+  body.hudoff:not(.scene) #hud button { opacity: .55; }
+  .gs.live { pointer-events: auto; cursor: pointer; }
+  .gs.drag { touch-action: none; cursor: grab; }
+  .sheet-lab { height: auto; margin-top: 4px; }
+  .tabs { padding: 0 6px; }
+  .mini { display: inline-block; font-weight: 800; font-size: 13px; padding: 2px 8px; border-radius: 8px; color: #fff; }
+  .mini.real { background: var(--ok); } .mini.software { background: var(--bad); } .mini.unknown, .mini.none { background: var(--warn); }
+  #alert { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: none; padding: 12px 14px; border-radius: 12px; background: #b3261e; color: #fff; font: 700 17px/1.3 system-ui; }
+  #alert.on { display: block; }
+  .tab { flex: 1; display: grid; place-items: center; font: 600 14px system-ui; color: #111; position: relative; }
+  .tabs { position: relative; display: flex; height: 100%; }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: rgb(0 0 0 / .3); margin: 8px auto; }
+  #summary { background: #fff; border: 2px solid var(--blue); border-radius: 16px; padding: 12px 14px; margin: 14px 0; }
+  #summary[hidden] { display: none; }
+  #summary h2 { margin: 0 0 4px; font-size: 22px; }
+  #sum-dev { font-weight: 700; margin-bottom: 6px; }
+  #sum-chart svg { width: 100%; max-width: 440px; height: auto; display: block; margin: 0 auto; }
+  #sum-table { font-size: 14px; }
+  #sum-table th, #sum-table td { padding: 4px 6px; }
+  .env td { overflow-wrap: anywhere; }
+  #sum-headline { font-size: 21px; line-height: 1.3; font-weight: 700; margin: 8px 0; }
+  #sum-headline b { color: var(--ok); }
+  #sum-table { margin-top: 6px; font-size: 12px; }
+  #sum-table th, #sum-table td { padding: 4px 3px; }
+  #sum-table td:first-child { white-space: nowrap; }
+  #sum-soft { font-size: 13px; padding: 6px 10px; margin: 6px 0; }
+  @media (max-width: 600px) { #sum-headline { font-size: 17px; } }
+  #sum-matrix { margin-top: 10px; font-size: 14px; }
+  #sum-verdicts li { font-size: 15px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  #verdicts li.head { font-weight: 800; border-width: 2px; }
+  .note.bad { border-color: var(--bad); color: var(--bad); }
+  .chartrow { display: flex; flex-wrap: wrap; gap: 12px; }
+  .chartrow svg { background: #fff; border: 1px solid var(--line); border-radius: 12px; max-width: 100%; height: auto; flex: 1 1 340px; }
+  details.rampd { background: #fff; border: 1px solid var(--line); border-radius: 10px; margin: 6px 0; padding: 6px 10px; font-size: 15px; }
+  details.rampd summary { cursor: pointer; }
+  tr.lostrow td { background: #fbe9e7; }
+  .vauto { font-size: 14px; margin: 4px 0; color: var(--mute); }
+  .vauto.ok { color: var(--ok); font-weight: 700; } .vauto.fail, .vauto.cannot, .vauto.disputed { color: var(--bad); font-weight: 700; }
+  .vq { font-weight: 700; margin: 8px 0 4px; font-size: 16px; }
+  #app-table { font-size: 13px; } #app-table td, #app-table th { white-space: nowrap; }
+  #app-table small { display: block; white-space: normal; min-width: 170px; max-width: 240px; text-align: left; color: var(--mute); }
+  /* full app scene (built by bench.js from the glass-switch components) */
+  .app-feed { background: #f2f2f7; min-height: 100%; padding-bottom: 150px; color: #111; font: 15px/1.3 system-ui, sans-serif; }
+  .app-cards { display: flex; gap: 12px; padding: 0 12px 12px; }
+  .acard { position: relative; flex: 1; height: 110px; border-radius: 18px; color: #fff; font: 800 22px/1 system-ui; padding: 74px 14px 0; }
+  .acard .abadge { position: absolute; left: 12px; top: 12px; }
+  .arow { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #ddd; background: #fff; min-height: 62px; flex-wrap: wrap; }
+  .arow .av { flex: none; width: 40px; height: 40px; border-radius: 50%; }
+  .arow .tx { flex: 1; min-width: 0; display: grid; }
+  .arow .tx span { color: #666; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .arow .tx small { color: #999; }
+  .arow .cnt { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 11px; background: #0a84ff; color: #fff; font: 700 12px/18px system-ui; text-align: center; }
+  .arow .gl { display: flex; gap: 8px; flex: 1 1 100%; padding-left: 50px; }
+  .arow.in { animation: arowin .6s ease-out; }
+  @keyframes arowin { from { background: #cfe6ff; transform: translateX(14px); } to { background: #fff; transform: none; } }
+  .amini { font: 700 13px system-ui; padding: 2px 8px; border-radius: 8px; border: 1px solid #bbb; background: #fff; }
+  .abadge { display: inline-grid; place-items: center; min-width: 44px; height: 24px; padding: 0 8px; font: 700 12px system-ui; color: #111; }
+  .app-top { position: fixed; left: 0; right: 0; padding: 0 12px; pointer-events: none; }
+  .app-top glass-toolbar { max-width: 720px; margin: 0 auto; }
+  .app-bottom { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); padding: 0 12px; pointer-events: none; }
+  .app-bottom glass-tabbar { max-width: 560px; margin: 0 auto; }
+  glass-surface.side { position: fixed; left: 12px; width: 212px; height: 220px; padding: 14px; }
+  glass-surface.side .si { padding: 8px 6px; font-weight: 600; }
+  glass-surface.toast { position: fixed; left: 50%; margin-left: -110px; width: 220px; height: 44px; display: grid; place-items: center; font: 14px system-ui; }
+  .sheet-body { padding-bottom: 40px; font: 15px system-ui; }
+  @media (max-width: 600px) {
+    :root { font-size: 17px; }
+    main { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+    h1 { font-size: 30px; } h2 { font-size: 23px; margin-top: 34px; }
+    .steps li { font-size: 19px; }
+    .btn { flex: 1 1 100%; min-height: 56px; font-size: 20px; padding: 0 16px; }
+    .btn.small { flex: 1 1 auto; min-height: 48px; }
+    .env td:first-child { width: 36%; }
+    .env td, .env th { padding: 5px 6px; font-size: 14px; }
+    #hud .h-name { font-size: 30px; } #hud.demo .h-name { font-size: 38px; } #hud .h-grid b { font-size: 26px; }
+    .own button { min-height: 44px; }
+    #verdicts li { font-size: 16px; padding: 8px 10px; }
+    .runtable td, .runtable th { display: block; }
+    .runtable tr { display: block; border-bottom: 1px solid var(--line); padding: 4px 0; }
+  }
+
+  /* identical test content: DOM version (blk) and canvas version (drawBlock in bench.js) share these numbers */
+  .blk { position: relative; height: 300px; overflow: hidden; background: #fff; color: #111; }
+  .blk h3 { position: absolute; left: 14px; top: 8px; margin: 0; font: 800 28px/36px system-ui, sans-serif; white-space: nowrap; }
+  .blk p { position: absolute; left: 14px; right: 14px; top: 50px; margin: 0; font: 15px/22px system-ui, sans-serif; white-space: nowrap; overflow: hidden; }
+  .blk .stripes { position: absolute; left: 14px; right: 14px; top: 84px; height: 56px; background: repeating-linear-gradient(90deg, #111 0 6px, #fff 6px 12px); }
+  .blk .spin { position: absolute; left: 62%; top: 92px; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(90deg, #ff9500 50%, #5e5ce6 50%); animation: spin 2s linear infinite; animation-play-state: paused; }
+  .playing .spin { animation-play-state: running; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .blk .gcard { position: absolute; left: 14px; right: 14px; top: 150px; height: 90px; border-radius: 16px; background: linear-gradient(135deg, #ff5f6d, #ffc371 35%, #36d1dc 70%, #5b86e5); color: #fff; font: 700 18px/1 system-ui, sans-serif; padding: 62px 14px 0; text-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+  .blk .foot { position: absolute; left: 14px; top: 258px; font: 14px/20px system-ui, sans-serif; color: #555; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<!-- stage: used only while a test runs -->
+<div id="scroll"><div id="page"></div></div>
+<div id="chrome"></div>
+<div id="hud">
+  <div class="h-row"><span id="h-dev">-</span><span id="h-time">0:00</span></div>
+  <div id="h-bar"><i id="h-barfill"></i></div>
+  <div class="h-name" id="h-name">-</div>
+  <div class="h-sub" id="h-sub">-</div>
+  <div class="h-awake" id="h-awake"></div>
+  <div class="h-grid">
+    <div><b id="h-fps">-</b><small>fps</small></div>
+    <div><b id="h-ms">-</b><small>ms / frame</small></div>
+    <div><b id="h-drop">0</b><small>slow frames</small></div>
+    <button id="hud-btn">Stop</button>
+  </div>
+  <div class="h-ctl" id="h-ctl"><span id="hud-ctl-sw"></span><button id="h-auto" aria-pressed="false">Auto motion</button><button id="h-rec">Start recording</button></div>
+</div>
+<div id="alert" role="alert"></div>
+
+<main id="report">
+  <h1>Glass benchmark</h1>
+  <ol class="steps">
+    <li>Open this page in Chrome, Safari or Firefox on your real device</li>
+    <li>Plug in power. iPhone: turn Low Power Mode off.</li>
+    <li>Close other tabs and apps</li>
+    <li>In part 2, answer the two questions (CSS and SVG). RUN ALL waits for them.</li>
+    <li>Press RUN ALL. Keep this tab in front. It takes about 5 minutes.</li>
+    <li>It sends itself when done. Tell us the code shown under SEND RESULTS (press the button if it failed).</li>
+  </ol>
+  <div class="bar">
+    <button class="btn" id="run-all" disabled>RUN ALL (about 5 min)</button>
+    <button class="btn sec" id="run-ramp" disabled>RAMP ONLY (find the limit)</button>
+    <button class="btn sec" id="run-matrix" disabled>FIXED TESTS ONLY</button>
+  </div>
+  <div class="bar">
+    <button class="btn sec" id="run-app" disabled>FULL APP TEST (about 3 min)</button>
+    <button class="btn sec" id="run-app-quick" disabled>FULL APP, QUICK (about 1 min)</button>
+  </div>
+  <div class="bar">
+    <button class="btn sec" id="demo" disabled>DEMO FOR RECORDING (1 min)</button>
+    <button class="btn sec" id="play" disabled>PLAYGROUND + RECORD</button>
+  </div>
+  <div class="bar">
+    <button class="btn" id="send" disabled>SEND RESULTS</button>
+  </div>
+  <div id="sendnote" aria-live="polite"></div>
+  <pre id="shorttext" hidden></pre>
+  <div class="bar">
+    <button class="btn sec" id="download" disabled>DOWNLOAD LAST RESULTS</button>
+    <button class="btn sec" id="share" disabled hidden>SHARE FILE</button>
+    <button class="btn sec" id="opentab" disabled>OPEN IN NEW TAB</button>
+    <button class="btn sec" id="copy" disabled>COPY JSON</button>
+  </div>
+  <div id="dlnote" aria-live="polite"></div>
+  <div class="chips" id="chips"></div>
+  <div class="chips">
+    <label class="chip"><input type="checkbox" id="longer"> Longer run (steadier numbers)</label>
+    <label class="chip"><input type="checkbox" id="instr"> Measure the cost of measuring (+20 s, not in RUN ALL)</label>
+    <label class="chip"><input type="checkbox" id="hudoff"> HUD off (cleanest numbers)</label>
+    <label class="chip">Fixed tests, runs <select id="reps-m"><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="chip">Ramp, runs <select id="reps-r"><option>1</option><option selected>2</option><option>3</option></select></label>
+  </div>
+  <p class="mute" style="font-size:15px">Runs repeat the same test so the spread shows how much is noise. One ramp run takes up to 2.5 minutes (it stops early when a method breaks).</p>
+  <div id="status">Loading...</div>
+  <section id="summary" hidden>
+    <h2>Summary</h2>
+    <div id="sum-dev"></div>
+    <div class="note bad" id="sum-soft" hidden><b>SOFTWARE RENDERING.</b> Numbers only show that the test runs, not how a real GPU performs.</div>
+    <div id="sum-headline"></div>
+    <table id="sum-table"></table>
+    <p class="mute" id="sum-tnote" style="font-size:12px;margin:4px 0 8px"></p>
+    <div class="note warn" id="sum-refresh" hidden style="font-size:13px;padding:6px 10px"></div>
+    <ul id="sum-verdicts" style="padding:0;list-style:none;margin:0 0 6px"></ul>
+    <div id="sum-app" hidden>
+      <div id="sum-app-head" style="font-size:15px;font-weight:600;margin:8px 0 4px"></div>
+      <table id="sum-app-table" style="font-size:12px;table-layout:fixed;width:100%;overflow-wrap:anywhere"></table>
+    </div>
+    <div id="sum-chart"></div>
+    <table id="sum-matrix"></table>
+    <p class="mute" id="sum-note" style="font-size:14px;margin:6px 0 0"></p>
+  </section>
+
+  <h2>1. This computer</h2>
+  <div id="badge"></div>
+  <div id="env-warn"></div>
+  <table class="env" id="env"></table>
+
+  <h2>2. Can it see the page?</h2>
+  <p>Same page content behind the same glass panel. Answer the question under CSS and SVG (a page cannot read those pixels, so you are the check). WebGL checks itself by reading its own canvas.</p>
+  <p class="mute">Good: the stripes are blurred behind the panel (SVG: they also bend at the rim) and the spinner keeps turning behind it. Bad: flat, empty, or wrong content.</p>
+  <div class="bar"><button class="btn small sec" id="verify" disabled>Run the WebGL pixel check now (about 5 s)</button></div>
+  <div id="vgrid"></div>
+
+  <h2>3. Speed tests</h2>
+  <p>One row per method. Press a number to run only that one. Each fixed run is 3 tests: idle, scrolling, moving glass. "Ramp" raises the load step by step until the frame budget is lost.</p>
+  <table class="runtable" id="runtable"></table>
+
+  <h2>4. Results</h2>
+  <ul id="verdicts"></ul>
+  <div class="legend" id="legend"></div>
+  <h3 style="margin-top:18px" id="ramp-title" hidden>Ramp: where each method breaks</h3>
+  <p class="mute" id="ramp-help" style="font-size:15px">Lines: p95 frame time per load step (first run). Dots held, crosses lost (p95 over 1.5x refresh, or more than 10% dropped frames, confirmed by a repeat).</p>
+  <div id="ramp-charts" class="chartrow"></div>
+  <div id="ramp-table"></div>
+  <h3 style="margin-top:18px" id="app-title" hidden>Full app: a busy realistic app on every renderer</h3>
+  <p class="mute" id="app-note" style="font-size:15px" hidden></p>
+  <div style="overflow:auto"><table id="app-table"></table></div>
+  <h3 style="margin-top:18px" id="head-title" hidden>Headroom (works even when every method holds the cap)</h3>
+  <p class="mute" id="head-note" style="font-size:15px" hidden>Main ms = our script time per frame (Glass loop + bench callback), not the browser's own paint work. GPU ms: timer query where the browser has it; "~" = approximate gl.finish() pass. CSS and SVG run on the browser compositor, which a page cannot time.</p>
+  <div style="overflow:auto"><table id="head-table"></table></div>
+  <h3 style="margin-top:18px" id="spread-title" hidden>Run-to-run spread (fixed tests, repeated)</h3>
+  <div style="overflow:auto"><table id="spread-table"></table></div>
+  <p class="mute">Bars: p95 frame time of the fixed tests. Lower is better. Dashed line: one screen refresh.</p>
+  <div id="charts"></div>
+  <h3 style="margin-top:18px">All numbers</h3>
+  <div style="overflow:auto"><table id="results"></table></div>
+  <h3 style="margin-top:18px" id="oh-title" hidden>Cost of measuring (extra ms per frame, same motion, observed three ways)</h3>
+  <div style="overflow:auto"><table id="oh-table"></table></div>
+  <h3 style="margin-top:18px" id="rec-title" hidden>Recordings</h3>
+  <div style="overflow:auto"><table id="rec-table"></table></div>
+
+  <h2>How it measures</h2>
+  <div class="note">
+    <p><b>Frames.</b> A requestAnimationFrame loop records the time between frames. Warm-up is thrown away. "Slow" = a frame longer than 1.5 refresh intervals. long-animation-frame and longtask entries are counted when the browser has them.</p>
+    <p><b>Scrolling.</b> Browsers scroll on a separate compositor thread, which can hide main-thread cost. So the test does not use the wheel: every frame the script sets scrollTop itself at a constant 700 px per second. That forces a main-thread update per frame, and the frame loop then feels the cost of redrawing the glass. Cost that stays purely on the GPU after the commit may still be under-counted. Compare it with the idle and moving-glass numbers.</p>
+    <p><b>Idle.</b> Nothing moves. The frame loop keeps running, so this shows what the glass costs per frame when nothing changes ("busy" = script time before the benchmark callback in each frame).</p>
+    <p><b>Content.</b> CSS, SVG and WebGL live DOM glass sit over real page DOM. WebGL with a declared backdrop cannot see the DOM, so the app gives it the same page as an image, and the page shows that image. The test does not fall back: a method that cannot draw is marked, not replaced.</p>
+    <p><b>Ramp.</b> For each method the load goes up in steps (surfaces 1 to 64; screen area 4% to 90%; blur 2 to 64 px) while 4 to 64 surfaces move with the spring over scrolling content. The motion is scripted and identical for every method. Each step: short warm-up, then about 2 s measured. A step is lost when p95 frame time is over 1.5x the refresh interval or more than 10% of frames are late; a lost step is repeated once to rule out a one-off hitch. The ramp stops at the first confirmed loss and reports the last level that held. A whole ramp run is capped at 2.5 minutes.</p>
+    <p><b>Headroom.</b> Main ms = time our own script and the glass update spend on the main thread per frame (measured with performance.now). GPU ms comes from EXT_disjoint_timer_query_webgl2 where the browser offers it (not Safari, most phones). Otherwise a separate short pass brackets each WebGL draw with gl.finish(): that number is approximate and never taken during the fps measurement. Long frames are long-animation-frame / longtask entries.</p>
+    <p><b>Refresh.</b> The animation rate is the median of frame gaps over one second. A page cannot read the real screen rate, so the page says when 60 Hz may be a cap (iPhone Safari holds 60 on a 120 Hz screen in Low Power Mode, which caps at 30 in some cases).</p>
+    <p><b>Software rendering</b> (no GPU) is not representative. Check the badge in part 1.</p>
+  </div>
+  <p><button class="btn small sec" id="clear-saved">Clear saved results</button></p>
+  <details id="raw"><summary>Raw JSON (if Copy does not work, tap the box, select all and copy)</summary><textarea id="json" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></details>
+</main>
+
+<script src="../glass-switch/spring.js"></script>
+<script src="../glass-switch/glass-core.js"></script>
+<script src="../glass-switch/renderer-css.js"></script>
+<script src="../glass-switch/renderer-svg.js"></script>
+<script src="../glass-switch/renderer-webgl.js"></script>
+<script src="../glass-switch/components.js"></script>
+<script src="bench.js"></script>
+</body>
+</html>
