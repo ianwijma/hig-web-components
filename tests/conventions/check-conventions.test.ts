@@ -65,7 +65,7 @@ describe('checkConventions', () => {
     [
       'event-subclass',
       [
-        ...Array(4).fill('event-list/not-listed'),
+        ...Array(3).fill('event-list/not-listed'),
         'event/dynamic-name',
         'event/prefix',
         'event/prefix',
@@ -74,6 +74,24 @@ describe('checkConventions', () => {
         'event/undocumented',
       ],
     ],
+    ['event-list-fires-only', ['event-list/not-listed']],
+    ['event-list-wrong-tag', ['event-list/no-fires', 'event-list/not-listed']],
+    [
+      'event-classes',
+      [
+        'event-list/not-listed',
+        'event-list/not-listed',
+        'event/prefix',
+        'event/prefix',
+        'event/prefix',
+        'event/undocumented',
+        'event/undocumented',
+        'event/unresolved',
+        'event/unresolved',
+      ],
+    ],
+    ['side-effects-class-decorator', ['side-effects/decorator']],
+    ['side-effects-globals', Array(5).fill('side-effects/top-level')],
     ['side-effects-load-time', Array(14).fill('side-effects/top-level')],
     [
       'side-effects-aliases',

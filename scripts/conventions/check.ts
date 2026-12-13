@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
-import { KNOWN_EVENT_CONSTRUCTORS, STANDARD_DOM_EVENTS } from './dom-events';
+import { isEventConstructorName, STANDARD_DOM_EVENTS } from './dom-events';
 
 export interface Violation {
   rule: string;
@@ -27,7 +27,13 @@ const ALLOWED_TEMPLATE_TAGS = new Set(['css', 'html', 'svg']);
 const ALLOWED_CALL_NAMES = new Set(['unsafeCSS', 'Symbol']);
 const ALLOWED_MEMBER_CALLS = new Set(['Symbol.for', 'Object.freeze']);
 
+// Class decorators allowed on a component class (the class in components/<f>/<f>.ts).
+// `@customElement` is never allowed. The list starts empty; adding a name needs a decision.
+const ALLOWED_CLASS_DECORATORS = new Set<string>();
+
 const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
+// Top-level assignments to these (any depth) run on import.
+const GLOBAL_ASSIGN_ROOTS = new Set(['window', 'globalThis', 'self', 'document']);
 const CUSTOM_ELEMENT_IMPORT_SOURCES = new Set(['lit/decorators.js', 'lit/decorators/custom-element.js']);
 
 // Loose AST node: only the fields we read.
@@ -40,15 +46,46 @@ interface ParsedFile {
   rel: string;
   program: AnyNode;
   comments: AnyNode[];
+  names: FileNames;
 }
 
-function parseSource(raw: string): { program: AnyNode; comments: AnyNode[] } {
+/** Names a file imports and declares, to tell globals from local and imported classes. */
+interface FileNames {
+  /** local name -> where it came from. Default and namespace imports use imported "default" / "*". */
+  imports: Map<string, { source: string; imported: string }>;
+  /** Classes, functions and variables declared anywhere in the file. */
+  declared: Set<string>;
+}
+
+function collectNames(program: AnyNode): FileNames {
+  const imports = new Map<string, { source: string; imported: string }>();
+  const declared = new Set<string>();
+  for (const stmt of program.body as AnyNode[]) {
+    if (stmt.type !== 'ImportDeclaration') continue;
+    for (const spec of stmt.specifiers as AnyNode[]) {
+      let imported = 'default';
+      if (spec.type === 'ImportNamespaceSpecifier') imported = '*';
+      else if (spec.type === 'ImportSpecifier') {
+        imported = spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value;
+      }
+      imports.set(spec.local.name, { source: stmt.source.value, imported });
+    }
+  }
+  visitAll(program, (n) => {
+    if ((n.type === 'ClassDeclaration' || n.type === 'FunctionDeclaration') && n.id) declared.add(n.id.name);
+    if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier') declared.add(n.id.name);
+  });
+  return { imports, declared };
+}
+
+function parseSource(raw: string): { program: AnyNode; comments: AnyNode[]; names: FileNames } {
   const file = parse(raw, {
     sourceType: 'module',
     plugins: ['typescript', 'decorators', 'decoratorAutoAccessors'],
     errorRecovery: false,
   });
-  return { program: file.program as AnyNode, comments: (file.comments ?? []) as AnyNode[] };
+  const program = file.program as AnyNode;
+  return { program, comments: (file.comments ?? []) as AnyNode[], names: collectNames(program) };
 }
 
 function toPascal(name: string): string {
@@ -158,6 +195,18 @@ function isStaticTagName(node: AnyNode): boolean {
     node.key.type === 'Identifier' &&
     node.key.name === 'tagName'
   );
+}
+
+/** The string literal `static tagName` of a class, if it has one. */
+function classTag(cls: AnyNode): string | undefined {
+  const field = (cls.body.body as AnyNode[]).find(isStaticTagName);
+  return field ? staticString(field.value) : undefined;
+}
+
+/** Entries of custom-events.json: names, and (name, tag) pairs written as "name|tag". */
+interface EventList {
+  names: Set<string>;
+  pairs: Set<string>;
 }
 
 /**
@@ -278,15 +327,49 @@ interface EventClassInfo {
   hasConstructor: boolean;
 }
 
-/** `Foo`, `window.Foo`, `globalThis.Foo`, `self.Foo` -> "Foo". */
-function constructorName(node: AnyNode | undefined | null): string | undefined {
+interface ResolvedCtor {
+  /**
+   * global: not declared in the file, or `window.X` / `globalThis.X` / `self.X`.
+   * local: declared in this file.
+   * relative: imported from a relative path (the name is the exported name).
+   * external: imported from a package.
+   */
+  kind: 'global' | 'local' | 'relative' | 'external';
+  name: string;
+  /** The name as written in this file. */
+  local: string;
+}
+
+/** Resolves the class in `new X()` or `extends X`. */
+function resolveCtor(node: AnyNode | undefined | null, names: FileNames): ResolvedCtor | undefined {
   const n = unwrap(node);
   if (!n) return undefined;
-  if (n.type === 'Identifier') return n.name;
+  if (n.type === 'Identifier') {
+    const imp = names.imports.get(n.name);
+    if (imp) {
+      return {
+        kind: imp.source.startsWith('.') ? 'relative' : 'external',
+        name: imp.imported === 'default' || imp.imported === '*' ? n.name : imp.imported,
+        local: n.name,
+      };
+    }
+    return { kind: names.declared.has(n.name) ? 'local' : 'global', name: n.name, local: n.name };
+  }
   if (isMember(n)) {
     const obj = unwrap(n.object);
-    if (obj?.type === 'Identifier' && GLOBAL_OBJECTS.has(obj.name)) return memberName(n);
+    const name = memberName(n);
+    if (obj?.type === 'Identifier' && GLOBAL_OBJECTS.has(obj.name) && name) {
+      return { kind: 'global', name, local: name };
+    }
   }
+  return undefined;
+}
+
+/** Name of a class: its id, or the variable it is assigned to (`const E = class extends ...`). */
+function classNameOf(cls: AnyNode, ancestors: AnyNode[]): string | undefined {
+  if (cls.id) return cls.id.name;
+  const parent = ancestors[ancestors.length - 1];
+  if (parent?.type === 'VariableDeclarator' && parent.id.type === 'Identifier') return parent.id.name;
   return undefined;
 }
 
@@ -308,26 +391,28 @@ function hasConstructor(cls: AnyNode): boolean {
 
 /** Classes that extend a known event constructor or another such class, by name, across files. */
 function collectEventClasses(files: ParsedFile[]): Map<string, EventClassInfo> {
-  const classes: AnyNode[] = [];
+  const classes: Array<{ name: string; cls: AnyNode; names: FileNames }> = [];
   for (const file of files) {
-    visitAll(file.program, (n) => {
-      if ((n.type === 'ClassDeclaration' || n.type === 'ClassExpression') && n.id) classes.push(n);
+    visitAll(file.program, (n, ancestors) => {
+      if (n.type !== 'ClassDeclaration' && n.type !== 'ClassExpression') return;
+      const name = classNameOf(n, ancestors);
+      if (name) classes.push({ name, cls: n, names: file.names });
     });
   }
   const result = new Map<string, EventClassInfo>();
   let changed = true;
   while (changed) {
     changed = false;
-    for (const cls of classes) {
-      const name = cls.id.name as string;
+    for (const { name, cls, names: fileNames } of classes) {
       if (result.has(name)) continue;
-      const parentName = constructorName(cls.superClass);
-      if (!parentName) continue;
+      const parent = resolveCtor(cls.superClass, fileNames);
+      if (!parent) continue;
       let root: string | undefined;
       let inherited: EventClassInfo | undefined;
-      if (KNOWN_EVENT_CONSTRUCTORS.has(parentName)) root = parentName;
-      else if (result.has(parentName)) {
-        inherited = result.get(parentName);
+      if (parent.kind === 'global') {
+        if (isEventConstructorName(parent.name)) root = parent.name;
+      } else if (parent.kind === 'local' || parent.kind === 'relative') {
+        inherited = result.get(parent.name);
         root = inherited?.root;
       }
       if (!root) continue;
@@ -477,8 +562,16 @@ function scanLoadTime(node: AnyNode | undefined | null, aliases: Aliases, report
       return;
     case 'ClassDeclaration':
     case 'ClassExpression': {
-      // Decorators are skipped on purpose. @customElement is its own rule.
-      scan(node.superClass);
+      // Decorators are skipped on purpose (side-effects/decorator covers them).
+      // Calls in the extends clause are allowed (mixins: `extends A(B(LitElement))`),
+      // except customElements.define.
+      if (node.superClass) {
+        visitAll(node.superClass, (n) => {
+          if (isDefineCall(n, aliases)) {
+            report(n, 'customElements.define at load time runs on import. Use define() from src/define.ts.');
+          }
+        });
+      }
       for (const member of node.body.body as AnyNode[]) {
         if (member.type === 'StaticBlock') {
           scanAll(member.body);
@@ -497,6 +590,18 @@ function scanLoadTime(node: AnyNode | undefined | null, aliases: Aliases, report
     case 'AwaitExpression':
       report(node, 'Top-level await runs on import. Move it into a function.');
       return;
+    case 'ForOfStatement':
+      if (node.await) report(node, 'Top-level `for await` runs on import. Move it into a function.');
+      break;
+    case 'AssignmentExpression': {
+      // `globalThis.x = 1`, `window.a.b ||= 2`, `document.title = 'x'`.
+      let target: AnyNode | undefined = unwrap(node.left);
+      while (target && isMember(target)) target = unwrap(target.object);
+      if (target?.type === 'Identifier' && GLOBAL_ASSIGN_ROOTS.has(target.name) && isMember(unwrap(node.left) as AnyNode)) {
+        report(node, 'Assigning to a global at load time runs on import. Move it into a function.');
+      }
+      break;
+    }
     case 'TaggedTemplateExpression': {
       const tag = unwrap(node.tag);
       if (tag?.type === 'Identifier' && ALLOWED_TEMPLATE_TAGS.has(tag.name)) {
@@ -549,11 +654,12 @@ function scanLoadTime(node: AnyNode | undefined | null, aliases: Aliases, report
 function checkSourceFile(
   parsed: ParsedFile,
   eventClasses: Map<string, EventClassInfo>,
-  listedNames: Set<string> | undefined,
+  listed: EventList | undefined,
   violations: Violation[],
 ): void {
-  const { program, comments, rel: relFile } = parsed;
+  const { program, rel: relFile, names: fileNames } = parsed;
   const skipEventsAndEffects = isStoryOrTest(parsed.path);
+  const isComponentMain = /^src\/components\/([^/]+)\/\1\.ts$/.test(relFile.split('\\').join('/'));
   const aliases = collectAliases(program);
 
   const addRule = (rule: string, node: AnyNode, message: string) => {
@@ -641,19 +747,52 @@ function checkSourceFile(
         addRule('event/no-reason', site, `"@fires ${name}" needs " - <reason>" (why no native event fits).`);
       }
     }
-    if (listedNames && !listedNames.has(name)) {
-      addRule(
-        'event-list/not-listed',
-        site,
-        `Event "${name}" must also be listed in custom-events.json.`,
-      );
-    }
+    flagNotListed(name, clsIndex < 0 ? undefined : (ancestors[clsIndex] as AnyNode), site);
+  };
+
+  /**
+   * G1-c: the list is keyed on (event name, component tag). In a class with a
+   * static tagName the entry must match both. Elsewhere (base or helper class,
+   * or no class) it matches by name only. One report per class and name.
+   */
+  const notListedSeen = new Map<AnyNode, Set<string>>();
+  const flagNotListed = (name: string, cls: AnyNode | undefined, site: AnyNode) => {
+    if (!listed) return;
+    const tag = cls ? classTag(cls) : undefined;
+    if (tag ? listed.pairs.has(`${name}|${tag}`) : listed.names.has(name)) return;
+    const owner = cls ?? site;
+    const seen = notListedSeen.get(owner) ?? new Set<string>();
+    notListedSeen.set(owner, seen);
+    if (seen.has(name)) return;
+    seen.add(name);
+    addRule(
+      'event-list/not-listed',
+      site,
+      tag
+        ? `Event "${name}" of ${tag} must be listed in custom-events.json with tag "${tag}".`
+        : `Event "${name}" must be listed in custom-events.json.`,
+    );
   };
 
   visitAll(program, (node, ancestors) => {
-    // side-effects/decorator
-    if (!skipEventsAndEffects && node.type === 'Decorator' && isCustomElementDecorator(node, aliases)) {
-      addRule('side-effects/decorator', node, '@customElement registers on import. Use define() instead.');
+    // side-effects/decorator: @customElement anywhere, any other class decorator on a component.
+    if (!skipEventsAndEffects && node.type === 'Decorator') {
+      const parent = ancestors[ancestors.length - 1];
+      const onClass = parent?.type === 'ClassDeclaration' || parent?.type === 'ClassExpression';
+      if (isCustomElementDecorator(node, aliases)) {
+        addRule('side-effects/decorator', node, '@customElement registers on import. Use define() instead.');
+      } else if (onClass && isComponentMain) {
+        let expr = unwrap(node.expression);
+        if (expr && isCall(expr)) expr = unwrap(expr.callee);
+        const name = expr?.type === 'Identifier' ? expr.name : undefined;
+        if (!name || !ALLOWED_CLASS_DECORATORS.has(name)) {
+          addRule(
+            'side-effects/decorator',
+            node,
+            `Class decorator ${name ? `@${name}` : ''} is not in the allowed list (ALLOWED_CLASS_DECORATORS).`,
+          );
+        }
+      }
     }
 
     // tag/prefix: applies to every file in src/.
@@ -672,22 +811,39 @@ function checkSourceFile(
 
     if (skipEventsAndEffects) return true;
 
-    // Event subclasses: the name rules apply to their super(...) calls.
-    if ((node.type === 'ClassDeclaration' || node.type === 'ClassExpression') && node.id) {
-      const info = eventClasses.get(node.id.name);
+    if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
+      // A @fires glass-x on a component class needs its (name, tag) list entry,
+      // even when nothing dispatches it.
+      if (listed && classTag(node)) {
+        const docs = classDocs(node, ancestors[ancestors.length - 1]);
+        for (const name of docs.keys()) {
+          if (name.startsWith('glass-')) flagNotListed(name, node, node);
+        }
+      }
+      // Event subclasses: the name rules apply to their super(...) calls.
+      const clsName = classNameOf(node, ancestors);
+      const info = clsName ? eventClasses.get(clsName) : undefined;
       if (info && hasConstructor(node)) {
         for (const call of superCalls(node)) checkEvent(info.root, call.arguments[0], call, false, ancestors);
       }
     }
 
     if (node.type === 'NewExpression') {
-      const ctor = constructorName(node.callee);
-      if (ctor && KNOWN_EVENT_CONSTRUCTORS.has(ctor)) {
-        checkEvent(ctor, node.arguments[0], node, true, ancestors);
-      } else if (ctor && eventClasses.has(ctor)) {
-        const info = eventClasses.get(ctor) as EventClassInfo;
-        if (!info.hasConstructor) checkEvent(info.root, node.arguments[0], node, true, ancestors);
-        else for (const name of info.names) checkEventName(info.root, name, node, true, ancestors);
+      const ctor = resolveCtor(node.callee, fileNames);
+      const unresolved = () =>
+        addRule('event/unresolved', node, `Cannot verify the event name of "new ${ctor?.local}(...)".`);
+      if (ctor?.kind === 'global') {
+        if (isEventConstructorName(ctor.name)) checkEvent(ctor.name, node.arguments[0], node, true, ancestors);
+      } else if (ctor && (ctor.kind === 'local' || ctor.kind === 'relative')) {
+        const info = eventClasses.get(ctor.name);
+        if (info) {
+          if (!info.hasConstructor) checkEvent(info.root, node.arguments[0], node, true, ancestors);
+          else for (const name of info.names) checkEventName(info.root, name, node, true, ancestors);
+        } else if (isEventConstructorName(ctor.name) || isEventConstructorName(ctor.local)) {
+          unresolved();
+        }
+      } else if (ctor?.kind === 'external') {
+        if (isEventConstructorName(ctor.name) || isEventConstructorName(ctor.local)) unresolved();
       }
     }
     return true;
@@ -703,14 +859,14 @@ function checkSourceFile(
 
 /**
  * G1-c: the central list of custom events (custom-events.json).
- * Returns the listed names, or undefined when the list is unusable
+ * Returns the listed names and (name, tag) pairs, or undefined when the list is unusable
  * (then `event-list/not-listed` is not reported, `event-list/missing` is).
  */
 function checkEventList(
   root: string,
   files: Map<string, ParsedFile>,
   violations: Violation[],
-): Set<string> | undefined {
+): EventList | undefined {
   const file = 'custom-events.json';
   const path = join(root, file);
   const report = (rule: string, message: string) => violations.push({ rule, file, message });
@@ -731,6 +887,7 @@ function checkEventList(
   }
 
   const names = new Set<string>();
+  const pairs = new Set<string>();
   const seen = new Set<string>();
   for (const entry of json.events as unknown[]) {
     const e = entry as Record<string, unknown> | null;
@@ -745,6 +902,7 @@ function checkEventList(
     }
     seen.add(key);
     names.add(e.name);
+    pairs.add(key);
 
     if (typeof e.reason !== 'string' || !e.reason.trim()) {
       report('event-list/no-reason', `Entry "${e.name}" needs a reason (why no native event fits).`);
@@ -770,7 +928,7 @@ function checkEventList(
       }
     }
   }
-  return names;
+  return { names, pairs };
 }
 
 function checkPackageJson(root: string, violations: Violation[]): void {
@@ -816,9 +974,9 @@ export function checkConventions(packageRoot: string): Violation[] {
   }
 
   checkMainFile(packageRoot, files, violations);
-  const listedNames = checkEventList(packageRoot, files, violations);
+  const listed = checkEventList(packageRoot, files, violations);
   const eventClasses = collectEventClasses([...files.values()]);
-  for (const parsed of files.values()) checkSourceFile(parsed, eventClasses, listedNames, violations);
+  for (const parsed of files.values()) checkSourceFile(parsed, eventClasses, listed, violations);
 
   return violations.sort(
     (a, b) =>

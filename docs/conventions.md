@@ -17,8 +17,12 @@ define(GlassButton);
 
 - `define(...)` skips a tag that is already registered, so calling it twice is safe.
 - No `@customElement(...)` decorator. It registers on import. Renamed and namespace imports (`import * as d`, `@d.customElement`) are caught too.
-- No code that runs when the module loads. That means any call or `new`, also in variable initialisers, `if`/`try`/loops, top-level `await`, `export default` expressions, static fields, static blocks and computed keys. Function and method bodies, instance fields and decorators are fine.
-- Allowed at load time: tagged templates `css`, `html`, `svg` (their `${...}` parts are still checked), and calls to `unsafeCSS`, `Symbol`, `Symbol.for`, `Object.freeze`.
+- No other class decorator on a component class (the class in `components/<f>/<f>.ts`) unless it is in `ALLOWED_CLASS_DECORATORS` in `scripts/conventions/check.ts`. That list starts empty. Member decorators (`@property`, `@state`, `@query`) are fine.
+- No code that runs when the module loads. That means any call or `new`, also in variable initialisers, `if`/`try`/loops, top-level `await` and `for await`, `export default` expressions, static fields, static blocks and computed keys. Also a top-level assignment to `globalThis.*`, `window.*`, `self.*` or `document.*` (any depth, any operator). Function and method bodies, instance fields and decorators are fine.
+- Allowed at load time (the exceptions):
+  - Tagged templates `css`, `html`, `svg` (their `${...}` parts are still checked).
+  - Calls to `unsafeCSS`, `Symbol`, `Symbol.for`, `Object.freeze`.
+  - Calls in a class `extends` clause, also nested: `class X extends FocusMixin(LitElement)`, `A(B(LitElement))` (mixins and shared bases: P14).
 - `customElements.define` is never allowed at load time, in any form (`window.`/`globalThis.`/`self.`, `?.`, `['define']`, an alias like `const ce = customElements`, or `const { define: d } = customElements`).
 
 ## 2. Folder and file names
@@ -66,12 +70,17 @@ Each component has one folder in `src/components/` (D: G1-a).
 ## 6. Events (D: P6, P17)
 
 - Native events first. The decided native names (P6): `input`, `change`, `toggle`, `beforetoggle`, `close`, `cancel`, `command`, `invalid`, `scroll`, `scrollend`, `focus`, `blur`, `click`. The checker also knows other standard DOM event names (pointer, mouse, keyboard, drag, touch, animation, transition and so on). The full list is `STANDARD_DOM_EVENTS` in `scripts/conventions/dom-events.ts`.
-- To re-dispatch a native event, use `new Event('change')` or the matching constructor (`KeyboardEvent`, `PointerEvent`, ...).
+- To re-dispatch a native event, use `new Event('change')` or the matching constructor (`KeyboardEvent`, `PointerEvent`, ...). Any global whose name ends in `Event` counts as an event constructor, and so does a class that extends one (also `const E = class extends CustomEvent {}`, and relative imports under another name).
+- `new X(...)` where `X` ends in `Event` but cannot be traced (imported from a package, or a local class that does not extend a known event) is `event/unresolved`: the checker cannot verify the name.
 - A custom event is only added when no native event fits. Its name is `glass-<kebab>` and it uses `new CustomEvent`. A `CustomEvent` never reuses a standard name. Any other name must be `glass-<kebab>` too.
 - The name must be a string literal (or a template literal without expressions). This also applies to `super(...)` in your own event subclasses (a class that extends `Event`, `CustomEvent` and so on). `new MyEvent()` counts as dispatching the name its `super` call uses.
 - A custom event is documented in two places (D: G1-c), and the check keeps them in step:
   1. A `@fires` line in the JSDoc of the class that dispatches it (the class whose body contains the `new ...`), in the same file. A custom event built outside any class is a violation.
   2. An entry in the central list `packages/core/custom-events.json`.
+- The two are keyed on the pair (event name, component tag), in both directions:
+  - `@fires glass-x` on a component class with tag `T` needs the entry `{ name: "glass-x", tag: "T" }`, even if nothing dispatches it.
+  - An entry `{ name: "glass-x", tag: "glass-b" }` is satisfied only by `@fires glass-x` on the class with tag `glass-b`. An event of `GlassA` listed under `glass-b` fails twice (`event-list/no-fires` and `event-list/not-listed`).
+  - A dispatch in a class without a `tagName` (a base or helper class) needs `@fires` on that class, and the entry is matched by name only.
 
 ```ts
 /**
@@ -121,13 +130,14 @@ bun run test:unit          # tests the checker with fixtures
 | `event/undocumented` | A `glass-*` event has no `@fires <name>` (or `@event`) in the JSDoc of the class that dispatches it, or is built outside a class. |
 | `event/no-reason` | A `@fires glass-x` / `@event glass-x` line has no ` - <reason>`. |
 | `event-list/missing` | `custom-events.json` is absent, not valid JSON, has the wrong shape, an entry lacks string `name` or `tag`, or a name + tag pair is listed twice. |
-| `event-list/not-listed` | A dispatched `glass-*` event has no entry in `custom-events.json`. |
+| `event/unresolved` | `new X(...)` where `X` ends in `Event` and cannot be traced to a known event class. |
+| `event-list/not-listed` | A `glass-*` event that a component class documents with `@fires` or dispatches has no `{ name, tag }` entry for that component (name only for classes without a tag). |
 | `event-list/no-reason` | A list entry has an empty or missing `reason`. |
 | `event-list/unknown-tag` | A list entry's `tag` is not `glass-<folder>` of an existing component. |
 | `event-list/no-fires` | A list entry's component class has no `@fires` / `@event` line for the event. |
 | `side-effects/package-json` | `sideEffects` is not `false` or an array of `*.css` globs. |
-| `side-effects/top-level` | Code that runs at load: a call, `new` or `await` at module top level, in a static field, static block or computed key (see section 1 for what is allowed). |
-| `side-effects/decorator` | A `@customElement` decorator (also renamed or namespace imports). |
+| `side-effects/top-level` | Code that runs at load: a call, `new`, `await` or `for await` at module top level, in a static field, static block or computed key, or an assignment to `globalThis`/`window`/`self`/`document` (see section 1 for the exceptions). |
+| `side-effects/decorator` | A `@customElement` decorator (also renamed or namespace imports), or any class decorator on a component class that is not in `ALLOWED_CLASS_DECORATORS`. |
 | `parse-error` | The checker could not parse a source file. |
 
 Adding a name to the P6 native list needs a decision. Other standard DOM names are added in `dom-events.ts` with a link to their spec or MDN page.

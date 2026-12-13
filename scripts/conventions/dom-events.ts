@@ -82,27 +82,11 @@ export const STANDARD_DOM_EVENTS: ReadonlySet<string> = new Set([
   'fullscreenchange',
 ]);
 
-/** Event constructors the checker recognises (bare, or via window/globalThis/self). */
-export const KNOWN_EVENT_CONSTRUCTORS: ReadonlySet<string> = new Set([
-  'Event',
-  'CustomEvent',
-  'UIEvent',
-  'InputEvent',
-  'KeyboardEvent',
-  'MouseEvent',
-  'PointerEvent',
-  'WheelEvent',
-  'FocusEvent',
-  'ToggleEvent',
-  'SubmitEvent',
-  'DragEvent',
-  'TouchEvent',
-  'AnimationEvent',
-  'TransitionEvent',
-  'CompositionEvent',
-  'ClipboardEvent',
-  'FormDataEvent',
-  'CommandEvent',
-  'ErrorEvent',
-  'ProgressEvent',
-]);
+/**
+ * Any global whose name ends in `Event` is an event constructor (Event,
+ * CustomEvent, KeyboardEvent, MessageEvent, PopStateEvent, and future ones).
+ * A suffix rule replaces an explicit list, which would go stale.
+ */
+export function isEventConstructorName(name: string): boolean {
+  return name.endsWith('Event');
+}
