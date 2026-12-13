@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "Apple HIG styled web components in plain TypeScript, no framework.",
   "type": "module",
-  "sideEffects": true,
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
