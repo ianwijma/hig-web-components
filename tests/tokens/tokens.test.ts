@@ -1,0 +1,70 @@
+// Unit tests for the colour token generator. No browser needed.
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { ACCENT_COLORS, BACKGROUND_COLORS, FILL_COLORS, GRAY_COLORS, LABEL_COLORS } from '../../packages/core/src/tokens/colors';
+import { generateColorCss, generateColorModule, generateColorStylesheet } from '../../packages/core/src/tokens/generate';
+
+const css = generateColorCss(':host');
+const [base = '', contrast = ''] = css.split('@media (prefers-contrast: more)');
+const allTokens = [...ACCENT_COLORS, ...GRAY_COLORS, ...LABEL_COLORS, ...FILL_COLORS, ...BACKGROUND_COLORS];
+
+function count(text: string, needle: string): number {
+  return text.split(needle).length - 1;
+}
+
+test('every token name is declared once in the base block, plus accent', () => {
+  expect(ACCENT_COLORS).toHaveLength(12);
+  expect(GRAY_COLORS).toHaveLength(6);
+  for (const token of allTokens) expect(count(base, `  --glass-color-${token.name}: `)).toBe(1);
+  expect(count(base, '  --glass-color-accent: ')).toBe(1);
+  const declared = base.match(/^ {2}--glass-color-[a-z0-9-]+:/gm) ?? [];
+  expect(declared).toHaveLength(allTokens.length + 1);
+});
+
+test('12 accents x 4 variants', () => {
+  expect(base).toContain('--glass-color-red: light-dark(rgb(255 56 60), rgb(255 66 69));');
+  expect(base).toContain('--glass-color-blue: light-dark(rgb(0 136 255), rgb(0 145 255));');
+  expect(contrast).toContain('--glass-color-red: light-dark(rgb(233 21 45), rgb(255 97 101));');
+  expect(contrast).toContain('--glass-color-blue: light-dark(rgb(30 110 244), rgb(92 184 255));');
+  for (const accent of ACCENT_COLORS) {
+    expect(accent.lightContrast).toBeDefined();
+    expect(accent.darkContrast).toBeDefined();
+  }
+});
+
+test('contrast block holds the 12 accents and 6 grays only', () => {
+  const declared = contrast.match(/--glass-color-[a-z0-9-]+:/g) ?? [];
+  expect(declared).toHaveLength(18);
+  for (const token of [...ACCENT_COLORS, ...GRAY_COLORS]) expect(contrast).toContain(`--glass-color-${token.name}: light-dark(`);
+  expect(contrast).not.toContain('--glass-color-label');
+  expect(contrast).not.toContain('--glass-color-fill');
+  expect(contrast).not.toContain('--glass-color-background');
+  expect(contrast).not.toContain('--glass-color-accent');
+});
+
+test('alpha colours use the slash form', () => {
+  expect(base).toContain('--glass-color-label-secondary: light-dark(rgb(60 60 67 / 0.6), rgb(235 235 245 / 0.6));');
+});
+
+test('accent falls back to blue and color-scheme to light dark', () => {
+  expect(base).toContain('--glass-color-accent: var(--glass-accent, var(--glass-color-blue));');
+  expect(base).toContain('color-scheme: var(--glass-color-scheme, light dark);');
+  expect(base).toContain('accent-color: var(--glass-color-accent);');
+});
+
+test('the selector is used in both blocks', () => {
+  expect(generateColorCss(':root').startsWith(':root {')).toBe(true);
+  expect(contrast).toContain('  :host {');
+});
+
+test('the plain stylesheet uses :where(:root), so an app html rule wins on specificity', () => {
+  const sheet = generateColorStylesheet();
+  expect(sheet).toContain(':where(:root) {');
+  expect(sheet).toContain('  :where(:root) {');
+  expect(sheet).not.toMatch(/^\s*:root\b/m);
+});
+
+test('the committed generated file equals fresh output', () => {
+  const committed = readFileSync(new URL('../../packages/core/src/tokens/colors.generated.ts', import.meta.url), 'utf8');
+  expect(committed).toBe(generateColorModule());
+});
