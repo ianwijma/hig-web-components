@@ -108,6 +108,12 @@ export {
 export type { GlassInsets, GlassSafeArea, GlassTitlebarArea } from './layout/insets';
 export { getWindowState, onWindowStateChange } from './layout/window-state';
 export type { GlassWindowState } from './layout/window-state';
+export { PressController, PRESS_SCALE } from './interaction/press';
+export type { PressControllerOptions } from './interaction/press';
+export { HoverController, HOVER_QUERY, hoverStyles } from './interaction/hover';
+export type { HoverControllerOptions } from './interaction/hover';
+export { FocusRingController, focusRingStyles } from './interaction/focus-ring';
+export type { FocusRingControllerOptions } from './interaction/focus-ring';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';
