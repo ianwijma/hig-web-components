@@ -22,7 +22,7 @@
     "tokens": "bun scripts/build-tokens.ts",
     "tokens:check": "bun scripts/build-tokens.ts --check",
     "test:unit": "bun test tests/conventions tests/tokens/tokens.test.ts tests/tokens/metrics.test.ts tests/icons/tabler-data.test.ts tests/icons/tree-shake.test.ts tests/fonts/no-font-bytes.test.ts tests/fonts/fonts-generated.test.ts",
-    "test:browser": "bun test tests/base-element tests/config tests/tokens/accent.test.ts tests/tokens/metrics-browser.test.ts tests/icons/icons.test.ts tests/fonts/inter-browser.test.ts",
+    "test:browser": "bun test tests/base-element tests/config tests/form tests/tokens/accent.test.ts tests/tokens/metrics-browser.test.ts tests/icons/icons.test.ts tests/fonts/inter-browser.test.ts",
     "typecheck": "tsc --noEmit && bun run --filter '*' typecheck"
   },
   "devDependencies": {
