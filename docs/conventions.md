@@ -329,6 +329,7 @@ Playwright runs against every story in `storybook-static/index.json`. A new stor
 
 - The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.
 - Axe runs in every cell, on `#storybook-root`.
+- Snapshots are full-page, so content below the fold is compared too.
 
 | Renderer | Browsers | Platform | Colour scheme | Checks |
 |---|---|---|---|---|
@@ -337,7 +338,7 @@ Playwright runs against every story in `storybook-static/index.json`. A new stor
 
 Every story also gets these runs, in all three browsers (Q21):
 
-- Reduced motion, two ways: the OS preference (`reducedMotion: 'reduce'`) and the `motion: reduced` global. After tabbing through the story, no animation may move anything (transform, translate, rotate, scale, offset, inset, top, right, bottom, left). Fades are allowed (Q12).
+- Reduced motion, two ways: the OS preference (`reducedMotion: 'reduce'`) and the `motion: reduced` global. While tabbing through the story (sampled on every frame, so short animations count), no animation may move anything (transform, translate, rotate, scale, offset, inset, top, right, bottom, left). Fades are allowed (Q12).
 - Keyboard: Tab leaves the story with no focus trap, Shift+Tab visits the same stops in reverse, and every stop shows a focus indicator (an outline or a box shadow). A story with nothing focusable has an empty sequence, which is fine.
 
 Files, all in `tests/visual/`:
@@ -347,7 +348,7 @@ Files, all in `tests/visual/`:
 | `stories.spec.ts` | Toolbar checks (Chromium) and the snapshot matrix |
 | `reduced-motion.spec.ts` | The two reduced motion runs |
 | `keyboard.spec.ts` | The keyboard run |
-| `support.spec.ts` | Self-tests of the helpers on small fixtures, so the runs above can be shown to fail |
+| `support.spec.ts` | Self-tests of the helpers on small fixtures in all three browsers, so the runs above can be shown to fail |
 | `support/` | Helpers: `stories.ts`, `axe.ts`, `keyboard.ts`, `motion.ts` |
 
 - The helpers live under `tests/` and never ship (Q24).

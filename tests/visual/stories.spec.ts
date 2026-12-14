@@ -64,7 +64,7 @@ for (const renderer of ['css', 'svg'] as const) {
           test.skip(renderer === 'svg' && browserName !== 'chromium', 'SVG renderer snapshots run in Chromium only');
           await openStory(page, story.id, { platform, colorScheme: scheme, renderer });
           expect(await axeViolations(page), 'axe violations').toEqual([]);
-          await expect(page).toHaveScreenshot(`${story.id}--${platform}-${scheme}-${renderer}.png`);
+          await expect(page).toHaveScreenshot(`${story.id}--${platform}-${scheme}-${renderer}.png`, { fullPage: true });
         });
       }
     }
