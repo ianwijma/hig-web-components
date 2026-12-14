@@ -370,3 +370,15 @@ The automated matrix does not cover the WebGL renderer (Q30). Check it by hand w
 6. The console shows no WebGL errors.
 
 Record the result in the PR.
+
+## 18. Gestures (G16a)
+
+- The helpers live in `packages/core/src/gestures/`: `DragTracker`, `VelocityTracker`, `rubberBand`, `rubberBandClamp`, `project`, `passesThreshold`, `recogniseSwipe`, `fling`, `flingTarget`, `dragKeyDelta` and `swipeKeyDirection`. Import only what you use; none of them runs at load (D: Q24).
+- A draggable component creates `readonly drag = new DragTracker(this, { axis, onStart, onMove, onEnd, onCancel })` next to its `MotionController`. `onMove` calls `motion.track(...)` (1:1 with the finger, offsets are from the pointerdown point), `onEnd` calls `fling(...)` or `motion.release(...)` with the release velocity. The `drag` motion key is the release spring.
+- Results come back in callbacks, not custom events (D: P6). The helpers themselves never dispatch events. A component follows section 6 for the events it offers to its users.
+- The `gestures` setting (P1, three levels, default on) turns pointer gestures off: the tracker ignores the pointer and leaves `touch-action` alone. Keyboard alternatives work in both cases.
+- Every gesture needs a keyboard alternative (D: P11). Use `dragKeyDelta` for steps and `swipeKeyDirection` for swipes. They return physical directions: the component decides what a direction means, also in RTL.
+- `touch-action`: the tracker sets `pan-y` for axis `x`, `pan-x` for axis `y` and `none` for `both` on its target while gestures are on, and restores the old value when they turn off or the host disconnects. Pass `touchAction: false` to manage it yourself.
+- While a gesture is pending or live the tracker prevents the native `dragstart` on its target (images, links), and once the drag starts it prevents text selection (`selectstart`, and `user-select: none` on the target until the drag ends). A target swapped mid-drag by a re-render ends the drag through `onCancel`.
+- A drag that started swallows the click that follows it. A tap that never passed the slop clicks normally.
+- All numbers are tunable defaults and not verified against a real device: slop 10 px, commit velocity 300 px/s, rubber band coefficient 0.55, deceleration rate 0.998 per ms, velocity window 100 ms.

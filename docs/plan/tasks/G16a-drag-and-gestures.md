@@ -40,11 +40,11 @@ Stop and report `QUESTION:` instead of deciding these.
 
 ## Done when
 
-- [ ] A drag test element follows the finger 1:1.
-- [ ] It settles with the handed-over velocity.
-- [ ] Rubber band and thresholds work.
-- [ ] A keyboard alternative exists for each gesture.
-- [ ] Side-effect-free import (D: Q24).
+- [x] A drag test element follows the finger 1:1.
+- [x] It settles with the handed-over velocity.
+- [x] Rubber band and thresholds work.
+- [x] A keyboard alternative exists for each gesture.
+- [x] Side-effect-free import (D: Q24).
 
 ## Suggested names
 

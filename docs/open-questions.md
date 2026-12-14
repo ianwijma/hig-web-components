@@ -26,4 +26,4 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | Q8 | GPU budget | Cap on WebGL glass surfaces, silent CSS fallback | 16-context cap |
 | Glass over glass | WebGL cannot sit between two glass layers | Overlapped surface falls back to CSS | Seen in the iPhone Full app run |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
-| Q20 | Sheets, gestures, router | JS pointer-driven sheets and swipes; router by events only | Scroll snap cannot be tuned |
+| Q20 (router) | Router | Router by events only | Library, not framework. The sheets and gestures part was confirmed on 2026-12-14 (decisions.md). |

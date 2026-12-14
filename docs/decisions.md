@@ -78,3 +78,4 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G12a-a | 2026-12-14 | The Apple-style focus ring uses the accent colour at 50% opacity, not the kit's fixed #0088FF. | packages/core/src/interaction/focus-ring.ts, docs/conventions.md |
 | G12a-b | 2026-12-14 | The Apple-style focus ring is drawn as 3.5 outside the control plus 1 inside over its edge, not 4.5 all outside. | packages/core/src/interaction/focus-ring.ts, docs/conventions.md |
 | G21-a | 2026-12-14 | Every CI job is a required check on `develop` (branch protection), including the Playwright `browser` job. A red run cannot be merged. | GitHub branch protection on `develop`, docs/conventions.md |
+| Q20 (gestures) | 2026-12-14 | Sheets and swipe gestures are JS pointer-driven (our own pointer tracking with spring physics and keyboard alternatives), not CSS scroll snap. The router part of Q20 is still open. | docs/plan/tasks/G16a-drag-and-gestures.md |

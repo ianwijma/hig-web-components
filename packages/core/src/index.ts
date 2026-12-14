@@ -93,6 +93,22 @@ export {
   withoutBounce,
 } from './motion/spring';
 export type { SpringDurationBounce, SpringPhysical, SpringState, SpringToken } from './motion/spring';
+export { VelocityTracker, VELOCITY_WINDOW_MS } from './gestures/velocity';
+export { rubberBand, rubberBandClamp, RUBBER_BAND_COEFFICIENT } from './gestures/rubber-band';
+export {
+  DEFAULT_SLOP,
+  DEFAULT_COMMIT_VELOCITY,
+  DECELERATION_RATE,
+  project,
+  passesThreshold,
+} from './gestures/thresholds';
+export { recogniseSwipe } from './gestures/swipe';
+export type { SwipeDirection } from './gestures/swipe';
+export { DragTracker } from './gestures/drag-tracker';
+export type { DragState, DragTrackerOptions } from './gestures/drag-tracker';
+export { fling, flingTarget } from './gestures/fling';
+export type { FlingOptions, FlingTargetOptions } from './gestures/fling';
+export { dragKeyDelta, swipeKeyDirection } from './gestures/keyboard';
 export type { MotionTokenName } from './tokens/motion';
 export { MOTION_OVERRIDE_VALUES } from './config/settings';
 export type { MotionOverride } from './config/settings';
