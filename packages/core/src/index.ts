@@ -52,7 +52,7 @@ export type {
   GlassAriaTarget,
   GlassAriaValues,
 } from './a11y/aria';
-export { wireLabel } from './a11y/label';
+export { wireLabel, GlassLabelController } from './a11y/label';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';

@@ -112,6 +112,11 @@ export class GlassPreferencesController implements ReactiveController {
     });
   }
 
+  /** Reads the preferences again before each render, so a change of the host's own `motion` attribute is seen. */
+  hostUpdate(): void {
+    this.#value = getPreferences(this.#host);
+  }
+
   hostDisconnected(): void {
     this.#stop?.();
     this.#stop = undefined;

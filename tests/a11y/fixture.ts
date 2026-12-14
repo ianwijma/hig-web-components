@@ -7,6 +7,7 @@ import {
   define,
   GlassConfig,
   GlassElement,
+  GlassLabelController,
   GlassPreferencesController,
   getPreferences,
   observePreferences,
@@ -25,28 +26,13 @@ export class GlassA11yTestElement extends GlassElement {
   renders = 0;
 
   #preferences = new GlassPreferencesController(this);
-  #unwire: (() => void) | undefined;
+  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'));
 
   /** The preferences as the last render saw them. */
   seen: GlassPreferences | undefined;
 
   get button(): HTMLButtonElement {
     return this.renderRoot.querySelector('button')!;
-  }
-
-  /** Stops the label wiring, as a component does on disconnect. */
-  unwire(): void {
-    this.#unwire?.();
-    this.#unwire = undefined;
-  }
-
-  protected override firstUpdated(): void {
-    this.#unwire = wireLabel(this, this.button);
-  }
-
-  override disconnectedCallback(): void {
-    this.unwire();
-    super.disconnectedCallback();
   }
 
   protected override render() {
@@ -73,6 +59,7 @@ const api = {
   setAria,
   setAriaElements,
   setAriaActiveDescendant,
+  wireLabel,
   GlassConfig,
   GlassA11yTestElement,
   GlassInternalsTestElement,

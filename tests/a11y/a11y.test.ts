@@ -13,6 +13,8 @@ type InternalsElement = InstanceType<typeof window.glassA11y.GlassInternalsTestE
 declare global {
   interface Window {
     __defineCalls: number;
+    /** Polls until the condition is true (up to 2 s). */
+    __waitFor: (condition: () => boolean) => Promise<void>;
   }
 }
 
@@ -49,6 +51,9 @@ beforeEach(async () => {
   session = await context.newCDPSession(page);
   await page.addInitScript(() => {
     window.__defineCalls = 0;
+    window.__waitFor = async (condition) => {
+      for (let i = 0; i < 200 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
     const original = customElements.define.bind(customElements);
     customElements.define = (...args: Parameters<typeof customElements.define>) => {
       window.__defineCalls++;
@@ -115,8 +120,12 @@ test('announce creates one region per politeness, lazily', async () => {
     const out: Record<string, unknown> = { before: count() };
     window.glassA11y.announce('Saved');
     out.afterPolite = count();
-    await new Promise((resolve) => setTimeout(resolve, 10));
     const polite = document.querySelector('[data-glass-announcer="polite"]')!;
+    out.immediate = polite.textContent;
+    const started = performance.now();
+    await window.__waitFor(() => polite.textContent === 'Saved');
+    // The first message waits for the new region to be in the accessibility tree.
+    out.delayed = performance.now() - started >= 145;
     out.polite = {
       live: polite.getAttribute('aria-live'),
       atomic: polite.getAttribute('aria-atomic'),
@@ -126,64 +135,88 @@ test('announce creates one region per politeness, lazily', async () => {
       position: getComputedStyle(polite).position,
     };
     window.glassA11y.announce('Stop', { politeness: 'assertive' });
-    await new Promise((resolve) => setTimeout(resolve, 10));
     const assertive = document.querySelector('[data-glass-announcer="assertive"]')!;
+    await window.__waitFor(() => assertive.textContent === 'Stop');
     out.assertive = { live: assertive.getAttribute('aria-live'), text: assertive.textContent };
+    // An existing region gets the next message in the next task, without the creation delay.
     window.glassA11y.announce('Again');
     out.afterThird = count();
     out.politeText = polite.textContent;
+    const again = performance.now();
+    await window.__waitFor(() => polite.textContent === 'Again');
+    out.next = { text: polite.textContent, fast: performance.now() - again < 140 };
     return out;
   });
   expect(result).toEqual({
     before: 0,
     afterPolite: 1,
+    immediate: '',
+    delayed: true,
     polite: { live: 'polite', atomic: 'true', text: 'Saved', parent: true, width: '1px', position: 'absolute' },
     assertive: { live: 'assertive', text: 'Stop' },
     afterThird: 2,
     politeText: '',
+    next: { text: 'Again', fast: true },
   });
 });
 
 test('announce repeats the same message: cleared first, then set; the latest message wins', async () => {
   const result = await page.evaluate(async () => {
-    const wait = () => new Promise((resolve) => setTimeout(resolve, 10));
     window.glassA11y.announce('Same');
-    await wait();
     const region = document.querySelector('[data-glass-announcer="polite"]')!;
+    await window.__waitFor(() => region.textContent === 'Same');
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(region.textContent ?? '')).observe(region, { childList: true, characterData: true, subtree: true });
     window.glassA11y.announce('Same');
     const cleared = region.textContent;
-    await wait();
+    await window.__waitFor(() => region.textContent === 'Same');
     const again = region.textContent;
     window.glassA11y.announce('First');
     window.glassA11y.announce('Second');
-    await wait();
-    return { cleared, again, latest: region.textContent };
+    await window.__waitFor(() => region.textContent === 'Second');
+    return { cleared, again, latest: region.textContent, shownFirst: seen.includes('First') };
   });
-  expect(result).toEqual({ cleared: '', again: 'Same', latest: 'Second' });
+  expect(result).toEqual({ cleared: '', again: 'Same', latest: 'Second', shownFirst: false });
 });
 
-test('announce re-creates a removed region; clearAnnouncements empties both', async () => {
+test('announce: the latest of two quick messages wins on a new region too', async () => {
   const result = await page.evaluate(async () => {
-    const wait = () => new Promise((resolve) => setTimeout(resolve, 10));
+    window.glassA11y.announce('First');
+    window.glassA11y.announce('Second');
+    const region = document.querySelector('[data-glass-announcer="polite"]')!;
+    await window.__waitFor(() => region.textContent !== '');
+    return region.textContent;
+  });
+  expect(result).toBe('Second');
+});
+
+test('announce re-creates a removed region; clearAnnouncements empties both and drops pending messages', async () => {
+  const result = await page.evaluate(async () => {
     window.glassA11y.announce('One');
-    await wait();
+    await window.__waitFor(() => document.querySelector('[data-glass-announcer="polite"]')?.textContent === 'One');
     document.querySelector('[data-glass-announcer="polite"]')!.remove();
     window.glassA11y.announce('Two');
-    await wait();
+    const recreatedAtOnce = document.querySelector('[data-glass-announcer="polite"]')!.textContent;
+    await window.__waitFor(() => document.querySelector('[data-glass-announcer="polite"]')?.textContent === 'Two');
     const recreated = document.querySelector('[data-glass-announcer="polite"]')!.textContent;
     window.glassA11y.announce('Loud', { politeness: 'assertive' });
-    await wait();
+    await window.__waitFor(() => document.querySelector('[data-glass-announcer="assertive"]')?.textContent === 'Loud');
+    // A pending message for an existing region and for a new one are both dropped.
     window.glassA11y.announce('Pending');
+    document.querySelector('[data-glass-announcer="assertive"]')!.remove();
+    window.glassA11y.announce('Late', { politeness: 'assertive' });
     window.glassA11y.clearAnnouncements();
-    await wait();
+    // Longer than the creation delay.
+    await new Promise((resolve) => setTimeout(resolve, 250));
     return {
+      recreatedAtOnce,
       recreated,
       polite: document.querySelector('[data-glass-announcer="polite"]')!.textContent,
       assertive: document.querySelector('[data-glass-announcer="assertive"]')!.textContent,
       regions: document.querySelectorAll('[data-glass-announcer]').length,
     };
   });
-  expect(result).toEqual({ recreated: 'Two', polite: '', assertive: '', regions: 2 });
+  expect(result).toEqual({ recreatedAtOnce: '', recreated: 'Two', polite: '', assertive: '', regions: 2 });
 });
 
 // ARIA across shadow roots
@@ -313,12 +346,31 @@ test('wireLabel: a form-associated host skips label elements', async () => {
   expect(result).toBe(0);
 });
 
-test('wireLabel: the disconnect function stops observing and clears what it set', async () => {
+test('wireLabel: the returned function stops observing and clears what it set', async () => {
+  await mount(`<span id="n">Named</span><div id="host" aria-label="Own" aria-labelledby="n" aria-describedby="n"></div>`);
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById('host')!;
+    const button = document.createElement('button');
+    host.attachShadow({ mode: 'open' }).append(button);
+    const unwire = window.glassA11y.wireLabel(host, button);
+    const before = { label: button.ariaLabel, labelled: button.ariaLabelledByElements?.length, described: button.ariaDescribedByElements?.length };
+    unwire();
+    const after = { label: button.ariaLabel, labelled: button.ariaLabelledByElements, described: button.ariaDescribedByElements };
+    host.setAttribute('aria-label', 'Changed');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { before, after, stays: button.ariaLabel };
+  });
+  expect(result.before).toEqual({ label: 'Own', labelled: 1, described: 1 });
+  expect(result.after).toEqual({ label: null, labelled: null, described: null });
+  expect(result.stays).toBeNull();
+});
+
+test('GlassLabelController: removing the host clears what it set and stops observing', async () => {
   await mount(`<span id="n">Named</span><glass-a11y-test-element id="el" aria-label="Own" aria-labelledby="n" aria-describedby="n"></glass-a11y-test-element>`);
   const result = await page.evaluate(async () => {
     const el = document.getElementById('el') as TestElement;
     const before = { label: el.button.ariaLabel, labelled: el.button.ariaLabelledByElements?.length, described: el.button.ariaDescribedByElements?.length };
-    el.unwire();
+    el.remove();
     const after = { label: el.button.ariaLabel, labelled: el.button.ariaLabelledByElements, described: el.button.ariaDescribedByElements };
     el.setAttribute('aria-label', 'Changed');
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -327,6 +379,86 @@ test('wireLabel: the disconnect function stops observing and clears what it set'
   expect(result.before).toEqual({ label: 'Own', labelled: 1, described: 1 });
   expect(result.after).toEqual({ label: null, labelled: null, described: null });
   expect(result.stays).toBeNull();
+});
+
+test('GlassLabelController: a moved host keeps its accessible name (label for and aria-labelledby)', async () => {
+  await mount(
+    `<label for="a">For label</label><glass-a11y-test-element id="a"></glass-a11y-test-element>
+     <span id="n">By id</span><glass-a11y-test-element id="b" aria-labelledby="n"></glass-a11y-test-element>
+     <div id="other"></div>`,
+  );
+  expect((await buttonNames()).sort()).toEqual(['By id', 'For label']);
+  await page.evaluate(async () => {
+    const other = document.getElementById('other')!;
+    other.append(document.getElementById('a')!, document.getElementById('b')!);
+    await Promise.all([...other.children].map((e) => (e as TestElement).updateComplete));
+  });
+  await settle();
+  expect((await buttonNames()).sort()).toEqual(['By id', 'For label']);
+  const lengths = await page.evaluate(() =>
+    ['a', 'b'].map((id) => (document.getElementById(id) as TestElement).button.ariaLabelledByElements?.length ?? 0),
+  );
+  expect(lengths.every((length) => length > 0)).toBe(true);
+});
+
+test('GlassLabelController: a host moved into a different root is resolved in that root', async () => {
+  await mount(`<span id="n">Outer</span><glass-a11y-test-element id="el" aria-labelledby="n"></glass-a11y-test-element><div id="shadow-host"></div>`);
+  expect(await buttonNames()).toEqual(['Outer']);
+  await page.evaluate(async () => {
+    const root = document.getElementById('shadow-host')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<span id="n">Inner</span>';
+    const el = document.getElementById('el') as TestElement;
+    root.append(el);
+    await el.updateComplete;
+  });
+  await settle();
+  expect(await buttonNames()).toEqual(['Inner']);
+  await page.evaluate(async () => {
+    const el = (document.getElementById('shadow-host')!.shadowRoot!.getElementById('el') ?? document.getElementById('el')) as TestElement;
+    document.body.append(el);
+    await el.updateComplete;
+  });
+  await settle();
+  expect(await buttonNames()).toEqual(['Outer']);
+});
+
+test('wireLabel: a text change of the label updates the name without re-wiring', async () => {
+  await mount(`<label for="el">One</label><glass-a11y-test-element id="el"></glass-a11y-test-element>`);
+  expect(await buttonNames()).toEqual(['One']);
+  await page.evaluate(() => {
+    document.querySelector('label')!.firstChild!.textContent = 'Changed';
+  });
+  expect(await buttonNames()).toEqual(['Changed']);
+});
+
+test('wireLabel: one shared observer per root; unrelated changes cost nothing, a relevant one reads the labels once', async () => {
+  await mount(
+    Array.from({ length: 20 }, (_, i) => `<glass-a11y-test-element id="h${i}"></glass-a11y-test-element>`).join('') +
+      `<p id="text">text</p>`,
+  );
+  const result = await page.evaluate(async () => {
+    let calls = 0;
+    for (const prototype of [Document.prototype, ShadowRoot.prototype]) {
+      const original = prototype.querySelectorAll;
+      prototype.querySelectorAll = function (this: ParentNode, selector: string) {
+        calls++;
+        return original.call(this, selector);
+      } as typeof original;
+    }
+    const settleTask = () => new Promise((resolve) => setTimeout(resolve, 30));
+    document.body.append(document.createElement('div'));
+    document.getElementById('text')!.firstChild!.textContent = 'changed text';
+    document.body.append(document.createTextNode('more'));
+    await settleTask();
+    const unrelated = calls;
+    document.body.insertAdjacentHTML('afterbegin', '<label for="h3">Late label</label>');
+    await settleTask();
+    const relevant = calls - unrelated;
+    const el = document.getElementById('h3') as TestElement;
+    return { unrelated, relevant, labelled: el.button.ariaLabelledByElements?.length ?? 0 };
+  });
+  expect(result).toEqual({ unrelated: 0, relevant: 1, labelled: 1 });
+  expect((await buttonNames()).filter((name) => name === 'Late label')).toHaveLength(1);
 });
 
 // Preferences
@@ -473,6 +605,17 @@ test('preferences: the controller re-renders its host when a preference changes'
     return { renders: el.renders, motion: el.seen!.motion };
   });
   expect(second).toEqual({ renders: 2, motion: 'reduced' });
+  // The host's own attribute fires no config event, but each render reads the preferences again.
+  const own = await page.evaluate(async () => {
+    const el = document.getElementById('el') as TestElement;
+    el.setAttribute('motion', 'none');
+    await el.updateComplete;
+    const set = el.seen!.motion;
+    el.removeAttribute('motion');
+    await el.updateComplete;
+    return { set, removed: el.seen!.motion };
+  });
+  expect(own).toEqual({ set: 'none', removed: 'reduced' });
   // A config change reaches the controller too.
   const third = await page.evaluate(async () => {
     const el = document.getElementById('el') as TestElement;
@@ -512,7 +655,7 @@ test('axe is clean on the wired test elements and the live regions', async () =>
     document.title = 'a11y test';
     window.glassA11y.announce('Polite');
     window.glassA11y.announce('Assertive', { politeness: 'assertive' });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await window.__waitFor(() => [...document.querySelectorAll('[data-glass-announcer]')].every((region) => region.textContent !== ''));
   });
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
