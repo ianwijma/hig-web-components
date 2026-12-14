@@ -256,6 +256,9 @@ const COLUMNS = html`<style>
   .columns > * {
     flex: 1 1 520px;
   }
+  .columns strong {
+    color: var(--glass-color-label);
+  }
 </style>`;
 
 function columns(section: DemoSection): TemplateResult {
