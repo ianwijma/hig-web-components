@@ -7,6 +7,7 @@ import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './
 import { onConfigChange } from './config/store';
 import { colorTokenStyles } from './tokens/colors.generated';
 import { metricTokenStyles } from './tokens/metrics.generated';
+import { motionTokenStyles } from './tokens/motion.generated';
 
 export const CONTROL_SIZES: readonly GlassControlSize[] = ['small', 'medium', 'large'];
 
@@ -71,7 +72,7 @@ export abstract class GlassElement extends LitElement {
 
   /** Puts the colour tokens before the subclass styles, whatever `static styles` is. */
   protected static override finalizeStyles(styles?: CSSResultGroup): CSSResultOrNative[] {
-    return [colorTokenStyles, metricTokenStyles, ...super.finalizeStyles(styles)];
+    return [colorTokenStyles, metricTokenStyles, motionTokenStyles, ...super.finalizeStyles(styles)];
   }
 
   /**
