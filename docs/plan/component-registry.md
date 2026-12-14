@@ -69,7 +69,7 @@ Do these before any component. Order is the proposed order; "depends on" is the 
 | G26 | Vue wrappers | Same as G25 for Vue, incl. `v-model` on form controls via native `input` / `change` (D: Q19, P6). | G22, G24 | Same as G25 for Vue. |
 | G27 | Native window material helper | Optional helper for Electron and Tauri window vibrancy (D: Q9). | G8 | Helper sets a window material in one Electron and one Tauri sample. |
 | G28 | TV focus engine | D-pad spatial focus, focus lift and parallax, remote key map. Needed by tvOS components (tier 9, C7-16). | G7, G12 | A grid of test tiles moves focus by arrow keys and lifts the focused tile. |
-| G29 | Chart library research (D: P12) | Evaluate existing chart libraries against our needs: animated enter and value changes (motion map), Apple chart look, light/dark and accent tokens, a11y (audio graphs or data table), custom-element friendly, size, licence. Use one if it fits; build our own only if none does. | G4, G7 | A short comparison with a verdict, and the owner confirms the pick. Unblocks C3-17. |
+| G29 | Chart library research (D: P12) | Evaluate existing chart libraries against our needs: animated enter and value changes (motion map), Apple chart look, light/dark and accent tokens, a11y (audio graphs or data table), custom-element friendly, size, licence. Use one if it fits; build our own only if none does. | G4, G7 | A short comparison with a verdict, and the owner confirms the pick (confirmed 2026-12-14: D3 hybrid, D: G29). Unblocks C3-17. |
 
 ## A2. Configuration system (G3)
 
@@ -267,7 +267,7 @@ Columns:
 | C3-14 | Boxes | `glass-card` | extra | Rounded content container | no | press, enter/exit | `<article>` | no | G4 | all |
 | C3-15 | Grids | `glass-carousel` | extra | Horizontal shelf of cards, snap scroll | no | scroll, drag | scroll snap | no | C0-07, G16 | all |
 | C3-16 | Content | `glass-web-view` | Web views | Embedded page with load state | no | enter/exit (load), loop | `<iframe>` | no | C6-01 | iOS, macOS, visionOS |
-| C3-17 | Content | `glass-chart` (tags per chart type after G29) | Charts / Charting data | Themed accessible animated charts | no | enter/exit (draw), state | **blocked** on G29 | no | G29, G4, G7, G14 | all |
+| C3-17 | Content | `glass-chart` (tags per chart type after G29) | Charts / Charting data | Themed accessible animated charts | no | enter/exit (draw), state | custom SVG with D3 maths (D: G29) | no | G29, G4, G7, G14 | all |
 | C3-18 | Lists | `glass-form-row` | extra | Label left, control right, help text | no | state (validation) | `<label>` | no | C3-03 base | all |
 
 ## Tier 4: Overlays and menus (21)
@@ -488,7 +488,7 @@ Cross-checked against doc 05 s5b and doc 06 s0.1 (all HIG component, system expe
 | watchOS list styles, vertical paging | C3-01, C5-20 | appearance attributes |
 | tvOS focused row, visionOS hover effect | G12, G28 | groundwork |
 | Rating indicator read-only | C2-17 | native `readonly` |
-| Charting data (pattern) | C3-17 | same component, blocked on G29 |
+| Charting data (pattern) | C3-17 | same component, custom SVG with D3 maths (D: G29) |
 
 ### Patterns with no own component
 
@@ -523,7 +523,7 @@ Tier numbers follow the HIG grouping; build order follows dependencies.
 | 6 | Tier 3 (not C3-17), rest of tier 4 | Lists and overlays for real apps |
 | 7 | Tier 2 | Value inputs |
 | 8 | Tier 5, then tier 6 | App shells need lists, overlays, inputs |
-| 9 | G29 research, then C3-17 charts | Charts wait for the library verdict (D: P12); research can run any time earlier |
+| 9 | G29 research, then C3-17 charts | Chart approach confirmed: D3 hybrid, own Lit + SVG (D: G29, closes P12); C3-17 can start once G4, G7, G14 are done |
 | 10 | G27, tier 7, tier 8 | Desktop and system look-alikes |
 | 11 | G28, tier 9 | TV, watch, vision |
 
@@ -538,5 +538,4 @@ Owner answers of 2026-12-14 are rows **P1 to P18** in [../decisions.md](../decis
 | Item | What is open | Where |
 |---|---|---|
 | Glass levels | Exact count, names and look of the about five levels. Placeholders `frosted`, `thick`, `regular`, `thin`, `clear` and default `regular` are unconfirmed. Needs pictures. | open-questions.md "Glass levels", G8 |
-| Chart library | Which library fits, if any | G29, C3-17 |
 | Older proposals | Q7, Q8, Q17, Q20, glass over glass (marked **U:** in this plan) | open-questions.md "To be confirmed" |

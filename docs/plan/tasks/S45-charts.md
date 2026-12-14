@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build themed, accessible, animated charts on the library the owner picked in G29. Tags per chart type follow from that pick.
+Build themed, accessible, animated charts with the approach the owner confirmed in G29: D3 modules (`d3-scale`, `d3-shape`) for maths, our own Lit + SVG rendering and motion tokens. Tag names per chart type are chosen in this task.
 
 ## Scope
 
@@ -10,8 +10,8 @@ Build themed, accessible, animated charts on the library the owner picked in G29
 |---|---|---|---|
 | C3-17 | `glass-chart` (tags per chart type after G29) | Charts / Charting data | Themed accessible animated charts |
 
-- Blocked until the G29 verdict is confirmed by the owner. Do not invent tag names per chart type before the pick is confirmed.
-- Native element: blocked on G29 (registry says so).
+- G29 is confirmed (D3 hybrid). Tag names per chart type are still to be chosen here.
+- Native element: custom SVG with D3 maths (D: G29).
 - Uses tokens (G4), motion map (G7), a11y helpers (G14). Needs accent and light/dark tokens.
 - No shared base class (B5) listed. No form association. No custom events listed in A5.
 
@@ -31,7 +31,7 @@ Components used from earlier tasks: none from S tasks.
 
 ## Decisions that apply
 
-- P12: research existing chart libraries first; use one if it fits, build our own only if none does.
+- P12: research existing chart libraries first; closed by G29 (D3 hybrid, own rendering).
 - P6: native events first; custom only if none fits, glass- prefixed.
 - P14: variants are separate tags.
 - Q24: one package; side-effect-free import.
@@ -41,12 +41,12 @@ Components used from earlier tasks: none from S tasks.
 
 Stop and report `QUESTION:` instead of deciding these.
 
-- Chart library: the G29 verdict needs the owner's confirmation before any build starts.
+- Chart library: confirmed (D: G29, 2026-12-14). Nothing unconfirmed here except the tag names per chart type.
 
 ## Done when
 
 - [ ] Every component passes the definition of done in [registry A4](../component-registry.md#a4-definition-of-done-g23).
-- [ ] Chart library pick confirmed by the owner is recorded in docs/decisions.md before code starts.
+- [ ] Code follows the G29 decision in docs/decisions.md (D3 maths only, own rendering).
 - [ ] Charts draw in and animate value changes per the motion map.
 - [ ] Every chart has a data table or audio graph alternative.
 - [ ] Light, dark and accent tokens apply.

@@ -15,6 +15,7 @@
 | `glass-text/` | Glass clock and text in all three methods | 09, 11 |
 | `glass-bench/` | Benchmark page plus `analyze.py` | 12 |
 | `candidates/` | Existing libraries side by side | 08 |
+| `chart-spike/` | Four chart approaches on the same data (own `package.json`, needs `npm install`) | 14 |
 
 `candidates/shots/` holds screenshots of **third-party demos**, taken 2026-12-13 on a 393x852 viewport. Kept for comparison only. They belong to their authors and are not part of this project's code or design.
 
