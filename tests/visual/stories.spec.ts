@@ -1,17 +1,6 @@
-import { readFileSync } from 'node:fs';
-import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
-
-interface IndexEntry {
-  id: string;
-  type: string;
-}
-
-const index = JSON.parse(readFileSync('storybook-static/index.json', 'utf8')) as {
-  entries: Record<string, IndexEntry>;
-};
-
-const stories = Object.values(index.entries).filter((entry) => entry.type === 'story');
+import { axeViolations } from './support/axe';
+import { PLATFORMS, SCHEMES, openStory, stories, storyUrl } from './support/stories';
 
 /** Reads the resolved settings list of the first `glass-story-test`, as name to value. */
 async function readout(page: Page): Promise<Record<string, string>> {
@@ -26,9 +15,19 @@ async function readout(page: Page): Promise<Record<string, string>> {
 }
 
 // No screenshots here: these check that the toolbar and the controls reach the element.
-test('toolbar switches all globals live', async ({ page }) => {
-  const globals = 'platform:ios;colorScheme:dark;renderer:svg;glassLevel:thin;accent:crimson;motion:reduced;textSizing:fixed';
-  await page.goto(`/iframe.html?id=internal-story-test--default&viewMode=story&globals=${globals}`);
+test('toolbar switches all globals live', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Toolbar checks run in Chromium only');
+  await page.goto(
+    storyUrl('internal-story-test--default', {
+      platform: 'ios',
+      colorScheme: 'dark',
+      renderer: 'svg',
+      glassLevel: 'thin',
+      accent: 'crimson',
+      motion: 'reduced',
+      textSizing: 'fixed',
+    }),
+  );
   expect(await readout(page)).toMatchObject({
     platform: 'ios (resolved ios)',
     colorScheme: 'dark',
@@ -40,7 +39,8 @@ test('toolbar switches all globals live', async ({ page }) => {
   });
 });
 
-test('a camelCase control reaches the real attribute', async ({ page }) => {
+test('a camelCase control reaches the real attribute', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Toolbar checks run in Chromium only');
   await page.goto('/iframe.html?id=internal-story-test--default&viewMode=story');
   const element = page.locator('glass-story-test').first();
   await element.waitFor();
@@ -54,23 +54,19 @@ test('a camelCase control reaches the real attribute', async ({ page }) => {
   await expect.poll(async () => (await readout(page)).controlSize).toBe('large');
 });
 
-for (const scheme of ['light', 'dark'] as const) {
-  test.describe(scheme, () => {
-    test.use({ colorScheme: scheme });
-
-    for (const story of stories) {
-      test(story.id, async ({ page }) => {
-        await page.goto(`/iframe.html?id=${story.id}&viewMode=story`);
-        await page.waitForLoadState('networkidle');
-
-        const { violations } = await new AxeBuilder({ page }).include('#storybook-root').analyze();
-        const report = violations.flatMap((violation) =>
-          violation.nodes.map((node) => `${violation.id}: ${node.target.join(' ')}`),
-        );
-        expect(report, 'axe violations').toEqual([]);
-
-        await expect(page).toHaveScreenshot(`${story.id}-${scheme}.png`);
-      });
+// The matrix: every story x platform x colour scheme, per renderer. The scheme and platform come from
+// the toolbar globals only. Renderer `css` is the default (P4); SVG snapshots run in Chromium only.
+for (const renderer of ['css', 'svg'] as const) {
+  for (const story of stories) {
+    for (const platform of PLATFORMS) {
+      for (const scheme of SCHEMES) {
+        test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {
+          test.skip(renderer === 'svg' && browserName !== 'chromium', 'SVG renderer snapshots run in Chromium only');
+          await openStory(page, story.id, { platform, colorScheme: scheme, renderer });
+          expect(await axeViolations(page), 'axe violations').toEqual([]);
+          await expect(page).toHaveScreenshot(`${story.id}--${platform}-${scheme}-${renderer}.png`, { fullPage: true });
+        });
+      }
     }
-  });
+  }
 }

@@ -21,6 +21,7 @@ const stories: ComponentStories = {
   ],
 };
 
-export const Default = defaultStory(stories);
-export const States = statesStory(stories);
-export const Sizes = sizesStory(stories);
+// The `focusable` tag declares that the story has a Tab stop; the keyboard run fails if Tab finds none.
+export const Default = { ...defaultStory(stories), tags: ['focusable'] };
+export const States = { ...statesStory(stories), tags: ['focusable'] };
+export const Sizes = { ...sizesStory(stories), tags: ['focusable'] };

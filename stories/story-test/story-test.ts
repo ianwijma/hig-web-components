@@ -1,7 +1,9 @@
-import { css, html, type TemplateResult } from 'lit';
+import { css, html, nothing, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { resolveSetting } from '../../packages/core/src/config/resolve';
 import { GlassElement } from '../../packages/core/src/glass-element';
+import { MotionController } from '../../packages/core/src/motion/motion-controller';
+import type { MotionMap } from '../../packages/core/src/motion/motion-map';
 
 /** Reads a CSS channel property of the element. Empty or `initial` means the setting is at its default. */
 function cssChannel(element: Element, property: string): string {
@@ -25,7 +27,7 @@ function textSizing(unit: string): string {
  * @attr {string} label - Text of the chip.
  * @attr {boolean} disabled - Shows the chip as unavailable.
  * @attr {boolean} selected - Shows the chip as chosen.
- * @csspart chip - The chip.
+ * @csspart chip - The chip. It takes focus (Tab) unless the element is disabled, and grows while focused.
  * @csspart settings - The list of resolved settings.
  */
 export class GlassStoryTest extends GlassElement {
@@ -48,6 +50,13 @@ export class GlassStoryTest extends GlassElement {
       background: color-mix(in srgb, var(--glass-color-accent) 20%, var(--glass-color-background));
       color: var(--glass-color-label);
       font: var(--glass-font-body-weight) var(--glass-font-body-size) / var(--glass-font-body-line-height) var(--glass-font-sans);
+    }
+    .chip {
+      scale: var(--glass-motion-scale);
+    }
+    .chip:focus-visible {
+      outline: var(--glass-width-focus-ring) solid var(--glass-color-accent);
+      outline-offset: 2px;
     }
     :host([selected]) .chip {
       background: color-mix(in srgb, var(--glass-color-accent) 45%, var(--glass-color-background));
@@ -72,6 +81,10 @@ export class GlassStoryTest extends GlassElement {
     }
   `;
 
+  static motion: MotionMap = { press: { token: 'spring.snappy' } };
+
+  readonly motion = new MotionController(this);
+
   /** Text of the chip. */
   @property()
   accessor label = '';
@@ -95,7 +108,13 @@ export class GlassStoryTest extends GlassElement {
       ['accent', cssChannel(this, '--glass-accent')],
       ['textSizing', textSizing(cssChannel(this, '--glass-text-unit'))],
     ];
-    return html`<span class="chip" part="chip">${this.label}</span>
+    // Focus grows the chip (Q12: under Reduce Motion the scale jumps and the chip fades instead).
+    const focus = (event: Event) => {
+      const chip = event.currentTarget as HTMLElement;
+      const on = event.type === 'focus';
+      void this.motion.run('press', { scale: on ? 1.08 : 1, opacity: on ? 0.85 : 1 }, { target: chip });
+    };
+    return html`<span class="chip" part="chip" tabindex=${this.disabled ? nothing : 0} @focus=${focus} @blur=${focus}>${this.label}</span>
       <dl part="settings">
         ${rows.map(([name, value]) => html`<dt>${name}</dt><dd>${value}</dd>`)}
       </dl>`;
