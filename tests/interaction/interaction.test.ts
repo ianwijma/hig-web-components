@@ -1,0 +1,441 @@
+// Runs the press, hover and focus ring controllers in real Chromium. Needs the Playwright browser (see test:browser).
+// Every test gets a fresh page, so each one runs on its own.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import type { GlassPressTest } from './fixture';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** Opens a fresh page that counts the calls a side-effect-free import must not make. */
+async function open(options: { hasTouch?: boolean } = {}): Promise<void> {
+  context = await browser.newContext(options);
+  cdp = undefined;
+  page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__defineCalls = 0;
+    window.__matchMediaCalls = 0;
+    window.__listenerCalls = [];
+    const define = customElements.define.bind(customElements);
+    customElements.define = (...args: Parameters<typeof customElements.define>) => {
+      window.__defineCalls++;
+      define(...args);
+    };
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      window.__matchMediaCalls++;
+      return matchMedia(query);
+    };
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof add>) {
+      // Only events the controllers listen to count. The test tool adds pointerdown, pointerup and click itself.
+      if (/^(pointerenter|pointerleave|pointermove|pointercancel|key|focusout)/.test(String(args[0]))) {
+        window.__listenerCalls.push(String(args[0]));
+      }
+      return add.apply(this, args);
+    };
+  });
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+}
+
+beforeEach(async () => {
+  await open();
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+/** Defines the fixture elements and puts markup on the page. */
+async function mount(markup = '<glass-press-test id="el">Press</glass-press-test>'): Promise<void> {
+  await page.evaluate((html) => {
+    window.glassInteraction.define();
+    document.body.innerHTML = `<div style="padding:60px">${html}</div>`;
+  }, markup);
+}
+
+const state = (name: string): Promise<boolean> =>
+  page.evaluate((n) => document.getElementById('el')!.matches(`:state(${n})`), name);
+const clicks = (): Promise<number> => page.evaluate(() => (document.getElementById('el') as GlassPressTest).clicks);
+
+async function center(): Promise<{ x: number; y: number }> {
+  const box = (await page.locator('#el').boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function outside(): Promise<{ x: number; y: number }> {
+  const box = (await page.locator('#el').boundingBox())!;
+  return { x: box.x + box.width + 30, y: box.y + box.height / 2 };
+}
+
+let cdp: CDPSession | undefined;
+
+/** One DevTools session per test. Emulation set through a session ends when the session is gone. */
+async function session(): Promise<CDPSession> {
+  cdp ??= await context.newCDPSession(page);
+  return cdp;
+}
+
+/** Waits until the check returns the wanted value. */
+async function until(check: () => Promise<boolean>, wanted: boolean): Promise<void> {
+  const end = Date.now() + 3000;
+  let value = await check();
+  while (value !== wanted && Date.now() < end) {
+    await page.waitForTimeout(25);
+    value = await check();
+  }
+  expect(value).toBe(wanted);
+}
+
+/** Sends a touch event through the DevTools protocol. */
+async function touch(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', at?: { x: number; y: number }): Promise<void> {
+  await (await session()).send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y, id: 1 }] : [] });
+}
+
+test('importing the interaction module registers, listens and queries nothing', async () => {
+  const counts = await page.evaluate(() => ({
+    define: window.__defineCalls,
+    matchMedia: window.__matchMediaCalls,
+    listeners: window.__listenerCalls,
+  }));
+  expect(counts).toEqual({ define: 0, matchMedia: 0, listeners: [] });
+});
+
+test('keyboard: Space presses on keydown and clicks once on keyup', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Space');
+  expect(await state('pressed')).toBe(true);
+  expect(await clicks()).toBe(0);
+  await page.keyboard.up('Space');
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(1);
+});
+
+test('keyboard: Enter presses and clicks once', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Enter');
+  expect(await state('pressed')).toBe(true);
+  await page.keyboard.up('Enter');
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(1);
+});
+
+test('keyboard: Space down then Tab away un-presses and sends no click', async () => {
+  await mount('<glass-press-test id="el">Press</glass-press-test><button id="other">Other</button>');
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Space');
+  expect(await state('pressed')).toBe(true);
+  await page.keyboard.press('Tab');
+  expect(await state('pressed')).toBe(false);
+  await page.keyboard.up('Space');
+  expect(await clicks()).toBe(0);
+});
+
+test('keyboard: key repeat does not press again', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    const run = el.motion.run.bind(el.motion);
+    (window as unknown as { runs: number }).runs = 0;
+    el.motion.run = (...args) => {
+      (window as unknown as { runs: number }).runs++;
+      return run(...args);
+    };
+  });
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  expect(await page.evaluate(() => (window as unknown as { runs: number }).runs)).toBe(1);
+  expect(await state('pressed')).toBe(true);
+  await page.keyboard.up('Space');
+  expect(await state('pressed')).toBe(false);
+});
+
+test('keyboard: a modifier key does not press', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('Space');
+  expect(await state('pressed')).toBe(false);
+  await page.keyboard.up('Space');
+  await page.keyboard.up('Shift');
+});
+
+test('a disabled element is never pressed', async () => {
+  await mount('<glass-press-test id="el" disabled>Press</glass-press-test>');
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.up();
+  const keyed = await page.evaluate(() => {
+    const el = document.getElementById('el')!;
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, composed: true }));
+    return el.matches(':state(pressed)');
+  });
+  expect(keyed).toBe(false);
+  expect(await clicks()).toBe(0);
+});
+
+test('mouse: down and up inside presses, then clicks once', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.mouse.up();
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(1);
+});
+
+test('mouse: dragging out un-presses and releasing outside sends no click', async () => {
+  await mount();
+  const at = await center();
+  const away = await outside();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.mouse.move(away.x, away.y, { steps: 4 });
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.up();
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(0);
+});
+
+test('after a drag-out release, programmatic click and keyboard Enter still count', async () => {
+  await mount();
+  const at = await center();
+  const away = await outside();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(away.x, away.y, { steps: 4 });
+  await page.mouse.up();
+  expect(await clicks()).toBe(0);
+  // Still armed, but a click with detail 0 is never swallowed.
+  await page.evaluate(() => (document.getElementById('el') as GlassPressTest).shadowRoot!.querySelector('button')!.click());
+  expect(await clicks()).toBe(1);
+  await page.evaluate(() => (document.getElementById('el') as GlassPressTest).shadowRoot!.querySelector('button')!.focus());
+  await page.keyboard.press('Enter');
+  expect(await clicks()).toBe(2);
+});
+
+test('mouse: out and back in presses again, then clicks once', async () => {
+  await mount();
+  const at = await center();
+  const away = await outside();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(away.x, away.y, { steps: 4 });
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  expect(await state('pressed')).toBe(true);
+  await page.mouse.up();
+  expect(await clicks()).toBe(1);
+});
+
+test('mouse: a non-primary button does not press', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down({ button: 'right' });
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.up({ button: 'right' });
+});
+
+test('touch: a tap clicks once', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const at = await center();
+  await page.touchscreen.tap(at.x, at.y);
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(1);
+});
+
+test('touch: dragging out un-presses and sends no click', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const at = await center();
+  const away = await outside();
+  await touch('touchStart', at);
+  expect(await state('pressed')).toBe(true);
+  await touch('touchMove', away);
+  await touch('touchMove', { x: away.x + 20, y: away.y });
+  expect(await state('pressed')).toBe(false);
+  await touch('touchEnd');
+  await page.waitForTimeout(50);
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(0);
+});
+
+test('touch: a cancelled touch un-presses and sends no click', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const at = await center();
+  await touch('touchStart', at);
+  expect(await state('pressed')).toBe(true);
+  await touch('touchCancel');
+  await page.waitForTimeout(50);
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(0);
+});
+
+test('hover: with (hover: hover) the state follows the mouse', async () => {
+  await mount();
+  const at = await center();
+  const away = await outside();
+  await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(true);
+  await page.mouse.move(away.x, away.y);
+  expect(await state('hover')).toBe(false);
+});
+
+test('hover: with (hover: none) the mouse gives no hover state', async () => {
+  // A touch device context reports `(hover: none)`, and a mouse still moves in it.
+  await context.close();
+  await open({ hasTouch: true });
+  expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false);
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(false);
+});
+
+test('hover: the query flipping to none clears the hover state, flipping back allows it', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(true);
+  const cdpSession = await session();
+  // Touch emulation turns `(hover: hover)` off live.
+  await cdpSession.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await until(() => state('hover'), false);
+  await cdpSession.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await page.mouse.move(at.x + 400, at.y + 400);
+  await page.mouse.move(at.x, at.y);
+  await until(() => state('hover'), true);
+});
+
+test('hover: a disabled element is never hovered', async () => {
+  await mount('<glass-press-test id="el" disabled>Press</glass-press-test>');
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(false);
+});
+
+test('hover: touch never sets the hover state', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const at = await center();
+  await touch('touchStart', at);
+  expect(await state('hover')).toBe(false);
+  await touch('touchEnd');
+  expect(await state('hover')).toBe(false);
+});
+
+/** Computed outline and shadow of the inner button. */
+function ring(): Promise<{ outlineStyle: string; boxShadow: string }> {
+  return page.evaluate(() => {
+    const button = document.getElementById('el')!.shadowRoot!.querySelector('button')!;
+    const css = getComputedStyle(button);
+    return { outlineStyle: css.outlineStyle, boxShadow: css.boxShadow };
+  });
+}
+
+test('focus ring: the browser ring is the default', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  const result = await ring();
+  expect(result.outlineStyle).not.toBe('none');
+  expect(result.boxShadow).toBe('none');
+  expect(await state('focus-ring-apple')).toBe(false);
+});
+
+test('focus ring: apple mode draws a shadow and no outline, and switches back live', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => window.glassInteraction.configure({ focusRing: 'apple' }));
+  await until(() => state('focus-ring-apple'), true);
+  const apple = await ring();
+  expect(apple.outlineStyle).toBe('none');
+  expect(apple.boxShadow).not.toBe('none');
+  // Ring width is 3.5px plus the 1px inner width.
+  expect(apple.boxShadow).toContain('4.5px');
+  await page.evaluate(() => window.glassInteraction.configure({ focusRing: 'browser' }));
+  await until(() => state('focus-ring-apple'), false);
+  const browserAgain = await ring();
+  expect(browserAgain.outlineStyle).not.toBe('none');
+  expect(browserAgain.boxShadow).toBe('none');
+});
+
+test('focus ring: in forced colours apple mode keeps an outline', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount();
+  await page.evaluate(() => window.glassInteraction.configure({ focusRing: 'apple' }));
+  await page.keyboard.press('Tab');
+  await until(() => state('focus-ring-apple'), true);
+  const result = await ring();
+  expect(result.outlineStyle).not.toBe('none');
+  expect(result.boxShadow).toBe('none');
+});
+
+test('press motion: with Reduce Motion the scale jumps, with full motion it springs', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  const full = await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    const button = el.shadowRoot!.querySelector('button')!;
+    return { running: el.motion.isRunning('press'), scale: el.motion.current('scale', button) };
+  });
+  expect(full.running).toBe(true);
+  await page.mouse.up();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.down();
+  const reduced = await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    const button = el.shadowRoot!.querySelector('button')!;
+    return { running: el.motion.isRunning('press'), scale: el.motion.current('scale', button) };
+  });
+  expect(reduced).toEqual({ running: false, scale: 0.96 });
+  await page.mouse.up();
+  const released = await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    return el.motion.current('scale', el.shadowRoot!.querySelector('button')!);
+  });
+  expect(released).toBe(1);
+});
