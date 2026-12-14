@@ -2,6 +2,13 @@
 export { define } from './define';
 export type { GlassElementClass } from './define';
 export { GlassElement } from './glass-element';
+export { FormAssociatedMixin } from './mixins/form-associated';
+export type {
+  FormAssociatedConstructor,
+  GlassFormAssociated,
+  GlassFormValue,
+  GlassNativeControl,
+} from './mixins/form-associated';
 export { GlassConfig } from './components/config/config';
 export { GlassIconBase } from './bases/icon-base';
 export type { GlassIconScale, GlassTextStyleName } from './bases/icon-base';
