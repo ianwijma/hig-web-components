@@ -953,20 +953,33 @@ function checkPackageJson(root: string, violations: Violation[]): void {
 
 // ---------------------------------------------------------------------------
 // Tokens: no hard-coded values in component styles (docs/conventions.md, section 8).
-// Scans text inside `css` templates and inline `style="..."` in `html` templates
-// of component sources (not stories or tests). Interpolations are treated as
-// tokens (they are pure helpers such as concentric()).
+// Scans `css` and `unsafeCSS` text, `html`/`svg` attribute values (incl. inline
+// `style="..."`) and `styleMap({...})` objects of component sources (not stories
+// or tests), under any local name or namespace of the lit imports. Interpolations
+// are treated as tokens (pure helpers such as concentric()), unless a unit or `#`
+// is glued to them: `${n}px` and `#${x}` are hand-built values.
 
-const LENGTH_UNITS = 'px|rem|em|pt|vh|vw|vmin|vmax|ch|ex|cm|mm|in';
+const LENGTH_UNITS = [
+  'px|rem|em|pt|pc|q|cm|mm|in|ch|ex|cap|ic|lh|rlh|rex|rch|ric|rcap',
+  'vh|vw|vi|vb|vmin|vmax|dvh|dvw|dvmin|dvmax|svh|svw|svmin|svmax|lvh|lvw|lvmin|lvmax',
+  'cqw|cqh|cqi|cqb|cqmin|cqmax',
+].join('|');
 const LENGTH_RE = new RegExp(`(?<![\\w.#])(\\d*\\.\\d+|\\d+)(?:${LENGTH_UNITS})(?![\\w%])`, 'gi');
+const EXPR_UNIT_RE = new RegExp(`__EXPR__(?:${LENGTH_UNITS})(?![\\w%])`, 'gi');
 const HEX_COLOUR_RE = /(?<![\w#&-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi;
+const EXPR_HEX_RE = /(?<![\w#&-])#__EXPR__/g;
+/** A declaration value: `:` up to `;` or `}` (a `{` first means it was a selector). */
+const VALUE_RE = /:([^;{}]*)(?=[;}])/g;
+const PERCENT_ONLY = /^(?:\d*\.?\d+%|0)(?:\s*\/?\s*(?:\d*\.?\d+%|0))*$/;
+const COLOUR_ATTRS = new Set(['fill', 'stroke', 'color', 'stop-color', 'flood-color', 'lighting-color']);
+const LENGTH_PROPS =
+  /^(?:(?:min-|max-)?(?:width|height)|top|right|bottom|left|inset(?:-.+)?|(?:row-|column-)?gap|margin(?:-.+)?|padding(?:-.+)?|font-size|letter-spacing|border-.*(?:width|radius)|border-radius|border-width|outline-(?:width|offset)|text-indent|flex-basis)$/;
 const COLOUR_FN_RE = /(?<![\w-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(/gi;
 const DECLARATION_RE =
   /(?<![\w-])(font-size|line-height|font-weight|letter-spacing|border-radius|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|font-family|font)\s*:\s*([^;}{]*)/gi;
 const CSS_WIDE = /^(?:inherit|initial|unset|revert|revert-layer|0)$/i;
 const EXPR = '__EXPR__';
 const ALLOW_RE = /glass-allow-value:([^\n]*)/;
-const STYLE_ATTR_RE = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 interface ValueFinding {
   offset: number;
@@ -995,13 +1008,28 @@ function scanCssText(raw: string, base: number): ValueFinding[] {
       message: `Hard-coded length "${m[0]}". Use a --glass-space-*, --glass-radius-* or --glass-size-* token.`,
     });
   }
-  for (const m of text.matchAll(HEX_COLOUR_RE)) {
+  for (const m of text.matchAll(EXPR_UNIT_RE)) {
     literalOffsets.push(m.index);
     out.push({
       offset: base + m.index,
-      rule: 'no-hard-coded-values/colour',
-      message: `Hard-coded colour "${m[0]}". Use a --glass-color-* token.`,
+      rule: 'no-hard-coded-values/length',
+      message: `Hard-coded length: a unit glued to an interpolation ("\${...}${m[0].slice(EXPR.length)}"). Use a --glass-space-*, --glass-radius-* or --glass-size-* token.`,
     });
+  }
+  // Colours only count in a declaration value, not in selectors (`#face {`).
+  for (const v of (text + ';').matchAll(VALUE_RE)) {
+    const value = v[1] ?? '';
+    const valueStart = v.index + 1;
+    const colours = [...value.matchAll(HEX_COLOUR_RE), ...value.matchAll(EXPR_HEX_RE)];
+    for (const m of colours) {
+      if (/url\(\s*['"]?$/i.test(value.slice(0, m.index))) continue; // `url(#clip)` is a fragment id
+      literalOffsets.push(valueStart + m.index);
+      out.push({
+        offset: base + valueStart + m.index,
+        rule: 'no-hard-coded-values/colour',
+        message: `Hard-coded colour "${m[0]}". Use a --glass-color-* token.`,
+      });
+    }
   }
   for (const m of text.matchAll(COLOUR_FN_RE)) {
     literalOffsets.push(m.index);
@@ -1016,7 +1044,8 @@ function scanCssText(raw: string, base: number): ValueFinding[] {
     const end = start + m[0].length;
     if (literalOffsets.some((o) => o >= start && o < end)) continue; // already reported
     const value = (m[2] ?? '').replace(/!important/i, '').trim();
-    if (value === '' || CSS_WIDE.test(value) || value.includes('var(--glass-') || value.includes(EXPR)) continue;
+    if (value === '' || CSS_WIDE.test(value) || PERCENT_ONLY.test(value)) continue;
+    if (value.includes('var(--glass-') || value.includes(EXPR)) continue;
     out.push({
       offset: base + start,
       rule: 'no-hard-coded-values/declaration',
@@ -1049,41 +1078,158 @@ function checkHardCodedValues(parsed: ParsedFile, violations: Violation[]): void
       allowed.add(idx + 1);
     });
 
-  visitAll(parsed.program, (n) => {
-    if (n.type !== 'TaggedTemplateExpression' || n.tag.type !== 'Identifier') return;
-    const tag = n.tag.name;
-    if (tag !== 'css' && tag !== 'html') return;
-
-    // Join quasis with a placeholder; remember where each quasi starts (offset, source line).
-    const segments: Array<{ offset: number; line: number }> = [];
-    let text = '';
-    (n.quasi.quasis as AnyNode[]).forEach((q, i) => {
-      if (i > 0) text += EXPR;
-      segments.push({ offset: text.length, line: q.loc?.start.line ?? 1 });
-      text += q.value.raw as string;
-    });
-    const lineAt = (offset: number): number => {
-      let seg = segments[0] ?? { offset: 0, line: 1 };
-      for (const s of segments) if (s.offset <= offset) seg = s;
-      let lines = 0;
-      for (let i = seg.offset; i < offset; i++) if (text[i] === '\n') lines++;
-      return seg.line + lines;
-    };
-
-    const findings: ValueFinding[] = [];
-    if (tag === 'css') findings.push(...scanCssText(text, 0));
-    else {
-      for (const m of text.matchAll(STYLE_ATTR_RE)) {
-        const inner = m[1] ?? m[2] ?? '';
-        findings.push(...scanCssText(inner, m.index + m[0].indexOf(inner)));
-      }
+  const { kinds, namespaces } = litBindings(parsed.program);
+  const kindOf = (callee: AnyNode): LitKind | undefined => {
+    if (callee.type === 'Identifier') return kinds.get(callee.name as string);
+    if (
+      callee.type === 'MemberExpression' &&
+      !callee.computed &&
+      callee.object.type === 'Identifier' &&
+      namespaces.has(callee.object.name as string) &&
+      callee.property.type === 'Identifier'
+    ) {
+      return LIT_KINDS.get(callee.property.name as string);
     }
+    return undefined;
+  };
+
+  const report = (src: SourceText, findings: ValueFinding[]): void => {
     for (const f of findings) {
-      const line = lineAt(f.offset);
+      const line = src.lineAt(f.offset);
       if (allowed.has(line) || allowed.has(line - 1)) continue;
       violations.push({ rule: f.rule, file: parsed.rel, line, message: f.message });
     }
+  };
+
+  visitAll(parsed.program, (n) => {
+    if (n.type === 'TaggedTemplateExpression') {
+      const kind = kindOf(n.tag);
+      if (kind !== 'css' && kind !== 'html' && kind !== 'svg') return;
+      // Join quasis with a placeholder; remember where each quasi starts (offset, source line).
+      const src = new SourceText();
+      (n.quasi.quasis as AnyNode[]).forEach((q, i) => {
+        if (i > 0) src.text += EXPR;
+        src.add(q.value.raw as string, q.loc?.start.line ?? 1);
+      });
+      report(src, kind === 'css' ? scanCssText(src.text, 0) : scanMarkupText(src.text));
+    } else if (n.type === 'CallExpression') {
+      const kind = kindOf(n.callee);
+      const arg = (n.arguments as AnyNode[])[0];
+      if (!arg) return;
+      if (kind === 'unsafeCSS') {
+        const src = new SourceText();
+        src.appendValue(arg);
+        report(src, scanCssText(src.text, 0));
+      } else if (kind === 'styleMap' && arg.type === 'ObjectExpression') {
+        const src = new SourceText();
+        for (const prop of arg.properties as AnyNode[]) {
+          if (prop.type !== 'ObjectProperty') continue;
+          const key = prop.key as AnyNode;
+          const name =
+            key.type === 'Identifier' && !prop.computed
+              ? (key.name as string)
+              : key.type === 'StringLiteral'
+                ? (key.value as string)
+                : undefined;
+          if (name === undefined) continue;
+          const css = name.startsWith('--') ? name : name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+          const line = prop.loc?.start.line ?? 1;
+          src.add(`${css}:`, line);
+          const value = prop.value as AnyNode;
+          if (value.type === 'NumericLiteral') {
+            const unit = LENGTH_PROPS.test(css) && value.value !== 0 ? 'px' : '';
+            src.text += `${value.value}${unit}`;
+          } else {
+            src.appendValue(value);
+          }
+          src.text += ';';
+        }
+        report(src, scanCssText(src.text, 0));
+      }
+    }
   });
+}
+
+type LitKind = 'css' | 'html' | 'svg' | 'unsafeCSS' | 'styleMap';
+const LIT_KINDS = new Map<string, LitKind>(
+  (['css', 'html', 'svg', 'unsafeCSS', 'styleMap'] as const).map((k) => [k, k]),
+);
+
+/** Local names (incl. renamed imports) and namespaces of the lit helpers in a file. */
+function litBindings(program: AnyNode): { kinds: Map<string, LitKind>; namespaces: Set<string> } {
+  const kinds = new Map<string, LitKind>(LIT_KINDS);
+  const namespaces = new Set<string>();
+  for (const stmt of program.body as AnyNode[]) {
+    if (stmt.type !== 'ImportDeclaration' || !/^@?lit(?:-html|-element)?(?:[/].*)?$/.test(stmt.source.value)) continue;
+    for (const spec of stmt.specifiers as AnyNode[]) {
+      if (spec.type === 'ImportNamespaceSpecifier') namespaces.add(spec.local.name as string);
+      else if (spec.type === 'ImportSpecifier') {
+        const imported = (spec.imported.name ?? spec.imported.value) as string;
+        const kind = LIT_KINDS.get(imported);
+        if (kind) kinds.set(spec.local.name as string, kind);
+      }
+    }
+  }
+  return { kinds, namespaces };
+}
+
+/** Text with a source line per segment, so findings map back to lines. */
+class SourceText {
+  text = '';
+  private segments: Array<{ offset: number; line: number }> = [];
+
+  add(s: string, line: number): void {
+    this.segments.push({ offset: this.text.length, line });
+    this.text += s;
+  }
+
+  /** Flattens strings, template literals and `+` chains; anything else is an interpolation. */
+  appendValue(node: AnyNode): void {
+    if (node.type === 'StringLiteral') this.add(node.value as string, node.loc?.start.line ?? 1);
+    else if (node.type === 'TemplateLiteral') {
+      (node.quasis as AnyNode[]).forEach((q, i) => {
+        if (i > 0) this.appendValue((node.expressions as AnyNode[])[i - 1] as AnyNode);
+        this.add(q.value.raw as string, q.loc?.start.line ?? 1);
+      });
+    } else if (node.type === 'BinaryExpression' && node.operator === '+') {
+      this.appendValue(node.left);
+      this.appendValue(node.right);
+    } else this.text += EXPR;
+  }
+
+  lineAt(offset: number): number {
+    let seg = this.segments[0] ?? { offset: 0, line: 1 };
+    for (const s of this.segments) if (s.offset <= offset) seg = s;
+    let lines = 0;
+    for (let i = seg.offset; i < offset; i++) if (this.text[i] === '\n') lines++;
+    return seg.line + lines;
+  }
+}
+
+const ATTR_RE = /([\w:.@?-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+/** `html`/`svg` template text: inline `style=` and presentation attributes. */
+function scanMarkupText(text: string): ValueFinding[] {
+  const out: ValueFinding[] = [];
+  for (const m of text.matchAll(ATTR_RE)) {
+    const name = (m[1] ?? '').toLowerCase();
+    const value = m[2] ?? m[3] ?? '';
+    const base = m.index + m[0].indexOf(value, m[0].indexOf('=') + 1);
+    if (name === 'style') {
+      out.push(...scanCssText(value, base));
+      continue;
+    }
+    out.push(...scanCssText(value, base).filter((f) => f.rule !== 'no-hard-coded-values/declaration'));
+    if (!COLOUR_ATTRS.has(name)) continue;
+    for (const c of [...value.matchAll(HEX_COLOUR_RE), ...value.matchAll(EXPR_HEX_RE)]) {
+      out.push({
+        offset: base + c.index,
+        rule: 'no-hard-coded-values/colour',
+        message: `Hard-coded colour "${c[0]}". Use a --glass-color-* token.`,
+      });
+    }
+  }
+  return out;
 }
 
 export function checkConventions(packageRoot: string): Violation[] {

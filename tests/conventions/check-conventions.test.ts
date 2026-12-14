@@ -125,6 +125,27 @@ describe('checkConventions', () => {
     expect(lines).toEqual([5, 6, 7, 17]);
   });
 
+  test('hard-coded bypasses (interpolated units, new units, aliases, unsafeCSS, svg, styleMap) are reported', () => {
+    const found = checkConventions(join(fixtures, 'hard-coded-bypass'))
+      .filter((v) => v.rule.startsWith('no-hard-coded-values/'))
+      .map((v) => `${v.line}:${v.rule}`);
+    const L = 'no-hard-coded-values/length';
+    const C = 'no-hard-coded-values/colour';
+    expect(found.sort()).toEqual(
+      [
+        `6:${L}`, `6:${L}`, `7:${L}`, `7:${L}`, `8:${C}`, `9:${L}`, `10:${L}`, `10:${C}`, `11:${L}`,
+        `12:${L}`, `12:${C}`, `13:${L}`, `13:${C}`, `14:${L}`, `14:${L}`, `14:${L}`, `14:${C}`,
+      ].sort(),
+    );
+  });
+
+  test('percent values and id selectors are not hard-coded values', () => {
+    const found = checkConventions(join(fixtures, 'hard-coded-ok')).filter((v) =>
+      v.rule.startsWith('no-hard-coded-values/'),
+    );
+    expect(found).toEqual([]);
+  });
+
   test('violation paths are relative to the package root', () => {
     const [violation] = checkConventions(join(fixtures, 'tag-mismatch'));
     expect(violation?.file).toBe('src/components/button/button.ts');
