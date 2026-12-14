@@ -575,6 +575,18 @@ test('without the Web Animations API the end state is applied and the run resolv
   expect(result).toEqual({ settled: true, y: 100, opacity: 1, running: false });
 });
 
+test('track ignores non-finite values and keeps the last finite one', async () => {
+  await mount(EL);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as El;
+    const m = el.motion;
+    m.track({ x: 10 });
+    m.track({ x: Number.NaN, y: Number.POSITIVE_INFINITY });
+    return { x: m.current('x'), y: m.current('y'), translate: el.style.translate, vx: getComputedStyle(el).getPropertyValue('--glass-motion-x') };
+  });
+  expect(result).toEqual({ x: 10, y: undefined, translate: 'var(--glass-motion-x) var(--glass-motion-y)', vx: '10px' });
+});
+
 test('non-finite targets and velocities never hang a run', async () => {
   await mount(EL);
   const result = await page.evaluate(async () => {

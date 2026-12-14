@@ -240,11 +240,16 @@ export class MotionController implements ReactiveController {
     return Promise.all(waits).then((results) => results.every(Boolean));
   }
 
-  /** Drag: sets values at once (1:1 with the finger) and stops any animation on those channels. */
+  /** Drag: sets values at once (1:1 with the finger) and stops any animation on those channels. A non-finite value is ignored with a dev warning. */
   track(values: MotionValues, options: Pick<MotionRunOptions, 'target'> = {}): void {
     const target = options.target ?? this.host;
     for (const name of Object.keys(values) as MotionChannelName[]) {
-      this.#jump(this.#channel(target, name, 'drag'), values[name]!);
+      const value = values[name]!;
+      if (!Number.isFinite(value)) {
+        devWarn(`<${this.host.localName}> ignores the non-finite target ${value} for "${name}".`);
+        continue;
+      }
+      this.#jump(this.#channel(target, name, 'drag'), value);
     }
   }
 
