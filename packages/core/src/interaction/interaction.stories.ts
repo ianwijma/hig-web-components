@@ -4,7 +4,7 @@ import { define } from '../define';
 import { GlassElement } from '../glass-element';
 import { MotionController } from '../motion/motion-controller';
 import type { MotionMap } from '../motion/motion-map';
-import { FocusRingController, focusRingStyles } from './focus-ring';
+import { FocusRingController, focusRingRule, focusRingStyles } from './focus-ring';
 import { HoverController, hoverStyles } from './hover';
 import { PRESS_SCALE, PressController } from './press';
 
@@ -55,12 +55,8 @@ class GlassInteractionDemo extends GlassElement {
       :host(:state(frozen-focus)) button {
         outline: auto;
       }
-      :host(:state(frozen-focus):state(focus-ring-apple)) button {
-        outline: none;
-        box-shadow: 0 0 0 calc(var(--glass-width-focus-ring) + var(--glass-width-focus-ring-inner))
-          color-mix(in srgb, var(--glass-color-accent) 50%, transparent);
-      }
     `,
+    focusRingRule('button', ':state(frozen-focus):state(focus-ring-apple)'),
     hoverStyles(css`
       :host(:state(hover)) button {
         background: var(--glass-color-fill-secondary);
