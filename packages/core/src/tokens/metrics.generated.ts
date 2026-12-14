@@ -68,6 +68,7 @@ export const metricTokenStyles = css`
   --glass-space-bar-inline: 16px;
   --glass-space-bar-gap: 5px;
   --glass-space-content: 16px;
+  --glass-space-alert: 14px;
   --glass-space-menu-inline: 16px;
   --glass-space-menu-block: 10px;
   --glass-space-field-inline: 10px;
@@ -84,7 +85,7 @@ export const metricTokenStyles = css`
   --glass-radius-popover: 38px;
   --glass-radius-sheet: 38px;
   --glass-radius-alert: 34px;
-  --glass-radius-focus-ring: 1000px;
+  --glass-radius-focus-ring: 6px;
   --glass-size-control-height-small: 28px;
   --glass-size-control-height-medium: 34px;
   --glass-size-control-height-large: 50px;
@@ -96,7 +97,7 @@ export const metricTokenStyles = css`
   --glass-size-alert-width: 300px;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
-  --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-content)));
+  --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
   --glass-size-control-height: var(--glass-size-control-height-medium);
   --glass-space-control-inline: var(--glass-space-control-inline-medium);
   --glass-space-control-block: var(--glass-space-control-block-medium);
@@ -163,6 +164,7 @@ export const metricTokenStyles = css`
   --glass-space-bar-inline: 8px;
   --glass-space-bar-gap: 8px;
   --glass-space-content: 20px;
+  --glass-space-alert: 16px;
   --glass-space-menu-inline: 12px;
   --glass-space-menu-block: 5px;
   --glass-space-field-inline: 8px;
@@ -180,9 +182,9 @@ export const metricTokenStyles = css`
   --glass-radius-sheet: 16px;
   --glass-radius-alert: 10px;
   --glass-radius-focus-ring: 6px;
-  --glass-size-control-height-small: 24px;
+  --glass-size-control-height-small: 20px;
   --glass-size-control-height-medium: 24px;
-  --glass-size-control-height-large: 24px;
+  --glass-size-control-height-large: 32px;
   --glass-size-bar-height: 44px;
   --glass-size-bar-item-height: 24px;
   --glass-size-row-height: 32px;
@@ -191,7 +193,7 @@ export const metricTokenStyles = css`
   --glass-size-alert-width: 260px;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
-  --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-content)));
+  --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
   --glass-size-control-height: var(--glass-size-control-height-medium);
   --glass-space-control-inline: var(--glass-space-control-inline-medium);
   --glass-space-control-block: var(--glass-space-control-block-medium);

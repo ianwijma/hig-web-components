@@ -143,6 +143,8 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'bar-inline', ios: 16, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'bar-gap', ios: 5, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'content', ios: 16, macos: 20, ref: 'D10:203 sheet content top / D10:375 content area' },
+  // macOS alert padding is 20 top and 16 on the sides and bottom (D10:408); 16 is used.
+  { name: 'alert', ios: 14, macos: 16, ref: 'D10:209 / D10:408' },
   { name: 'menu-inline', ios: 16, macos: 12, ref: 'D10:224 / D10:400' },
   { name: 'menu-block', ios: 10, macos: 5, ref: 'D10:226 / D10:400' },
   { name: 'field-inline', ios: 10, macos: 8, ref: 'D10:116 / D10:339' },
@@ -177,10 +179,10 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'field', ios: 26, macos: 6, ref: 'D10:115 / D10:339' },
   { name: 'menu', ios: 34, macos: 12, ref: 'D10:225 / D10:400' },
   { name: 'popover', ios: 38, macos: 20, ref: 'D10:217 / D10:406' },
-  { name: 'sheet', ios: 38, macos: 16, ref: 'D10:200 / D10:359' },
+  { name: 'sheet', ios: 38, macos: 16, ref: 'D10:200 / D10:377 sheet (the window radius is D10:359, also 16)' },
   { name: 'alert', ios: 34, macos: 10, ref: 'D10:210 / D10:408' },
-  // iOS has no focus ring radius in the kit: the control radius is used.
-  { name: 'focus-ring', ios: 1000, macos: 6, ref: 'iOS not in kit (= control) / D10:341' },
+  // The kit has no iOS focus ring radius: iOS uses the macOS kit value (decision G4b-b).
+  { name: 'focus-ring', ios: 6, macos: 6, ref: 'iOS not in kit, macOS value per G4b-b / D10:341' },
 ]);
 
 /** A radius derived from an outer radius and the padding inside it (concentric corners). */
@@ -197,7 +199,7 @@ export interface DerivedRadius {
 export const DERIVED_RADII: readonly DerivedRadius[] = Object.freeze([
   { name: 'menu-inner', outer: 'menu', padding: 'menu-block' },
   { name: 'sheet-inner', outer: 'sheet', padding: 'content' },
-  { name: 'alert-inner', outer: 'alert', padding: 'content' },
+  { name: 'alert-inner', outer: 'alert', padding: 'alert' },
 ]);
 
 /**
@@ -209,13 +211,14 @@ export function concentricRadius(outer: string, padding: string): string {
 }
 
 /**
- * Sizes (`--glass-size-*`). macOS has no measured push-button size steps (D10:278),
- * so its three control heights are the one kit height.
+ * Sizes (`--glass-size-*`). The Figma kit has only one macOS push-button height (24, D10:278,
+ * D10:284). macOS small (20) and large (32) are Apple AppKit control heights, not from the kit:
+ * decision G4b-c, an exception to Q27.
  */
 export const SIZES: readonly PlatformLength[] = Object.freeze([
-  { name: 'control-height-small', ios: 28, macos: 24, ref: 'D10:26 / D10:284' },
+  { name: 'control-height-small', ios: 28, macos: 20, ref: 'D10:26 / AppKit small, not from the kit (G4b-c)' },
   { name: 'control-height-medium', ios: 34, macos: 24, ref: 'D10:27 / D10:284' },
-  { name: 'control-height-large', ios: 50, macos: 24, ref: 'D10:28 / D10:284' },
+  { name: 'control-height-large', ios: 50, macos: 32, ref: 'D10:28 / AppKit large, not from the kit (G4b-c)' },
   { name: 'bar-height', ios: 54, macos: 44, ref: 'D10:154 compact nav bar / D10:367 toolbar row' },
   { name: 'bar-item-height', ios: 44, macos: 24, ref: 'D10:159 / D10:368' },
   { name: 'row-height', ios: 52, macos: 32, ref: 'D10:242 / D10:386 sidebar row Medium' },

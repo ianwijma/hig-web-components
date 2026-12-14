@@ -103,6 +103,11 @@ test('text lengths use the text unit and scale', () => {
 test('host sheet: iOS by default, macOS and control sizes by custom state, density by pointer', () => {
   expect(block(host, ':host')).toContain('--glass-size-control-height-medium: 34px;');
   expect(block(host, ':host(:state(platform-macos))')).toContain('--glass-size-control-height-medium: 24px;');
+  // G4b-c: macOS small and large are AppKit heights.
+  expect(block(host, ':host(:state(platform-macos))')).toContain('--glass-size-control-height-small: 20px;');
+  expect(block(host, ':host(:state(platform-macos))')).toContain('--glass-size-control-height-large: 32px;');
+  // G4b-b: iOS focus ring radius is the macOS kit value.
+  expect(block(host, ':host')).toContain('--glass-radius-focus-ring: 6px;');
   expect(block(host, ':host(:state(control-size-small))')).toContain(
     '--glass-size-control-height: var(--glass-size-control-height-small);',
   );
@@ -140,25 +145,45 @@ test('concentricRadius subtracts the padding and never goes below zero', () => {
     '--glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));',
   );
   expect(host).toContain(
-    '--glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-content)));',
+    '--glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));',
   );
+  // The alert has its own padding (iOS 14, macOS 16): 34 - 14 = 20 and 10 - 16 -> 0.
+  expect(SPACING.find((t) => t.name === 'alert')).toMatchObject({ ios: 14, macos: 16 });
 });
+
+const EXCLUDE_HOSTS = ':not(:state(platform-ios), :state(platform-macos))';
+const IOS_HEADER = `:where([platform="ios"]${EXCLUDE_HOSTS})`;
+const MACOS_HEADER = `:where([platform="macos"]${EXCLUDE_HOSTS})`;
 
 test('root sheet: macOS default, iOS on touch and by attribute, only :where() selectors', () => {
   expect(block(root, ':where(:root)')).toContain('--glass-size-control-height-medium: 24px;');
   expect(root).toContain('@media (pointer: coarse) {\n  :where(:root) {');
-  expect(block(root, ':where([platform="ios"])')).toContain('--glass-size-control-height-medium: 34px;');
-  expect(block(root, ':where([platform="macos"])')).toContain('--glass-size-control-height-medium: 24px;');
-  expect(block(root, ':where([control-size="small"])')).toContain(
-    '--glass-size-control-height: var(--glass-size-control-height-small);',
-  );
+  expect(block(root, IOS_HEADER)).toContain('--glass-size-control-height-medium: 34px;');
+  expect(block(root, MACOS_HEADER)).toContain('--glass-size-control-height-medium: 24px;');
   const selectors = root.split('\n').filter((line) => /^\s*[^\s@].*\{$/.test(line));
   expect(selectors.length).toBeGreaterThanOrEqual(6);
   for (const selector of selectors) expect(selector.trim().startsWith(':where(')).toBe(true);
   expect(root).not.toContain(':host');
   // Derived radii are declared again in every block that changes their inputs.
-  for (const header of [':where(:root)', ':where([platform="ios"])', ':where([platform="macos"])']) {
+  for (const header of [':where(:root)', IOS_HEADER, MACOS_HEADER]) {
     expect(block(root, header)).toContain('--glass-radius-sheet-inner: ');
+  }
+});
+
+test('root sheet: glass hosts are excluded from every attribute-driven block', () => {
+  for (const line of root.split('\n')) {
+    if (/\[(platform|control-size)/.test(line) && line.includes('{')) expect(line).toContain(EXCLUDE_HOSTS);
+  }
+});
+
+test('root sheet: control size aliases are scoped, so the nearest [control-size] wins', () => {
+  for (const step of ['small', 'medium', 'large']) {
+    const header = `@scope (:where([control-size="${step}"]${EXCLUDE_HOSTS})) {`;
+    const start = root.indexOf(header);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const scoped = root.slice(start, root.indexOf('\n}', start));
+    expect(scoped).toContain(`:where(:scope, [platform]${EXCLUDE_HOSTS}) {`);
+    expect(scoped).toContain(`--glass-size-control-height: var(--glass-size-control-height-${step});`);
   }
 });
 
