@@ -13,7 +13,7 @@ let context: BrowserContext;
 let page: Page;
 let code: string;
 
-/** Builds the fixture and launches Chromium once, on first use, so no top-level hook is needed. */
+/** Builds the fixture and launches Chromium once, on first use, inside the timeout of that test. */
 let ready: Promise<void> | undefined;
 const setup = (): Promise<void> => (ready ??= launch());
 
@@ -70,20 +70,28 @@ async function open(options: { hasTouch?: boolean } = {}): Promise<void> {
   await page.addScriptTag({ content: `window.__importing = true;\ntry {\n${code}\n} finally { window.__importing = false; }` });
 }
 
-/**
- * Runs a test on a fresh page. Bun applies top-level hooks of one file to every file in the same run, so a beforeEach
- * here would launch and close pages for interaction.test.ts too. The page is opened and closed inside each test instead.
- */
+/** How long one test may take, page setup and the first build included. A loaded machine needs more than 5s. */
+const TEST_TIMEOUT_MS = 30_000;
+
+/** Runs a test on a fresh page, opened and closed inside the test so a slow setup counts against its own timeout. */
 const test = (name: string, run: () => Promise<void>): void => {
-  bunTest(name, async () => {
-    await open();
-    try {
-      await run();
-    } finally {
-      await context.close();
-    }
-  });
+  bunTest(
+    name,
+    async () => {
+      await open();
+      try {
+        await run();
+      } finally {
+        await context.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
 };
+
+// There is deliberately no afterAll that closes `browser`. Bun runs several test files in one process, and closing this
+// file's Chromium before interaction.test.ts runs made the touch contexts there hang (boundingBox timeouts from the first
+// hasTouch page on), so the browser is left to Playwright, which stops it when the process exits. Each test closes its own context.
 
 const FRUIT = ['Apple', 'Banana', 'Blueberry', 'Cherry', 'Chestnut', 'Date'];
 
