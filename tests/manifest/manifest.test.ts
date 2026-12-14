@@ -43,7 +43,8 @@ function analyze(globs: string[]): Manifest {
 beforeAll(() => {
   manifest = analyze(['tests/manifest/fixtures/*.ts', 'packages/core/src/glass-element.ts']);
   element = manifest.modules.flatMap((m) => m.declarations ?? []).find((d) => d.name === 'GlassManifestTest')!;
-});
+  // The analyzer run takes about 5 s locally, so Bun's default 5 s hook timeout fails on a slow runner.
+}, 60_000);
 
 test('the package and the tests use the same analyzer options', async () => {
   const core = (await import('../../packages/core/custom-elements-manifest.config.mjs')).default as Record<string, unknown>;
