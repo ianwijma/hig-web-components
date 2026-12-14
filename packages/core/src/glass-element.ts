@@ -1,5 +1,10 @@
 import { LitElement } from 'lit';
 import { property } from 'lit/decorators.js';
+import { applyCssSettings } from './config/css';
+import { devWarn } from './config/dev';
+import { resolveSetting } from './config/resolve';
+import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
+import { onConfigChange } from './config/store';
 
 /** Platform a component can be asked to mimic. `auto` follows the input device (D: P3). */
 export type GlassPlatformSetting = 'auto' | 'ios' | 'macos';
@@ -25,8 +30,22 @@ const TOUCH_QUERY = '(pointer: coarse)';
  *
  * Custom states are set with {@link setCustomState} and read in CSS with `:state(name)`.
  *
+ * Settings resolve in this order: component, nearest `<glass-config>` area, global
+ * `configure()`, built-in default (D: P1, P2). The native `lang` and `dir` attributes
+ * act as the locale and direction settings.
+ *
  * @attr {'auto' | 'ios' | 'macos'} platform - Size set and shapes. `auto`: touch is iOS, mouse is macOS (D: P3).
  * @attr {'small' | 'medium' | 'large'} control-size - Size step.
+ * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method.
+ * @attr {string} glass-level - See-through level, one of `GLASS_LEVELS` (placeholder names, unconfirmed).
+ * @attr {'auto' | 'light' | 'dark'} color-scheme - Colour scheme. `auto` follows the browser.
+ * @attr {string} accent - `apple-blue`, `browser` or any CSS colour.
+ * @attr {'browser' | 'ios'} scrolling - Scroll behaviour of a scroll view.
+ * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level. `auto` follows `prefers-reduced-motion`.
+ * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.
+ * @attr {'browser' | 'apple'} context-menu - Native menu or the Apple long-press menu.
+ * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
+ * @attr {boolean} gestures - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
  */
 export abstract class GlassElement extends LitElement {
   static override shadowRootOptions: ShadowRootInit = {
@@ -50,8 +69,8 @@ export abstract class GlassElement extends LitElement {
   #unsubscribeConfig: (() => void) | undefined;
   #touchQuery: MediaQueryList | undefined;
   readonly #onTouchChange = () => {
-    // Only a device guess depends on the pointer: unset, `auto`, removed or invalid values.
-    if (this.platform !== 'ios' && this.platform !== 'macos') this.requestUpdate();
+    // Only a device guess depends on the pointer: when the resolved platform is `auto`.
+    if (resolveSetting(this, 'platform') === 'auto') this.requestUpdate();
   };
 
   /**
@@ -62,17 +81,17 @@ export abstract class GlassElement extends LitElement {
     return this.#internals;
   }
 
-  /** The platform in use: the `platform` value, or the device guess when unset or `auto`. */
+  /** The platform in use: the resolved `platform` setting (component, area, global), or the device guess when `auto`. */
   get resolvedPlatform(): GlassPlatform {
-    if (this.platform === 'ios' || this.platform === 'macos') return this.platform;
+    const platform = resolveSetting(this, 'platform');
+    if (platform !== 'auto') return platform;
     const touch = this.#touchQuery?.matches ?? globalThis.matchMedia?.(TOUCH_QUERY).matches;
     return touch ? 'ios' : 'macos';
   }
 
-  /** The size step in use: the `controlSize` value, or `medium` when unset, removed or unknown. G4b maps it to a size set. */
+  /** The size step in use: the resolved `controlSize` setting (component, area, global, default `medium`). G4b maps it to a size set. */
   get resolvedControlSize(): GlassControlSize {
-    const size = this.controlSize;
-    return size === 'small' || size === 'medium' || size === 'large' ? size : 'medium';
+    return resolveSetting(this, 'controlSize');
   }
 
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */
@@ -87,15 +106,54 @@ export abstract class GlassElement extends LitElement {
   }
 
   /**
-   * Config subscription hook. Called when the element connects. G3 overrides it,
-   * subscribes to the config and returns a function that unsubscribes. The base
-   * does nothing.
+   * Config subscription hook. Called when the element connects. By default it
+   * subscribes to config changes (global values and areas) and returns the
+   * function that unsubscribes. A subclass may override it.
    */
-  protected subscribeConfig(): (() => void) | void {}
+  protected subscribeConfig(): (() => void) | void {
+    return onConfigChange(() => this.configChanged());
+  }
 
-  /** Called when a config value changed. Default: render again. G3 may refine it. */
+  /** Called when a config value changed. Default: render again. */
   protected configChanged(): void {
     this.requestUpdate();
+  }
+
+  /** Called after an attribute that backs a setting changed. Does nothing here. `<glass-config>` uses it to notify. */
+  protected settingAttributeChanged(): void {}
+
+  static override get observedAttributes(): string[] {
+    const attributes = new Set(super.observedAttributes);
+    for (const definition of Object.values(SETTINGS)) attributes.add(definition.attribute);
+    return [...attributes];
+  }
+
+  override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
+    super.attributeChangedCallback(name, old, value);
+    if (old === value) return;
+    const entry = Object.entries(SETTINGS).find(([, definition]) => definition.attribute === name);
+    if (!entry) return;
+    const [setting, definition] = entry as [GlassSettingName, GlassSettingDefinition<unknown>];
+    if (definition.scope === 'global') {
+      if (value !== null) {
+        devWarn(
+          `${setting} is global only. Set it with configure(); the "${name}" attribute on <${this.localName}> is ignored.`,
+        );
+      }
+    } else {
+      // `lang` and `dir` are native attributes with their own values (`dir="auto"`), so they do not warn.
+      if (value !== null && name !== 'lang' && name !== 'dir' && definition.parse(value) === undefined) {
+        devWarn(
+          `Invalid value "${value}" for ${setting} on <${this.localName}>. It is skipped and the next level is used.`,
+        );
+      }
+      if (definition.channel === 'css') {
+        applyCssSettings(this);
+      } else if (!(this.constructor as typeof GlassElement).elementProperties.has(setting)) {
+        this.configChanged();
+      }
+    }
+    this.settingAttributeChanged();
   }
 
   override connectedCallback(): void {
@@ -103,6 +161,8 @@ export abstract class GlassElement extends LitElement {
     this.#touchQuery = globalThis.matchMedia?.(TOUCH_QUERY);
     this.#touchQuery?.addEventListener('change', this.#onTouchChange);
     this.#unsubscribeConfig = this.subscribeConfig() ?? undefined;
+    // The nearest area may have changed while disconnected, so read the settings again.
+    this.configChanged();
   }
 
   override disconnectedCallback(): void {

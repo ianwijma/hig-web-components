@@ -1,0 +1,354 @@
+import type { GlassControlSize, GlassPlatformSetting } from '../glass-element';
+import { flatTreeParent } from './tree';
+
+// Placeholders. Each one is a one-line change when the open question is decided.
+
+/** Glass levels, from frosted (not see-through) to clear. */
+// UNCONFIRMED (names and count, see registry "Still open")
+export const GLASS_LEVELS = ['frosted', 'thick', 'regular', 'thin', 'clear'] as const;
+
+/** Default glass level. */
+// UNCONFIRMED (default, see registry "Still open")
+export const DEFAULT_GLASS_LEVEL = 'regular';
+
+/** Values of the `transparency` setting. */
+// UNCONFIRMED (Q7)
+export const TRANSPARENCY_VALUES = ['auto', 'reduced', 'full'] as const;
+
+/** Values of the `contrast` setting. */
+// UNCONFIRMED (Q7)
+export const CONTRAST_VALUES = ['auto', 'more'] as const;
+
+/** Default cap of WebGL surfaces before the silent CSS fallback. */
+// UNCONFIRMED (Q8)
+export const DEFAULT_WEBGL_MAX_SURFACES = 16;
+
+/** Where a setting can be set: `global` only at the app top, `three-levels` also on an area and a component (D: P1, P2). */
+export type GlassSettingScope = 'global' | 'three-levels';
+
+/** How a setting reaches components: `css` through a custom property and the cascade, `behaviour` through JS resolution. */
+export type GlassSettingChannel = 'css' | 'behaviour';
+
+/** One row of the settings table (A2). */
+export interface GlassSettingDefinition<T> {
+  /** Where the setting can be set. */
+  scope: GlassSettingScope;
+  /** How the setting reaches components. */
+  channel: GlassSettingChannel;
+  /** Kebab-case attribute on a component and on `<glass-config>`. */
+  attribute: string;
+  /** Built-in default (step 4). */
+  default: T;
+  /** Parses a JS value or an attribute string. Returns `undefined` when the value is invalid. */
+  parse(raw: unknown): T | undefined;
+  /** Default that depends on the element (step 4), for example from `lang` and `dir`. */
+  defaultFor?(element: Element): T;
+  /** CSS channel only: the custom property and the value written to it. */
+  css?: { property: string; toCss(value: T): string };
+}
+
+/** Value type of every setting. Each member names its A2 meaning. */
+export interface GlassSettings {
+  /** Glass method: `css`, `svg`, `webgl` or `auto`. */
+  renderer: 'css' | 'svg' | 'webgl' | 'auto';
+  /** See-through level preset, from frosted to clear. */
+  glassLevel: (typeof GLASS_LEVELS)[number];
+  /** Size set and shapes. `auto`: touch is iOS, mouse is macOS. */
+  platform: GlassPlatformSetting;
+  /** Size step. */
+  controlSize: GlassControlSize;
+  /** `auto` follows the browser, or force `light` or `dark`. */
+  colorScheme: 'auto' | 'light' | 'dark';
+  /** `apple-blue`, `browser` (CSS `AccentColor`) or any CSS colour. */
+  accent: string;
+  /** CSS font-family. `system` is the default stack. */
+  font: string;
+  /** `scalable` (rem) or `fixed` (Apple pt). */
+  textSizing: 'scalable' | 'fixed';
+  /** Dynamic Type multiplier. Greater than 0. */
+  textScale: number;
+  /** `browser` or `ios` (bounce, sides). */
+  scrolling: 'browser' | 'ios';
+  /** `auto` follows `prefers-reduced-motion`, or `full`, `reduced`, `none`. */
+  motion: 'auto' | 'full' | 'reduced' | 'none';
+  /** `auto` (media query), `reduced` (frostier) or `full`. */
+  transparency: (typeof TRANSPARENCY_VALUES)[number];
+  /** `auto` or `more`. */
+  contrast: (typeof CONTRAST_VALUES)[number];
+  /** How the WebGL renderer gets its backdrop. */
+  webglBackdrop: 'declared' | 'html-in-canvas' | 'none';
+  /** Cap of WebGL surfaces before the silent CSS fallback. Integer, 0 or more. */
+  webglMaxSurfaces: number;
+  /** Run the bench helper and cache the result. */
+  autoPick: boolean;
+  /** `browser` or `apple` focus ring. */
+  focusRing: 'browser' | 'apple';
+  /** `browser` (native menu) or `apple` (long press, preview lift). */
+  contextMenu: 'browser' | 'apple';
+  /** `browser` native selection menu or `apple` custom. */
+  editMenu: 'browser' | 'apple';
+  /** `web-share` (OS sheet) or `apple` (library sheet). */
+  share: 'web-share' | 'apple';
+  /** Sheet drag, back swipe, swipe actions, pull to refresh. */
+  gestures: boolean;
+  /** Use real browser features for system experiences next to the look-alike. */
+  systemApis: boolean;
+  /** Dim controls when the window loses focus (macOS). */
+  windowInactiveDim: boolean;
+  /** `navigator.vibrate` on Chromium Android. */
+  haptics: boolean;
+  /** BCP 47 language tag for formatting. Attribute `lang`. */
+  locale: string;
+  /** Text direction. Attribute `dir`. */
+  dir: 'ltr' | 'rtl';
+}
+
+/** Name of a setting. */
+export type GlassSettingName = keyof GlassSettings;
+
+function parseEnum<T extends string>(raw: unknown, values: readonly T[]): T | undefined {
+  return typeof raw === 'string' && (values as readonly string[]).includes(raw) ? (raw as T) : undefined;
+}
+
+function parseBoolean(raw: unknown): boolean | undefined {
+  if (typeof raw === 'boolean') return raw;
+  if (raw === '' || raw === 'on' || raw === 'true') return true;
+  if (raw === 'off' || raw === 'false') return false;
+  return undefined;
+}
+
+function parseString(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const value = raw.trim();
+  return value === '' ? undefined : value;
+}
+
+function parseNumber(raw: unknown): number | undefined {
+  if (typeof raw === 'number') return raw;
+  if (typeof raw === 'string' && raw.trim() !== '') return Number(raw);
+  return undefined;
+}
+
+function parseTextScale(raw: unknown): number | undefined {
+  const n = parseNumber(raw);
+  return n !== undefined && Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function parseCount(raw: unknown): number | undefined {
+  const n = parseNumber(raw);
+  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
+/** Nearest `lang` on a flat-tree ancestor, else the document, else the browser language. */
+function localeFor(element: Element): string {
+  for (let node = flatTreeParent(element); node; node = flatTreeParent(node)) {
+    const lang = (node as Element).getAttribute?.('lang');
+    if (lang) return lang;
+  }
+  return document.documentElement.lang || navigator.language;
+}
+
+// The CSS property names are G3's carrier contract. G4 may rename them here, in one place.
+// The built-in default maps to `initial` (guaranteed-invalid), so the consumer's
+// `var(--x, <default>)` fallback applies. G4 owns the fallback values.
+
+/**
+ * The one typed settings table (A2). Every other part of the config system reads from it.
+ *
+ * The native `lang` and `dir` attributes are the component and area level values
+ * of `locale` and `dir`.
+ */
+export const SETTINGS = Object.freeze({
+  renderer: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'renderer',
+    default: 'css',
+    parse: (raw) => parseEnum(raw, ['css', 'svg', 'webgl', 'auto'] as const),
+  },
+  glassLevel: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'glass-level',
+    default: DEFAULT_GLASS_LEVEL,
+    parse: (raw) => parseEnum(raw, GLASS_LEVELS),
+  },
+  platform: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'platform',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, ['auto', 'ios', 'macos'] as const),
+  },
+  controlSize: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'control-size',
+    default: 'medium',
+    parse: (raw) => parseEnum(raw, ['small', 'medium', 'large'] as const),
+  },
+  colorScheme: {
+    scope: 'three-levels',
+    channel: 'css',
+    attribute: 'color-scheme',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, ['auto', 'light', 'dark'] as const),
+    css: { property: '--glass-color-scheme', toCss: (value) => (value === 'auto' ? 'initial' : value) },
+  },
+  accent: {
+    scope: 'three-levels',
+    channel: 'css',
+    attribute: 'accent',
+    default: 'apple-blue',
+    parse: parseString,
+    css: {
+      property: '--glass-accent',
+      toCss: (value) => (value === 'apple-blue' ? 'initial' : value === 'browser' ? 'AccentColor' : value),
+    },
+  },
+  font: {
+    scope: 'global',
+    channel: 'css',
+    attribute: 'font',
+    default: 'system',
+    parse: parseString,
+    css: { property: '--glass-font', toCss: (value) => (value === 'system' ? 'initial' : value) },
+  },
+  textSizing: {
+    scope: 'global',
+    channel: 'css',
+    attribute: 'text-sizing',
+    default: 'scalable',
+    parse: (raw) => parseEnum(raw, ['scalable', 'fixed'] as const),
+    css: { property: '--glass-text-unit', toCss: (value) => (value === 'scalable' ? 'initial' : '1px') },
+  },
+  textScale: {
+    scope: 'global',
+    channel: 'css',
+    attribute: 'text-scale',
+    default: 1,
+    parse: parseTextScale,
+    css: { property: '--glass-text-scale', toCss: (value) => (value === 1 ? 'initial' : String(value)) },
+  },
+  scrolling: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'scrolling',
+    default: 'browser',
+    parse: (raw) => parseEnum(raw, ['browser', 'ios'] as const),
+  },
+  motion: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, ['auto', 'full', 'reduced', 'none'] as const),
+  },
+  transparency: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'transparency',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, TRANSPARENCY_VALUES),
+  },
+  contrast: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'contrast',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, CONTRAST_VALUES),
+  },
+  webglBackdrop: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'webgl-backdrop',
+    default: 'declared',
+    parse: (raw) => parseEnum(raw, ['declared', 'html-in-canvas', 'none'] as const),
+  },
+  webglMaxSurfaces: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'webgl-max-surfaces',
+    default: DEFAULT_WEBGL_MAX_SURFACES,
+    parse: parseCount,
+  },
+  autoPick: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'auto-pick',
+    default: false,
+    parse: parseBoolean,
+  },
+  focusRing: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'focus-ring',
+    default: 'browser',
+    parse: (raw) => parseEnum(raw, ['browser', 'apple'] as const),
+  },
+  contextMenu: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'context-menu',
+    default: 'browser',
+    parse: (raw) => parseEnum(raw, ['browser', 'apple'] as const),
+  },
+  editMenu: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'edit-menu',
+    default: 'browser',
+    parse: (raw) => parseEnum(raw, ['browser', 'apple'] as const),
+  },
+  share: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'share',
+    default: 'web-share',
+    parse: (raw) => parseEnum(raw, ['web-share', 'apple'] as const),
+  },
+  gestures: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'gestures',
+    default: true,
+    parse: parseBoolean,
+  },
+  systemApis: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'system-apis',
+    default: true,
+    parse: parseBoolean,
+  },
+  windowInactiveDim: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'window-inactive-dim',
+    default: false,
+    parse: parseBoolean,
+  },
+  haptics: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'haptics',
+    default: false,
+    parse: parseBoolean,
+  },
+  locale: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'lang',
+    default: '',
+    parse: parseString,
+    defaultFor: localeFor,
+  },
+  dir: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'dir',
+    default: 'ltr',
+    parse: (raw) => parseEnum(raw, ['ltr', 'rtl'] as const),
+    defaultFor: (element) => (element.matches(':dir(rtl)') ? 'rtl' : 'ltr'),
+  },
+}) satisfies { [K in GlassSettingName]: GlassSettingDefinition<GlassSettings[K]> };
