@@ -2,6 +2,7 @@
 
 Rules for `packages/core`. Sections 1, 2, 3 and 6 are checked by a script (section 7). Section 11 is checked on the generated manifest. Sections 4 and 5 are guidance only.
 Decision IDs are written as (D: Q23).
+The per-component checklist, with the check for each item, is in [definition-of-done.md](definition-of-done.md).
 
 ## 1. Package and imports
 

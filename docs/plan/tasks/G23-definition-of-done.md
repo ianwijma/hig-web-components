@@ -36,9 +36,9 @@ None.
 
 ## Done when
 
-- [ ] Checklist is in the repo and matches A4.
-- [ ] The pull request template links the checklist.
-- [ ] Each item names where it is checked (G20, G21, G22 or by hand).
+- [x] Checklist is in the repo and matches A4.
+- [x] The pull request template links the checklist.
+- [x] Each item names where it is checked (G20, G21, G22 or by hand).
 
 ## Suggested names
 
