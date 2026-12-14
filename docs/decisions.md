@@ -56,3 +56,6 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G1-a | 2026-12-14 | Component file layout: one folder per component, `src/components/<name>/`, holding only `<name>.ts`, `<name>.styles.ts`, `<name>.stories.ts` and `<name>.test.ts`. Class `Glass<Name>`, tag `glass-<name>`. | docs/conventions.md |
 | G1-b | 2026-12-14 | Registration: importing a component registers nothing. The app calls `define(GlassButton)`. No register-on-import. | docs/conventions.md |
 | G1-c | 2026-12-14 | A custom `glass-` event is documented in two places: a `@fires glass-x - reason` line on the component class, and one central list of all custom events. The check keeps the two in step. | docs/conventions.md |
+| G2-a | 2026-12-14 | Components declare properties with standard decorators (`@property` with `accessor`). A Babel step in the build converts them, because Vite 8 does not. Not legacy TypeScript decorators, not plain `static properties`. | docs/conventions.md |
+| G2-b | 2026-12-14 | The core package lists Lit as a normal dependency. Lit is not bundled into our files and is not a peer dependency. | docs/conventions.md |
+| G2-c | 2026-12-14 | Until G21 builds the test setup, the real-browser tests run in the existing CI `stories` job. G21 moves them into its own runner. | docs/plan/tasks/G02-base-element-class.md |

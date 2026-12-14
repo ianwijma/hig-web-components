@@ -17,11 +17,15 @@
     "test:visual:docker:update": "docker run --rm --ipc=host --user \"$(id -u):$(id -g)\" -e HOME=/tmp -e PATH=/work/node_modules/.bin:/usr/local/bin:/usr/bin:/bin -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v1.66.0-noble sh -c \"node node_modules/storybook/dist/bin/dispatcher.js build --quiet && node node_modules/@playwright/test/cli.js test --pass-with-no-tests --update-snapshots\"",
     "lint:conventions": "bun scripts/check-conventions.ts",
     "test:unit": "bun test tests/conventions",
+    "test:browser": "bun test tests/base-element",
     "typecheck": "tsc --noEmit && bun run --filter '*' typecheck"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@babel/core": "^8.1.7",
     "@babel/parser": "^8.1.7",
+    "@babel/plugin-proposal-decorators": "^8.1.7",
+    "@babel/plugin-syntax-typescript": "^8.1.5",
     "@babel/types": "^8.1.6",
     "@custom-elements-manifest/analyzer": "^0.11.0",
     "@playwright/test": "^1.66.0",
