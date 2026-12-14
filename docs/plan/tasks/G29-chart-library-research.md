@@ -43,8 +43,8 @@ Stop and report `QUESTION:` instead of deciding these.
 
 ## Done when
 
-- [ ] Comparison covers every criterion above for each candidate.
-- [ ] A verdict is written as a proposal.
+- [x] Comparison covers every criterion above for each candidate.
+- [x] A verdict is written as a proposal.
 - [ ] The owner confirms the pick (recorded in docs/decisions.md by the lead).
 
 ## Suggested names
