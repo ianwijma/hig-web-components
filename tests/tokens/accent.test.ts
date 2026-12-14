@@ -26,22 +26,19 @@ beforeAll(async () => {
   browser = await chromium.launch();
 });
 
-// Closing Chromium inside the CI container can take longer than bun's 5 s hook default (seen once, after the last test).
-const HOOK_TIMEOUT = 30_000;
-
 afterAll(async () => {
   await browser?.close();
-}, HOOK_TIMEOUT);
+});
 
 beforeEach(async () => {
   page = await browser.newPage();
   await page.goto('about:blank');
   await page.addScriptTag({ content: code });
-}, HOOK_TIMEOUT);
+});
 
 afterEach(async () => {
   await page.close();
-}, HOOK_TIMEOUT);
+});
 
 /** Defines the elements and renders the markup into the body. */
 async function mount(markup: string) {

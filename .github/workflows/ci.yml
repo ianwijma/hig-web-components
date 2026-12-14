@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 env:
-  BUN_VERSION: 1.3.9
+  # 1.3.9 loses Playwright's Chromium pipe after a GC ("browser has been closed" or a hung
+  # close in test:browser); 1.4.5 does not.
+  BUN_VERSION: 1.4.5
   BUN_INSTALL_CACHE_DIR: ${{ github.workspace }}/.bun-cache
 
 jobs:
