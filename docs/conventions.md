@@ -139,6 +139,21 @@ bun run test:unit          # tests the checker with fixtures
 | `side-effects/package-json` | `sideEffects` is not `false` or an array of `*.css` globs. |
 | `side-effects/top-level` | Code that runs at load: a call, `new`, `await` or `for await` at module top level, in a static field, static block or computed key, or an assignment to `globalThis`/`window`/`self`/`document` (see section 1 for the exceptions). |
 | `side-effects/decorator` | A `@customElement` decorator (also renamed or namespace imports), or any class decorator on a component class that is not in `ALLOWED_CLASS_DECORATORS`. |
+| `no-hard-coded-values/length` | A length with a unit (`px`, `rem`, `em`, `pt`, `vh`, `vw`, `vmin`, `vmax`, `ch`, `ex`, `cm`, `mm`, `in`, also `0px`) in a component `css` template or inline `style=`. Plain `0`, `%` and unitless numbers are fine. |
+| `no-hard-coded-values/colour` | A hex colour or `rgb(`, `rgba(`, `hsl(`, `hsla(`, `hwb(`, `oklch(`, `oklab(`, `lab(`, `lch(`, `color(` literal there. |
+| `no-hard-coded-values/declaration` | `font-size`, `line-height`, `font-weight`, `letter-spacing`, `border-radius` (and its corner forms), `font-family` or `font` whose value has no `var(--glass-*)` (or interpolation, `0`, `inherit`, `initial`, `unset`, `revert`). |
+| `no-hard-coded-values/allow-no-reason` | A `glass-allow-value:` comment with no reason. |
 | `parse-error` | The checker could not parse a source file. |
 
 Adding a name to the P6 native list needs a decision. Other standard DOM names are added in `dom-events.ts` with a link to their spec or MDN page.
+
+## 8. Tokens: no hard-coded values
+
+Component styles (`css` templates and inline `style=` under `src/components/`, not stories or tests) use tokens only:
+
+- Colour `--glass-color-*`, type `--glass-font-*`, spacing `--glass-space-*`, radii `--glass-radius-*`, sizes `--glass-size-*`.
+- `GlassElement` sets the custom states `:state(platform-ios)`, `:state(platform-macos)` and `:state(control-size-small|medium|large)`. Tokens already change with them; style on a state only for structure.
+- Concentric radii: use the `concentric(outer, padding)` helper, not a hand-made number.
+- Density by pointer (fine or coarse) comes from `--glass-size-hit-target` (and `-min`), not from the platform.
+- Escape hatch: a comment `/* glass-allow-value: <reason> */` (or `// glass-allow-value: <reason>`) on the same line or the line above. The reason is required.
+- Not checked: named colours (`red`), `src/tokens/**`. The rule runs in `bun run lint:conventions` (CI job `check`).

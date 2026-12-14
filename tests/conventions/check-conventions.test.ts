@@ -101,6 +101,17 @@ describe('checkConventions', () => {
         ...Array(7).fill('side-effects/top-level'),
       ].sort(),
     ],
+    [
+      'hard-coded-length',
+      [
+        'no-hard-coded-values/declaration',
+        'no-hard-coded-values/length',
+        'no-hard-coded-values/length',
+        'no-hard-coded-values/length',
+      ],
+    ],
+    ['hard-coded-colour', ['no-hard-coded-values/colour', 'no-hard-coded-values/colour']],
+    ['hard-coded-allow-no-reason', ['no-hard-coded-values/allow-no-reason', 'no-hard-coded-values/length']],
   ];
 
   for (const [fixture, expected] of cases) {
@@ -108,6 +119,11 @@ describe('checkConventions', () => {
       expect(rulesFor(fixture)).toEqual(expected);
     });
   }
+
+  test('hard-coded values are reported on the right lines', () => {
+    const lines = checkConventions(join(fixtures, 'hard-coded-length')).map((v) => v.line);
+    expect(lines).toEqual([5, 6, 7, 17]);
+  });
 
   test('violation paths are relative to the package root', () => {
     const [violation] = checkConventions(join(fixtures, 'tag-mismatch'));

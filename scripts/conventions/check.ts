@@ -951,6 +951,141 @@ function checkPackageJson(root: string, violations: Violation[]): void {
   if (!ok) fail('"sideEffects" must be false or an array of *.css globs.');
 }
 
+// ---------------------------------------------------------------------------
+// Tokens: no hard-coded values in component styles (docs/conventions.md, section 8).
+// Scans text inside `css` templates and inline `style="..."` in `html` templates
+// of component sources (not stories or tests). Interpolations are treated as
+// tokens (they are pure helpers such as concentric()).
+
+const LENGTH_UNITS = 'px|rem|em|pt|vh|vw|vmin|vmax|ch|ex|cm|mm|in';
+const LENGTH_RE = new RegExp(`(?<![\\w.#])(\\d*\\.\\d+|\\d+)(?:${LENGTH_UNITS})(?![\\w%])`, 'gi');
+const HEX_COLOUR_RE = /(?<![\w#&-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi;
+const COLOUR_FN_RE = /(?<![\w-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(/gi;
+const DECLARATION_RE =
+  /(?<![\w-])(font-size|line-height|font-weight|letter-spacing|border-radius|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|font-family|font)\s*:\s*([^;}{]*)/gi;
+const CSS_WIDE = /^(?:inherit|initial|unset|revert|revert-layer|0)$/i;
+const EXPR = '__EXPR__';
+const ALLOW_RE = /glass-allow-value:([^\n]*)/;
+const STYLE_ATTR_RE = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+interface ValueFinding {
+  offset: number;
+  rule: string;
+  message: string;
+}
+
+/** Blanks CSS comments (keeps newlines and offsets). */
+function blankCssComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
+function scanCssText(raw: string, base: number): ValueFinding[] {
+  const text = blankCssComments(raw);
+  const out: ValueFinding[] = [];
+  const literalOffsets: number[] = [];
+
+  for (const m of text.matchAll(LENGTH_RE)) {
+    const i = m.index;
+    // `--foo-2px` and `a-2px` are part of an identifier; `calc(1px -2px)` has a sign.
+    if (text[i - 1] === '-' && /[\w]/.test(text[i - 2] ?? '')) continue;
+    literalOffsets.push(i);
+    out.push({
+      offset: base + i,
+      rule: 'no-hard-coded-values/length',
+      message: `Hard-coded length "${m[0]}". Use a --glass-space-*, --glass-radius-* or --glass-size-* token.`,
+    });
+  }
+  for (const m of text.matchAll(HEX_COLOUR_RE)) {
+    literalOffsets.push(m.index);
+    out.push({
+      offset: base + m.index,
+      rule: 'no-hard-coded-values/colour',
+      message: `Hard-coded colour "${m[0]}". Use a --glass-color-* token.`,
+    });
+  }
+  for (const m of text.matchAll(COLOUR_FN_RE)) {
+    literalOffsets.push(m.index);
+    out.push({
+      offset: base + m.index,
+      rule: 'no-hard-coded-values/colour',
+      message: `Hard-coded colour function "${m[0]}". Use a --glass-color-* token.`,
+    });
+  }
+  for (const m of text.matchAll(DECLARATION_RE)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (literalOffsets.some((o) => o >= start && o < end)) continue; // already reported
+    const value = (m[2] ?? '').replace(/!important/i, '').trim();
+    if (value === '' || CSS_WIDE.test(value) || value.includes('var(--glass-') || value.includes(EXPR)) continue;
+    out.push({
+      offset: base + start,
+      rule: 'no-hard-coded-values/declaration',
+      message: `\`${(m[1] ?? '').toLowerCase()}\` must use a --glass-* token, not "${value}".`,
+    });
+  }
+  return out;
+}
+
+function checkHardCodedValues(parsed: ParsedFile, violations: Violation[]): void {
+  if (!parsed.rel.split(/[\\/]/).join('/').startsWith('src/components/') || isStoryOrTest(parsed.rel)) return;
+
+  // Escape hatch: `glass-allow-value: <reason>` on the same line or the line above.
+  const allowed = new Set<number>();
+  readFileSync(parsed.path, 'utf8')
+    .split('\n')
+    .forEach((line, idx) => {
+      const m = ALLOW_RE.exec(line);
+      if (!m) return;
+      const reason = (m[1] ?? '').replace(/\*\/.*$/, '').replace(/-->.*$/, '').trim();
+      if (reason === '') {
+        violations.push({
+          rule: 'no-hard-coded-values/allow-no-reason',
+          file: parsed.rel,
+          line: idx + 1,
+          message: '`glass-allow-value:` needs a reason.',
+        });
+        return;
+      }
+      allowed.add(idx + 1);
+    });
+
+  visitAll(parsed.program, (n) => {
+    if (n.type !== 'TaggedTemplateExpression' || n.tag.type !== 'Identifier') return;
+    const tag = n.tag.name;
+    if (tag !== 'css' && tag !== 'html') return;
+
+    // Join quasis with a placeholder; remember where each quasi starts (offset, source line).
+    const segments: Array<{ offset: number; line: number }> = [];
+    let text = '';
+    (n.quasi.quasis as AnyNode[]).forEach((q, i) => {
+      if (i > 0) text += EXPR;
+      segments.push({ offset: text.length, line: q.loc?.start.line ?? 1 });
+      text += q.value.raw as string;
+    });
+    const lineAt = (offset: number): number => {
+      let seg = segments[0] ?? { offset: 0, line: 1 };
+      for (const s of segments) if (s.offset <= offset) seg = s;
+      let lines = 0;
+      for (let i = seg.offset; i < offset; i++) if (text[i] === '\n') lines++;
+      return seg.line + lines;
+    };
+
+    const findings: ValueFinding[] = [];
+    if (tag === 'css') findings.push(...scanCssText(text, 0));
+    else {
+      for (const m of text.matchAll(STYLE_ATTR_RE)) {
+        const inner = m[1] ?? m[2] ?? '';
+        findings.push(...scanCssText(inner, m.index + m[0].indexOf(inner)));
+      }
+    }
+    for (const f of findings) {
+      const line = lineAt(f.offset);
+      if (allowed.has(line) || allowed.has(line - 1)) continue;
+      violations.push({ rule: f.rule, file: parsed.rel, line, message: f.message });
+    }
+  });
+}
+
 export function checkConventions(packageRoot: string): Violation[] {
   const violations: Violation[] = [];
   checkPackageJson(packageRoot, violations);
@@ -976,7 +1111,10 @@ export function checkConventions(packageRoot: string): Violation[] {
   checkMainFile(packageRoot, files, violations);
   const listed = checkEventList(packageRoot, files, violations);
   const eventClasses = collectEventClasses([...files.values()]);
-  for (const parsed of files.values()) checkSourceFile(parsed, eventClasses, listed, violations);
+  for (const parsed of files.values()) {
+    checkSourceFile(parsed, eventClasses, listed, violations);
+    checkHardCodedValues(parsed, violations);
+  }
 
   return violations.sort(
     (a, b) =>
