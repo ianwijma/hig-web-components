@@ -709,3 +709,142 @@ test('gestures off globally: the mouse does nothing, touch-action is left alone,
   await page.mouse.up();
   await settle();
 });
+
+const HOST = '<glass-host-test id="el"></glass-host-test>';
+const RICH = '<glass-rich-test id="el"></glass-rich-test>';
+
+type Rich = { events: string[]; second: boolean; updateComplete: Promise<boolean>; renderRoot: ShadowRoot };
+
+/** Centre of an element inside the rich fixture. */
+function richPoint(selector: string): Promise<{ x: number; y: number; left: number }> {
+  return page.evaluate((sel) => {
+    const rect = (document.getElementById('el') as unknown as Rich).renderRoot.querySelector(sel)!.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, left: rect.x + 2 };
+  }, selector);
+}
+
+const richEvents = () => page.evaluate(() => [...(document.getElementById('el') as unknown as Rich).events]);
+
+test('touch drag with the host as the target: the child that took the touch does not cancel it', async () => {
+  await mount(HOST);
+  const c = await page.evaluate(() => {
+    const rect = document.getElementById('el')!.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+  const { send } = await touchSession();
+  await send('touchStart', [{ x: c.x, y: c.y, id: 1 }]);
+  for (const dx of [4, 12, 25, 40, 60]) {
+    await send('touchMove', [{ x: c.x + dx, y: c.y, id: 1 }]);
+    await page.waitForTimeout(8);
+  }
+  await page.waitForTimeout(50);
+  const during = await page.evaluate(() => [...(document.getElementById('el') as unknown as Rich).events]);
+  expect(during).toEqual(['start']);
+  await send('touchEnd', []);
+  const after = await page.evaluate(() => [...(document.getElementById('el') as unknown as Rich).events]);
+  expect(after).toEqual(['start', 'end']);
+});
+
+test('a mouse drag that begins on an image or a link is not turned into a native drag', async () => {
+  for (const selector of ['.first img', '.first a']) {
+    await page.evaluate(() => {
+      document.body.innerHTML = '';
+    });
+    await mount(RICH);
+    const p = await richPoint(selector);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 80, p.y, { steps: 10 });
+    await page.mouse.up();
+    expect(await richEvents()).toEqual(['start', 'end']);
+  }
+});
+
+test('a drag leaves no text selection behind, a tap on a link still clicks', async () => {
+  await mount(RICH);
+  const text = await richPoint('.first p');
+  await page.mouse.move(text.left, text.y);
+  await page.mouse.down();
+  await page.mouse.move(text.left + 80, text.y, { steps: 10 });
+  expect(await richEvents()).toEqual(['start']);
+  const during = await page.evaluate(() => {
+    const el = document.getElementById('el') as unknown as Rich;
+    return (el.renderRoot as unknown as { getSelection?: () => Selection }).getSelection?.().toString() ?? getSelection()!.toString();
+  });
+  expect(during).toBe('');
+  await page.mouse.up();
+  await settle2();
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+
+  // A tap on the link (no slop passed) clicks and navigates.
+  const link = await richPoint('.first a');
+  await page.mouse.move(link.x, link.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await richEvents()).toEqual(['start', 'end', 'click']);
+  expect(await page.evaluate(() => location.hash)).toBe('#x');
+});
+
+/** Waits for the click guard of a finished drag to be gone. */
+async function settle2(): Promise<void> {
+  await page.waitForTimeout(30);
+}
+
+test('dragstart on the target is prevented while a gesture is pending, and left alone with gestures off or no pointer', async () => {
+  const probe = () =>
+    page.evaluate(() => {
+      const img = (document.getElementById('el') as unknown as Rich).renderRoot.querySelector('.first img')!;
+      const event = new DragEvent('dragstart', { bubbles: true, composed: true, cancelable: true });
+      img.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  await mount(RICH);
+  expect(await probe()).toBe(false); // no pointer down
+  const p = await richPoint('.first img');
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  expect(await probe()).toBe(true); // pending
+  await page.mouse.up();
+  expect(await probe()).toBe(false); // listener removed again
+
+  await page.evaluate(() => {
+    document.body.innerHTML = '';
+  });
+  await mount('<glass-rich-test id="el" gestures="false"></glass-rich-test>');
+  const q = await richPoint('.first img');
+  await page.mouse.move(q.x, q.y);
+  await page.mouse.down();
+  expect(await probe()).toBe(false); // gestures off: no listeners at all
+  await page.mouse.up();
+});
+
+test('a target swapped by a re-render during a drag ends the drag through onCancel and the knob settles back', async () => {
+  await mount(RICH);
+  const p = await richPoint('.first');
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 60, p.y, { steps: 5 });
+  expect(await richEvents()).toEqual(['start']);
+  await page.evaluate(async () => {
+    const el = document.getElementById('el') as unknown as Rich;
+    el.second = true;
+    await el.updateComplete;
+  });
+  expect(await richEvents()).toEqual(['start', 'cancel']);
+  const settled = await page.evaluate(
+    () =>
+      new Promise<{ running: boolean; x: number | undefined }>((resolve) => {
+        const el = document.getElementById('el') as unknown as Rich & {
+          motion: { isRunning(): boolean; current(channel: string, target: HTMLElement): number | undefined };
+        };
+        const first = el.renderRoot.querySelector<HTMLElement>('.first')!;
+        const tick = () =>
+          el.motion.isRunning() ? requestAnimationFrame(tick) : resolve({ running: false, x: el.motion.current('x', first) });
+        tick();
+      }),
+  );
+  expect(settled.running).toBe(false);
+  expect(settled.x).toBe(0);
+  await page.mouse.up();
+  expect(await richEvents()).toEqual(['start', 'cancel']);
+});

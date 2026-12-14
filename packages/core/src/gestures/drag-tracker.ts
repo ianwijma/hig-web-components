@@ -24,6 +24,11 @@
  * `touch-action` on its target to `pan-y` (axis `x`), `pan-x` (axis `y`) or `none` (axis `both`), and puts
  * the old value back when gestures are off or the host disconnects. Pass `touchAction: false` to manage it yourself.
  *
+ * Native drag and selection: while a pointer is pending or dragging the tracker prevents `dragstart` on its target
+ * (an image or link would start a native drag and cancel the pointer). Once the drag starts it also prevents text
+ * selection (`selectstart`, plus `user-select: none` on the target, restored at the end). A target swapped by a
+ * re-render during a drag ends the drag through `onCancel`.
+ *
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
@@ -85,6 +90,9 @@ export class DragTracker implements ReactiveController {
   #pointerId: number | undefined;
   #pending = false;
   #dragging = false;
+  #selectionGuarded = false;
+  #selectOwner: HTMLElement | undefined;
+  #selectOriginal = '';
   #startX = 0;
   #startY = 0;
   #axis: 'x' | 'y' | 'both' = 'both';
@@ -158,6 +166,8 @@ export class DragTracker implements ReactiveController {
       this.#sync();
       return;
     }
+    // A drag that is live ends through onCancel, so the component's motion channel does not stay in track mode.
+    if (this.#dragging) this.#finish('cancel');
     this.#reset();
     this.#detach();
     if (!target) return;
@@ -220,6 +230,42 @@ export class DragTracker implements ReactiveController {
     for (const [type, listener] of pairs) {
       if (add) target.addEventListener(type, listener as EventListener);
       else target.removeEventListener(type, listener as EventListener);
+    }
+    // A native drag of an image or a link would cancel the pointer at about 4 px, before the slop.
+    if (add) target.addEventListener('dragstart', this.#onDragStart, true);
+    else target.removeEventListener('dragstart', this.#onDragStart, true);
+    if (!add) this.#guardSelection(false);
+  }
+
+  readonly #onDragStart = (event: Event): void => {
+    const target = this.#listening;
+    if (target && event.composedPath().includes(target)) event.preventDefault();
+  };
+
+  readonly #onSelectStart = (event: Event): void => {
+    event.preventDefault();
+  };
+
+  /** From the start of the drag until reset: no new text selection, and one the pointer already made is dropped. */
+  #guardSelection(add: boolean): void {
+    const doc = this.#listening?.ownerDocument;
+    if (!doc) return;
+    if (add === this.#selectionGuarded) return;
+    this.#selectionGuarded = add;
+    if (add) {
+      doc.addEventListener('selectstart', this.#onSelectStart, true);
+      // A selection that began before the slop keeps growing with the pointer, unless the target cannot be selected.
+      const target = this.#listening!;
+      // Read before user-select turns off. `isCollapsed` alone is not enough: a range inside a shadow root reads as collapsed.
+      const selection = doc.getSelection();
+      if (selection && (!selection.isCollapsed || selection.toString() !== '')) selection.removeAllRanges();
+      this.#selectOwner = target;
+      this.#selectOriginal = target.style.userSelect;
+      target.style.userSelect = 'none';
+    } else {
+      doc.removeEventListener('selectstart', this.#onSelectStart, true);
+      if (this.#selectOwner) this.#selectOwner.style.userSelect = this.#selectOriginal;
+      this.#selectOwner = undefined;
     }
   }
 
@@ -312,6 +358,7 @@ export class DragTracker implements ReactiveController {
     if (!started) return;
     this.#pending = false;
     this.#dragging = true;
+    this.#guardSelection(true);
     try {
       this.#listening?.setPointerCapture(event.pointerId);
       // After the call: on touch the pressed child had the implicit capture and loses it now, which is not a lost drag.
@@ -348,7 +395,8 @@ export class DragTracker implements ReactiveController {
 
   /** The capture of the tracker's own target was lost. A child that bubbles the same event is not the target. */
   readonly #onLost = (event: Event): void => {
-    if (event.target !== this.#captured) return;
+    // At a host listener `event.target` is retargeted to the host: the real target is first in the path.
+    if (event.composedPath()[0] !== this.#captured) return;
     this.#onCancel(event as PointerEvent);
   };
 

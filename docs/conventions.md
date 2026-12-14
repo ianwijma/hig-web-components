@@ -379,5 +379,6 @@ Record the result in the PR.
 - The `gestures` setting (P1, three levels, default on) turns pointer gestures off: the tracker ignores the pointer and leaves `touch-action` alone. Keyboard alternatives work in both cases.
 - Every gesture needs a keyboard alternative (D: P11). Use `dragKeyDelta` for steps and `swipeKeyDirection` for swipes. They return physical directions: the component decides what a direction means, also in RTL.
 - `touch-action`: the tracker sets `pan-y` for axis `x`, `pan-x` for axis `y` and `none` for `both` on its target while gestures are on, and restores the old value when they turn off or the host disconnects. Pass `touchAction: false` to manage it yourself.
+- While a gesture is pending or live the tracker prevents the native `dragstart` on its target (images, links), and once the drag starts it prevents text selection (`selectstart`, and `user-select: none` on the target until the drag ends). A target swapped mid-drag by a re-render ends the drag through `onCancel`.
 - A drag that started swallows the click that follows it. A tap that never passed the slop clicks normally.
 - All numbers are tunable defaults and not verified against a real device: slop 10 px, commit velocity 300 px/s, rubber band coefficient 0.55, deceleration rate 0.998 per ms, velocity window 100 ms.
