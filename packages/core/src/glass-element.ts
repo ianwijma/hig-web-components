@@ -39,17 +39,19 @@ export abstract class GlassElement extends LitElement {
    * look at the area, global and default levels (D: P1).
    */
   @property({ reflect: true })
-  accessor platform: GlassPlatformSetting | undefined;
+  // `null` is what Lit sets when the attribute is removed.
+  accessor platform: GlassPlatformSetting | null | undefined;
 
   /** Size step set on this component. Unset by default, same as `platform`. */
   @property({ attribute: 'control-size', reflect: true })
-  accessor controlSize: GlassControlSize | undefined;
+  accessor controlSize: GlassControlSize | null | undefined;
 
   readonly #internals: ElementInternals = this.attachInternals();
   #unsubscribeConfig: (() => void) | undefined;
   #touchQuery: MediaQueryList | undefined;
   readonly #onTouchChange = () => {
-    if (this.platform === undefined || this.platform === 'auto') this.requestUpdate();
+    // Only a device guess depends on the pointer: unset, `auto`, removed or invalid values.
+    if (this.platform !== 'ios' && this.platform !== 'macos') this.requestUpdate();
   };
 
   /**
@@ -67,9 +69,10 @@ export abstract class GlassElement extends LitElement {
     return touch ? 'ios' : 'macos';
   }
 
-  /** The size step in use: the `controlSize` value, or `medium`. G4b maps it to a size set. */
+  /** The size step in use: the `controlSize` value, or `medium` when unset, removed or unknown. G4b maps it to a size set. */
   get resolvedControlSize(): GlassControlSize {
-    return this.controlSize ?? 'medium';
+    const size = this.controlSize;
+    return size === 'small' || size === 'medium' || size === 'large' ? size : 'medium';
   }
 
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */

@@ -166,10 +166,10 @@ test('subclasses reach ElementInternals through the protected getter', async () 
     return {
       isInternals: el.exposedInternals instanceof ElementInternals,
       secondAttach,
-      public: 'internals' in el && Object.keys(el).includes('internals'),
     };
   });
-  expect(result).toEqual({ isInternals: true, secondAttach: 'throws', public: false });
+  // That `internals` is not public is checked by `typecheck` (@ts-expect-error in fixture.ts).
+  expect(result).toEqual({ isInternals: true, secondAttach: 'throws' });
 });
 
 test('shadow root uses delegatesFocus', async () => {
@@ -257,6 +257,76 @@ test('platform hook: touch device is iOS, mouse is macOS, change re-renders, dis
     updatesExplicit: 0,
     afterRemove: 0,
   });
+});
+
+test('platform hook: removed or invalid platform still follows the device and re-renders', async () => {
+  const result = await page.evaluate(async () => {
+    window.defineTestElement();
+    let coarse = true;
+    const listeners = new Set<() => void>();
+    const fake = {
+      get matches() {
+        return coarse;
+      },
+      addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+    };
+    const original = window.matchMedia;
+    window.matchMedia = (() => fake) as unknown as typeof window.matchMedia;
+    try {
+      const el = document.createElement('glass-test-element') as TestElement;
+      el.setAttribute('platform', 'macos');
+      document.body.append(el);
+      await el.updateComplete;
+      let updates = 0;
+      const requestUpdate = el.requestUpdate.bind(el);
+      el.requestUpdate = (...args: Parameters<typeof el.requestUpdate>) => {
+        updates++;
+        return requestUpdate(...args);
+      };
+      const flip = async (to: boolean) => {
+        coarse = to;
+        updates = 0;
+        listeners.forEach((fn) => fn());
+        await el.updateComplete;
+        return { platform: el.resolvedPlatform, updates };
+      };
+      const explicit = await flip(true);
+      el.removeAttribute('platform');
+      await el.updateComplete;
+      const removed = await flip(false);
+      el.setAttribute('platform', 'android');
+      await el.updateComplete;
+      const invalid = await flip(true);
+      return { explicit, removed, invalid };
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+  expect(result).toEqual({
+    explicit: { platform: 'macos', updates: 0 },
+    removed: { platform: 'macos', updates: 1 },
+    invalid: { platform: 'ios', updates: 1 },
+  });
+});
+
+test('control size: unknown or removed values resolve to medium', async () => {
+  const result = await page.evaluate(async () => {
+    window.defineTestElement();
+    const el = document.createElement('glass-test-element') as TestElement;
+    document.body.append(el);
+    el.setAttribute('control-size', 'large');
+    await el.updateComplete;
+    const large = el.resolvedControlSize;
+    el.setAttribute('control-size', 'huge');
+    await el.updateComplete;
+    const huge = el.resolvedControlSize;
+    el.setAttribute('control-size', 'small');
+    el.removeAttribute('control-size');
+    await el.updateComplete;
+    return { large, huge, removed: el.resolvedControlSize, value: el.controlSize };
+  });
+  expect(result).toEqual({ large: 'large', huge: 'medium', removed: 'medium', value: null });
 });
 
 test('config hook subscribes on connect and unsubscribes on disconnect', async () => {

@@ -35,6 +35,12 @@ export class GlassTestElement extends GlassElement {
   }
 }
 
+/** Compile-time check: `internals` must stay protected. `typecheck` fails if it becomes public. */
+export function readInternalsFromOutside(el: GlassTestElement) {
+  // @ts-expect-error `internals` is protected
+  return el.internals;
+}
+
 declare global {
   interface Window {
     GlassTestElement: typeof GlassTestElement;
