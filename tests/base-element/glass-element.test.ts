@@ -218,7 +218,9 @@ test('platform hook: touch device is iOS, mouse is macOS, change re-renders, dis
       removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
     };
     const original = window.matchMedia;
-    window.matchMedia = (() => fake) as unknown as typeof window.matchMedia;
+    // Only the pointer query is faked. Other queries (window state: display-mode) get the real one.
+    window.matchMedia = ((query: string) =>
+      query === '(pointer: coarse)' ? fake : original.call(window, query)) as unknown as typeof window.matchMedia;
     try {
       const el = document.createElement('glass-test-element') as TestElement;
       document.body.append(el);
@@ -272,7 +274,8 @@ test('platform hook: removed or invalid platform still follows the device and re
       removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
     };
     const original = window.matchMedia;
-    window.matchMedia = (() => fake) as unknown as typeof window.matchMedia;
+    window.matchMedia = ((query: string) =>
+      query === '(pointer: coarse)' ? fake : original.call(window, query)) as unknown as typeof window.matchMedia;
     try {
       const el = document.createElement('glass-test-element') as TestElement;
       el.setAttribute('platform', 'macos');

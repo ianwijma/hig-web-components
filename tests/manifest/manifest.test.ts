@@ -106,7 +106,10 @@ describe('manifest of the test element', () => {
     expect(names(element.attributes)).not.toContain('pending');
     expect(names(element.slots)).toEqual(['', 'icon']);
     expect(names(element.cssParts)).toEqual(['base', 'label']);
-    expect(names(element.cssProperties)).toEqual(['--glass-manifest-test-gap']);
+    // Own property plus the layout properties documented on GlassElement (G17).
+    expect(names(element.cssProperties)).toEqual(expect.arrayContaining(['--glass-manifest-test-gap']));
+    expect(names(element.cssProperties)).toContain('--glass-size-class-horizontal');
+    expect(names(element.cssProperties)).toContain('--glass-space-safe-area-top');
     expect(names(element.cssStates)).toEqual(expect.arrayContaining(['busy']));
   });
 

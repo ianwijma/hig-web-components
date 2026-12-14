@@ -1057,6 +1057,107 @@ function scanCssText(raw: string, base: number): ValueFinding[] {
       message: `\`${(m[1] ?? '').toLowerCase()}\` must use a --glass-* token, not "${value}".`,
     });
   }
+  out.push(...scanPhysicalProperties(text, base));
+  return out;
+}
+
+// RTL: component CSS uses logical properties (docs/conventions.md, section 8).
+const PHYSICAL_BOX_RE =
+  /(?<![\w.#:-])((?:margin|padding|scroll-margin|scroll-padding)-(?:left|right|top|bottom)|border-(?:left|right|top|bottom)(?:-(?:width|style|color))?|border-(?:top|bottom)-(?:left|right)-radius|left|right|top|bottom)\s*:/gi;
+const PHYSICAL_KEYWORD_RE = /(?<![\w.#:-])(text-align|float|clear)\s*:\s*(left|right)(?![\w-])/gi;
+const SIDE_TO_LOGICAL: Record<string, string> = {
+  left: 'inline-start',
+  right: 'inline-end',
+  top: 'block-start',
+  bottom: 'block-end',
+};
+
+function logicalFor(prop: string): string {
+  const p = prop.toLowerCase();
+  const corner = /^border-(top|bottom)-(left|right)-radius$/.exec(p);
+  if (corner) {
+    const block = corner[1] === 'top' ? 'start' : 'end';
+    const inline = corner[2] === 'left' ? 'start' : 'end';
+    return `border-${block}-${inline}-radius`;
+  }
+  const side = /^(.*?)-?(left|right|top|bottom)(-(?:width|style|color))?$/.exec(p);
+  const sideName = SIDE_TO_LOGICAL[side?.[2] ?? ''] ?? '';
+  const [axis, edge] = sideName.split('-') as [string, string];
+  const prefix = side?.[1] ?? '';
+  const suffix = side?.[3] ?? '';
+  if (prefix === '') return `inset-${axis}-${edge}`;
+  return `${prefix}-${axis}-${edge}${suffix}`;
+}
+
+const BACKGROUND_POSITION_RE = /(?<![\w.#:-])(background-position(?:-x)?)\s*:\s*([^;{}]*)/gi;
+const FOUR_VALUE_RE =
+  /(?<![\w.#:-])(margin|padding|scroll-margin|scroll-padding|border-width|border-style|border-color|border-radius|inset)\s*:\s*([^;{}]*)/gi;
+
+/** Splits a value on spaces outside parentheses. */
+function splitValue(value: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (current !== '') parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current !== '') parts.push(current);
+  return parts;
+}
+
+function scanPhysicalProperties(text: string, base: number): ValueFinding[] {
+  const out: ValueFinding[] = [];
+  for (const m of text.matchAll(BACKGROUND_POSITION_RE)) {
+    if (!/(?<![\w-])(left|right)(?![\w-])/i.test(m[2] ?? '')) continue;
+    out.push({
+      offset: base + m.index,
+      rule: 'css/physical-property',
+      message: `\`${(m[1] ?? '').toLowerCase()}\` with \`left\`/\`right\` does not mirror. Use a direction-aware value (a custom property, or a \`:host(:dir(rtl))\` rule).`,
+    });
+  }
+  // Four values with left != right (the 4th and 2nd; for `border-radius` the two corners of each edge) name physical sides.
+  // Symmetric values (`0 8px 0 8px`) and shorter forms (they are symmetric) pass. A `/` in `border-radius` is skipped: known limit.
+  for (const m of text.matchAll(FOUR_VALUE_RE)) {
+    const prop = (m[1] ?? '').toLowerCase();
+    const value = (m[2] ?? '').replace(/!important/i, '').trim();
+    if (value.includes('/') || value.includes(EXPR)) continue;
+    const v = splitValue(value);
+    if (v.length !== 4) continue;
+    const asymmetric =
+      prop === 'border-radius' ? v[0] !== v[1] || v[3] !== v[2] : v[1] !== v[3];
+    if (!asymmetric) continue;
+    out.push({
+      offset: base + m.index,
+      rule: 'css/physical-property',
+      message: `Four-value \`${prop}\` sets physical sides (left differs from right). Use the logical longhands (\`${prop === 'inset' ? 'inset-inline-start' : prop === 'border-radius' ? 'border-start-start-radius' : `${prop}-inline-start`}\`, ...).`,
+    });
+  }
+  for (const m of text.matchAll(PHYSICAL_BOX_RE)) {
+    const prop = (m[1] ?? '').toLowerCase();
+    out.push({
+      offset: base + m.index,
+      rule: 'css/physical-property',
+      message: `Physical property \`${prop}\`. Use the logical \`${logicalFor(prop)}\` (RTL and writing modes).`,
+    });
+  }
+  for (const m of text.matchAll(PHYSICAL_KEYWORD_RE)) {
+    const prop = (m[1] ?? '').toLowerCase();
+    const value = (m[2] ?? '').toLowerCase();
+    const logical =
+      prop === 'text-align' ? (value === 'left' ? 'start' : 'end') : `inline-${value === 'left' ? 'start' : 'end'}`;
+    out.push({
+      offset: base + m.index,
+      rule: 'css/physical-property',
+      message: `Physical \`${prop}: ${value}\`. Use \`${prop}: ${logical}\` (RTL and writing modes).`,
+    });
+  }
   return out;
 }
 
@@ -1291,7 +1392,7 @@ function scanMarkupText(raw: string): ValueFinding[] {
       out.push(...scanCssText(value, base));
       continue;
     }
-    out.push(...scanCssText(value, base).filter((f) => f.rule !== 'no-hard-coded-values/declaration'));
+    out.push(...scanCssText(value, base).filter((f) => f.rule !== 'no-hard-coded-values/declaration' && f.rule !== 'css/physical-property'));
     if (!COLOUR_ATTRS.has(name)) continue;
     for (const c of [...value.matchAll(HEX_COLOUR_RE), ...value.matchAll(EXPR_HEX_RE)]) {
       out.push({
