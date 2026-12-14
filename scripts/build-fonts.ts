@@ -3,7 +3,7 @@
 //   bun scripts/build-fonts.ts --out <dir>     writes the same set into <dir> (the core build uses dist/fonts/inter)
 // Writes inter.css (the @font-face rules and the font token), the woff2 files and the OFL LICENSE.
 // The output is not committed (.gitignore). It is made by `postinstall` and the core build.
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, resolve } from 'node:path';
 import { FONT_FAMILIES } from '../packages/core/src/tokens/metrics';
@@ -86,6 +86,7 @@ export function buildFonts(out: string): string[] {
     `:where(:root) {\n  --glass-font: "${FAMILY}", ${systemStack()};\n}`,
   ].join('\n\n');
 
+  rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   for (const face of faces) copyFileSync(resolve(packageDir, 'files', face.file), resolve(out, basename(face.file)));
   writeFileSync(resolve(out, 'LICENSE'), license);

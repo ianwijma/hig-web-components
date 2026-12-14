@@ -1,6 +1,6 @@
 // Runs the Inter add-on in real Chromium. Needs the Playwright browser (see test:browser).
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
@@ -78,7 +78,7 @@ test('with inter.css the sans token starts with Inter Variable and the face load
   await useSans();
   await addInter();
   expect((await family()).startsWith('"Inter Variable"')).toBe(true);
-  expect((await interFaces()).length).toBe(14);
+  expect((await interFaces()).length).toBe(readdirSync(interDir).filter((name) => name.endsWith('.woff2')).length);
   const loaded = await page.evaluate(async () => {
     await document.fonts.load('16px "Inter Variable"', 'Hamburgefonstiv');
     await document.fonts.ready;
@@ -91,6 +91,9 @@ test('with inter.css the sans token starts with Inter Variable and the face load
 test('configure({ font }) wins over the add-on; "system" gives the system stack back', async () => {
   await useSans();
   await addInter();
+  // A plain app rule on html beats the add-on's :where(:root) rule.
+  await page.addStyleTag({ content: 'html { --glass-font: Verdana; }' });
+  expect((await family()).startsWith('Verdana')).toBe(true);
   await page.evaluate(() => window.glassTokens.configure({ font: 'Georgia' }));
   expect((await family()).startsWith('Georgia')).toBe(true);
   await page.evaluate(() => window.glassTokens.configure({ font: 'system' }));
