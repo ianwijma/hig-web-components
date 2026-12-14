@@ -41,9 +41,8 @@ export function getPreferences(element: Element): GlassPreferences {
   const contrast = resolveSetting(element, 'contrast');
   return {
     motion: motion === 'auto' ? (matches(REDUCED_MOTION_QUERY) ? 'reduced' : 'full') : motion,
-    // UNCONFIRMED (Q7): placeholder values from settings.ts. Safari lacks the query, so `auto` there is false.
+    // D: Q7. Safari lacks the query, so `auto` there is false.
     reducedTransparency: transparency === 'auto' ? matches(REDUCED_TRANSPARENCY_QUERY) : transparency === 'reduced',
-    // UNCONFIRMED (Q7): placeholder values from settings.ts.
     moreContrast: contrast === 'auto' ? matches(MORE_CONTRAST_QUERY) : contrast === 'more',
     forcedColors: matches(FORCED_COLORS_QUERY),
   };

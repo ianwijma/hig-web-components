@@ -16,6 +16,9 @@ declare global {
     __off: (() => void) | undefined;
     __frames: (count: number) => Promise<void>;
     __log: string[];
+    __matchMediaCalls: number;
+    /** Reduce Transparency stub state, installed by `stubReducedTransparency`. */
+    __reducedTransparency: { value: boolean; set: (value: boolean) => void };
     __dpr: { value: number; lists: FakeResolutionList[]; set: (value: number) => void };
   }
 
@@ -78,6 +81,12 @@ for (const [engine, type] of ENGINES) {
       await page.addInitScript(() => {
         window.__defineCalls = 0;
         window.__rafCalls = 0;
+        window.__matchMediaCalls = 0;
+        const matchMedia = window.matchMedia.bind(window);
+        window.matchMedia = (query: string) => {
+          window.__matchMediaCalls++;
+          return matchMedia(query);
+        };
         const define = customElements.define.bind(customElements);
         customElements.define = (...args: Parameters<typeof customElements.define>) => {
           window.__defineCalls++;
@@ -128,8 +137,12 @@ for (const [engine, type] of ENGINES) {
     const SIZE = 'width:200px;height:60px';
 
     test('importing registers and animates nothing; a still surface costs no frames, an everyFrame renderer does', async () => {
-      const before = await page.evaluate(() => ({ define: window.__defineCalls, raf: window.__rafCalls }));
-      expect(before).toEqual({ define: 0, raf: 0 });
+      const before = await page.evaluate(() => ({
+        define: window.__defineCalls,
+        raf: window.__rafCalls,
+        matchMedia: window.__matchMediaCalls,
+      }));
+      expect(before).toEqual({ define: 0, raf: 0, matchMedia: 0 });
       // The svg renderer is built in, but importing builds no node and detects no engine; css never asks for it.
       const nodes = await page.evaluate(() => ({
         svg: document.querySelectorAll('svg, filter, canvas').length,
@@ -447,7 +460,7 @@ for (const [engine, type] of ENGINES) {
       expect(result.detach).toBe(1);
     });
 
-    test('brightness follows the colour scheme, and a large surface gets the larger blur and the stronger tint', async () => {
+    test('brightness follows the colour scheme, and the size of a surface does not change blur or tint', async () => {
       await mount(
         `<glass-surface id="small" style="${SIZE}"></glass-surface>` +
           `<glass-surface id="big" style="width:300px;height:200px"></glass-surface>` +
@@ -475,13 +488,14 @@ for (const [engine, type] of ENGINES) {
         await window.__frames(3);
         return { light, dark, again: lens('small') };
       });
-      expect(result.light.small).toMatchObject({ large: false });
-      expect(result.light.small.filter).toContain('blur(8px)');
+      // One value per level (D: G8b-a): the size no longer changes blur or tint.
+      expect(result.light.small.large).toBe(false);
+      expect(result.light.small.filter).toContain('blur(20px)');
       expect(result.light.small.filter).toContain('brightness(1.04)');
-      expect(result.light.big.large).toBe(true);
-      expect(result.light.big.filter).toContain('blur(12px)');
-      expect(result.light.big.background).not.toBe(result.light.small.background);
-      expect(result.light.bigTint.large).toBe(true);
+      expect(result.light.big.large).toBe(false);
+      expect(result.light.big.filter).toContain('blur(20px)');
+      expect(result.light.big.background).toBe(result.light.small.background);
+      expect(result.light.bigTint.large).toBe(false);
       expect(result.light.bigTint.background).toBe('rgba(255, 0, 0, 0.5)');
       expect(result.dark.filter).toContain('brightness(1)');
       expect(result.dark.filter).not.toContain('brightness(1.04)');
@@ -1148,6 +1162,293 @@ for (const [engine, type] of ENGINES) {
       expect(result.counts).toEqual({ update: 1, endFrame: 0 });
       expect(result.active).toBe('css');
       expect(errors.some((text) => text.includes('[glass]'))).toBe(true);
+    });
+
+    // The decided look (D: G8b-a..d, Q7), written out on purpose: not read from the token file.
+    const LEVEL_LOOK = {
+      frosted: { blur: 40, light: [0.92, 1, 0.92], dim: false },
+      thick: { blur: 30, light: [0.7, 1, 0.86], dim: false },
+      regular: { blur: 20, light: [0.48, 1, 0.86], dim: false },
+      thin: { blur: 10, light: [0.25, 0.85, 0.86], dim: false },
+      clear: { blur: 1, light: [0.03, 0.63, 0.86], dim: true },
+    } as const;
+    const LEVEL_NAMES = ['frosted', 'thick', 'regular', 'thin', 'clear'] as const;
+
+    /** `rgba(255, 255, 255, a)` as the browser prints it (`rgb(...)` when the alpha is 1). */
+    const white = (alpha: number): string => (alpha === 1 ? 'rgb(255, 255, 255)' : `rgba(255, 255, 255, ${alpha})`);
+
+    /** Reads what a surface draws: blur, tint, dim, rim, shadow and content styles. */
+    async function look(id: string) {
+      return page.evaluate((surfaceId) => {
+        const el = document.getElementById(surfaceId) as GlassSurface;
+        const root = el.shadowRoot!;
+        const layer = root.querySelector<HTMLElement>('.layer')!;
+        const lens = getComputedStyle(root.querySelector('.lens')!);
+        const rim = root.querySelector('.rim')!;
+        const content = getComputedStyle(root.querySelector('.content')!);
+        return {
+          filter: lens.backdropFilter || (lens as unknown as Record<string, string>).webkitBackdropFilter,
+          tint: lens.backgroundColor,
+          dim: getComputedStyle(root.querySelector('.dim')!).backgroundColor,
+          layerShadow: getComputedStyle(layer).boxShadow,
+          rimShadow: getComputedStyle(rim).boxShadow,
+          rimBefore: getComputedStyle(rim, '::before').display,
+          fontWeight: content.fontWeight,
+          color: content.color,
+          classes: [...layer.classList],
+        };
+      }, id);
+    }
+
+    /** Stubs `(prefers-reduced-transparency: reduce)`: Playwright cannot emulate it. Real queries stay real. */
+    async function stubReducedTransparency(): Promise<void> {
+      await page.evaluate(() => {
+        const real = window.matchMedia.bind(window);
+        const listeners = new Set<EventListenerOrEventListenerObject>();
+        const state = {
+          value: false,
+          set(value: boolean) {
+            state.value = value;
+            for (const listener of [...listeners]) {
+              if (typeof listener === 'function') listener(new Event('change'));
+              else listener.handleEvent(new Event('change'));
+            }
+          },
+        };
+        window.__reducedTransparency = state;
+        window.matchMedia = (query: string) => {
+          if (!query.includes('prefers-reduced-transparency')) return real(query);
+          return {
+            media: query,
+            get matches() {
+              return state.value;
+            },
+            addEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => listeners.add(listener),
+            removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => listeners.delete(listener),
+          } as unknown as MediaQueryList;
+        };
+      });
+    }
+
+    const levelSurfaces = LEVEL_NAMES.map((level) => `<glass-surface id="${level}" glass-level="${level}" style="${SIZE}">Hi</glass-surface>`).join('');
+
+    test('every level sets its blur, tint and dim; only clear dims', async () => {
+      await mount(levelSurfaces);
+      for (const level of LEVEL_NAMES) {
+        const result = await look(level);
+        const expected = LEVEL_LOOK[level];
+        expect(result.filter).toContain(`blur(${expected.blur}px)`);
+        expect(result.tint).toBe(white(expected.light[0]));
+        expect(result.dim).toBe(expected.dim ? 'rgba(0, 0, 0, 0.35)' : 'rgba(0, 0, 0, 0)');
+        expect(result.layerShadow).not.toBe('none');
+        expect(result.classes).not.toContain('more-contrast');
+      }
+      // Dark: the dark tint colour and alphas.
+      await page.evaluate(async () => {
+        for (const el of document.querySelectorAll<GlassSurface>('glass-surface')) el.setAttribute('color-scheme', 'dark');
+        await window.__frames(3);
+      });
+      expect((await look('regular')).tint).toBe('rgba(24, 24, 28, 0.52)');
+      expect((await look('clear')).tint).toBe('rgba(24, 24, 28, 0.04)');
+      expect((await look('clear')).dim).toBe('rgba(0, 0, 0, 0.35)');
+    });
+
+    test('the level resolves component, then area, then global, then default', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const blur = async () => (await look('a')).filter;
+      const settle = () =>
+        page.evaluate(async () => {
+          await (document.getElementById('a') as GlassSurface).updateComplete;
+          await window.__frames(3);
+        });
+      expect(await blur()).toContain('blur(20px)');
+      await page.evaluate(() => window.glassSurfaceTest.configure({ glassLevel: 'thin' }));
+      await settle();
+      expect(await blur()).toContain('blur(10px)');
+      await page.evaluate(() => {
+        const area = document.createElement('glass-config');
+        area.setAttribute('glass-level', 'thick');
+        const a = document.getElementById('a')!;
+        a.replaceWith(area);
+        area.append(a);
+      });
+      await settle();
+      expect(await blur()).toContain('blur(30px)');
+      await page.evaluate(() => (document.getElementById('a') as GlassSurface).setAttribute('glass-level', 'frosted'));
+      await settle();
+      expect(await blur()).toContain('blur(40px)');
+      await page.evaluate(() => {
+        (document.getElementById('a') as GlassSurface).glassLevel = 'clear';
+      });
+      await settle();
+      expect(await blur()).toContain('blur(1px)');
+      // An invalid level falls through to the next level.
+      await page.evaluate(() => (document.getElementById('a') as GlassSurface).setAttribute('glass-level', 'nope'));
+      await settle();
+      expect(await blur()).toContain('blur(30px)');
+    });
+
+    test('tint still works at every level, and the level tint is replaced by it', async () => {
+      await mount(
+        LEVEL_NAMES.map((level) => `<glass-surface id="${level}" glass-level="${level}" tint="rgb(255 0 0 / 0.5)" style="${SIZE}">Hi</glass-surface>`).join(''),
+      );
+      for (const level of LEVEL_NAMES) {
+        const result = await look(level);
+        expect(result.tint).toBe('rgba(255, 0, 0, 0.5)');
+        expect(result.filter).toContain(`blur(${LEVEL_LOOK[level].blur}px)`);
+      }
+    });
+
+    test('pressed shows the glow and pressOrigin moves it; the default origin is the centre', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const glow = () =>
+        page.evaluate(async () => {
+          const el = document.getElementById('a') as GlassSurface;
+          await el.updateComplete;
+          await window.__frames(3);
+          // The glow fades in over a motion token; let it finish.
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          const layer = el.shadowRoot!.querySelector<HTMLElement>('.layer')!;
+          return {
+            opacity: getComputedStyle(layer.querySelector('.glow')!).opacity,
+            x: layer.style.getPropertyValue('--_glass-press-x'),
+            y: layer.style.getPropertyValue('--_glass-press-y'),
+          };
+        });
+      expect((await glow()).opacity).toBe('0');
+      await page.evaluate(() => {
+        (document.getElementById('a') as GlassSurface).pressed = true;
+      });
+      expect(await glow()).toEqual({ opacity: '1', x: '100px', y: '30px' });
+      await page.evaluate(() => {
+        (document.getElementById('a') as GlassSurface).pressOrigin = { x: 10, y: 20 };
+      });
+      expect(await glow()).toEqual({ opacity: '1', x: '10px', y: '20px' });
+      await page.evaluate(() => {
+        (document.getElementById('a') as GlassSurface).pressed = false;
+      });
+      expect((await glow()).opacity).toBe('0');
+    });
+
+    /** What each mode must draw for every level (light scheme). */
+    async function expectMode(mode: 'reduced' | 'contrast' | 'both'): Promise<void> {
+      for (const level of LEVEL_NAMES) {
+        const result = await look(level);
+        const look_ = LEVEL_LOOK[level];
+        const reducedBlur = Math.max(look_.blur, 30);
+        if (mode === 'contrast') expect(result.filter).toContain(`blur(${look_.blur}px)`);
+        else expect(result.filter).toContain(`blur(${reducedBlur}px)`);
+        expect(result.tint).toBe(white(mode === 'reduced' ? look_.light[2] : mode === 'contrast' ? look_.light[1] : 0.97));
+        if (mode === 'contrast') expect(result.dim).toBe(look_.dim ? 'rgba(0, 0, 0, 0.35)' : 'rgba(0, 0, 0, 0)');
+        else expect(result.dim).toBe('rgba(0, 0, 0, 0)');
+        if (mode === 'reduced') {
+          expect(result.classes).toContain('reduced-transparency');
+          expect(result.classes).not.toContain('more-contrast');
+          expect(result.layerShadow).not.toBe('none');
+          expect(result.fontWeight).not.toBe('700');
+        } else {
+          expect(result.classes).toContain('more-contrast');
+          expect(result.layerShadow).toBe('none');
+          expect(result.rimShadow).toBe('rgb(0, 0, 0) 0px 0px 0px 2px inset');
+          expect(result.rimBefore).toBe('none');
+          expect(result.fontWeight).toBe('700');
+          expect(result.color).toBe('rgb(0, 0, 0)');
+        }
+      }
+    }
+
+    const frames = () => page.evaluate(() => window.__frames(4));
+
+    test('Reduce Transparency, Increase Contrast and both through configure(), at every level', async () => {
+      await mount(levelSurfaces);
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'reduced' }));
+      await frames();
+      await expectMode('reduced');
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'full', contrast: 'more' }));
+      await frames();
+      await expectMode('contrast');
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'reduced', contrast: 'more' }));
+      await frames();
+      await expectMode('both');
+      await page.evaluate(() => window.glassSurfaceTest.resetConfig());
+      await frames();
+      const normal = await look('regular');
+      expect(normal.classes).not.toContain('more-contrast');
+      expect(normal.classes).not.toContain('reduced-transparency');
+      expect(normal.tint).toBe(white(0.48));
+      expect(normal.fontWeight).not.toBe('700');
+    });
+
+    test('the modes follow the system media queries (auto), at every level, and a custom tint stays near-solid when reduced', async () => {
+      await stubReducedTransparency();
+      await mount(levelSurfaces + `<glass-surface id="custom" tint="rgb(255 0 0 / 0.5)" style="${SIZE}">Hi</glass-surface>`);
+      await page.evaluate(() => window.__reducedTransparency.set(true));
+      await frames();
+      await expectMode('reduced');
+      const custom = await page.evaluate(() => {
+        const el = document.getElementById('custom') as GlassSurface;
+        // The tint is a gradient layer over the reduced tint: it is the first layer of the background image.
+        const lens = el.shadowRoot!.querySelector('.lens')!;
+        const style = getComputedStyle(lens);
+        return { image: style.backgroundImage, colour: style.backgroundColor };
+      });
+      expect(custom.image).toContain('linear-gradient');
+      expect(custom.colour).toBe(white(0.86));
+      await page.emulateMedia({ contrast: 'more' });
+      await frames();
+      await expectMode('both');
+      await page.evaluate(() => window.__reducedTransparency.set(false));
+      await frames();
+      await expectMode('contrast');
+      await page.emulateMedia({ contrast: 'no-preference' });
+      await frames();
+      const normal = await look('regular');
+      expect(normal.classes).not.toContain('more-contrast');
+      expect(normal.tint).toBe(white(0.48));
+    });
+
+    test('changing the level, the modes or the tint keeps the layer nodes, the children and a running animation', async () => {
+      await mount(`<glass-surface id="s" style="${SIZE}"><span id="child">Hi</span></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        const surface = document.getElementById('s') as GlassSurface;
+        const child = document.getElementById('child')!;
+        const layer = surface.shadowRoot!.querySelector('.layer')!;
+        const nodes = [...layer.children];
+        const web = surface.animate([{ outlineOffset: '0px' }, { outlineOffset: '40px' }], { duration: 3000, easing: 'linear' });
+        await window.__frames(2);
+        const start = Number(web.currentTime);
+        const blurs: string[] = [];
+        for (const level of ['frosted', 'thick', 'regular', 'thin', 'clear']) {
+          surface.setAttribute('glass-level', level);
+          await surface.updateComplete;
+          await window.__frames(2);
+          const lens = getComputedStyle(layer.querySelector('.lens')!);
+          blurs.push(lens.backdropFilter || (lens as unknown as Record<string, string>).webkitBackdropFilter || '');
+        }
+        t.configure({ transparency: 'reduced', contrast: 'more' });
+        surface.tint = 'rgb(0 0 255 / 0.3)';
+        surface.pressed = true;
+        await surface.updateComplete;
+        await window.__frames(3);
+        t.resetConfig();
+        await window.__frames(3);
+        return {
+          blurs,
+          sameLayer: surface.shadowRoot!.querySelector('.layer') === layer,
+          sameNodes: [...layer.children].length === nodes.length && [...layer.children].every((node, index) => node === nodes[index]),
+          sameChild: surface.firstElementChild === child,
+          inList: surface.getAnimations().includes(web),
+          playState: web.playState,
+          advanced: Number(web.currentTime) > start,
+          calls: window.__rafCalls > 0,
+        };
+      });
+      expect(result.blurs.map((filter) => /blur\((\d+)px\)/.exec(filter)?.[1] ?? '')).toEqual(['40', '30', '20', '10', '1']);
+      expect(result.sameLayer && result.sameNodes && result.sameChild).toBe(true);
+      expect(result.inList).toBe(true);
+      expect(result.playState).toBe('running');
+      expect(result.advanced).toBe(true);
     });
   });
 }

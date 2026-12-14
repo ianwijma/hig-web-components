@@ -2,8 +2,7 @@
 
 ## Goal
 
-Add see-through levels, tint, press glow and the clear-level dim to the glass surface, plus Reduce Transparency and Increase Contrast. Level names and look still need the owner.
-
+Add see-through levels, tint, press glow and the clear-level dim to the glass surface, plus Reduce Transparency and Increase Contrast.
 ## Scope
 
 - See-through levels (about five presets, D: P15) from frosted to clear.
@@ -27,21 +26,20 @@ Add see-through levels, tint, press glow and the clear-level dim to the glass su
 - P1: setting resolves component, area, global, default.
 - Q30: every glass component supports all three methods.
 - P4: default glass render mode is CSS.
+- G8b-a, G8b-b, G8b-c, G8b-d: five levels, ramp values, default `regular`, clear-level dim.
+- Q7: `transparency` and `contrast` settings, global only.
 
-## Unconfirmed items it builds on
+## Confirmed
 
-Stop and report `QUESTION:` instead of deciding these.
-
-- Glass levels: names, count, look and default. Placeholders `frosted`, `thick`, `regular`, `thin`, `clear` are not confirmed. This needs pictures: produce option pictures of the levels, then stop with a `QUESTION:` before fixing any names.
-- Q7: `transparency` and `contrast` settings.
+Level names, count, look and default (D: G8b-a..d) and the accessibility settings (D: Q7) are decided. Nothing is open.
 
 ## Done when
 
-- [ ] Levels exist once the owner confirms names and look.
-- [ ] Switching level mid-animation keeps state.
-- [ ] Tint, press and the 35% dim for the clearest level work.
-- [ ] Reduce Transparency and Increase Contrast work by media query and attribute.
-- [ ] Side-effect-free import (D: Q24).
+- [x] Levels exist (D: G8b-a..d).
+- [x] Switching level mid-animation keeps state.
+- [x] Tint, press and the 35% dim for the clearest level work.
+- [x] Reduce Transparency and Increase Contrast work by media query and attribute.
+- [x] Side-effect-free import (D: Q24).
 
 ## Suggested names
 

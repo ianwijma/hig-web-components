@@ -13,7 +13,6 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | # | Question | Status |
 |---|---|---|
 | Q6 | Owner thinks WebGL seeing the live page on iPhone may be solvable by other means. Not researched. | later |
-| Glass levels | Glass gets about five preset see-through levels, from lightly frosted and not see-through up to clear (P15). How many exactly, what are they called, and how does each look? Needs pictures of the options. | groundwork (glass surface) |
 
 ## To be confirmed
 
@@ -22,7 +21,6 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 
 | # | Question | Proposed decision | Reason |
 |---|---|---|---|
-| Q7 | Reduce Transparency / Increase Contrast | Media query plus manual attribute; Apple-like "frostier" look | Safari lacks the media query |
 | Q8 | GPU budget | Cap on WebGL glass surfaces, silent CSS fallback | 16-context cap |
 | Glass over glass | WebGL cannot sit between two glass layers | Overlapped surface falls back to CSS | Seen in the iPhone Full app run |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |

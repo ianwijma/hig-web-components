@@ -19,5 +19,10 @@ export const surfaceStyles = [
       position: relative;
       border-radius: inherit;
     }
+    .content.more-contrast {
+      /* glass-allow-value: Increase Contrast wants plain bold; no token has weight 700 for body text */
+      font-weight: bold;
+      color: var(--glass-color-label);
+    }
   `,
 ];

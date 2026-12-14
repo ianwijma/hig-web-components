@@ -3,20 +3,19 @@ import { flatTreeParent } from './tree';
 
 // Placeholders. Each one is a one-line change when the open question is decided.
 
-/** Glass levels, from frosted (not see-through) to clear. */
-// UNCONFIRMED (names and count, see registry "Still open")
+/** Glass levels, from frosted (not see-through) to clear (D: G8b-a). */
 export const GLASS_LEVELS = ['frosted', 'thick', 'regular', 'thin', 'clear'] as const;
 
-/** Default glass level. */
-// UNCONFIRMED (default, see registry "Still open")
+/** One glass level. */
+export type GlassLevel = (typeof GLASS_LEVELS)[number];
+
+/** Default glass level (D: G8b-c). */
 export const DEFAULT_GLASS_LEVEL = 'regular';
 
-/** Values of the `transparency` setting. */
-// UNCONFIRMED (Q7)
+/** Values of the `transparency` setting (D: Q7). */
 export const TRANSPARENCY_VALUES = ['auto', 'reduced', 'full'] as const;
 
-/** Values of the `contrast` setting. */
-// UNCONFIRMED (Q7)
+/** Values of the `contrast` setting (D: Q7). */
 export const CONTRAST_VALUES = ['auto', 'more'] as const;
 
 /** Default cap of WebGL surfaces before the silent CSS fallback. */
@@ -58,7 +57,7 @@ export interface GlassSettings {
   /** Glass method: `css`, `svg`, `webgl` or `auto`. */
   renderer: 'css' | 'svg' | 'webgl' | 'auto';
   /** See-through level preset, from frosted to clear. */
-  glassLevel: (typeof GLASS_LEVELS)[number];
+  glassLevel: GlassLevel;
   /** Size set and shapes. `auto`: touch is iOS, mouse is macOS. */
   platform: GlassPlatformSetting;
   /** Size step. */

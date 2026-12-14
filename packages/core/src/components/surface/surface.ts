@@ -1,6 +1,8 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { getPreferences, MORE_CONTRAST_QUERY, REDUCED_TRANSPARENCY_QUERY } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
+import type { GlassLevel } from '../../config/settings';
 import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
 import { onDprChange } from '../../glass/dpr';
@@ -49,6 +51,28 @@ export class GlassSurface extends GlassElement {
   @property({ reflect: true })
   accessor renderer: GlassRendererSetting | null | undefined;
 
+  /**
+   * Glass level set on this surface: `frosted`, `thick`, `regular`, `thin` or `clear`. Unset by default,
+   * so the area, global and default (`regular`) levels apply (D: G8b-a, G8b-c, P1). Changing it
+   * updates the glass in place and keeps children and running animations.
+   */
+  @property({ attribute: 'glass-level', reflect: true })
+  accessor glassLevel: GlassLevel | null | undefined;
+
+  /**
+   * The surface is pressed: a soft glow shows at `pressOrigin`. Components such as buttons drive it
+   * with `PressController`. `glass-surface` itself does not handle pointer events.
+   */
+  @property({ type: Boolean, reflect: true })
+  accessor pressed = false;
+
+  /**
+   * Where the press glow is centred, in px from the surface's top-left corner. `null` is the centre.
+   * Set by the component that owns the pointer, together with `pressed`.
+   */
+  @property({ attribute: false })
+  accessor pressOrigin: { x: number; y: number } | null = null;
+
   #layer: HTMLElement | undefined;
   #handle: GlassSurfaceHandle | undefined;
   #current: GlassRenderer | null = null;
@@ -59,6 +83,8 @@ export class GlassSurface extends GlassElement {
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
   #schemeQuery: MediaQueryList | undefined;
+  #transparencyQuery: MediaQueryList | undefined;
+  #contrastQuery: MediaQueryList | undefined;
   #unsubscribeDpr: (() => void) | undefined;
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
   #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
@@ -85,6 +111,10 @@ export class GlassSurface extends GlassElement {
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
+    this.#transparencyQuery = globalThis.matchMedia?.(REDUCED_TRANSPARENCY_QUERY);
+    this.#transparencyQuery?.addEventListener('change', this.#onSchemeChange);
+    this.#contrastQuery = globalThis.matchMedia?.(MORE_CONTRAST_QUERY);
+    this.#contrastQuery?.addEventListener('change', this.#onSchemeChange);
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
   }
 
@@ -94,6 +124,10 @@ export class GlassSurface extends GlassElement {
     this.#resizeObserver = undefined;
     this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
     this.#schemeQuery = undefined;
+    this.#transparencyQuery?.removeEventListener('change', this.#onSchemeChange);
+    this.#transparencyQuery = undefined;
+    this.#contrastQuery?.removeEventListener('change', this.#onSchemeChange);
+    this.#contrastQuery = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
     this.#unsubscribeDpr?.();
@@ -241,8 +275,11 @@ export class GlassSurface extends GlassElement {
     const scheme = resolveSetting(this, 'colorScheme');
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
     const dpr = globalThis.devicePixelRatio;
-    const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr };
-    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}`;
+    const level = resolveSetting(this, 'glassLevel');
+    const { reducedTransparency, moreContrast } = getPreferences(this);
+    const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
+    const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr, level, press, reducedTransparency, moreContrast };
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;
       this.#dirty = false;
@@ -260,6 +297,8 @@ export class GlassSurface extends GlassElement {
     if (due) {
       try {
         renderer.update(handle, due.rect, due.params);
+        // Increase Contrast makes the slotted text bold and label-coloured (styled in surface.styles.ts).
+        this.renderRoot.querySelector('.content')?.classList.toggle('more-contrast', due.params.moreContrast);
       } catch (error) {
         markBroken(renderer, error);
         return null;

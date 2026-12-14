@@ -1,4 +1,5 @@
 import type { CSSResult } from 'lit';
+import type { GlassLevel } from '../config/settings';
 
 /** A glass renderer by name. */
 export type GlassRendererName = 'css' | 'svg' | 'webgl';
@@ -16,12 +17,20 @@ export interface GlassSurfaceHandle {
   state: Record<string, unknown>;
 }
 
-/** Computed by the surface. G8b extends it. */
+/** Computed by the surface. */
 export interface GlassSurfaceParams {
   /** The surface's own layout width in CSS px (`offsetWidth`). Not affected by transforms, unlike the on-screen `rect`. */
   readonly width: number;
   /** The surface's own layout height in CSS px (`offsetHeight`). Not affected by transforms, unlike the on-screen `rect`. */
   readonly height: number;
+  /** Glass level (D: G8b-a): sets blur, tint and dim. */
+  readonly level: GlassLevel;
+  /** Press glow origin in px from the surface's top-left, or `null` when not pressed. */
+  readonly press: { readonly x: number; readonly y: number } | null;
+  /** Reduce Transparency is on: near-solid frost, no dim. */
+  readonly reducedTransparency: boolean;
+  /** Increase Contrast is on: stronger tint, 2px border, no rim or shadow, bold text. */
+  readonly moreContrast: boolean;
   /** Corner radius in px, already clamped to half the shorter layout side. */
   readonly radius: number;
   /** Valid CSS tint colour, or `null` for the material tint. */
