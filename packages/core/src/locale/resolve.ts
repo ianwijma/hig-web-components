@@ -1,0 +1,34 @@
+import { resolveSetting } from '../config/resolve';
+import { getConfig } from '../config/store';
+import { flatTreeParent } from '../config/tree';
+import { normalizeLocale } from './cache';
+import { getLocaleDirection, type GlassDirection } from './direction';
+
+/**
+ * The locale of an element, through the config system (D: P1): the component's `lang`,
+ * the nearest `<glass-config>` area, the global `locale`, then the nearest `lang` in the
+ * page (crossing shadow roots), the document and the browser language.
+ * Always a valid BCP 47 tag.
+ */
+export function resolveLocale(element: Element): string {
+  return normalizeLocale(resolveSetting(element, 'locale'));
+}
+
+/** True when a `dir` is set on the element, on an ancestor (crossing shadow roots) or globally. */
+function hasExplicitDir(element: Element): boolean {
+  if (getConfig().dir !== undefined) return true;
+  for (let node: Node | null = element; node; node = flatTreeParent(node)) {
+    if ((node as Element).getAttribute?.('dir')) return true;
+  }
+  return false;
+}
+
+/**
+ * The text direction of an element. A `dir` on the component, an area, the global config or
+ * an ancestor decides (`dir="auto"` follows the content, as the browser does). When no `dir`
+ * is set anywhere, the direction comes from the locale of the element.
+ */
+export function resolveDirection(element: Element): GlassDirection {
+  if (hasExplicitDir(element)) return resolveSetting(element, 'dir');
+  return getLocaleDirection(resolveLocale(element));
+}

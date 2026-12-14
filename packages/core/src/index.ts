@@ -53,6 +53,19 @@ export type {
   GlassAriaValues,
 } from './a11y/aria';
 export { wireLabel, GlassLabelController } from './a11y/label';
+export {
+  formatDate,
+  formatNumber,
+  formatList,
+  getDateTimeFormat,
+  getNumberFormat,
+  getListFormat,
+} from './locale/format';
+export { getCalendar, getFirstWeekday, getWeekdays } from './locale/calendar';
+export type { GlassWeekday, GlassWeekdayName } from './locale/calendar';
+export { getLocaleDirection, detectTextDirection, resolveDir } from './locale/direction';
+export type { GlassDirection } from './locale/direction';
+export { resolveLocale, resolveDirection } from './locale/resolve';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';
