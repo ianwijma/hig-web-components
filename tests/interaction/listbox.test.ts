@@ -636,6 +636,52 @@ test('Shift+PageDown and Shift+PageUp extend the selection in a multiple listbox
   expect(now.selected).toEqual(['Item1']);
 });
 
+test('PageDown finds a scroll area inside the shadow root of the listbox', async () => {
+  await mount(listbox(ITEMS, 'scroller'));
+  await page.evaluate(() => {
+    for (const o of document.getElementById('lb')!.children) (o as HTMLElement).style.cssText = 'flex:none;height:25px;box-sizing:border-box;padding:0';
+  });
+  await option('Item0').focus();
+  await page.keyboard.press('PageDown');
+  expect((await read()).focused).toBe('Item4');
+});
+
+test('a standalone roving group leaves PageDown and PageUp to the page', async () => {
+  await page.evaluate(() => {
+    window.glassListbox.define();
+    document.body.innerHTML = '<glass-roving-test id="rv"><button>One</button><button>Two</button><button>Three</button></glass-roving-test>';
+  });
+  await page.keyboard.press('Tab');
+  // The document listener runs after the group's own listener, so it sees whether the key was prevented.
+  await page.evaluate(() => {
+    const seen: boolean[] = [];
+    (window as unknown as { __seen: boolean[] }).__seen = seen;
+    document.addEventListener('keydown', (event) => seen.push(event.defaultPrevented));
+  });
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('PageUp');
+  expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('One');
+  expect(await page.evaluate(() => (window as unknown as { __seen: boolean[] }).__seen)).toEqual([false, false]);
+});
+
+test('an inert wrapper above the listbox does not take its Tab stop for good', async () => {
+  await mount(`<div id="wrap" inert>${listbox(['Apple', 'Banana'])}</div>`);
+  await page.evaluate(() => document.getElementById('wrap')!.removeAttribute('inert'));
+  await page.keyboard.press('Tab');
+  expect((await read()).focused).toBe('Apple');
+});
+
+test('removing or disabling the option when the listbox has no focus leaves focus where it was', async () => {
+  await mount(`<button id="other">Other</button>${listbox(['Apple', 'Banana', 'Cherry'])}`);
+  await page.locator('#other').focus();
+  await page.evaluate(() => document.querySelector('#lb [role="option"]')!.setAttribute('aria-disabled', 'true'));
+  await page.waitForFunction(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.getAttribute('tabindex') === '0');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('other');
+  await page.evaluate(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.remove());
+  await page.waitForFunction(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.getAttribute('tabindex') === '0');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('other');
+});
+
 test('PageDown in a single listbox selects the option it lands on', async () => {
   await mount(listbox(ITEMS));
   await page.keyboard.press('Tab');

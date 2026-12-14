@@ -21,6 +21,7 @@ export class GlassListboxTest extends GlassElement {
     orientation: { type: String, reflect: true },
     wrap: { type: Boolean, reflect: true },
     shadowItems: { attribute: false },
+    scroller: { type: Boolean },
   };
 
   static override styles = [
@@ -47,6 +48,7 @@ export class GlassListboxTest extends GlassElement {
   declare orientation: GlassOrientation;
   declare wrap: boolean;
   declare shadowItems: string[] | undefined;
+  declare scroller: boolean;
 
   readonly listbox = new ListboxController(this, {
     items: () => this.#items(),
@@ -83,6 +85,8 @@ export class GlassListboxTest extends GlassElement {
     if (this.shadowItems) {
       return html`${this.shadowItems.map((label) => html`<div role="option">${label}</div>`)}`;
     }
+    // With `scroller` the slot sits in a scroll area inside the shadow root.
+    if (this.scroller) return html`<div style="height:100px;overflow:auto;display:flex;flex-direction:column"><slot></slot></div>`;
     return html`<slot></slot>`;
   }
 }

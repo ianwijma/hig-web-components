@@ -34,6 +34,8 @@ export interface RovingFocusControllerOptions {
   onSync?: () => void;
   /** When false, the controller does not handle keys itself and the owner calls `move()`. True by default. */
   handleKeys?: boolean;
+  /** When true, PageUp and PageDown move by a page of items. False by default, so a small group leaves them to the page. */
+  pageKeys?: boolean;
 }
 
 /** The default disabled check of an item. */
@@ -219,15 +221,18 @@ export class RovingFocusController implements ReactiveController {
           return Math.max(1, fits.length);
         }
       }
-      node = node.parentNode ?? (node as ShadowRoot).host ?? null;
+      // The rendered tree: a slotted node continues in its slot, a shadow root continues in its host.
+      node = (node as Element).assignedSlot ?? node.parentNode ?? (node as ShadowRoot).host ?? null;
     }
     return PAGE_FALLBACK;
   }
 
   /** True when the item can take focus as far as `hidden`, `inert` and rendering go. */
   #canFocus(item: HTMLElement): boolean {
-    for (let node: Node | null = item; node; node = node.parentNode ?? (node as ShadowRoot).host ?? null) {
+    // Only the item and what is inside the host: an `inert` wrapper above the host is not watched and never resyncs.
+    for (let node: Node | null = item; node; node = (node as Element).assignedSlot ?? node.parentNode ?? (node as ShadowRoot).host ?? null) {
       if (node instanceof HTMLElement && node.inert) return false;
+      if (node === this.#host) break;
     }
     if (item.hidden) return false;
     // Slotted items are not rendered until the host has rendered once, so the first sync cannot tell.
@@ -273,6 +278,7 @@ export class RovingFocusController implements ReactiveController {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isComposing(event)) return;
     const action = navigationAction(event, this.orientation, resolveDirection(this.#host));
     if (!action || !this.itemFromEvent(event)) return;
+    if ((action === 'pageUp' || action === 'pageDown') && !this.#options.pageKeys) return;
     event.preventDefault();
     this.move(action);
   };

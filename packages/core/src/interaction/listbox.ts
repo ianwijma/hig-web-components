@@ -58,6 +58,7 @@ export class ListboxController implements ReactiveController {
       wrap: options.wrap,
       isDisabled: options.isDisabled,
       handleKeys: false,
+      pageKeys: true,
       onSync: () => this.#onSync(),
     });
     host.addController(this);
