@@ -91,8 +91,8 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | `scrolling` | `browser` / `ios` (bounce, sides) | Three levels (per scroll view) | `browser` | D: Q13 |
 | `motion` | `auto` / `full` / `reduced` / `none` | Three levels | `auto` (follows `prefers-reduced-motion`) | D: Q12 |
 | `motionEnter`, `motionExit`, `motionPress`, `motionState`, `motionDrag`, `motionScroll`, `motionMorph`, `motionLoop` (attributes `motion-enter` ... `motion-loop`) | `auto` / `none` / `smooth` / `snappy` / `bouncy` | Three levels | `auto` (the token in the component's motion map) | D: P1, A3 |
-| `transparency` | `auto` / `reduced` (frostier) / `full` | Global only | `auto` (media query + attribute) | D: Q7 |
-| `contrast` | `auto` / `more` | Global only | `auto` | D: Q7 |
+| `transparency` | `auto` / `reduced` (frostier) / `full` | Global only | `auto` (media query); manual: `<html transparency>` attribute or `configure()`; the attribute wins | D: Q7 |
+| `contrast` | `auto` / `more` | Global only | `auto` (media query); manual: `<html contrast>` attribute or `configure()`; the attribute wins | D: Q7 |
 | `webglBackdrop` | `declared` / `html-in-canvas` / `none` | Three levels (also single surface) | `declared` | D: Q6 |
 | `webglMaxSurfaces` | Cap before silent CSS fallback | Global only | 16 | U: Q8 |
 | `autoPick` | Run the bench helper and cache | Global only | off | D: Auto-pick |

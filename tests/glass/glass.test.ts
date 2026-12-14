@@ -17,6 +17,7 @@ declare global {
     __frames: (count: number) => Promise<void>;
     __log: string[];
     __matchMediaCalls: number;
+    __mutationObserverCalls: number;
     /** Reduce Transparency stub state, installed by `stubReducedTransparency`. */
     __reducedTransparency: { value: boolean; set: (value: boolean) => void };
     __dpr: { value: number; lists: FakeResolutionList[]; set: (value: number) => void };
@@ -82,6 +83,15 @@ for (const [engine, type] of ENGINES) {
         window.__defineCalls = 0;
         window.__rafCalls = 0;
         window.__matchMediaCalls = 0;
+        window.__mutationObserverCalls = 0;
+        const RealMutationObserver = window.MutationObserver;
+        window.MutationObserver = class extends RealMutationObserver {
+          // Only observers the library makes (on the root, filtered to attributes); the test tool makes its own.
+          override observe(target: Node, options?: MutationObserverInit): void {
+            if (target === document.documentElement && options?.attributeFilter) window.__mutationObserverCalls++;
+            super.observe(target, options);
+          }
+        };
         const matchMedia = window.matchMedia.bind(window);
         window.matchMedia = (query: string) => {
           window.__matchMediaCalls++;
@@ -141,8 +151,9 @@ for (const [engine, type] of ENGINES) {
         define: window.__defineCalls,
         raf: window.__rafCalls,
         matchMedia: window.__matchMediaCalls,
+        mutationObserver: window.__mutationObserverCalls,
       }));
-      expect(before).toEqual({ define: 0, raf: 0, matchMedia: 0 });
+      expect(before).toEqual({ define: 0, raf: 0, matchMedia: 0, mutationObserver: 0 });
       // The svg renderer is built in, but importing builds no node and detects no engine; css never asks for it.
       const nodes = await page.evaluate(() => ({
         svg: document.querySelectorAll('svg, filter, canvas').length,
@@ -1377,6 +1388,100 @@ for (const [engine, type] of ENGINES) {
       expect(normal.classes).not.toContain('reduced-transparency');
       expect(normal.tint).toBe(white(0.48));
       expect(normal.fontWeight).not.toBe('700');
+    });
+
+    /** Sets (or with null removes) a root attribute. Each test has its own page, so nothing leaks between tests. */
+    const setRoot = (name: 'transparency' | 'contrast', value: string | null) =>
+      page.evaluate(
+        ([n, v]) => (v === null ? document.documentElement.removeAttribute(n) : document.documentElement.setAttribute(n, v)),
+        [name, value] as const,
+      );
+
+    test('the root attributes alone switch each mode at every level, live, and removing them restores normal (D: Q7)', async () => {
+      await mount(levelSurfaces);
+      await setRoot('transparency', 'reduced');
+      await frames();
+      await expectMode('reduced');
+      await setRoot('contrast', 'more');
+      await frames();
+      await expectMode('both');
+      await setRoot('transparency', null);
+      await frames();
+      await expectMode('contrast');
+      await setRoot('contrast', null);
+      await frames();
+      const normal = await look('regular');
+      expect(normal.classes).not.toContain('more-contrast');
+      expect(normal.classes).not.toContain('reduced-transparency');
+      expect(normal.tint).toBe(white(0.48));
+    });
+
+    test('root attribute precedence: attribute, then configure(), then the media query; invalid values are ignored', async () => {
+      await stubReducedTransparency();
+      await mount(levelSurfaces);
+      const classes = async () => (await look('regular')).classes;
+      // Attribute `full` beats configure and the media query.
+      await page.evaluate(() => {
+        window.glassSurfaceTest.configure({ transparency: 'reduced' });
+        window.__reducedTransparency.set(true);
+      });
+      await setRoot('transparency', 'full');
+      await frames();
+      expect(await classes()).not.toContain('reduced-transparency');
+      // Attribute `auto` is a value too: it beats configure and follows the media query.
+      await setRoot('transparency', 'auto');
+      await frames();
+      expect(await classes()).toContain('reduced-transparency');
+      await page.evaluate(() => window.__reducedTransparency.set(false));
+      await frames();
+      expect(await classes()).not.toContain('reduced-transparency');
+      // Removed: configure `reduced` applies again.
+      await setRoot('transparency', null);
+      await frames();
+      expect(await classes()).toContain('reduced-transparency');
+      await page.evaluate(() => window.__reducedTransparency.set(true));
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'full' }));
+      await frames();
+      // configure `full` beats the media query (still true).
+      expect(await classes()).not.toContain('reduced-transparency');
+      // `auto` everywhere falls to the media query.
+      await page.evaluate(() => window.glassSurfaceTest.resetConfig());
+      await setRoot('transparency', 'auto');
+      await frames();
+      expect(await classes()).toContain('reduced-transparency');
+      await page.evaluate(() => window.__reducedTransparency.set(false));
+      await frames();
+      expect(await classes()).not.toContain('reduced-transparency');
+      // An invalid value is ignored: configure still applies.
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'reduced' }));
+      await setRoot('transparency', 'bogus');
+      await frames();
+      expect(await classes()).toContain('reduced-transparency');
+      await setRoot('transparency', null);
+      await page.evaluate(() => window.glassSurfaceTest.resetConfig());
+
+      // Contrast: attribute `more` beats configure `auto` with no media query.
+      await setRoot('contrast', 'more');
+      await frames();
+      expect(await classes()).toContain('more-contrast');
+      // Attribute `auto` beats configure `more`: no media query, so no more contrast.
+      await setRoot('contrast', 'auto');
+      await frames();
+      expect(await classes()).not.toContain('more-contrast');
+      await page.evaluate(() => window.glassSurfaceTest.configure({ contrast: 'more' }));
+      await frames();
+      expect(await classes()).not.toContain('more-contrast');
+      // Attribute `auto` and the media query -> more.
+      await page.evaluate(() => window.glassSurfaceTest.resetConfig());
+      await frames();
+      expect(await classes()).not.toContain('more-contrast');
+      await page.emulateMedia({ contrast: 'more' });
+      await frames();
+      expect(await classes()).toContain('more-contrast');
+      // Removing the attribute keeps the media query result.
+      await setRoot('contrast', null);
+      await frames();
+      expect(await classes()).toContain('more-contrast');
     });
 
     test('the modes follow the system media queries (auto), at every level, and a custom tint stays near-solid when reduced', async () => {

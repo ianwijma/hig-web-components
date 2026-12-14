@@ -92,9 +92,9 @@ export interface GlassSettings {
   motionMorph: MotionOverride;
   /** Token of the `loop` animation. */
   motionLoop: MotionOverride;
-  /** `auto` (media query), `reduced` (frostier) or `full`. */
+  /** `auto` (media query), `reduced` (frostier) or `full`. Global only; `<html transparency>` wins over `configure()`. */
   transparency: (typeof TRANSPARENCY_VALUES)[number];
-  /** `auto` or `more`. */
+  /** `auto` (media query) or `more`. Global only; `<html contrast>` wins over `configure()`. */
   contrast: (typeof CONTRAST_VALUES)[number];
   /** How the WebGL renderer gets its backdrop. */
   webglBackdrop: 'declared' | 'html-in-canvas' | 'none';

@@ -1,6 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { getPreferences, MORE_CONTRAST_QUERY, REDUCED_TRANSPARENCY_QUERY } from '../../a11y/preferences';
+import { getPreferences, observePreferences } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import type { GlassLevel } from '../../config/settings';
 import { resolveSetting } from '../../config/resolve';
@@ -24,6 +24,8 @@ const RADIUS_PROPERTY = '--_glass-surface-radius';
  * The renderer (`css`, `svg` or `webgl`) comes from the `renderer` setting. When the wanted
  * renderer is not available, the surface steps down to the next one and ends at `css`.
  * Switching the renderer keeps the host, its children, its attributes and running animations.
+ * Reduced transparency and more contrast follow the media queries, `configure()` and the root attributes
+ * `<html transparency="reduced">` and `<html contrast="more">`; a valid root attribute wins (D: Q7).
  *
  * @tagname glass-surface
  * @slot - The content that sits on the glass.
@@ -83,8 +85,7 @@ export class GlassSurface extends GlassElement {
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
   #schemeQuery: MediaQueryList | undefined;
-  #transparencyQuery: MediaQueryList | undefined;
-  #contrastQuery: MediaQueryList | undefined;
+  #unsubscribePreferences: (() => void) | undefined;
   #unsubscribeDpr: (() => void) | undefined;
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
   #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
@@ -111,10 +112,8 @@ export class GlassSurface extends GlassElement {
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
-    this.#transparencyQuery = globalThis.matchMedia?.(REDUCED_TRANSPARENCY_QUERY);
-    this.#transparencyQuery?.addEventListener('change', this.#onSchemeChange);
-    this.#contrastQuery = globalThis.matchMedia?.(MORE_CONTRAST_QUERY);
-    this.#contrastQuery?.addEventListener('change', this.#onSchemeChange);
+    // Media queries, config and the root `transparency` / `contrast` attributes (D: Q7).
+    this.#unsubscribePreferences = observePreferences(this, () => this.#requestFrame());
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
   }
 
@@ -124,10 +123,8 @@ export class GlassSurface extends GlassElement {
     this.#resizeObserver = undefined;
     this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
     this.#schemeQuery = undefined;
-    this.#transparencyQuery?.removeEventListener('change', this.#onSchemeChange);
-    this.#transparencyQuery = undefined;
-    this.#contrastQuery?.removeEventListener('change', this.#onSchemeChange);
-    this.#contrastQuery = undefined;
+    this.#unsubscribePreferences?.();
+    this.#unsubscribePreferences = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
     this.#unsubscribeDpr?.();
