@@ -31,6 +31,17 @@ test('importing PressController ships the press code and not hover or the focus 
   expect(code).not.toContain('hover: hover');
   expect(code).not.toContain('forced-colors');
   expect(code).not.toContain('focus-ring-apple');
+  expect(code).not.toContain('aria-selected');
+  expect(code).not.toContain('commandForElement');
+});
+
+test('importing ListboxController ships the listbox code and no press, hover or focus ring code', async () => {
+  const code = await bundle('./tree-shake-listbox.ts');
+  expect(code).toContain('aria-selected');
+  expect(code).not.toContain('pointerenter');
+  expect(code).not.toContain('hover: hover');
+  expect(code).not.toContain('focus-ring-apple');
+  expect(code).not.toContain('commandForElement');
 });
 
 test('importing nothing glass ships no SVG lens renderer code', async () => {
@@ -40,7 +51,7 @@ test('importing nothing glass ships no SVG lens renderer code', async () => {
 
 test('importing other parts of the package ships no interaction code', async () => {
   const code = await bundle('./tree-shake-none.ts');
-  for (const marker of ['pointerdown', 'pointerenter', 'hover: hover', 'forced-colors', 'focus-ring-apple']) {
+  for (const marker of ['pointerdown', 'pointerenter', 'hover: hover', 'forced-colors', 'focus-ring-apple', 'aria-selected', 'commandForElement']) {
     expect(code).not.toContain(marker);
   }
 });
