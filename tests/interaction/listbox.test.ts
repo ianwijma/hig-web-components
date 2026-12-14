@@ -1,6 +1,6 @@
 // Runs the roving focus, listbox, typeahead and invoker code in real Chromium. Needs the Playwright browser (see test:browser).
 // Every test gets a fresh page, so each one runs on its own.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { expect, test as bunTest } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
@@ -13,7 +13,11 @@ let context: BrowserContext;
 let page: Page;
 let code: string;
 
-beforeAll(async () => {
+/** Builds the fixture and launches Chromium once, on first use, so no top-level hook is needed. */
+let ready: Promise<void> | undefined;
+const setup = (): Promise<void> => (ready ??= launch());
+
+async function launch(): Promise<void> {
   const output = await build({
     configFile: false,
     logLevel: 'silent',
@@ -27,14 +31,12 @@ beforeAll(async () => {
   const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
   browser = await chromium.launch();
-});
-
-afterAll(async () => {
-  await browser?.close();
-});
+}
 
 /** Opens a fresh page that counts the calls a side-effect-free import must not make, and the events the code dispatches. */
 async function open(options: { hasTouch?: boolean } = {}): Promise<void> {
+  await setup();
+  await context?.close();
   context = await browser.newContext(options);
   page = await context.newPage();
   await page.addInitScript(() => {
@@ -68,13 +70,20 @@ async function open(options: { hasTouch?: boolean } = {}): Promise<void> {
   await page.addScriptTag({ content: `window.__importing = true;\ntry {\n${code}\n} finally { window.__importing = false; }` });
 }
 
-beforeEach(async () => {
-  await open();
-});
-
-afterEach(async () => {
-  await context.close();
-});
+/**
+ * Runs a test on a fresh page. Bun applies top-level hooks of one file to every file in the same run, so a beforeEach
+ * here would launch and close pages for interaction.test.ts too. The page is opened and closed inside each test instead.
+ */
+const test = (name: string, run: () => Promise<void>): void => {
+  bunTest(name, async () => {
+    await open();
+    try {
+      await run();
+    } finally {
+      await context.close();
+    }
+  });
+};
 
 const FRUIT = ['Apple', 'Banana', 'Blueberry', 'Cherry', 'Chestnut', 'Date'];
 
