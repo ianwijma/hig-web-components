@@ -6,8 +6,8 @@ Build the spring solver, the motion tokens that generate CSS `linear()`, the Red
 
 ## Scope
 
-- Spring solver (own closed form, prototype shape).
-- Motion tokens from one TS source to CSS `linear()`: duration and bounce, presets smooth, snappy, bouncy.
+- Spring solver (D: Q10, own small closed form, prototype shape, no library).
+- Motion tokens from one TS source to CSS `linear()` (D: Q11): a token is written as duration + bounce (presets smooth, snappy, bouncy) or as raw stiffness / damping / mass. Both forms supported.
 - Reduce Motion rule (D: Q12): move becomes fade, no bounce, drag still follows the finger.
 - Shared motion map (registry A3) every component declares: `enter`, `exit`, `press`, `state`, `drag`, `scroll`, `morph`, `loop`.
 - Rule from hig/02: gesture or interruptible = JS spring, else CSS `linear()`.
@@ -26,6 +26,8 @@ Build the spring solver, the motion tokens that generate CSS `linear()`, the Red
 
 ## Decisions that apply
 
+- Q10: spring solver as own small closed form, no library.
+- Q11: motion tokens as duration + bounce (presets smooth, snappy, bouncy) or raw stiffness / damping / mass; one TS source generates CSS `linear()`.
 - Q12: Reduce Motion follows Apple's rule.
 - Q27: current prototype motion values are good enough to start.
 - Q29: no copied code.
@@ -33,10 +35,7 @@ Build the spring solver, the motion tokens that generate CSS `linear()`, the Red
 
 ## Unconfirmed items it builds on
 
-Stop and report `QUESTION:` instead of deciding these.
-
-- Q10: spring solver as own closed form.
-- Q11: motion tokens as duration plus bounce with presets smooth, snappy, bouncy.
+None.
 
 ## Done when
 

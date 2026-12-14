@@ -23,6 +23,12 @@ export const CONTRAST_VALUES = ['auto', 'more'] as const;
 // UNCONFIRMED (Q8)
 export const DEFAULT_WEBGL_MAX_SURFACES = 16;
 
+/** Values of the per-key motion settings (`motion-enter` ... `motion-loop`): the map's token, no animation, or a preset (D: P1, A3). */
+export const MOTION_OVERRIDE_VALUES = ['auto', 'none', 'smooth', 'snappy', 'bouncy'] as const;
+
+/** Value of a per-key motion setting. */
+export type MotionOverride = (typeof MOTION_OVERRIDE_VALUES)[number];
+
 /** Where a setting can be set: `global` only at the app top, `three-levels` also on an area and a component (D: P1, P2). */
 export type GlassSettingScope = 'global' | 'three-levels';
 
@@ -71,6 +77,22 @@ export interface GlassSettings {
   scrolling: 'browser' | 'ios';
   /** `auto` follows `prefers-reduced-motion`, or `full`, `reduced`, `none`. */
   motion: 'auto' | 'full' | 'reduced' | 'none';
+  /** Token of the `enter` animation. `auto` uses the component's motion map, `none` jumps. */
+  motionEnter: MotionOverride;
+  /** Token of the `exit` animation. */
+  motionExit: MotionOverride;
+  /** Token of the `press` animation. */
+  motionPress: MotionOverride;
+  /** Token of the `state` animation. */
+  motionState: MotionOverride;
+  /** Token of the release spring after a `drag`. */
+  motionDrag: MotionOverride;
+  /** Token of the `scroll` animation. */
+  motionScroll: MotionOverride;
+  /** Token of the `morph` animation. */
+  motionMorph: MotionOverride;
+  /** Token of the `loop` animation. */
+  motionLoop: MotionOverride;
   /** `auto` (media query), `reduced` (frostier) or `full`. */
   transparency: (typeof TRANSPARENCY_VALUES)[number];
   /** `auto` or `more`. */
@@ -255,6 +277,62 @@ export const SETTINGS = Object.freeze({
     attribute: 'motion',
     default: 'auto',
     parse: (raw) => parseEnum(raw, ['auto', 'full', 'reduced', 'none'] as const),
+  },
+  motionEnter: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-enter',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionExit: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-exit',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionPress: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-press',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionState: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-state',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionDrag: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-drag',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionScroll: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-scroll',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionMorph: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-morph',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
+  },
+  motionLoop: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'motion-loop',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, MOTION_OVERRIDE_VALUES),
   },
   transparency: {
     scope: 'global',

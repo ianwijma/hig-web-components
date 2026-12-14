@@ -36,6 +36,7 @@ Build `glass-spinner`, `glass-button` and `glass-switch` end to end, proving for
 - P6: native events first; custom only if none fits, glass- prefixed.
 - P14: variants are separate tags.
 - P16: look-only variants (style, size, role) stay attributes.
+- Q10, Q11: spring solver and motion tokens (spinner loop, switch drag).
 - Q18: inputs wrap native inputs.
 - Q19: value controls work in a normal HTML form.
 - Q30: every glass component supports CSS, SVG and WebGL.
@@ -45,7 +46,6 @@ Build `glass-spinner`, `glass-button` and `glass-switch` end to end, proving for
 Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
-- Q10, Q11: spring solver and motion tokens (spinner loop, switch drag).
 
 ## Done when
 

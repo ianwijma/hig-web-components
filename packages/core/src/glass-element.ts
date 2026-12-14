@@ -7,6 +7,7 @@ import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './
 import { onConfigChange } from './config/store';
 import { colorTokenStyles } from './tokens/colors.generated';
 import { metricTokenStyles } from './tokens/metrics.generated';
+import { motionTokenStyles } from './tokens/motion.generated';
 
 export const CONTROL_SIZES: readonly GlassControlSize[] = ['small', 'medium', 'large'];
 
@@ -58,6 +59,7 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @attr {string} accent - `apple-blue`, `browser` or any CSS colour.
  * @attr {'browser' | 'ios'} scrolling - Scroll behaviour of a scroll view.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level. `auto` follows `prefers-reduced-motion`.
+ * @attr {'auto' | 'none' | 'smooth' | 'snappy' | 'bouncy'} motion-enter - Token of the enter animation. `auto` uses the component's motion map. Same for `motion-exit`, `motion-press`, `motion-state`, `motion-drag`, `motion-scroll`, `motion-morph` and `motion-loop`.
  * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.
  * @attr {'browser' | 'apple'} context-menu - Native menu or the Apple long-press menu.
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
@@ -71,7 +73,7 @@ export abstract class GlassElement extends LitElement {
 
   /** Puts the colour tokens before the subclass styles, whatever `static styles` is. */
   protected static override finalizeStyles(styles?: CSSResultGroup): CSSResultOrNative[] {
-    return [colorTokenStyles, metricTokenStyles, ...super.finalizeStyles(styles)];
+    return [colorTokenStyles, metricTokenStyles, motionTokenStyles, ...super.finalizeStyles(styles)];
   }
 
   /**

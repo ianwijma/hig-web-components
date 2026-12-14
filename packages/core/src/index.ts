@@ -66,6 +66,28 @@ export type { GlassWeekday, GlassWeekdayName } from './locale/calendar';
 export { getLocaleDirection, detectTextDirection, resolveDir } from './locale/direction';
 export type { GlassDirection } from './locale/direction';
 export { resolveLocale, resolveDirection } from './locale/resolve';
+export { MotionController } from './motion/motion-controller';
+export type {
+  MotionChannelName,
+  MotionMode,
+  MotionRunOptions,
+  MotionValues,
+} from './motion/motion-controller';
+export { MOTION_KEYS } from './motion/motion-map';
+export type { MotionEntry, MotionKey, MotionMap } from './motion/motion-map';
+export {
+  Spring,
+  dampingRatio,
+  linearEasing,
+  settleTime,
+  springValue,
+  toPhysical,
+  withoutBounce,
+} from './motion/spring';
+export type { SpringDurationBounce, SpringPhysical, SpringState, SpringToken } from './motion/spring';
+export type { MotionTokenName } from './tokens/motion';
+export { MOTION_OVERRIDE_VALUES } from './config/settings';
+export type { MotionOverride } from './config/settings';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';

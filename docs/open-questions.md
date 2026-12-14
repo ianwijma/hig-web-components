@@ -26,7 +26,5 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | Q7 | Reduce Transparency / Increase Contrast | Media query plus manual attribute; Apple-like "frostier" look | Safari lacks the media query |
 | Q8 | GPU budget | Cap on WebGL glass surfaces, silent CSS fallback | 16-context cap |
 | Glass over glass | WebGL cannot sit between two glass layers | Overlapped surface falls back to CSS | Seen in the iPhone Full app run |
-| Q10 | Spring solver | Own small closed-form solver | Formulas verified, needs are small |
-| Q11 | Motion tokens | One TS token source generates CSS `linear()`; duration/bounce vocabulary | Matches Apple, one source for CSS and JS |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
 | Q20 | Sheets, gestures, router | JS pointer-driven sheets and swipes; router by events only | Scroll snap cannot be tuned |

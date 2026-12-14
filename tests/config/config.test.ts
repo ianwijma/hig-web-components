@@ -90,6 +90,37 @@ test('renderer: default, global, area, component, nested areas', async () => {
   expect(result).toEqual({ default: 'css', global: 'svg', areaWinsOverGlobal: 'webgl', componentWinsOverArea: 'auto' });
 });
 
+test('per-key motion settings: default auto, global, area, component, invalid value skipped', async () => {
+  await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as TestElement;
+    const area = document.getElementById('area')!;
+    const keys = ['Enter', 'Exit', 'Press', 'State', 'Drag', 'Scroll', 'Morph', 'Loop'] as const;
+    const out: Record<string, unknown> = {
+      defaults: keys.map((key) => el.resolve(`motion${key}`)),
+    };
+    window.glassTest.configure({ motionPress: 'snappy' });
+    out.global = el.resolve('motionPress');
+    area.setAttribute('motion-press', 'none');
+    out.area = el.resolve('motionPress');
+    el.setAttribute('motion-press', 'bouncy');
+    out.component = el.resolve('motionPress');
+    el.setAttribute('motion-press', 'wobbly');
+    out.invalid = el.resolve('motionPress'); // falls through to the area
+    area.setAttribute('motion-loop', 'smooth');
+    out.otherKey = [el.resolve('motionLoop'), el.resolve('motionEnter')];
+    return out;
+  });
+  expect(result).toEqual({
+    defaults: ['auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto'],
+    global: 'snappy',
+    area: 'none',
+    component: 'bouncy',
+    invalid: 'none',
+    otherKey: ['smooth', 'auto'],
+  });
+});
+
 test('lookup crosses shadow roots and slots (flat tree)', async () => {
   await mount(
     `<glass-config renderer="webgl"><glass-shadow-host><glass-config-test-element id="slotted"></glass-config-test-element></glass-shadow-host></glass-config>

@@ -36,14 +36,13 @@ Components used from earlier tasks: C0-03 `glass-tabler-icon` (G24a).
 - P5: components are built on Lit.
 - P8: extras are shipped and marked "extra".
 - P14: variants are separate tags.
+- Q10: spring solver.
+- Q11: motion tokens.
 - Q12: Reduce Motion becomes a fade.
 
 ## Unconfirmed items it builds on
 
-Stop and report `QUESTION:` instead of deciding these.
-
-- Q10: spring solver.
-- Q11: motion tokens.
+None.
 
 ## Done when
 
