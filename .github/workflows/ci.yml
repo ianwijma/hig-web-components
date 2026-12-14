@@ -64,6 +64,8 @@ jobs:
       - run: bun test tests/layout
         env:
           BROWSER: firefox
+          # Firefox refuses to start when $HOME is not owned by the user (the container runs as root).
+          HOME: /root
       - run: bun run test:visual
       - if: failure()
         uses: actions/upload-artifact@v7

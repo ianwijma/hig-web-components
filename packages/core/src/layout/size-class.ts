@@ -58,6 +58,11 @@ const NAME = unsafeCSS(SIZE_CLASS_CONTAINER);
  * inherits the two custom properties, has no box and is not visible. A second signal,
  * `animationstart` of a 1ms animation on the sentinel, fires when the element starts being rendered
  * again (shown after `display: none`, a dialog opened), where no transition can start.
+ *
+ * Known limit: an element inside a `content-visibility: hidden` subtree keeps its last size class
+ * states when the subtree is shown again, until the size class changes; read
+ * `horizontalSizeClass`/`verticalSizeClass` for the live value. (No native signal exists for
+ * `hidden`: `contentvisibilityautostatechange` covers only `auto`, and no animation restarts.)
  */
 export const sizeClassStyles = css`
   :host {

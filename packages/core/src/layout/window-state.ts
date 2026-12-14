@@ -47,15 +47,16 @@ function findFocusedFrame(): HTMLIFrameElement | undefined {
   return undefined;
 }
 
-// Windows of focused same-origin iframes that are watched for their `blur`.
-let frameWindows: Window[] = [];
+// One controller per watch. Aborting it removes every listener without touching the frame window,
+// which may have become cross-origin (a call on it would throw a SecurityError).
+let frameWatch: AbortController | undefined;
 
 function unwatchFrames(): void {
-  for (const win of frameWindows) win.removeEventListener('blur', onFrameBlur);
-  frameWindows = [];
+  frameWatch?.abort();
+  frameWatch = undefined;
 }
 
-/** The window of an iframe that holds focus, or nothing for a cross-origin frame (its window is not readable). */
+/** Watches the window of a focused same-origin iframe, nothing for a cross-origin frame (its window is not readable). */
 function watchFocusedFrame(): void {
   unwatchFrames();
   const frame = findFocusedFrame();
@@ -64,17 +65,27 @@ function watchFocusedFrame(): void {
     const win = frame.contentWindow;
     // Reading `document` throws for a cross-origin frame (a null there is a detached frame).
     if (!win || !win.document) return;
-    win.addEventListener('blur', onFrameBlur, { once: true });
-    frameWindows.push(win);
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Both stay attached while focus is in this frame: blur means maybe inactive, focus means active again.
+    win.addEventListener('blur', onFrameEvent, { signal });
+    win.addEventListener('focus', onFrameEvent, { signal });
+    // A navigation drops the listeners of the old inner window: watch again after `load`.
+    frame.addEventListener('load', onFrameLoad, { signal });
+    frameWatch = controller;
   } catch {
     // Cross-origin: no blur can be seen. This is the documented known limit.
   }
 }
 
-/** The window of a watched iframe lost focus: ask the document again (the app may have been switched). */
-function onFrameBlur(event: Event): void {
-  frameWindows = frameWindows.filter((win) => win !== event.currentTarget);
-  refresh(event);
+/** The window of a watched iframe lost or got focus: ask the document again (the app may have been switched). */
+function onFrameEvent(event: Event): void {
+  refresh(event, true);
+}
+
+/** A watched iframe finished loading: watch its new window if it still holds focus and is same-origin. */
+function onFrameLoad(): void {
+  watchFocusedFrame();
 }
 
 function onEvent(event: Event): void {
@@ -83,13 +94,19 @@ function onEvent(event: Event): void {
   refresh(event);
 }
 
-function refresh(event: Event): void {
+function refresh(event: Event, fromFrame = false): void {
   if (event.type === 'focus' || event.type === 'blur' || event.type === 'visibilitychange') {
     // Focus moving into an iframe fires a window `blur`, but the page still has focus: ask the document.
     active = document.hasFocus();
     // Then the top window gets no event when the user leaves the app, so watch the focused iframe.
-    if (active && event.type !== 'focus') watchFocusedFrame();
-    else unwatchFrames();
+    // Frame events keep the watch, so the frame's `focus` is seen when the user comes back.
+    if (!fromFrame) {
+      if (active && event.type !== 'focus') watchFocusedFrame();
+      else unwatchFrames();
+    } else if (active && event.type === 'blur') {
+      // Focus moved from the watched frame to another frame: watch that one instead.
+      watchFocusedFrame();
+    }
   }
   const next = getWindowState();
   if (last && last.active === next.active && last.visible === next.visible && last.fullscreen === next.fullscreen) return;
@@ -128,12 +145,13 @@ function detach(): void {
  * The listeners are shared and attached on the first subscriber, removed with the last one.
  *
  * When focus moves into an iframe, `active` stays `true` (the page still has focus). A same-origin
- * iframe is then watched for its own `blur`, so leaving the app is seen; those listeners are removed on
- * unsubscribe.
+ * iframe is then watched for its own `blur` and `focus`, so leaving and returning to the app is seen;
+ * the listeners use one `AbortSignal`, are re-attached on the iframe `load` (a navigation drops them)
+ * and are removed on unsubscribe.
  *
- * Known limit: if the focused iframe is cross-origin and the user switches to another app without the
- * page becoming hidden (no `visibilitychange`), no event reaches the page and `active` stays `true`.
- * This cannot be detected with native events.
+ * Known limit: if the focused iframe is cross-origin (or navigates cross-origin) and the user switches
+ * to another app without the page becoming hidden (no `visibilitychange`), no event reaches the page
+ * and `active` stays `true`. This cannot be detected with native events.
  */
 export function onWindowStateChange(cb: Listener): () => void {
   if (listeners.length === 0) attach();

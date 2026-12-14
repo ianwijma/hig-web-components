@@ -199,11 +199,15 @@ describe('size class', () => {
     await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).show());
     await waitForStates('compact', 'regular');
     expect((await sizeClass()).horizontal).toBe('compact');
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).close());
+    // Let the close render, then change the container while the dialog is closed.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.evaluate(() => {
-      (document.getElementById('d') as HTMLDialogElement).close();
-      (document.getElementById('d') as HTMLDialogElement).showModal();
+      document.getElementById('c')!.style.width = '900px';
     });
-    await waitForStates('compact', 'regular');
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).showModal());
+    await waitForStates('regular', 'regular');
+    expect((await sizeClass()).horizontal).toBe('regular');
   });
 
   test('a host shown after display:none follows the container width that changed while hidden', async () => {
@@ -406,6 +410,124 @@ describe('window state', () => {
     expect(result.after).toBe(false);
     expect(result.calls).toEqual([['blur', false]]);
     expect(result.extra).toBe(0);
+  });
+
+  test('a watched iframe that blurs and then focuses again makes the window inactive and active', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe id="f" srcdoc="<button id=b>b</button>"></iframe>';
+    });
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b'));
+    const result = await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      let hasFocus = true;
+      Object.defineProperty(document, 'hasFocus', { value: () => hasFocus, configurable: true });
+      const rec = window.layoutApi.recordWindowState();
+      frame.contentDocument!.getElementById('b')!.focus();
+      window.dispatchEvent(new Event('blur'));
+      hasFocus = false;
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      const inactive = window.layoutApi.getWindowState().active;
+      // The user comes back: only the iframe window gets `focus`.
+      hasFocus = true;
+      frame.contentWindow!.dispatchEvent(new Event('focus'));
+      const active = window.layoutApi.getWindowState().active;
+      // Still watched: another round works too.
+      hasFocus = false;
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      const inactiveAgain = window.layoutApi.getWindowState().active;
+      rec.off();
+      return { inactive, active, inactiveAgain, calls: rec.calls.map((c) => [c.type, c.active]) };
+    });
+    expect(result.inactive).toBe(false);
+    expect(result.active).toBe(true);
+    expect(result.inactiveAgain).toBe(false);
+    expect(result.calls).toEqual([
+      ['blur', false],
+      ['focus', true],
+      ['blur', false],
+    ]);
+  });
+
+  test('a watched iframe that navigates to the same origin is watched again after load', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe id="f" srcdoc="<button id=b>b</button>"></iframe>';
+    });
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b'));
+    await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      const w = window as unknown as { hasFocusFlag: boolean; rec: ReturnType<typeof window.layoutApi.recordWindowState> };
+      w.hasFocusFlag = true;
+      Object.defineProperty(document, 'hasFocus', { value: () => w.hasFocusFlag, configurable: true });
+      w.rec = window.layoutApi.recordWindowState();
+      frame.contentDocument!.getElementById('b')!.focus();
+      window.dispatchEvent(new Event('blur'));
+      frame.srcdoc = '<button id=b>again</button>';
+    });
+    await page.waitForFunction(
+      () => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b')?.textContent === 'again',
+    );
+    const result = await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      const w = window as unknown as { hasFocusFlag: boolean; rec: ReturnType<typeof window.layoutApi.recordWindowState> };
+      // The iframe element is still the focused frame, as the top document sees it.
+      const stillFocused = document.activeElement === frame;
+      w.hasFocusFlag = false;
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      const after = window.layoutApi.getWindowState().active;
+      w.rec.off();
+      return { stillFocused, after };
+    });
+    // If a browser moves focus off the frame on navigation, there is nothing left to watch.
+    if (result.stillFocused) expect(result.after).toBe(false);
+  });
+
+  test('a watched iframe that navigates cross-origin does not break refresh or unsubscribe', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe id="f" srcdoc="<button id=b>b</button>"></iframe>';
+    });
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b'));
+    await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      Object.defineProperty(document, 'hasFocus', { value: () => true, configurable: true });
+      (window as unknown as { rec: ReturnType<typeof window.layoutApi.recordWindowState> }).rec = window.layoutApi.recordWindowState();
+      frame.contentDocument!.getElementById('b')!.focus();
+      window.dispatchEvent(new Event('blur'));
+      // A data: URL is an opaque origin: cross-origin for the page.
+      frame.removeAttribute('srcdoc');
+      frame.src = 'data:text/html,<p>other</p>';
+    });
+    await page.waitForFunction(() => {
+      try {
+        void (document.getElementById('f') as HTMLIFrameElement).contentDocument!.body;
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    const result = await page.evaluate(() => {
+      const w = window as unknown as { rec: ReturnType<typeof window.layoutApi.recordWindowState> };
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      let error: string | undefined;
+      try {
+        window.dispatchEvent(new Event('blur'));
+        w.rec.off();
+      } catch (e) {
+        error = String(e);
+      }
+      return { error, calls: w.rec.calls.map((c) => [c.type, c.active]) };
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.calls).toEqual([['blur', false]]);
+    // Everything is detached: a later subscription starts clean and works.
+    const again = await page.evaluate(() => {
+      Object.defineProperty(document, 'hasFocus', { value: () => true, configurable: true });
+      const rec = window.layoutApi.recordWindowState();
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      window.dispatchEvent(new Event('blur'));
+      rec.off();
+      return rec.calls.map((c) => c.active);
+    });
+    expect(again).toEqual([false]);
   });
 
   test('unsubscribing removes the blur listener of the watched iframe', async () => {
