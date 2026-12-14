@@ -1,8 +1,7 @@
-import { glassEventsPlugin } from '../../scripts/cem/glass-events-plugin.mjs';
+import { createCemConfig } from '../../scripts/cem/config.mjs';
 
-export default {
+export default createCemConfig({
   globs: ['src/**/*.ts'],
   exclude: ['src/**/*.stories.ts', 'src/icons/tabler.generated.ts'],
   outdir: '.',
-  plugins: [glassEventsPlugin()],
-};
+});

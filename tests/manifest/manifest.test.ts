@@ -23,21 +23,44 @@ type Decl = {
   cssProperties?: Item[];
   cssStates?: Item[];
 };
-type Manifest = { modules: Array<{ path: string; declarations?: Decl[]; exports?: Array<{ kind: string }> }> };
+type Manifest = { modules: Array<{ kind?: string; path: string; declarations?: Decl[]; exports?: Array<{ kind: string }> }> };
 
 let manifest: Manifest;
 let element: Decl;
 
-beforeAll(() => {
-  // The real analyzer command, on the test element (not on packages/core).
+/** The real analyzer command with the production options (scripts/cem/config.mjs), on the given files. */
+function analyze(globs: string[]): Manifest {
   const out = mkdtempSync(join(tmpdir(), 'cem-'));
   const run = Bun.spawnSync([join(root, 'node_modules/.bin/cem'), 'analyze', '--config', 'tests/manifest/cem.config.mjs'], {
     cwd: root,
-    env: { ...process.env, CEM_OUT: relative(root, out) }, // the analyzer joins it to the cwd
+    env: { ...process.env, CEM_GLOBS: globs.join(','), CEM_OUT: relative(root, out) }, // the analyzer joins it to the cwd
   });
   expect(run.exitCode).toBe(0);
-  manifest = JSON.parse(readFileSync(join(out, 'custom-elements.json'), 'utf8'));
+  return JSON.parse(readFileSync(join(out, 'custom-elements.json'), 'utf8'));
+}
+
+beforeAll(() => {
+  manifest = analyze(['tests/manifest/fixtures/*.ts', 'packages/core/src/glass-element.ts']);
   element = manifest.modules.flatMap((m) => m.declarations ?? []).find((d) => d.name === 'GlassManifestTest')!;
+});
+
+test('the package and the tests use the same analyzer options', async () => {
+  const core = (await import('../../packages/core/custom-elements-manifest.config.mjs')).default as Record<string, unknown>;
+  const tests = (await import('./cem.config.mjs')).default as Record<string, unknown>;
+  expect(core.litelement).toBe(true);
+  for (const key of ['litelement', 'packagejson']) expect(core[key]).toEqual(tests[key]);
+  expect((core.plugins as Array<{ name: string }>).map((p) => p.name)).toEqual(
+    (tests.plugins as Array<{ name: string }>).map((p) => p.name),
+  );
+});
+
+test('a module that registers on import fails the check, even with a dynamic name', () => {
+  const m = analyze(['tests/manifest/register-fixtures/*.ts', 'packages/core/src/glass-element.ts']);
+  const rules = checkManifest(m, { customEvents: [] }).map((v) => v.rule);
+  expect(rules).toContain('manifest/registers-on-import');
+  // The helper `define()` registers nothing on import, so it must not be reported.
+  const clean = analyze(['packages/core/src/define.ts', 'packages/core/src/glass-element.ts']);
+  expect(checkManifest(clean, { customEvents: [] }).map((v) => v.rule)).not.toContain('manifest/registers-on-import');
 });
 
 const names = (items?: Item[]) => (items ?? []).map((i) => i.name).sort();
@@ -125,6 +148,21 @@ describe('checkManifest rules', () => {
     const definition = { kind: 'custom-element-definition', name: 'glass-x', declaration: { name: 'X', module: 'x.js' } };
     m.modules[0]!.exports = [definition];
     expect(rulesOf(m)).toContain('manifest/registers-on-import');
+  });
+
+  test('an empty manifest fails', () => {
+    const empty = { schemaVersion: '1.0.0', modules: [] };
+    expect(rulesOf(empty as Manifest, [])).toEqual(['manifest/empty']);
+  });
+
+  test('a plain helper class needs no base class', () => {
+    const m = clone();
+    m.modules.push({
+      kind: 'javascript-module',
+      path: 'src/helper.ts',
+      declarations: [{ kind: 'class', name: 'Helper', description: 'A helper.' }],
+    });
+    expect(rulesOf(m)).toEqual([]);
   });
 
   test('a schema violation fails', () => {

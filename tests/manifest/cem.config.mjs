@@ -1,12 +1,9 @@
 // Analyzer config for tests/manifest/manifest.test.ts. Run from the repo root.
-// Same plugins as packages/core, but on the test element and its base class only.
-// The output folder comes from CEM_OUT so a test can write to a temp folder.
-import { glassEventsPlugin } from '../../scripts/cem/glass-events-plugin.mjs';
+// Same options and plugins as packages/core (scripts/cem/config.mjs); only the files differ.
+// CEM_GLOBS (comma separated) and CEM_OUT come from the test, which writes to a temp folder.
+import { createCemConfig } from '../../scripts/cem/config.mjs';
 
-export default {
-  globs: ['tests/manifest/fixtures/*.ts', 'packages/core/src/glass-element.ts'],
+export default createCemConfig({
+  globs: (process.env.CEM_GLOBS ?? '').split(','),
   outdir: process.env.CEM_OUT,
-  packagejson: false,
-  litelement: true,
-  plugins: [glassEventsPlugin()],
-};
+});

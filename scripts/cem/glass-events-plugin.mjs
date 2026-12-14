@@ -22,10 +22,11 @@ export function glassEventsPlugin() {
       for (const mod of customElementsManifest.modules ?? []) {
         // `customElements.define(element.tagName, element)` inside the `define()` helper is not a
         // definition made on import. The analyzer still reports it, without the required `name`,
-        // which breaks the schema. A real load-time definition has a literal name and stays,
-        // so the manifest check can fail on it (D: G1-b).
-        if (mod.exports) {
-          mod.exports = mod.exports.filter((e) => e.kind !== 'custom-element-definition' || e.name);
+        // which breaks the schema. Only that one report is dropped, found by its module (the
+        // helper's own file). Any other definition stays, so the manifest check fails on a
+        // real register-on-import (D: G1-b), also one with a dynamic name.
+        if (mod.exports && /(^|\/)src\/define\.ts$/.test(mod.path)) {
+          mod.exports = mod.exports.filter((e) => e.kind !== 'custom-element-definition');
         }
         for (const declaration of mod.declarations ?? []) {
           for (const event of declaration.events ?? []) {

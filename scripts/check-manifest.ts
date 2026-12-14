@@ -31,6 +31,7 @@ interface Doc {
 }
 interface ManifestClass extends Doc {
   kind: string;
+  customElement?: boolean;
   tagName?: string;
   superclass?: { name: string };
   attributes?: Doc[];
@@ -42,7 +43,7 @@ interface ManifestClass extends Doc {
   cssStates?: Doc[];
 }
 interface Manifest {
-  modules?: Array<{ path: string; declarations?: ManifestClass[]; exports?: Array<{ kind: string }> }>;
+  modules?: Array<{ path: string; declarations?: ManifestClass[]; exports?: Array<{ kind: string } | null> }>;
 }
 
 const hasText = (item: Doc) => Boolean(item.description?.trim() || item.summary?.trim());
@@ -54,6 +55,17 @@ export function checkManifest(
   const violations: ManifestViolation[] = [];
   const add = (rule: string, where: string, message: string) => violations.push({ rule, where, message });
 
+  // First, on the raw manifest: a definition made on import often has no name (a dynamic
+  // `customElements.define(X.tagName, X)`), so it would also fail the schema below.
+  const modules = Array.isArray((manifest as Manifest | null)?.modules) ? (manifest as Manifest).modules! : [];
+  for (const mod of modules) {
+    for (const exp of Array.isArray(mod.exports) ? mod.exports : []) {
+      if (exp?.kind === 'custom-element-definition') {
+        add('manifest/registers-on-import', mod.path, 'module registers an element when imported (D: G1-b)');
+      }
+    }
+  }
+
   const validate = new Ajv({ allErrors: true, strict: false }).compile(schema);
   if (!validate(manifest)) {
     for (const error of validate.errors ?? []) {
@@ -62,13 +74,23 @@ export function checkManifest(
     return violations; // The rules below assume a valid shape.
   }
 
+  // An empty manifest would pass every rule below, so it is a failure of its own.
+  const classes = modules.flatMap((mod) => mod.declarations ?? []).filter((decl) => decl.kind === 'class');
+  if (!modules.length) add('manifest/empty', '/', 'manifest has no modules (did the analyzer find the sources?)');
+  else if (!classes.some((decl) => decl.customElement || decl.tagName)) {
+    add('manifest/empty', '/', 'manifest has no custom elements');
+  }
+
   const seenEvents = new Set<string>();
-  for (const mod of (manifest as Manifest).modules ?? []) {
+  for (const mod of modules) {
     for (const decl of mod.declarations ?? []) {
       if (decl.kind !== 'class') continue;
       const at = `${mod.path} ${decl.name}`;
       if (!hasText(decl)) add('manifest/no-description', at, 'class has no description');
-      if (!decl.superclass) add('manifest/no-base-class', at, 'class has no superclass');
+      // The base class is documented for custom elements; a plain helper class may have none.
+      if ((decl.customElement || decl.tagName) && !decl.superclass) {
+        add('manifest/no-base-class', at, 'custom element class has no superclass');
+      }
       if (decl.tagName && !decl.tagName.startsWith('glass-')) {
         add('manifest/tag-prefix', at, `tag ${decl.tagName} does not start with glass-`);
       }
@@ -112,11 +134,6 @@ export function checkManifest(
         );
         if (listed) seenEvents.add(`${event.name}|${listed.tag ?? ''}`);
         else add('manifest/event-not-listed', at, `custom event "${event.name}" is not in custom-events.json`);
-      }
-    }
-    for (const exp of mod.exports ?? []) {
-      if (exp.kind === 'custom-element-definition') {
-        add('manifest/registers-on-import', mod.path, 'module registers an element when imported (D: G1-b)');
       }
     }
   }

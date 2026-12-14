@@ -253,7 +253,8 @@ The check (`bun run manifest:check`, CI job `check`, after the build) runs the a
 | --- | --- |
 | `manifest/schema` | The manifest does not validate against the custom-elements-manifest JSON schema. |
 | `manifest/no-description` | A class, attribute, slot, part, CSS property, custom state, public member or native event has no description. |
-| `manifest/no-base-class` | A class has no superclass. |
+| `manifest/empty` | The manifest has no modules, or no custom element. |
+| `manifest/no-base-class` | A custom element class has no superclass. |
 | `manifest/tag-prefix` | A tag does not start with `glass-`. |
 | `manifest/event-kind` | An event's `glassKind` is missing or does not match its name. |
 | `manifest/event-no-reason` | A custom event has no reason. |
@@ -261,4 +262,4 @@ The check (`bun run manifest:check`, CI job `check`, after the build) runs the a
 | `manifest/event-list-stale` | A `custom-events.json` entry is not in the manifest. |
 | `manifest/registers-on-import` | A module registers an element when it is imported (D: G1-b). |
 
-The analyzer plugin also drops the `custom-element-definition` export the analyzer reports for the `define()` helper, which registers nothing on import. Tests: `tests/manifest/` (part of `bun run test:unit`).
+The analyzer options live in one place, `scripts/cem/config.mjs`, used by the package and by the tests. The plugin also drops the `custom-element-definition` export the analyzer reports for `src/define.ts` (the `define()` helper registers nothing on import). Any other definition stays and fails the check. Tests: `tests/manifest/` (part of `bun run test:unit`).
