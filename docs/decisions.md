@@ -70,3 +70,5 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G5-4 | 2026-12-14 | Right-to-left: a curated list of direction icons in code flips by default; a `flip-rtl` attribute overrides it per icon. | docs/plan/tasks/G05-icons.md |
 | G5-5 | 2026-12-14 | No icon animation presets in G5. They wait for Q17. | docs/plan/tasks/G05-icons.md |
 | G5-6 | 2026-12-14 | A minimal `glass-svg-icon` is built in G5 as the real second icon set, to prove a page can mix two sets. This moves part of S02 into G5. | docs/plan/tasks/G05-icons.md, docs/plan/tasks/S02-svg-icon.md |
+| Q10 | 2026-12-14 | The spring solver is our own small closed-form solver, shaped like the prototype's. No spring library. | docs/plan/tasks/G07-motion-foundation.md, docs/plan/component-registry.md |
+| Q11 | 2026-12-14 | Motion tokens come from one TS source that generates CSS `linear()`. A token can be written as duration plus bounce (presets smooth, snappy, bouncy) or as raw stiffness, damping and mass. Both forms are supported. | docs/plan/tasks/G07-motion-foundation.md, docs/plan/component-registry.md |
