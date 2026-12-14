@@ -128,7 +128,13 @@ export function observeScrollMinimise(
   options: ScrollMinimiseOptions = {},
 ): () => void {
   const threshold = options.threshold ?? DEFAULT_MINIMISE_THRESHOLD;
-  const read = (): number => Math.abs(options.axis === 'x' ? scroller.scrollLeft : scroller.scrollTop);
+  // Forward travel only: a pull past the start (Safari) reads as a negative offset, which is no travel.
+  // In right-to-left `scrollLeft` runs from 0 down to negative, so there the sign flips.
+  const read = (): number => {
+    if (options.axis !== 'x') return Math.max(0, scroller.scrollTop);
+    const rtl = getComputedStyle(scroller).direction === 'rtl';
+    return rtl ? Math.max(0, -scroller.scrollLeft) : Math.max(0, scroller.scrollLeft);
+  };
   let previous = read();
   let state = { minimised: false, travel: 0 };
   const onScroll = (): void => {

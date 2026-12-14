@@ -246,6 +246,119 @@ test('keyboard: an element that is both source and target takes the drop, it is 
   expect(result.active).toBeNull();
 });
 
+test('keyboard: the same, with the target registered before the source: the drop does not pick the element up again', async () => {
+  await mount(DROP);
+  const result = await page.evaluate(() => {
+    const dnd = new window.glassDnd.DragAndDrop({
+      messages: { pickedUp: () => 'a', dropped: () => 'b', cancelled: () => 'c' },
+    });
+    const first = document.createElement('div');
+    const second = document.createElement('div');
+    first.tabIndex = 0;
+    second.tabIndex = 0;
+    document.body.append(first, second);
+    const calls: string[] = [];
+    for (const [element, name] of [
+      [first, 'first'],
+      [second, 'second'],
+    ] as const) {
+      dnd.target(element, { label: () => name, onDrop: (data) => calls.push(`${name}<-${data.getData('text/plain')}`) });
+      dnd.source(element, { label: () => name, data: () => ({ 'text/plain': name }) });
+    }
+    const key = (element: HTMLElement): void => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    };
+    key(first);
+    key(second);
+    const active = dnd.active;
+    dnd.disconnect();
+    first.remove();
+    second.remove();
+    return { calls, active };
+  });
+  expect(result.calls).toEqual(['second<-first']);
+  expect(result.active).toBeNull();
+});
+
+test('a drop on a nested target reaches the innermost target only', async () => {
+  await mount(DROP);
+  const calls = await page.evaluate(() => {
+    const dnd = new window.glassDnd.DragAndDrop({
+      messages: { pickedUp: () => 'a', dropped: () => 'b', cancelled: () => 'c' },
+    });
+    const outer = document.createElement('div');
+    const inner = document.createElement('div');
+    outer.append(inner);
+    document.body.append(outer);
+    const calls: string[] = [];
+    dnd.target(outer, { label: () => 'outer', onDrop: () => calls.push('outer') });
+    dnd.target(inner, { label: () => 'inner', onDrop: () => calls.push('inner') });
+    inner.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+    dnd.disconnect();
+    outer.remove();
+    return calls;
+  });
+  expect(calls).toEqual(['inner']);
+});
+
+test('dragend ends the highlight once when the dragleave never came (the child under the pointer was removed)', async () => {
+  await mount(DROP);
+  const calls = await page.evaluate(() => {
+    const dnd = new window.glassDnd.DragAndDrop({
+      messages: { pickedUp: () => 'a', dropped: () => 'b', cancelled: () => 'c' },
+    });
+    const source = document.createElement('div');
+    const target = document.createElement('div');
+    const child = document.createElement('span');
+    target.append(child);
+    document.body.append(source, target);
+    const calls: string[] = [];
+    dnd.source(source, { label: () => 's', data: () => ({ 'text/plain': 'x' }) });
+    dnd.target(target, { label: () => 't', onEnter: () => calls.push('enter'), onLeave: () => calls.push('leave'), onDrop: () => {} });
+    const transfer = new DataTransfer();
+    target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    child.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    child.remove(); // no dragleave for the child
+    source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
+    source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
+    // A new drag enters again from a clean state.
+    target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    dnd.disconnect();
+    source.remove();
+    target.remove();
+    return calls;
+  });
+  expect(calls).toEqual(['enter', 'leave', 'enter', 'leave']);
+});
+
+test('keyboard: Escape cancels wherever the focus is, and the focus returns to the source', async () => {
+  await mount(DROP);
+  await page.locator('[data-source=apple]').focus();
+  await page.keyboard.press('Space');
+  await announced('apple picked up');
+  await page.evaluate(() => {
+    const away = document.createElement('input');
+    away.id = 'away';
+    document.body.append(away);
+    away.focus();
+  });
+  await page.keyboard.press('Escape');
+  await announced('apple cancelled');
+  expect((await state()).active).toBeNull();
+  expect(await page.evaluate(() => document.getElementById('el')!.shadowRoot!.activeElement?.getAttribute('data-source'))).toBe('apple');
+});
+
+test('keyboard: Escape on a target returns the focus to the source', async () => {
+  await mount(DROP);
+  await page.locator('[data-source=apple]').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await announced('apple cancelled');
+  expect(await page.evaluate(() => document.getElementById('el')!.shadowRoot!.activeElement?.getAttribute('data-source'))).toBe('apple');
+});
+
 test('cleanup functions remove the listeners and restore draggable', async () => {
   await mount(DROP);
   const result = await page.evaluate(() => {

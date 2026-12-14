@@ -348,8 +348,11 @@ test('switching to browser mode in the middle of a bounce puts the content back 
   const { send } = await touchSession();
   await pullDown(send, 100);
   expect((await overscroll()).y).toBeGreaterThan(0);
+  // The real output: the resolved `translate` of the content, not only the state of the controller.
+  const translate = () => page.evaluate(() => getComputedStyle((document.getElementById('el') as El).content).translate);
+  expect(parseFloat((await translate()).split(' ')[1] ?? '')).toBeGreaterThan(0); // the content really is displaced
   await page.evaluate(() => window.glassScroll.resetConfig());
-  expect(await overscroll()).toEqual({ x: 0, y: 0 });
+  expect(['none', '0px', '0px 0px']).toContain(await translate());
   expect(await overscrollBehavior()).toBe('');
   await send('touchEnd', []);
   expect(pageErrors).toEqual([]);
@@ -440,4 +443,67 @@ test('observeScrollMinimise: scrolling down past the threshold minimises, back u
   await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
   await plainScrollTo(0, 150);
   expect(await log()).toEqual([true, false]);
+});
+
+test('observeScrollMinimise: a pull past the start (negative scrollTop, Safari) is no forward travel', async () => {
+  await plainScroller('ltr');
+  await page.evaluate(() => {
+    const plain = document.getElementById('plain')!;
+    let top = 0;
+    Object.defineProperty(plain, 'scrollTop', { get: () => top, set: (value: number) => (top = value), configurable: true });
+    const log = (window as unknown as { __log: boolean[] });
+    window.glassScroll.observeScrollMinimise(plain, (minimised) => log.__log.push(minimised));
+    for (const value of [-30, -80, -120]) {
+      top = value;
+      plain.dispatchEvent(new Event('scroll'));
+    }
+  });
+  expect(await page.evaluate(() => (window as unknown as { __log: boolean[] }).__log)).toEqual([]);
+});
+
+test('observeScrollMinimise on the x axis in right-to-left: travelling to the left (negative scrollLeft) minimises', async () => {
+  await plainScroller('rtl');
+  await page.evaluate(() => {
+    const log = (window as unknown as { __log: boolean[] });
+    window.glassScroll.observeScrollMinimise(document.getElementById('plain')!, (minimised) => log.__log.push(minimised), { axis: 'x' });
+  });
+  await plainScrollTo(-40, 0);
+  expect(await page.evaluate(() => (window as unknown as { __log: boolean[] }).__log)).toEqual([true]);
+});
+
+test('ios: momentum that keeps pushing does not carry the bounce towards the full height of the scroller', async () => {
+  await mount(IOS);
+  const c = await scrollerCenter();
+  await page.mouse.move(c.x, c.y);
+  let max = 0;
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, -200); // 2400 px of push in all, the scroller is 150 px high
+    max = Math.max(max, (await overscroll()).y);
+  }
+  expect(max).toBeGreaterThan(0);
+  expect(max).toBeLessThanOrEqual(rubberBand(150, 150) + 1e-6); // the band of one scroller height of pull
+});
+
+test('ios: a wheel in pages uses the width of the scroller on the x axis', async () => {
+  await mount(IOS);
+  const shown = await page.evaluate(() => {
+    const el = document.getElementById('el') as El;
+    el.scroller.dispatchEvent(new WheelEvent('wheel', { deltaX: -1, deltaMode: 2, bubbles: true }));
+    return { x: el.bounce.overscroll.x, width: el.scroller.clientWidth };
+  });
+  expect(shown.x).toBeCloseTo(rubberBand(shown.width, shown.width), 3);
+});
+
+test('ios: wheeling back out of the bounce does not scroll the scroller at the same time', async () => {
+  await mount(IOS);
+  await wheel(0, -100);
+  await waitOverscroll('y', (value) => value > 0);
+  await page.mouse.wheel(0, 30); // back out of the band
+  let top = 0;
+  const end = Date.now() + 100;
+  while (Date.now() < end) {
+    top = Math.max(top, await page.evaluate(() => (document.getElementById('el') as El).scroller.scrollTop));
+    await page.waitForTimeout(5);
+  }
+  expect(top).toBe(0);
 });

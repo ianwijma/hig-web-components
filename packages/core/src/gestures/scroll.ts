@@ -73,6 +73,8 @@ export class ScrollController implements ReactiveController {
   #moved: HTMLElement | undefined;
   /** Unrestricted overscroll per axis in px, in the direction the content moves (positive: down or right). */
   readonly #raw: Record<Axis, number> = { x: 0, y: 0 };
+  /** The scroll position per axis where the bounce began: the edge. The scroller is held there while the bounce lasts. */
+  readonly #anchor: Partial<Record<Axis, number>> = {};
   #timer: ReturnType<typeof setTimeout> | undefined;
   #touchId: number | undefined;
   #touchX = 0;
@@ -187,6 +189,7 @@ export class ScrollController implements ReactiveController {
 
   #listen(scroller: HTMLElement, add: boolean): void {
     const pairs: [string, EventListener][] = [
+      ['scroll', this.#onScroll],
       ['wheel', this.#onWheel as EventListener],
       ['touchstart', this.#onTouchStart as EventListener],
       ['touchmove', this.#onTouchMove as EventListener],
@@ -217,6 +220,8 @@ export class ScrollController implements ReactiveController {
     this.#releasing = false;
     this.#raw.x = 0;
     this.#raw.y = 0;
+    delete this.#anchor.x;
+    delete this.#anchor.y;
     const moved = this.#moved;
     this.#moved = undefined;
     if (moved) this.#options.motion.track({ x: 0, y: 0 }, { target: moved });
@@ -270,15 +275,20 @@ export class ScrollController implements ReactiveController {
       const delta = axis === 'x' ? dx : dy;
       const before = this.#raw[axis];
       let raw = before;
+      const size = axis === 'y' ? scroller.clientHeight : scroller.clientWidth;
       if (before !== 0) {
         raw = before + delta;
         if (Math.sign(raw) !== Math.sign(before)) raw = 0; // back at the edge: native scrolling takes over again
       } else if ((delta > 0 && this.#atEdge(scroller, axis, 'start')) || (delta < 0 && this.#atEdge(scroller, axis, 'end'))) {
         raw = delta;
       }
+      // Trackpad momentum keeps adding: a pull of more than the size of the scroller is no further pull.
+      raw = Math.max(-size, Math.min(size, raw));
       if (raw === before) continue;
+      if (before === 0) this.#anchor[axis] = axis === 'y' ? scroller.scrollTop : scroller.scrollLeft;
+      else if (raw === 0) delete this.#anchor[axis];
       this.#raw[axis] = raw;
-      values[axis] = rubberBand(raw, axis === 'y' ? scroller.clientHeight : scroller.clientWidth);
+      values[axis] = rubberBand(raw, size);
     }
     if (Object.keys(values).length > 0) {
       this.#moved = content;
@@ -305,18 +315,36 @@ export class ScrollController implements ReactiveController {
     const run = ++this.#run;
     this.#releasing = true;
     void this.#options.motion.release(to, from, { target: content }).then(() => {
-      if (run === this.#run) this.#releasing = false;
+      if (run !== this.#run) return;
+      this.#releasing = false;
+      delete this.#anchor.x;
+      delete this.#anchor.y;
     });
   }
+
+  /**
+   * While the content is pulled past an edge, the scroller stays at that edge. Without this, wheeling or swiping back
+   * out of the bounce would scroll the browser's way as well as shrink the band: the content moves at double speed.
+   */
+  readonly #onScroll = (): void => {
+    const scroller = this.#listening;
+    if (!scroller) return;
+    const top = this.#anchor.y;
+    const left = this.#anchor.x;
+    if (top !== undefined && scroller.scrollTop !== top) scroller.scrollTop = top;
+    if (left !== undefined && scroller.scrollLeft !== left) scroller.scrollLeft = left;
+  };
 
   readonly #onWheel = (event: WheelEvent): void => {
     const scroller = this.#listening;
     if (!scroller || event.ctrlKey) return; // ctrl + wheel is a pinch zoom
     // A bounce that nobody asked for is movement: skipped in Reduce Motion (D: Q12).
     if (this.#options.motion.modeFor('drag') !== 'full') return;
-    const unit = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientHeight : 1;
     if (this.#touchId !== undefined) return;
-    const active = this.#push(scroller, -event.deltaX * unit, -event.deltaY * unit);
+    // A page is the size of the scroller on the axis of the delta.
+    const unitX = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientWidth : 1;
+    const unitY = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientHeight : 1;
+    const active = this.#push(scroller, -event.deltaX * unitX, -event.deltaY * unitY);
     clearTimeout(this.#timer);
     this.#timer = active ? setTimeout(() => this.#springBack({}), WHEEL_IDLE_MS) : undefined;
   };

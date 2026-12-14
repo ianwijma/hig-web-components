@@ -93,7 +93,11 @@ export class DragAndDrop {
   readonly #sources = new Map<HTMLElement, DragSourceOptions>();
   readonly #targets = new Map<HTMLElement, DropTargetOptions>();
   readonly #cleanups = new Set<() => void>();
+  /** Ends the native drag state of every target (depth and highlight). */
+  readonly #resets = new Set<() => void>();
   #active: HTMLElement | null = null;
+  /** Removes the Escape listener of the document, while a source is picked up. */
+  #stopEscape: (() => void) | undefined;
 
   /** @param options - The announcements and the keys. */
   constructor(options: DragAndDropOptions) {
@@ -120,7 +124,7 @@ export class DragAndDrop {
     element.addEventListener(
       'dragstart',
       (event) => {
-        if (this.#active) this.cancel();
+        if (this.#active) this.#cancel(false);
         const transfer = event.dataTransfer;
         if (transfer) {
           for (const [type, value] of Object.entries(options.data())) transfer.setData(type, value);
@@ -132,20 +136,18 @@ export class DragAndDrop {
     );
     element.addEventListener(
       'dragend',
-      (event) => options.onEnd?.(event.dataTransfer ? event.dataTransfer.dropEffect !== 'none' : false, false),
+      (event) => {
+        // No `dragleave` comes when the element under the pointer was removed: end every highlight here.
+        for (const reset of [...this.#resets]) reset();
+        options.onEnd?.(event.dataTransfer ? event.dataTransfer.dropEffect !== 'none' : false, false);
+      },
       { signal },
     );
     element.addEventListener(
       'keydown',
       (event) => {
-        if (event.target !== element) return;
-        if (event.key === 'Escape') {
-          if (this.#active) {
-            event.preventDefault();
-            this.cancel();
-          }
-          return;
-        }
+        // A target listener on the same element may have used this key press to drop: it must not pick up again.
+        if (event.target !== element || event.defaultPrevented) return;
         if (!this.#pickUpKeys.includes(event.key) || event.ctrlKey || event.metaKey || event.altKey) return;
         if (this.#active === element) return;
         // The element is a target too and something else is picked up: its target listener drops it here.
@@ -158,7 +160,7 @@ export class DragAndDrop {
     const cleanup = (): void => {
       if (!this.#cleanups.delete(cleanup)) return;
       controller.abort();
-      if (this.#active === element) this.cancel();
+      if (this.#active === element) this.#cancel(false);
       this.#sources.delete(element);
       if (previous === null) element.removeAttribute('draggable');
       else element.setAttribute('draggable', previous);
@@ -186,6 +188,7 @@ export class DragAndDrop {
       entered = false;
       options.onLeave?.();
     };
+    this.#resets.add(leave);
     element.addEventListener(
       'dragenter',
       (event) => {
@@ -221,7 +224,8 @@ export class DragAndDrop {
       'drop',
       (event) => {
         leave();
-        if (!accepts(event)) return;
+        // A nested target that took the drop has prevented the event already: only the innermost one gets it.
+        if (event.defaultPrevented || !accepts(event)) return;
         event.preventDefault();
         const transfer = event.dataTransfer;
         options.onDrop({
@@ -238,11 +242,6 @@ export class DragAndDrop {
       (event) => {
         // The picked up source is a target too: it cannot be dropped on itself.
         if (event.target !== element || !this.#active || this.#active === element || event.defaultPrevented) return;
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          this.cancel();
-          return;
-        }
         if (!this.#pickUpKeys.includes(event.key) || event.ctrlKey || event.metaKey || event.altKey) return;
         event.preventDefault();
         this.drop(element);
@@ -253,6 +252,7 @@ export class DragAndDrop {
       if (!this.#cleanups.delete(cleanup)) return;
       controller.abort();
       leave();
+      this.#resets.delete(leave);
       this.#targets.delete(element);
     };
     this.#cleanups.add(cleanup);
@@ -263,8 +263,17 @@ export class DragAndDrop {
   pickUp(source: HTMLElement): void {
     const options = this.#sources.get(source);
     if (!options || this.#active === source) return;
-    if (this.#active) this.cancel();
+    if (this.#active) this.#cancel(false);
     this.#active = source;
+    // Escape cancels wherever the focus is: a user may Tab away from the sources and targets.
+    const owner = source.ownerDocument;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || !this.#active) return;
+      event.preventDefault();
+      this.cancel();
+    };
+    owner.addEventListener('keydown', onKey);
+    this.#stopEscape = () => owner.removeEventListener('keydown', onKey);
     options.onStart?.(true);
     announce(this.#messages.pickedUp(options.label()));
   }
@@ -287,27 +296,38 @@ export class DragAndDrop {
       if (rejected) announce(rejected);
       return false;
     }
-    this.#active = null;
+    this.#clearActive();
     targetOptions.onDrop({ types, getData: (type) => data[type] ?? '', files: [], keyboard: true });
     sourceOptions.onEnd?.(true, true);
     announce(this.#messages.dropped(sourceOptions.label(), targetOptions.label()));
     return true;
   }
 
-  /** Cancels a keyboard pick up and announces it. Does nothing when nothing is picked up. */
+  /** Cancels a keyboard pick up, announces it and returns the focus to the source. Does nothing when nothing is picked up. */
   cancel(): void {
+    this.#cancel(true);
+  }
+
+  #clearActive(): void {
+    this.#active = null;
+    this.#stopEscape?.();
+    this.#stopEscape = undefined;
+  }
+
+  #cancel(refocus: boolean): void {
     const source = this.#active;
     if (!source) return;
-    this.#active = null;
+    this.#clearActive();
     const options = this.#sources.get(source);
     if (!options) return;
     options.onEnd?.(false, true);
     announce(this.#messages.cancelled(options.label()));
+    if (refocus) source.focus();
   }
 
   /** Removes every listener, restores `draggable` and cancels a pick up. */
   disconnect(): void {
-    this.cancel();
+    this.#cancel(false);
     for (const cleanup of [...this.#cleanups]) cleanup();
   }
 }
