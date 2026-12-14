@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { axeViolations } from './support/axe';
-import { watchMovingAnimations, watchedMovingAnimations } from './support/motion';
+import { nextFrame, peekWatchedMovingAnimations, watchMovingAnimations, watchedMovingAnimations } from './support/motion';
 import { openStory, stories } from './support/stories';
 
 const base = { platform: 'ios', colorScheme: 'light' };
@@ -10,8 +10,11 @@ const base = { platform: 'ios', colorScheme: 'light' };
  * animations are sampled on every frame meanwhile, so one that already ended is still reported.
  */
 async function tabThrough(page: Page): Promise<string[]> {
-  await watchMovingAnimations(page);
-  for (let press = 0; press < 20; press++) await page.keyboard.press('Tab');
+  await watchMovingAnimations(page); // installed (the first sample ran) before the first focus
+  for (let press = 0; press < 20; press++) {
+    await page.keyboard.press('Tab');
+    await nextFrame(page); // the watcher has sampled the transition this focus started
+  }
   return watchedMovingAnimations(page);
 }
 
@@ -20,7 +23,13 @@ async function tabThrough(page: Page): Promise<string[]> {
 test('story test element moves under full motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openStory(page, 'internal-story-test--default', { ...base, motion: 'full' });
-  expect(await tabThrough(page), 'moving animations').toContain('span: --glass-motion-scale');
+  await watchMovingAnimations(page); // installed before the focus that starts the animation
+  await page.locator('glass-story-test .chip').focus();
+  // Wait on the animation itself (the watcher keeps sampling), not on a number of key presses.
+  await expect
+    .poll(() => peekWatchedMovingAnimations(page), { message: 'moving animations', timeout: 10_000 })
+    .toContain('span: --glass-motion-scale');
+  await watchedMovingAnimations(page); // stop the watcher
 });
 
 // Reduce Motion (Q12): movement becomes a fade. Two ways to ask for it: the OS preference, and the

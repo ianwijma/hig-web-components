@@ -1,12 +1,13 @@
 import type { Page } from '@playwright/test';
 
-type Mode = 'now' | 'watch' | 'report';
+type Mode = 'now' | 'watch' | 'peek' | 'report';
 
 /**
  * One in-page function for all three modes, because `page.evaluate` cannot share helpers.
  * - `now`: running or pending moving animations at this moment.
  * - `watch`: start sampling on every animation frame and remember everything seen.
- * - `report`: everything remembered since `watch`, plus what runs now.
+ * - `peek`: like `report`, but the watch keeps running.
+ * - `report`: everything remembered since `watch`, plus what runs now, and stops the watch.
  */
 function run(mode: Mode): string[] {
   const state = ((window as unknown as { __moving?: { found: Set<string>; frame: number } }).__moving ??= {
@@ -65,9 +66,19 @@ function run(mode: Mode): string[] {
     return [];
   }
 
-  cancelAnimationFrame(state.frame);
+  if (mode === 'report') cancelAnimationFrame(state.frame);
   for (const entry of sample()) state.found.add(entry);
   return [...state.found].sort();
+}
+
+/** Resolves after the next animation frame, so the watcher has sampled what the last action started. */
+export async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+}
+
+/** Everything the watcher has seen so far, without stopping it. Poll it to wait for a movement to show up. */
+export async function peekWatchedMovingAnimations(page: Page): Promise<string[]> {
+  return page.evaluate<string[], Mode>(run, 'peek');
 }
 
 /**
