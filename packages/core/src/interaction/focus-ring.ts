@@ -62,11 +62,10 @@ export class FocusRingController implements ReactiveController {
 /** Ring colour: the accent colour at 50%. */
 const RING_COLOR: CSSResult = css`color-mix(in srgb, var(--glass-color-accent) 50%, transparent)`;
 
-/** Ring geometry: the whole ring is drawn outside the control, 3.5 plus 1 = 4.5px. */
-const RING_SPREAD: CSSResult = css`calc(var(--glass-width-focus-ring) + var(--glass-width-focus-ring-inner))`;
-
-/** The Apple ring as a `box-shadow` value. */
-const RING_SHADOW: CSSResult = css`0 0 0 ${RING_SPREAD} ${RING_COLOR}`;
+/** The Apple ring as a `box-shadow` value (G12a-b): 3.5px outside the control plus 1px inside, over its edge. */
+const RING_SHADOW: CSSResult = css`
+  0 0 0 var(--glass-width-focus-ring) ${RING_COLOR},
+  inset 0 0 0 var(--glass-width-focus-ring-inner) ${RING_COLOR}`;
 
 /** The declarations of the Apple ring. Every ring rule below uses these, so the look is defined once. */
 const RING_DECLARATIONS: CSSResult = css`

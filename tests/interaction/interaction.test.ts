@@ -600,8 +600,10 @@ test('focus ring: apple mode draws a shadow and no outline, and switches back li
   const apple = await ring();
   expect(apple.outlineStyle).toBe('none');
   expect(apple.boxShadow).not.toBe('none');
-  // Ring width is 3.5px plus the 1px inner width.
-  expect(apple.boxShadow).toContain('4.5px');
+  // Ring is 3.5px outside plus a 1px inset line (G12a-b): two shadows, one of them inset.
+  expect(apple.boxShadow).toContain('3.5px');
+  expect(apple.boxShadow).toContain('inset');
+  expect(apple.boxShadow).not.toContain('4.5px');
   await page.evaluate(() => window.glassInteraction.configure({ focusRing: 'browser' }));
   await until(() => state('focus-ring-apple'), false);
   const browserAgain = await ring();
