@@ -682,6 +682,21 @@ test('removing or disabling the option when the listbox has no focus leaves focu
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('other');
 });
 
+test('a listbox that lost focus does not take it back when its focused option is removed or disabled', async () => {
+  await mount(`<button id="other">Other</button>${listbox(['Apple', 'Banana', 'Cherry', 'Date'])}`);
+  const activeId = () => page.evaluate(() => document.activeElement?.id);
+  await option('Banana').focus();
+  await page.locator('#other').focus();
+  await page.evaluate(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.remove());
+  await page.waitForFunction(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.getAttribute('tabindex') === '0');
+  expect(await activeId()).toBe('other');
+  await option('Date').focus();
+  await page.locator('#other').focus();
+  await page.evaluate(() => document.querySelector('#lb [role="option"]:nth-child(3)')!.setAttribute('aria-disabled', 'true'));
+  await page.waitForFunction(() => document.querySelector('#lb [role="option"]:nth-child(3)')!.getAttribute('tabindex') === '-1');
+  expect(await activeId()).toBe('other');
+});
+
 test('PageDown in a single listbox selects the option it lands on', async () => {
   await mount(listbox(ITEMS));
   await page.keyboard.press('Tab');
