@@ -39,13 +39,13 @@ Deliver a short comparison of existing chart libraries with a verdict. The owner
 
 Stop and report `QUESTION:` instead of deciding these.
 
-- Chart library: the verdict needs the owner's confirmation. Do not mark it final.
+- Chart library: confirmed by the owner on 2026-12-14 (D: G29), the D3 hybrid. Nothing unconfirmed remains.
 
 ## Done when
 
 - [x] Comparison covers every criterion above for each candidate.
 - [x] A verdict is written as a proposal.
-- [ ] The owner confirms the pick (recorded in docs/decisions.md by the lead).
+- [x] The owner confirms the pick (recorded in docs/decisions.md by the lead).
 
 ## Suggested names
 

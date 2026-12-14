@@ -14,7 +14,6 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 |---|---|---|
 | Q6 | Owner thinks WebGL seeing the live page on iPhone may be solvable by other means. Not researched. | later |
 | Glass levels | Glass gets about five preset see-through levels, from lightly frosted and not see-through up to clear (P15). How many exactly, what are they called, and how does each look? Needs pictures of the options. | groundwork (glass surface) |
-| Chart library | Which existing chart library, if any, meets our animation and display needs (P12)? Research not started. | before the charts component |
 
 ## To be confirmed
 

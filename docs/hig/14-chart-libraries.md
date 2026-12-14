@@ -2,7 +2,7 @@
 
 Task G29, decision P12 ([../decisions.md](../decisions.md)): look at existing chart libraries first, build our own only if none fits.
 Data, 2026-12-14: versions, dates and licences from the npm registry; gzip sizes from the bundlephobia API; the rest from the docs linked in the notes. Bundlephobia sizes were not rechecked after the first pass.
-**The verdict (section 5) is a proposal. The owner has not confirmed it.**
+**The verdict (section 6) was confirmed by the owner on 2026-12-14 (D: G29): the D3 hybrid.**
 
 ## 1. What we need
 
@@ -104,12 +104,12 @@ Criterion 6 (size) is in section 2. Browser floor: all ten are plain DOM, SVG or
 
 **Hybrid:** use D3 modules for the maths (`d3-scale`, `d3-shape`, `d3-array`, ISC) and render SVG in Lit ourselves. This takes the hardest maths (ticks, nice domains, curves, arcs) off us and keeps every other row of the table above. Effort is smaller than a full own build, still L. TanStack itself depends on the same D3 modules.
 
-## 6. Verdict (proposal, not final)
+## 6. Verdict (confirmed by the owner, D: G29, 2026-12-14)
 
 | | Pick |
 |---|---|
-| **Recommended** | **Hybrid: D3 modules for maths (ISC), our own Lit and SVG rendering, our own motion tokens** |
-| **Runner-up** | **TanStack Charts** (MIT) behind our own `glass-chart` wrapper |
+| **Chosen** | **Hybrid: D3 modules for maths (ISC), our own Lit and SVG rendering, our own motion tokens** |
+| **Runner-up (not chosen)** | **TanStack Charts** (MIT) behind our own `glass-chart` wrapper |
 
 Reasons for the pick:
 - Motion is the hard rule (Q10, Q11, Q12): only our own rendering drives `enter/exit` and `state` with our solver and a fade under Reduce Motion. No library does.
@@ -128,7 +128,7 @@ Why not the others: classic libraries cannot take our motion tokens (canvas or n
 
 Q28 (own library, no adopted UI kits) was about UI kits; the hybrid is closest to its spirit.
 
-**Open for the owner:** the pick is unconfirmed. Confirm the hybrid, TanStack Charts after a spike, or a full own build; the lead then records it in [../decisions.md](../decisions.md) and C3-17 is unblocked.
+**Confirmed:** the owner picked the hybrid on 2026-12-14. It is recorded as G29 in [../decisions.md](../decisions.md); C3-17 is unblocked (tag names per chart type are still to be chosen there).
 
 ## 7. Spike results
 
