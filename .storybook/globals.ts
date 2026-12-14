@@ -1,5 +1,5 @@
-import type { Decorator } from '@storybook/web-components-vite';
-import { configure } from '../packages/core/src/config/store';
+import type { Decorator, Preview } from '@storybook/web-components-vite';
+import { configure, resetConfig } from '../packages/core/src/config/store';
 import { GLASS_LEVELS, SETTINGS, type GlassSettings } from '../packages/core/src/config/settings';
 
 /** Settings the toolbar switches, one global each (same name as the G3 setting). */
@@ -12,8 +12,8 @@ const ITEMS: Record<ToolbarName, readonly string[]> = {
   colorScheme: ['auto', 'light', 'dark'],
   renderer: ['css', 'svg', 'webgl', 'auto'],
   glassLevel: GLASS_LEVELS,
-  // The colour tokens only exist inside component shadow roots, so the custom items are CSS names.
-  accent: ['apple-blue', 'browser', 'purple', 'green'],
+  // Custom items are CSS colour names. Both pass axe on the test element in light and dark.
+  accent: ['apple-blue', 'browser', 'teal', 'crimson'],
   motion: ['auto', 'full', 'reduced', 'none'],
   textSizing: ['scalable', 'fixed'],
 };
@@ -28,11 +28,14 @@ const TITLES: Record<ToolbarName, string> = {
   textSizing: 'Text sizing',
 };
 
-const ICONS: Record<ToolbarName, string> = {
+/** Icon names Storybook accepts in a toolbar. */
+type ToolbarIcon = NonNullable<NonNullable<NonNullable<Preview['globalTypes']>[string]['toolbar']>['icon']>;
+
+const ICONS: Record<ToolbarName, ToolbarIcon> = {
   platform: 'mobile',
   colorScheme: 'mirror',
   renderer: 'cpu',
-  glassLevel: 'layers',
+  glassLevel: 'copy',
   accent: 'paintbrush',
   motion: 'play',
   textSizing: 'edit',
@@ -68,10 +71,12 @@ export const initialGlobals: Record<ToolbarName, string> = Object.fromEntries(
  * Storybook renders again on a globals change, so mounted components update live.
  */
 export const applyGlobals: Decorator = (story, context) => {
+  // Start clean so a setting a story configured cannot leak into the next story.
+  resetConfig();
   const values: Record<string, unknown> = {};
   for (const name of TOOLBAR_NAMES) {
     const value = context.globals[name] as string | undefined;
-    values[name] = value === undefined || value === String(SETTINGS[name].default) ? undefined : value;
+    if (value !== undefined && value !== String(SETTINGS[name].default)) values[name] = value;
   }
   configure(values as Partial<GlassSettings>);
   return story();

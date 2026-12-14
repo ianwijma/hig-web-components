@@ -4,7 +4,7 @@ import { defaultStory, sizesStory, statesStory, type ComponentStories } from '..
 import { GlassStoryTest } from './story-test';
 
 const meta: Meta = {
-  title: 'Components/Story test',
+  title: 'Internal/Story test',
   component: 'glass-story-test',
   tags: ['autodocs'],
 };

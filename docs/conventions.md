@@ -190,9 +190,10 @@ Component styles under `src/components/` (not stories or tests) use tokens only.
 | `colorScheme` | auto, light, dark | auto |
 | `renderer` | css, svg, webgl, auto | css |
 | `glassLevel` | `GLASS_LEVELS` | `DEFAULT_GLASS_LEVEL` |
-| `accent` | apple-blue, browser, purple, green | apple-blue |
+| `accent` | apple-blue, browser, teal, crimson | apple-blue |
 | `motion` | auto, full, reduced, none | auto |
 | `textSizing` | scalable, fixed | scalable |
 
 - Glass level names come from `GLASS_LEVELS` in `config/settings.ts` (placeholder until G8b). Never retype them.
-- Check a toolbar item live with the `glass-story-test` stories: its list shows the resolved value of each setting.
+- Check a toolbar item live with the `glass-story-test` stories: its list shows the resolved value of each setting. They sit under `Internal/Story test`.
+- Known gap: the docs table also lists static members (`tagName`, `styles`, `shadowRootOptions`). G22 should hide them.

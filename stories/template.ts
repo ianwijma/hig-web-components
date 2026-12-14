@@ -17,7 +17,6 @@ export interface ComponentStories {
 
 /** Platforms shown as rows of the Sizes story. */
 const SIZE_PLATFORMS = ['ios', 'macos'] as const;
-
 const STYLES = `
 .glass-story { padding: var(--glass-space-content); background: var(--glass-color-background); color: var(--glass-color-label); font: var(--glass-font-body-weight) var(--glass-font-footnote-size) / var(--glass-font-footnote-line-height) var(--glass-font-sans); }
 .glass-story-row { display: flex; align-items: center; gap: var(--glass-space-content); margin-block-end: var(--glass-space-content); }
