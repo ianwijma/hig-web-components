@@ -204,18 +204,21 @@ class GlassMotionDemo extends GlassElement {
     return this.renderRoot.querySelector<T>(`#${id}`)!;
   }
 
-  enter = (): Promise<void> =>
+  // A run resolves with `true` when it reached its end and `false` when something interrupted it.
+  // Follow-up work checks that: here the chip springs back only if the press was not cut short.
+  enter = (): Promise<boolean> =>
     this.motion.run('enter', { opacity: 1, y: 0, scale: 1 }, { target: this.#part('card'), from: { opacity: 0, y: 24, scale: 0.9 } });
 
-  exit = (): Promise<void> => this.motion.run('exit', { opacity: 0, y: 24, scale: 0.9 }, { target: this.#part('card') });
+  exit = (): Promise<boolean> => this.motion.run('exit', { opacity: 0, y: 24, scale: 0.9 }, { target: this.#part('card') });
 
   press = async (): Promise<void> => {
     const target = this.#part('chip');
-    await this.motion.run('press', { scale: 0.88 }, { target });
-    await this.motion.run('press', { scale: 1 }, { target });
+    if (await this.motion.run('press', { scale: 0.88 }, { target })) {
+      await this.motion.run('press', { scale: 1 }, { target });
+    }
   };
 
-  toggle = (): Promise<void> => {
+  toggle = (): Promise<boolean> => {
     this.#on = !this.#on;
     return this.motion.run('state', { '--glass-demo-progress': this.#on ? 1 : 0 }, { target: this.#part('pill') });
   };

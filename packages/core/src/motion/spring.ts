@@ -31,7 +31,7 @@ export interface SpringState {
   readonly velocity: number;
 }
 
-/** Longest settle time returned, in seconds. An undamped spring never settles. */
+/** Longest settle time returned, in seconds. A spring that is still moving after this long is cut off. */
 export const MAX_SETTLE_SECONDS = 10;
 
 /** Settle tolerance of Apple's `settlingDuration`, relative to the distance travelled. */
@@ -39,6 +39,12 @@ export const SETTLE_EPSILON = 0.001;
 
 /** Largest step `Spring.advance` integrates at once. A long frame is not allowed to jump. */
 export const MAX_STEP_SECONDS = 1 / 30;
+
+/**
+ * Smallest move distance the rest thresholds are measured against (1 px, or one whole unit of scale or opacity).
+ * Without it a release at the target with a velocity would be held to a near-zero threshold and ring for twice as long.
+ */
+export const REST_DISTANCE_FLOOR = 1;
 
 /** Type guard: the physical form. */
 export function isPhysical(token: SpringToken): token is SpringPhysical {
@@ -56,7 +62,7 @@ function validate(token: SpringToken): void {
   if (isPhysical(token)) {
     if (token.stiffness <= 0) invalid(token, 'stiffness must be greater than 0');
     if (token.mass <= 0) invalid(token, 'mass must be greater than 0');
-    if (token.damping < 0) invalid(token, 'damping must not be negative');
+    if (token.damping <= 0) invalid(token, 'damping must be greater than 0 (an undamped spring never rests)');
     return;
   }
   if (token.duration <= 0) invalid(token, 'duration must be greater than 0');
@@ -188,14 +194,18 @@ export class Spring {
   physical: SpringPhysical;
   /** When true the value never crosses the target: the step that would cross it lands on it and stops. Reduce Motion (D: Q12). */
   clamp = false;
-  /** Distance of the current move, the unit the rest thresholds are relative to. */
-  #scale = 1;
+  /** Distance of the current move (at least `REST_DISTANCE_FLOOR`), the unit the rest thresholds are relative to. */
+  #scale = REST_DISTANCE_FLOOR;
 
+  /**
+   * A non-finite `target` is ignored (the spring stays where it is) and a non-finite `value` starts at the target,
+   * so a bad input can never keep the spring from resting.
+   */
   constructor(value: number, token: SpringToken, target = value) {
-    this.value = value;
-    this.target = target;
     this.physical = toPhysical(token);
-    this.#scale = Math.max(Math.abs(target - value), 1e-3);
+    this.target = Number.isFinite(target) ? target : Number.isFinite(value) ? value : 0;
+    this.value = Number.isFinite(value) ? value : this.target;
+    this.#scale = Math.max(Math.abs(this.target - this.value), REST_DISTANCE_FLOOR);
   }
 
   /** True when the spring is close enough to its target and slow enough to stop. */
@@ -205,12 +215,15 @@ export class Spring {
     );
   }
 
-  /** Aims at a new target from the current value and velocity. `token` and `velocity` are optional. */
+  /**
+   * Aims at a new target from the current value and velocity. `token` and `velocity` are optional.
+   * A non-finite `to` is ignored (the spring aims at where it is) and a non-finite `velocity` counts as 0.
+   */
   retarget(to: number, token?: SpringToken, velocity?: number): void {
     if (token) this.physical = toPhysical(token);
-    if (velocity !== undefined) this.velocity = velocity;
-    this.target = to;
-    this.#scale = Math.max(Math.abs(to - this.value), 1e-3);
+    if (velocity !== undefined) this.velocity = Number.isFinite(velocity) ? velocity : 0;
+    this.target = Number.isFinite(to) ? to : this.value;
+    this.#scale = Math.max(Math.abs(this.target - this.value), REST_DISTANCE_FLOOR);
   }
 
   /** Jumps to `value` and stops there. */
@@ -218,17 +231,23 @@ export class Spring {
     this.value = value;
     this.target = value;
     this.velocity = 0;
-    this.#scale = 1e-3;
+    this.#scale = REST_DISTANCE_FLOOR;
   }
 
-  /** Moves the spring forward. Returns true while it is still moving; snaps to the target at rest. */
+  /**
+   * Moves the spring forward. Returns true while it is still moving; snaps to the target at rest.
+   * A non-finite step is ignored (it counts as 0 seconds); a non-finite value or velocity is repaired first.
+   */
   advance(dtSeconds: number): boolean {
+    if (!Number.isFinite(this.velocity)) this.velocity = 0;
+    if (!Number.isFinite(this.target)) this.target = Number.isFinite(this.value) ? this.value : 0;
+    if (!Number.isFinite(this.value)) this.value = this.target;
     if (this.atRest) {
       this.value = this.target;
       this.velocity = 0;
       return false;
     }
-    const dt = Math.min(Math.max(dtSeconds, 0), MAX_STEP_SECONDS);
+    const dt = Number.isFinite(dtSeconds) ? Math.min(Math.max(dtSeconds, 0), MAX_STEP_SECONDS) : 0;
     const before = this.value - this.target;
     const next = springValue(this.physical, dt, this.value, this.target, this.velocity);
     this.value = next.value;

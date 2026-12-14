@@ -71,7 +71,8 @@ interface Channel {
   value: number;
   spring?: Spring;
   css?: CssRun;
-  waiters: (() => void)[];
+  /** Resolvers of the runs waiting on this channel: `true` when the run reached its end, `false` when it was cut short. */
+  waiters: ((completed: boolean) => void)[];
 }
 
 interface CssBinding {
@@ -185,11 +186,16 @@ export class MotionController implements ReactiveController {
   }
 
   /**
-   * Moves channels to new values with the key's animation. Returns a promise that resolves when the
-   * run is done or when another run takes over a channel. A running channel is interrupted without a jump:
+   * Moves channels to new values with the key's animation. A running channel is interrupted without a jump:
    * the JS spring keeps value and velocity, the CSS path restarts from the current value (no velocity).
+   *
+   * Returns a promise that resolves, and never rejects, when the run is over: with `true` when every channel
+   * ran to its end, with `false` when the run was interrupted (a newer run took over a channel, `stop()` was
+   * called, the animation was cancelled from outside, or the host disconnected). Check it before work that
+   * only belongs after a finished run: `if (await run('exit')) el.remove()`.
+   * A non-finite target value is ignored with a dev warning.
    */
-  run(key: MotionKey, to: MotionValues, options: MotionRunOptions = {}): Promise<void> {
+  run(key: MotionKey, to: MotionValues, options: MotionRunOptions = {}): Promise<boolean> {
     const target = options.target ?? this.host;
     const entry = this.#entry(key);
     const mode = this.modeFor(key);
@@ -203,12 +209,18 @@ export class MotionController implements ReactiveController {
       if (key === 'enter' && !(running && this.#active.has(running))) from.opacity ??= 0;
       values.opacity = key === 'enter' ? 1 : 0;
     }
-    const waits: Promise<void>[] = [];
+    const waits: Promise<boolean>[] = [];
     for (const name of Object.keys(values) as MotionChannelName[]) {
       const end = values[name]!;
+      if (!Number.isFinite(end)) {
+        devWarn(`<${this.host.localName}> ignores the non-finite target ${end} for "${name}".`);
+        continue;
+      }
+      const given = options.velocity?.[name];
+      const velocity = given !== undefined && Number.isFinite(given) ? given : undefined;
       const channel = this.#channel(target, name, key);
       const start = from[name];
-      if (start !== undefined) this.#jump(channel, start);
+      if (start !== undefined && Number.isFinite(start)) this.#jump(channel, start);
       const instant = mode === 'none' || (mode === 'reduced' && key !== 'drag' && isMovement(name));
       if (instant) {
         // A reduced exit fades in place (D: Q12): its movement is not applied, so the element does not
@@ -221,11 +233,11 @@ export class MotionController implements ReactiveController {
       const id: MotionTokenName = mode === 'reduced' && key !== 'drag' ? 'fade' : token;
       const physical = MOTION_TOKEN_DATA[id]!.physical;
       const spring: SpringToken = mode === 'reduced' ? withoutBounce(physical) : physical;
-      this.#start(channel, end, useSpring ? { spring } : { id }, options.velocity?.[name], mode === 'reduced');
+      this.#start(channel, end, useSpring ? { spring } : { id }, velocity, mode === 'reduced');
       // A run that was already at its target finished inside #start; waiting for it would never end.
-      if (this.#active.has(channel)) waits.push(new Promise<void>((resolve) => channel.waiters.push(resolve)));
+      if (this.#active.has(channel)) waits.push(new Promise<boolean>((resolve) => channel.waiters.push(resolve)));
     }
-    return Promise.all(waits).then(() => undefined);
+    return Promise.all(waits).then((results) => results.every(Boolean));
   }
 
   /** Drag: sets values at once (1:1 with the finger) and stops any animation on those channels. */
@@ -236,8 +248,8 @@ export class MotionController implements ReactiveController {
     }
   }
 
-  /** Drag release: springs to `to` with the velocity the finger had (units per second, per channel). */
-  release(to: MotionValues, velocity?: MotionValues, options: Pick<MotionRunOptions, 'target'> = {}): Promise<void> {
+  /** Drag release: springs to `to` with the velocity the finger had (units per second, per channel). Resolves like `run`: `true` at rest, `false` when interrupted. */
+  release(to: MotionValues, velocity?: MotionValues, options: Pick<MotionRunOptions, 'target'> = {}): Promise<boolean> {
     return this.run('drag', to, { ...options, velocity });
   }
 
@@ -259,7 +271,7 @@ export class MotionController implements ReactiveController {
     return false;
   }
 
-  /** Jumps every running channel to its target. */
+  /** Jumps every running channel to its target. The promises of the stopped runs resolve with `false`. */
   stop(): void {
     for (const channel of [...this.#active]) this.#jump(channel, this.#targetOf(channel));
   }
@@ -325,10 +337,10 @@ export class MotionController implements ReactiveController {
     return channel.spring?.target ?? channel.css?.to ?? channel.value;
   }
 
-  #resolveWaiters(channel: Channel): void {
+  #resolveWaiters(channel: Channel, completed: boolean): void {
     const waiters = channel.waiters;
     channel.waiters = [];
-    for (const resolve of waiters) resolve();
+    for (const resolve of waiters) resolve(completed);
   }
 
   /** Stops a CSS run where it is and keeps that value. */
@@ -341,18 +353,19 @@ export class MotionController implements ReactiveController {
     this.#write(channel, now);
   }
 
-  #finish(channel: Channel): void {
+  /** Ends the run on a channel. `completed` is what its waiters get: false when the run was cut short. */
+  #finish(channel: Channel, completed: boolean): void {
     channel.spring = undefined;
     channel.css = undefined;
     this.#active.delete(channel);
-    this.#resolveWaiters(channel);
+    this.#resolveWaiters(channel, completed);
   }
 
-  /** Sets a value at once and stops whatever ran on the channel. */
+  /** Sets a value at once and stops whatever ran on the channel. Its waiters get `false`. */
   #jump(channel: Channel, value: number): void {
     channel.css?.anim.cancel();
     this.#write(channel, value);
-    this.#finish(channel);
+    this.#finish(channel, false);
   }
 
   #start(
@@ -362,7 +375,7 @@ export class MotionController implements ReactiveController {
     velocity?: number,
     reduced = false,
   ): void {
-    this.#resolveWaiters(channel); // the previous run is superseded
+    this.#resolveWaiters(channel, false); // the previous run is superseded: it did not reach its end
     if ('spring' in driver) {
       // A CSS run that this spring interrupts hands over its velocity, so the motion does not stall.
       const carried = channel.css ? this.#solve(channel.css).velocity : undefined;
@@ -372,7 +385,7 @@ export class MotionController implements ReactiveController {
         channel.spring.retarget(to, driver.spring, velocity);
       } else {
         if (channel.value === to && !velocity) {
-          this.#finish(channel);
+          this.#finish(channel, true);
           return;
         }
         channel.spring = new Spring(channel.value, driver.spring, to);
@@ -391,13 +404,18 @@ export class MotionController implements ReactiveController {
     this.#stopCss(channel);
     const from = channel.value;
     if (from === to) {
-      this.#finish(channel);
+      this.#finish(channel, true);
       return;
     }
     const data = MOTION_TOKEN_DATA[driver.id]!;
     const binding = bindingOf(channel.name);
     // The inline value is the end value. The animation plays on top of it and leaves it behind.
     this.#write(channel, to);
+    if (typeof channel.target.animate !== 'function') {
+      // No Web Animations API (for example jsdom): the end state is all there is.
+      this.#finish(channel, true);
+      return;
+    }
     const anim = channel.target.animate(
       [{ [binding.property]: binding.format(from) }, { [binding.property]: binding.format(to) }],
       { duration: data.settle * 1000, easing: data.easing },
@@ -405,11 +423,11 @@ export class MotionController implements ReactiveController {
     channel.css = { anim, from, to, physical: data.physical };
     this.#active.add(channel);
     anim.onfinish = () => {
-      if (channel.css?.anim === anim) this.#finish(channel);
+      if (channel.css?.anim === anim) this.#finish(channel, true);
     };
-    // Cancelled from outside (for example `getAnimations()[0].cancel()`): the inline end value stays, the run is over.
+    // Cancelled from outside (for example `getAnimations()[0].cancel()`): the inline end value stays, the run is over but did not play out.
     anim.oncancel = () => {
-      if (channel.css?.anim === anim) this.#finish(channel);
+      if (channel.css?.anim === anim) this.#finish(channel, false);
     };
   }
 
@@ -430,7 +448,7 @@ export class MotionController implements ReactiveController {
       const alive = spring.advance(dt);
       this.#write(channel, spring.value);
       if (alive) moving = true;
-      else this.#finish(channel);
+      else this.#finish(channel, true);
     }
     if (moving) this.#schedule();
     else this.#last = undefined;

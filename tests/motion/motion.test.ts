@@ -451,9 +451,11 @@ test('reduced enter that interrupts a running exit fade continues from the curre
   const result = await page.evaluate(async () => {
     const el = document.getElementById('el') as El;
     const m = el.motion;
-    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     m.run('exit', { opacity: 0 }, { from: { opacity: 1 } });
-    await wait(120);
+    // Hold the fade at 120 ms so the check does not depend on timers.
+    const fade = el.getAnimations()[0]!;
+    fade.pause();
+    fade.currentTime = 120;
     const before = m.current('opacity')!;
     const enter = m.run('enter', { opacity: 1 });
     const after = m.current('opacity')!;
@@ -522,4 +524,69 @@ test('a component removed mid-run finishes at its targets and keeps no listeners
     return [m.current('scale'), m.isRunning()];
   });
   expect(result).toEqual([0.5, false]);
+});
+
+test('a run resolves true when it ends and false when it is interrupted, never rejecting', async () => {
+  await mount(EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const m = el.motion;
+    const out: Record<string, unknown> = {};
+    // Exit interrupted by an enter (CSS path): the exit must not look finished.
+    const exit = m.run('exit', { y: 100 }, { from: { y: 0 } });
+    const enter = m.run('enter', { y: 0 });
+    out.exitThenEnter = [await exit, await enter];
+    // Spring path interrupted by a newer run.
+    const press = m.run('press', { scale: 0.5 });
+    const again = m.run('press', { scale: 1 });
+    out.press = [await press, await again];
+    // stop(), an outside cancel and a disconnect.
+    const stopped = m.run('enter', { y: 50 });
+    m.stop();
+    out.stop = await stopped;
+    const cancelled = m.run('enter', { y: 80 });
+    el.getAnimations()[0]!.cancel();
+    out.cancel = await cancelled;
+    const removed = m.run('press', { scale: 0.5 });
+    el.remove();
+    out.disconnect = await removed;
+    // A run with nothing to move is complete.
+    out.nothing = await m.run('enter', {});
+    return out;
+  });
+  expect(result).toEqual({
+    exitThenEnter: [false, true],
+    press: [false, true],
+    stop: false,
+    cancel: false,
+    disconnect: false,
+    nothing: true,
+  });
+});
+
+test('without the Web Animations API the end state is applied and the run resolves true', async () => {
+  await mount(EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    (el as unknown as { animate: undefined }).animate = undefined;
+    const run = el.motion.run('enter', { y: 100, opacity: 1 }, { from: { y: 0, opacity: 0 } });
+    return { settled: await run, y: el.motion.current('y'), opacity: el.motion.current('opacity'), running: el.motion.isRunning() };
+  });
+  expect(result).toEqual({ settled: true, y: 100, opacity: 1, running: false });
+});
+
+test('non-finite targets and velocities never hang a run', async () => {
+  await mount(EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const m = el.motion;
+    const settle = (run: Promise<boolean>) =>
+      Promise.race([run, new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 3000))]);
+    m.track({ x: 10 });
+    const nanTarget = await settle(m.run('press', { scale: Number.NaN }));
+    const infinityVelocity = await settle(m.release({ x: 0 }, { x: Number.POSITIVE_INFINITY }));
+    const nanVelocity = await settle(m.release({ x: 5 }, { x: Number.NaN }));
+    return { nanTarget, infinityVelocity, nanVelocity, x: m.current('x'), running: m.isRunning() };
+  });
+  expect(result).toEqual({ nanTarget: true, infinityVelocity: true, nanVelocity: true, x: 5, running: false });
 });

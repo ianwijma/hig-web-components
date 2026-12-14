@@ -200,7 +200,55 @@ test('invalid spring tokens throw a clear error, and so does the token build', (
     expect(() => toPhysical(token)).toThrow(/Invalid spring token/);
     expect(() => computeMotionData([{ id: 'fade', name: 'fade', spring: token }])).toThrow(/Invalid spring token/);
   }
-  expect(() => toPhysical({ stiffness: 100, damping: 0, mass: 1 })).not.toThrow();
+  expect(() => toPhysical({ stiffness: 100, damping: 1, mass: 1 })).not.toThrow();
+});
+
+test('damping 0 is rejected: an undamped spring never rests', () => {
+  expect(() => toPhysical({ stiffness: 100, damping: 0, mass: 1 })).toThrow(/damping must be greater than 0/);
+  expect(() => new Spring(0, { stiffness: 100, damping: 0, mass: 1 }, 1)).toThrow(/Invalid spring token/);
+});
+
+/** Frames until the spring rests, or `limit`. */
+function frames(spring: Spring, limit = 1200): number {
+  let n = 0;
+  while (spring.advance(1 / 60) && n < limit) n++;
+  return n;
+}
+
+test('a release at the target with velocity rests about as fast as a short move', () => {
+  const release = new Spring(0, smooth, 0);
+  release.velocity = 600;
+  const move = new Spring(0, smooth, 10);
+  move.velocity = 600;
+  const releaseFrames = frames(release);
+  const moveFrames = frames(move);
+  expect(releaseFrames).toBeLessThan(moveFrames * 1.4);
+  expect(release.value).toBe(0);
+});
+
+test('non-finite inputs never keep a spring from resting', () => {
+  const nanTarget = new Spring(5, smooth, Number.NaN);
+  expect(nanTarget.target).toBe(5);
+  expect(frames(nanTarget)).toBeLessThan(5);
+  const infinityTarget = new Spring(5, smooth, Number.POSITIVE_INFINITY);
+  expect(frames(infinityTarget)).toBeLessThan(5);
+  expect(infinityTarget.value).toBe(5);
+  const badVelocity = new Spring(0, smooth, 10);
+  badVelocity.retarget(10, undefined, Number.NaN);
+  expect(frames(badVelocity)).toBeLessThan(200);
+  expect(badVelocity.value).toBe(10);
+  const direct = new Spring(0, smooth, 10);
+  direct.velocity = Number.POSITIVE_INFINITY;
+  expect(frames(direct)).toBeLessThan(200);
+  const retarget = new Spring(0, smooth, 10);
+  retarget.retarget(Number.NaN);
+  expect(frames(retarget)).toBeLessThan(5);
+  expect(Number.isFinite(retarget.value)).toBe(true);
+  const step = new Spring(0, smooth, 10);
+  step.advance(Number.NaN);
+  expect(step.value).toBe(0);
+  expect(frames(step)).toBeLessThan(200);
+  expect(step.value).toBe(10);
 });
 
 test('a clamped spring never crosses its target on a fast release', () => {
