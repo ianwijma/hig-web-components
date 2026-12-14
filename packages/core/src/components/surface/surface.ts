@@ -1,0 +1,206 @@
+import { html, type PropertyValues, type TemplateResult } from 'lit';
+import { property } from 'lit/decorators.js';
+import { devWarn } from '../../config/dev';
+import { resolveSetting } from '../../config/resolve';
+import { GlassElement } from '../../glass-element';
+import { addFrameClient, removeFrameClient, type FrameClient } from '../../glass/frame-loop';
+import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
+import type {
+  GlassRenderer,
+  GlassRendererName,
+  GlassRendererSetting,
+  GlassSurfaceHandle,
+  GlassSurfaceParams,
+} from '../../glass/renderer';
+import { surfaceStyles } from './surface.styles';
+
+const RADIUS_PROPERTY = '--_glass-surface-radius';
+
+/**
+ * A piece of glass: a rounded surface that draws the glass material behind its content.
+ * The renderer (`css`, `svg` or `webgl`) comes from the `renderer` setting. When the wanted
+ * renderer is not available, the surface steps down to the next one and ends at `css`.
+ * Switching the renderer keeps the host, its children, its attributes and running animations.
+ *
+ * @tagname glass-surface
+ * @slot - The content that sits on the glass.
+ * @csspart layer - The element the renderer draws the glass into. Behind the content.
+ * @csspart content - The wrapper of the slotted content.
+ */
+export class GlassSurface extends GlassElement {
+  static tagName = 'glass-surface';
+
+  static override styles = surfaceStyles;
+
+  /** Corner radius: `capsule` (the default when unset) or a number in px. A radius above half the shorter side is clamped. */
+  @property()
+  accessor radius: string | null = null;
+
+  /** Tint colour laid over the backdrop: any CSS colour. An invalid colour is ignored. Unset uses the material tint. */
+  @property()
+  accessor tint: string | null = null;
+
+  /**
+   * Renderer set on this surface: `css`, `svg`, `webgl` or `auto`. Unset by default, so the
+   * area, global and default levels apply (D: P1). A renderer that is not available steps down
+   * to the next one (`webgl`, `svg`, `css`).
+   */
+  @property({ reflect: true })
+  accessor renderer: GlassRendererSetting | null | undefined;
+
+  #layer: HTMLElement | undefined;
+  #handle: GlassSurfaceHandle | undefined;
+  #current: GlassRenderer | null = null;
+  #dirty = true;
+  #lastKey = '';
+  #radiusPx: number | null = null;
+  #tint: string | null = null;
+  #unsubscribeRenderers: (() => void) | undefined;
+  readonly #client: FrameClient = { frame: () => this.#frame() };
+
+  /** The renderer in use, or `null` when the surface is not connected. */
+  get activeRenderer(): GlassRendererName | null {
+    return this.#current?.name ?? null;
+  }
+
+  protected override render(): TemplateResult {
+    return html`<div class="layer" part="layer"></div>
+      <div class="content" part="content"><slot></slot></div>`;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#unsubscribeRenderers = onRendererChange(() => this.#sync());
+    addFrameClient(this.#client);
+  }
+
+  override disconnectedCallback(): void {
+    removeFrameClient(this.#client);
+    this.#unsubscribeRenderers?.();
+    this.#unsubscribeRenderers = undefined;
+    this.#detachCurrent();
+    this.#lastKey = '';
+    super.disconnectedCallback();
+  }
+
+  protected override configChanged(): void {
+    super.configChanged();
+    this.#sync();
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    if (changed.has('radius')) this.#parseRadius();
+    if (changed.has('tint')) this.#parseTint();
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    this.#sync();
+    this.#dirty = true;
+  }
+
+  #parseRadius(): void {
+    const raw = this.radius?.trim();
+    if (raw === undefined || raw === '' || raw === 'capsule') {
+      this.#radiusPx = null;
+      this.style.removeProperty(RADIUS_PROPERTY);
+      return;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) {
+      devWarn(`Invalid radius "${raw}" on <glass-surface>. Use "capsule" or a number in px. Using capsule.`);
+      this.#radiusPx = null;
+      this.style.removeProperty(RADIUS_PROPERTY);
+      return;
+    }
+    this.#radiusPx = value;
+    // glass-allow-value: radius attribute is a px number (prototype API)
+    this.style.setProperty(RADIUS_PROPERTY, `${value}px`);
+  }
+
+  #parseTint(): void {
+    const raw = this.tint?.trim();
+    if (!raw) {
+      this.#tint = null;
+    } else if (CSS.supports('color', raw)) {
+      this.#tint = raw;
+    } else {
+      devWarn(`Invalid tint "${raw}" on <glass-surface>. It is ignored.`);
+      this.#tint = null;
+    }
+  }
+
+  /** Makes sure the layer handle exists once the first render is done. */
+  #ensureHandle(): GlassSurfaceHandle | undefined {
+    if (this.#handle) return this.#handle;
+    const layer = this.renderRoot.querySelector<HTMLElement>('.layer');
+    if (!layer) return undefined;
+    this.#layer = layer;
+    this.#handle = { host: this, layer: this.#layer, state: {} };
+    return this.#handle;
+  }
+
+  #detachCurrent(): void {
+    const handle = this.#handle;
+    const old = this.#current;
+    this.#current = null;
+    if (!handle || !old) return;
+    try {
+      old.detach(handle);
+    } catch (error) {
+      console.error('[glass] A renderer failed to detach.', error);
+    }
+    handle.state = {};
+  }
+
+  #sync(): void {
+    if (!this.isConnected) return;
+    const handle = this.#ensureHandle();
+    if (!handle) return;
+    const next = chooseRenderer(resolveSetting(this, 'renderer'), this);
+    if (next === this.#current) return;
+    this.#detachCurrent();
+    this.#adoptStyles(next);
+    this.#current = next;
+    try {
+      next.attach(handle);
+    } catch (error) {
+      // Clean up what a half-done attach left behind, so the next renderer starts from an empty layer.
+      this.#detachCurrent();
+      markBroken(next, error);
+      // A broken renderer is skipped now, so this steps down. The built-in css renderer is never skipped.
+      if (chooseRenderer(resolveSetting(this, 'renderer'), this) !== next) this.#sync();
+      return;
+    }
+    this.#dirty = true;
+  }
+
+  #adoptStyles(renderer: GlassRenderer): void {
+    const sheet = renderer.styles?.styleSheet;
+    if (!sheet) return;
+    const root = this.renderRoot as ShadowRoot;
+    if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  }
+
+  #frame(): GlassRenderer | null {
+    const renderer = this.#current;
+    const handle = this.#handle;
+    if (!renderer || !handle) return null;
+    const rect = this.getBoundingClientRect();
+    const half = Math.min(rect.width, rect.height) / 2;
+    const radius = Math.min(Math.max(this.#radiusPx ?? half, 0), half);
+    const params: GlassSurfaceParams = { radius, tint: this.#tint };
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${radius}|${params.tint}`;
+    if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
+      this.#lastKey = key;
+      this.#dirty = false;
+      try {
+        renderer.update(handle, rect, params);
+      } catch (error) {
+        markBroken(renderer, error);
+      }
+    }
+    return renderer;
+  }
+}

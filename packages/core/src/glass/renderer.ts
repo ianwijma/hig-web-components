@@ -1,0 +1,44 @@
+import type { CSSResult } from 'lit';
+
+/** A glass renderer by name. */
+export type GlassRendererName = 'css' | 'svg' | 'webgl';
+
+/** The `renderer` setting: a name, or `auto` to let the picker choose. */
+export type GlassRendererSetting = GlassRendererName | 'auto';
+
+/** What a renderer draws into. One per surface; renderers never read attributes. */
+export interface GlassSurfaceHandle {
+  /** The surface element. */
+  readonly host: HTMLElement;
+  /** The element the renderer draws into (inside the shadow root). */
+  readonly layer: HTMLElement;
+  /** Private storage of the renderer. Reset when the renderer changes. */
+  state: Record<string, unknown>;
+}
+
+/** Computed by the surface. G8b extends it. */
+export interface GlassSurfaceParams {
+  /** Corner radius in px, already clamped to half the shorter side. */
+  readonly radius: number;
+  /** Valid CSS tint colour, or `null` for the material tint. */
+  readonly tint: string | null;
+}
+
+/** A way to draw glass. */
+export interface GlassRenderer {
+  readonly name: GlassRendererName;
+  /** Adopted into the surface's shadow root on attach. */
+  readonly styles?: CSSResult;
+  /** `false` = not available in this browser. Called once per renderer object. */
+  probe?(): boolean;
+  attach(surface: GlassSurfaceHandle): void;
+  update(surface: GlassSurfaceHandle, rect: DOMRectReadOnly, params: GlassSurfaceParams): void;
+  detach(surface: GlassSurfaceHandle): void;
+  /** Update every frame, not only on change. */
+  everyFrame?: boolean;
+  /** Called once per frame after all surfaces (WebGL batch). */
+  endFrame?(): void;
+}
+
+/** Picks a renderer for a surface when the setting is `auto`. */
+export type GlassAutoPicker = (host: Element) => GlassRendererName;

@@ -14,6 +14,14 @@ export { GlassIconBase } from './bases/icon-base';
 export type { GlassIconScale, GlassTextStyleName } from './bases/icon-base';
 export { GlassTablerIcon } from './components/tabler-icon/tabler-icon';
 export { GlassSvgIcon } from './components/svg-icon/svg-icon';
+export { GlassSurface } from './components/surface/surface';
+export type {
+  GlassRenderer,
+  GlassRendererName,
+  GlassRendererSetting,
+  GlassSurfaceHandle,
+  GlassSurfaceParams,
+} from './glass/renderer';
 export { TABLER_RTL_NAMES, getTablerRtl } from './icons/tabler-rtl';
 export type { TablerIconData, TablerIconNode } from './icons/types';
 export { configure, getConfig, onConfigChange, resetConfig } from './config/store';
