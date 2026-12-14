@@ -8,8 +8,25 @@ type LocaleWithTextInfo = Intl.Locale & {
   textInfo?: { direction?: string };
 };
 
-// Fallback for a browser without `Intl.Locale` text info. Scripts that are written right to left (ISO 15924).
-const RTL_SCRIPTS = ['Arab', 'Hebr', 'Syrc', 'Thaa', 'Nkoo', 'Adlm', 'Rohg', 'Mand', 'Samr', 'Mend', 'Phnx', 'Armi'];
+// Scripts that are written right to left: ISO 15924 code and Unicode script name. One list serves
+// the locale fallback (code) and the first-strong-character detection (name).
+const RTL_SCRIPTS: ReadonlyArray<readonly [code: string, name: string]> = [
+  ['Arab', 'Arabic'],
+  ['Hebr', 'Hebrew'],
+  ['Syrc', 'Syriac'],
+  ['Thaa', 'Thaana'],
+  ['Nkoo', 'Nko'],
+  ['Adlm', 'Adlam'],
+  ['Rohg', 'Hanifi_Rohingya'],
+  ['Mand', 'Mandaic'],
+  ['Samr', 'Samaritan'],
+  ['Mend', 'Mende_Kikakui'],
+  ['Phnx', 'Phoenician'],
+  ['Armi', 'Imperial_Aramaic'],
+];
+
+// Built on first use (a `new RegExp` at load time would run code on import).
+const detectors: { strong?: RegExp; rtl?: RegExp } = {};
 // Used only when the script of a tag cannot be worked out. ISO 639 language codes.
 const RTL_LANGUAGES = ['ar', 'arc', 'ckb', 'dv', 'fa', 'he', 'iw', 'ks', 'ps', 'sd', 'syr', 'ug', 'ur', 'yi'];
 
@@ -27,20 +44,22 @@ export function getLocaleDirection(locale: string): GlassDirection {
   if (info?.direction === 'rtl') return 'rtl';
   // Some engines work out text info from the language alone (so `ku-Arab` reads `ltr`), so the script is checked too.
   const script = intlLocale.script ?? intlLocale.maximize().script;
-  if (script) return RTL_SCRIPTS.includes(script) ? 'rtl' : 'ltr';
+  if (script) return RTL_SCRIPTS.some(([code]) => code === script) ? 'rtl' : 'ltr';
   if (info?.direction === 'ltr') return 'ltr';
   return RTL_LANGUAGES.includes(intlLocale.language) ? 'rtl' : 'ltr';
 }
 
 /**
  * Finds the direction of a text from its first strong character, as `dir="auto"` does.
- * Returns `undefined` when the text has no letter, so the caller picks the fallback.
+ * Only letters and the marks LRM, RLM and ALM are strong. Digits and combining marks are not.
+ * Returns `undefined` when the text has no strong character, so the caller picks the fallback.
  */
 export function detectTextDirection(text: string): GlassDirection | undefined {
-  // Letters of a right-to-left script are strong right to left. Any other letter is strong left to right.
-  const match = /(\p{Script=Arabic}|\p{Script=Hebrew}|\p{Script=Syriac}|\p{Script=Thaana}|\p{Script=Nko}|\p{Script=Adlam})|\p{L}/u.exec(text);
-  if (!match) return undefined;
-  return match[1] ? 'rtl' : 'ltr';
+  const strong = (detectors.strong ??= /[‎‏؜]|\p{L}/u);
+  const rtl = (detectors.rtl ??= new RegExp(`^(?:[\\u200F\\u061C]|${RTL_SCRIPTS.map(([, name]) => `\\p{Script=${name}}`).join('|')})$`, 'u'));
+  const char = strong.exec(text)?.[0];
+  if (!char) return undefined;
+  return rtl.test(char) ? 'rtl' : 'ltr';
 }
 
 /**

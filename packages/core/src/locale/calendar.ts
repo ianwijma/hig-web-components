@@ -31,7 +31,16 @@ const FRIDAY_REGIONS = 'MV';
 
 const weekdayNames: LazyCache<GlassWeekdayName[]> = {};
 
-function fallbackFirstDay(locale: Intl.Locale): GlassWeekday {
+const FIRST_DAY_KEYWORDS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+/**
+ * The first weekday from the small CLDR table, for a browser without `Intl.Locale` week info.
+ * A `-u-fw-` extension (`en-US-u-fw-mon`) wins over the table. Exported for tests, not part of the package entry.
+ */
+export function fallbackFirstDay(locale: Intl.Locale): GlassWeekday {
+  const keyword = /-u-(?:[^-]+-)*?fw-([a-z]{3})(?=-|$)/.exec(locale.toString().split('-x-')[0]!)?.[1];
+  const keywordDay = keyword ? FIRST_DAY_KEYWORDS.indexOf(keyword) : -1;
+  if (keywordDay >= 0) return (keywordDay + 1) as GlassWeekday;
   const region = locale.maximize().region ?? '';
   if (!region) return 1;
   const has = (list: string) => list.split(' ').includes(region);

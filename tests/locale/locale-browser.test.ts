@@ -84,6 +84,36 @@ test('dir="auto" follows the content', async () => {
   expect(result).toBe('rtl');
 });
 
+test('an own dir="auto" beats an area and the global dir', async () => {
+  await mount('<glass-config dir="ltr"><p id="auto" dir="auto">مرحبا</p><p id="latin" dir="auto">Hello</p></glass-config>');
+  const result = await page.evaluate(() => {
+    const t = window.glassLocaleTest;
+    const dir = (id: string) => t.resolveDirection(document.getElementById(id)!);
+    const out: Record<string, string> = { area: dir('auto'), latin: dir('latin') };
+    t.configure({ dir: 'ltr' });
+    document.querySelector('glass-config')!.setAttribute('dir', 'rtl');
+    out.global = dir('latin');
+    return out;
+  });
+  expect(result).toEqual({ area: 'rtl', latin: 'ltr', global: 'ltr' });
+});
+
+test('an invalid lang is not set at its level: it falls through the order', async () => {
+  await mount(
+    '<glass-config lang="de-DE"><p id="area" lang="not a tag!"></p></glass-config><p id="doc" lang="!!"></p>',
+    { lang: 'nl-NL' },
+  );
+  const result = await page.evaluate(() => {
+    const t = window.glassLocaleTest;
+    const loc = (id: string) => t.resolveLocale(document.getElementById(id)!);
+    const out: Record<string, string> = { area: loc('area'), doc: loc('doc') };
+    t.configure({ locale: 'es-ES' });
+    out.global = loc('doc');
+    return out;
+  });
+  expect(result).toEqual({ area: 'de-DE', doc: 'nl-NL', global: 'es-ES' });
+});
+
 test('locale: component, area, global, then lang of the page (across a shadow root)', async () => {
   await mount(
     '<glass-config lang="de-DE"><p id="area"></p><p id="own" lang="fr-FR"></p></glass-config>' +

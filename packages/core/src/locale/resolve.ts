@@ -8,7 +8,7 @@ import { getLocaleDirection, type GlassDirection } from './direction';
  * The locale of an element, through the config system (D: P1): the component's `lang`,
  * the nearest `<glass-config>` area, the global `locale`, then the nearest `lang` in the
  * page (crossing shadow roots), the document and the browser language.
- * Always a valid BCP 47 tag.
+ * Always a valid BCP 47 tag. An invalid `lang` counts as not set at its level.
  */
 export function resolveLocale(element: Element): string {
   return normalizeLocale(resolveSetting(element, 'locale'));
@@ -29,6 +29,8 @@ function hasExplicitDir(element: Element): boolean {
  * is set anywhere, the direction comes from the locale of the element.
  */
 export function resolveDirection(element: Element): GlassDirection {
+  // The element's own `dir="auto"` is read from its content by the browser, before any area or global level.
+  if (element.getAttribute('dir')?.trim().toLowerCase() === 'auto') return element.matches(':dir(rtl)') ? 'rtl' : 'ltr';
   if (hasExplicitDir(element)) return resolveSetting(element, 'dir');
   return getLocaleDirection(resolveLocale(element));
 }

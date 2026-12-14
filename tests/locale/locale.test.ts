@@ -1,6 +1,6 @@
 // Unit tests for the localisation helpers (G19). No browser needed.
 import { expect, test } from 'bun:test';
-import { getCalendar, getFirstWeekday, getWeekdays } from '../../packages/core/src/locale/calendar';
+import { fallbackFirstDay, getCalendar, getFirstWeekday, getWeekdays } from '../../packages/core/src/locale/calendar';
 import { detectTextDirection, getLocaleDirection, resolveDir } from '../../packages/core/src/locale/direction';
 import {
   formatDate,
@@ -111,4 +111,33 @@ test('resolveDir with dir="auto" reads the first strong character', () => {
   expect(resolveDir('auto', 'he', '123 !')).toBe('rtl'); // no letter: locale decides
   expect(resolveDir('auto', 'en')).toBe('ltr');
   expect(detectTextDirection('  42 ')).toBeUndefined();
+});
+
+test('detectTextDirection: digits and combining marks are not strong, marks and all RTL scripts are', () => {
+  expect(detectTextDirection('٣ items')).toBe('ltr'); // Arabic-Indic digit, then Latin
+  expect(detectTextDirection('ְabc')).toBe('ltr'); // Hebrew point (combining), then Latin
+  expect(detectTextDirection('ְ')).toBeUndefined();
+  expect(detectTextDirection('٣')).toBeUndefined();
+  expect(detectTextDirection('1 ‏abc')).toBe('rtl'); // RLM
+  expect(detectTextDirection('1 ؜abc')).toBe('rtl'); // ALM
+  expect(detectTextDirection('1 ‎שלום')).toBe('ltr'); // LRM
+  expect(detectTextDirection('ࠀ')).toBe('rtl'); // Samaritan
+  expect(detectTextDirection('ࡀ')).toBe('rtl'); // Mandaic
+  expect(detectTextDirection('\u{10900}')).toBe('rtl'); // Phoenician
+  expect(detectTextDirection('\u{10840}')).toBe('rtl'); // Imperial Aramaic
+  expect(detectTextDirection('\u{1E900}')).toBe('rtl'); // Adlam
+  expect(detectTextDirection('ߊ')).toBe('rtl'); // Nko
+});
+
+test('the first-day fallback table and the -u-fw- extension', () => {
+  const day = (tag: string) => fallbackFirstDay(new Intl.Locale(tag));
+  expect(day('en-US')).toBe(7);
+  expect(day('nl-NL')).toBe(1);
+  expect(day('ar-EG')).toBe(6);
+  expect(day('dv-MV')).toBe(5);
+  expect(day('en')).toBe(7);
+  expect(day('en-US-u-fw-mon')).toBe(1);
+  expect(day('nl-NL-u-ca-gregory-fw-sun')).toBe(7);
+  expect(day('nl-NL-u-fw-sat')).toBe(6);
+  expect(getFirstWeekday('en-US-u-fw-mon')).toBe(1);
 });
