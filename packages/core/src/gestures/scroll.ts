@@ -44,6 +44,10 @@ const EDGE_TOLERANCE = 1;
 /** A line of `deltaMode` 1 in px. */
 const WHEEL_LINE_PX = 16;
 
+/** Events that a scroller bounced for: the same event bubbles to an outer scroller, which must not bounce as well. */
+let bouncedEvents: WeakSet<Event> | undefined;
+const bounced = (): WeakSet<Event> => (bouncedEvents ??= new WeakSet());
+
 type Resolvable = HTMLElement | (() => HTMLElement | null | undefined) | undefined;
 type Axis = 'x' | 'y';
 
@@ -241,6 +245,23 @@ export class ScrollController implements ReactiveController {
     return side === 'start' ? left <= EDGE_TOLERANCE : left >= max - EDGE_TOLERANCE;
   }
 
+  /**
+   * An element between the event target and this scroller can still scroll the way the input pushes: it takes the input,
+   * so this scroller must not bounce (the event bubbles up to here). `delta` is the direction the content is pushed to.
+   */
+  #innerScrolls(path: EventTarget[], scroller: HTMLElement, axis: Axis, delta: number): boolean {
+    for (const node of path) {
+      if (node === scroller) return false;
+      if (!(node instanceof HTMLElement)) continue;
+      const overflow = axis === 'y' ? getComputedStyle(node).overflowY : getComputedStyle(node).overflowX;
+      if (overflow !== 'auto' && overflow !== 'scroll') continue;
+      const size = axis === 'y' ? node.scrollHeight - node.clientHeight : node.scrollWidth - node.clientWidth;
+      if (size <= EDGE_TOLERANCE) continue;
+      if (!this.#atEdge(node, axis, delta > 0 ? 'start' : 'end')) return true;
+    }
+    return false;
+  }
+
   /** The finger distance that gives this displayed offset: the inverse of `rubberBand`. */
   #unband(shown: number, size: number): number {
     if (size <= 0 || shown === 0) return 0;
@@ -266,10 +287,11 @@ export class ScrollController implements ReactiveController {
    * A push that starts away from an edge, or on an axis without overflow, changes nothing.
    * Returns true when the content is overscrolled now.
    */
-  #push(scroller: HTMLElement, dx: number, dy: number): boolean {
+  #push(scroller: HTMLElement, dx: number, dy: number, event: Event): boolean {
     const content = this.#content();
     if (!content) return false;
     this.#takeOver(scroller, content);
+    const path = event.composedPath();
     const values: Partial<Record<Axis, number>> = {};
     for (const axis of this.#axes()) {
       const delta = axis === 'x' ? dx : dy;
@@ -279,7 +301,10 @@ export class ScrollController implements ReactiveController {
       if (before !== 0) {
         raw = before + delta;
         if (Math.sign(raw) !== Math.sign(before)) raw = 0; // back at the edge: native scrolling takes over again
-      } else if ((delta > 0 && this.#atEdge(scroller, axis, 'start')) || (delta < 0 && this.#atEdge(scroller, axis, 'end'))) {
+      } else if (
+        ((delta > 0 && this.#atEdge(scroller, axis, 'start')) || (delta < 0 && this.#atEdge(scroller, axis, 'end'))) &&
+        !this.#innerScrolls(path, scroller, axis, delta)
+      ) {
         raw = delta;
       }
       // Trackpad momentum keeps adding: a pull of more than the size of the scroller is no further pull.
@@ -331,6 +356,13 @@ export class ScrollController implements ReactiveController {
     if (!scroller) return;
     const top = this.#anchor.y;
     const left = this.#anchor.x;
+    // While the content springs back no wheel or finger is pushing: a scroll that moved away from the anchor now
+    // comes from another input (keyboard, scrollbar). It is the user's, so the anchor is let go instead of snapping back.
+    if (this.#releasing) {
+      if (top !== undefined && scroller.scrollTop !== top) delete this.#anchor.y;
+      if (left !== undefined && scroller.scrollLeft !== left) delete this.#anchor.x;
+      return;
+    }
     if (top !== undefined && scroller.scrollTop !== top) scroller.scrollTop = top;
     if (left !== undefined && scroller.scrollLeft !== left) scroller.scrollLeft = left;
   };
@@ -344,7 +376,9 @@ export class ScrollController implements ReactiveController {
     // A page is the size of the scroller on the axis of the delta.
     const unitX = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientWidth : 1;
     const unitY = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientHeight : 1;
-    const active = this.#push(scroller, -event.deltaX * unitX, -event.deltaY * unitY);
+    // An inner iOS scroller bounced for this event already: the outer one stays still.
+    const active = !bounced().has(event) && this.#push(scroller, -event.deltaX * unitX, -event.deltaY * unitY, event);
+    if (active) bounced().add(event);
     clearTimeout(this.#timer);
     this.#timer = active ? setTimeout(() => this.#springBack({}), WHEEL_IDLE_MS) : undefined;
   };
@@ -377,7 +411,8 @@ export class ScrollController implements ReactiveController {
     this.#touchX = touch.clientX;
     this.#touchY = touch.clientY;
     this.#velocity.add(event.timeStamp, touch.clientX, touch.clientY);
-    this.#push(scroller, dx, dy);
+    if (bounced().has(event)) return; // an inner iOS scroller bounced for this event already
+    if (this.#push(scroller, dx, dy, event)) bounced().add(event);
   };
 
   readonly #onTouchEnd = (event: TouchEvent): void => {

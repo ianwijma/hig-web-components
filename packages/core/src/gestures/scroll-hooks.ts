@@ -34,7 +34,8 @@ export interface ScrollEdges {
 export function scrollEdges(scroller: Element): ScrollEdges {
   const maxY = scroller.scrollHeight - scroller.clientHeight;
   const maxX = scroller.scrollWidth - scroller.clientWidth;
-  const rtl = getComputedStyle(scroller).direction === 'rtl';
+  // The direction only matters once there is a horizontal offset: no style read on a plain vertical list.
+  const rtl = scroller.scrollLeft !== 0 && getComputedStyle(scroller).direction === 'rtl';
   // Distance scrolled from the inline-start edge, always 0 or more.
   const fromStart = rtl ? -scroller.scrollLeft : scroller.scrollLeft;
   return {
@@ -70,12 +71,37 @@ export function observeScrollEdges(scroller: Element, callback: (edges: ScrollEd
   };
   scroller.addEventListener('scroll', check, { passive: true });
   scroller.addEventListener('scrollend', check, { passive: true });
+  // The scroller and its content: a list that loads more rows grows the content, not the scroller.
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(check) : undefined;
+  const observed = new Set<Element>();
+  const watch = (element: Element): void => {
+    if (observed.has(element)) return;
+    observed.add(element);
+    resize?.observe(element);
+  };
+  const watchContent = (): void => {
+    for (const child of Array.from(scroller.children)) {
+      // A slot has no box of its own: its assigned nodes are the content.
+      if (child instanceof HTMLSlotElement) for (const node of child.assignedElements({ flatten: true })) watch(node);
+      else watch(child);
+    }
+  };
+  const rewatch = (): void => {
+    watchContent();
+    check();
+  };
   resize?.observe(scroller);
+  watchContent();
+  const mutations = typeof MutationObserver === 'function' ? new MutationObserver(rewatch) : undefined;
+  mutations?.observe(scroller, { childList: true });
+  scroller.addEventListener('slotchange', rewatch);
   return () => {
     scroller.removeEventListener('scroll', check);
     scroller.removeEventListener('scrollend', check);
+    scroller.removeEventListener('slotchange', rewatch);
     resize?.disconnect();
+    mutations?.disconnect();
+    observed.clear();
   };
 }
 
@@ -132,6 +158,7 @@ export function observeScrollMinimise(
   // In right-to-left `scrollLeft` runs from 0 down to negative, so there the sign flips.
   const read = (): number => {
     if (options.axis !== 'x') return Math.max(0, scroller.scrollTop);
+    if (scroller.scrollLeft === 0) return 0; // no style read at rest
     const rtl = getComputedStyle(scroller).direction === 'rtl';
     return rtl ? Math.max(0, -scroller.scrollLeft) : Math.max(0, scroller.scrollLeft);
   };

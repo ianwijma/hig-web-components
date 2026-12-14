@@ -83,6 +83,10 @@ export interface DragAndDropOptions {
 
 const DEFAULT_PICK_UP_KEYS = [' ', 'Enter'];
 
+/** Drag events that a target took: the same event bubbles to the outer targets, which must leave it alone. */
+let claimedEvents: WeakSet<Event> | undefined;
+const claimed = (): WeakSet<Event> => (claimedEvents ??= new WeakSet());
+
 /**
  * Coordinates native drag and drop and its keyboard alternative for a group of elements. Holds no
  * module-level state: every group makes its own instance and calls `disconnect()` when it is done.
@@ -195,6 +199,16 @@ export class DragAndDrop {
         if (!accepts(event)) return;
         event.preventDefault();
         depth++;
+        // A nested target took this event already: only the innermost target under the pointer is active.
+        // The outer one ends its highlight now and starts it again when the pointer comes back.
+        if (claimed().has(event)) {
+          if (entered) {
+            entered = false;
+            options.onLeave?.();
+          }
+          return;
+        }
+        claimed().add(event);
         if (!entered) {
           entered = true;
           options.onEnter?.();
@@ -205,7 +219,8 @@ export class DragAndDrop {
     element.addEventListener(
       'dragover',
       (event) => {
-        if (!accepts(event)) return;
+        if (!accepts(event) || claimed().has(event)) return;
+        claimed().add(event);
         event.preventDefault();
         if (options.dropEffect && event.dataTransfer) event.dataTransfer.dropEffect = options.dropEffect;
       },
@@ -214,8 +229,8 @@ export class DragAndDrop {
     element.addEventListener(
       'dragleave',
       () => {
-        if (!entered) return;
-        depth = Math.max(0, depth - 1);
+        if (depth === 0) return;
+        depth--;
         if (depth === 0) leave();
       },
       { signal },

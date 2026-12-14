@@ -301,6 +301,42 @@ test('a drop on a nested target reaches the innermost target only', async () => 
   expect(calls).toEqual(['inner']);
 });
 
+test('only the innermost target under the pointer is active: its dropEffect wins and the outer one leaves and re-enters', async () => {
+  await mount(DROP);
+  const result = await page.evaluate(() => {
+    const dnd = new window.glassDnd.DragAndDrop({
+      messages: { pickedUp: () => 'a', dropped: () => 'b', cancelled: () => 'c' },
+    });
+    const outer = document.createElement('div');
+    const inner = document.createElement('div');
+    outer.append(inner);
+    document.body.append(outer);
+    const log: string[] = [];
+    dnd.target(outer, { label: () => 'outer', dropEffect: 'copy', onEnter: () => log.push('enter:outer'), onLeave: () => log.push('leave:outer'), onDrop: () => {} });
+    dnd.target(inner, { label: () => 'inner', dropEffect: 'move', onEnter: () => log.push('enter:inner'), onLeave: () => log.push('leave:inner'), onDrop: () => {} });
+    const dt = new DataTransfer();
+    // A synthetic transfer refuses drop effects: a plain property records what the targets set.
+    Object.defineProperty(dt, 'dropEffect', { value: 'none', writable: true });
+    const send = (el: HTMLElement, type: string): DragEvent => {
+      const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt });
+      el.dispatchEvent(event);
+      return event;
+    };
+    send(outer, 'dragenter');
+    send(inner, 'dragenter');
+    send(outer, 'dragleave');
+    send(inner, 'dragover');
+    const effect = dt.dropEffect;
+    send(outer, 'dragenter'); // the pointer comes back to the outer target
+    send(inner, 'dragleave');
+    dnd.disconnect();
+    outer.remove();
+    return { log, effect };
+  });
+  expect(result.effect).toBe('move');
+  expect(result.log).toEqual(['enter:outer', 'enter:inner', 'leave:outer', 'enter:outer', 'leave:inner', 'leave:outer']);
+});
+
 test('dragend ends the highlight once when the dragleave never came (the child under the pointer was removed)', async () => {
   await mount(DROP);
   const calls = await page.evaluate(() => {

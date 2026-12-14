@@ -507,3 +507,53 @@ test('ios: wheeling back out of the bounce does not scroll the scroller at the s
   }
   expect(top).toBe(0);
 });
+
+test('ios: an inner scroller that can still scroll takes the wheel, the outer one does not bounce', async () => {
+  await mount(IOS);
+  await page.evaluate(() => {
+    const inner = document.createElement('div');
+    inner.id = 'inner';
+    inner.style.cssText = 'overflow:auto;width:150px;height:100px';
+    inner.innerHTML = '<div style="width:100px;height:400px"></div>';
+    (document.getElementById('el') as El).content.prepend(inner);
+  });
+  const wheelInner = async (dy: number): Promise<void> => {
+    const c = await page.evaluate(() => {
+      const rect = (document.getElementById('el') as El).content.querySelector('#inner')!.getBoundingClientRect();
+      return { x: rect.x + 50, y: rect.y + 50 };
+    });
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.wheel(0, dy);
+  };
+  const innerTop = (top: number) =>
+    page.evaluate((value) => (document.getElementById('el') as El).content.querySelector('#inner')!.scrollTo({ top: value, behavior: 'instant' }), top);
+  await innerTop(100);
+  await wheelInner(-30); // the inner list scrolls up, the outer content stays
+  expect(await sampleMax('y', 400)).toBe(0);
+  await innerTop(0);
+  await wheelInner(-100); // the inner list is at its top: now the outer one bounces
+  expect(await waitOverscroll('y', (value) => value > 0)).toBeGreaterThan(0);
+});
+
+test('ios: a scroll by another input (keyboard, scrollbar) during the spring back is not pinned to the edge', async () => {
+  await mount(IOS);
+  await wheel(0, -100);
+  await waitOverscroll('y', (value) => value > 0);
+  await page.waitForTimeout(250); // past the wheel pause: the content springs back
+  await scrollTo(0, 50);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => (document.getElementById('el') as El).scroller.scrollTop)).toBe(50);
+});
+
+test('observeScrollEdges: content that grows without a scroll is measured again', async () => {
+  await page.evaluate(() => {
+    document.body.innerHTML = '<div id="plain" style="overflow:auto;scrollbar-width:none;width:100px;height:100px"><div id="grow" style="height:50px"></div></div>';
+    const log = window as unknown as { __log: Edges[]; __stop: () => void };
+    log.__log = [];
+    log.__stop = window.glassScroll.observeScrollEdges(document.getElementById('plain')!, (edges) => log.__log.push({ ...edges }));
+  });
+  expect((await edgeLog()).at(-1)?.bottom).toBe(false);
+  await page.evaluate(() => (document.getElementById('grow')!.style.height = '300px'));
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
+  await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+});
