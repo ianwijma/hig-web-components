@@ -3,7 +3,8 @@ import { focusIndicatorMissing, tabSequence } from './support/keyboard';
 import { openStory, stories } from './support/stories';
 
 // Per story: Tab leaves the story without a trap, Shift+Tab walks the same stops backwards, and every
-// stop shows a focus indicator. A story with no focusable parts gives an empty sequence; that is fine.
+// stop shows a focus indicator. A story with no focusable parts gives an empty sequence; that is fine,
+// unless it is tagged `focusable`.
 for (const story of stories) {
   test(`${story.id} keyboard`, async ({ page }) => {
     await openStory(page, story.id, { platform: 'ios', colorScheme: 'light' });
@@ -15,6 +16,8 @@ for (const story of stories) {
       },
     });
     expect(withoutIndicator, 'stops without a focus indicator').toEqual([]);
+    // A story tagged `focusable` declares a Tab stop; an empty sequence then means Tab never reached it.
+    if (story.tags?.includes('focusable')) expect(forward, 'Tab stops of a story tagged focusable').not.toEqual([]);
 
     // Shift+Tab from the end of the page lands on the last stop; start again from the page start.
     await openStory(page, story.id, { platform: 'ios', colorScheme: 'light' });

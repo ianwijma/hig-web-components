@@ -13,7 +13,8 @@ function run(mode: Mode): string[] {
     found: new Set<string>(),
     frame: 0,
   });
-  const moving = /^(transform|translate|rotate|scale|offset(-.*)?|inset(-.*)?|top|right|bottom|left)$/;
+  // `--glass-motion-x|y|scale` are the movement channels of the motion controller (read by `translate` and `scale`).
+  const moving = /^(transform|translate|rotate|scale|offset(-.*)?|inset(-.*)?|top|right|bottom|left|--glass-motion-(x|y|scale))$/;
   const toKebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
   const sample = (): Set<string> => {
@@ -71,7 +72,8 @@ function run(mode: Mode): string[] {
 
 /**
  * Running or pending animations and transitions that move something: transform, translate, rotate,
- * scale, offset-*, inset*, top, right, bottom or left. Looks inside shadow roots. Fades are allowed
+ * scale, offset-*, inset*, top, right, bottom, left or a motion controller movement channel
+ * (`--glass-motion-x`, `-y`, `-scale`). Looks inside shadow roots. Fades are allowed
  * (Q12). Each entry reads `<element>: <property>`.
  */
 export async function movingAnimations(page: Page): Promise<string[]> {

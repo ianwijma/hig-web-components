@@ -15,6 +15,14 @@ async function tabThrough(page: Page): Promise<string[]> {
   return watchedMovingAnimations(page);
 }
 
+// Control: the story test element does move under full motion (focus grows the chip), so the runs below
+// pass on something real and not on a detector that sees nothing.
+test('story test element moves under full motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openStory(page, 'internal-story-test--default', { ...base, motion: 'full' });
+  expect(await tabThrough(page), 'moving animations').toContain('span: --glass-motion-scale');
+});
+
 // Reduce Motion (Q12): movement becomes a fade. Two ways to ask for it: the OS preference, and the
 // toolbar `motion` global.
 for (const story of stories) {

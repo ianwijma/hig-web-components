@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test';
 interface IndexEntry {
   id: string;
   type: string;
+  /** Story tags. `focusable` declares that the story has at least one Tab stop. */
+  tags?: string[];
 }
 
 const index = JSON.parse(readFileSync('storybook-static/index.json', 'utf8')) as {
