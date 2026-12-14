@@ -9,7 +9,12 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:6006',
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  // The Q21 floor browsers: Chrome, Firefox and Safari (WebKit).
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { browserName: 'firefox' } },
+    { name: 'webkit', use: { browserName: 'webkit' } },
+  ],
   webServer: {
     command: 'vite preview --outDir storybook-static --port 6006 --strictPort',
     url: 'http://localhost:6006',

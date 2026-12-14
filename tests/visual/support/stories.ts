@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+
+interface IndexEntry {
+  id: string;
+  type: string;
+}
+
+const index = JSON.parse(readFileSync('storybook-static/index.json', 'utf8')) as {
+  entries: Record<string, IndexEntry>;
+};
+
+/** Every story in the built Storybook (docs entries are left out). */
+export const stories = Object.values(index.entries).filter((entry) => entry.type === 'story');
+
+export const PLATFORMS = ['ios', 'macos'] as const;
+export const SCHEMES = ['light', 'dark'] as const;
+
+/** The story iframe URL with the given toolbar globals, for example `{ platform: 'ios' }`. */
+export function storyUrl(id: string, globals: Record<string, string> = {}): string {
+  const pairs = Object.entries(globals).map(([name, value]) => `${name}:${value}`);
+  const query = pairs.length > 0 ? `&globals=${pairs.join(';')}` : '';
+  return `/iframe.html?id=${id}&viewMode=story${query}`;
+}
+
+/** Opens a story, waits for the network to settle and for the story to render. */
+export async function openStory(page: Page, id: string, globals: Record<string, string> = {}): Promise<void> {
+  await page.goto(storyUrl(id, globals));
+  await page.waitForLoadState('networkidle');
+  await page.waitForFunction(() => {
+    const root = document.querySelector('#storybook-root');
+    return !!root && root.childNodes.length > 0;
+  });
+}
