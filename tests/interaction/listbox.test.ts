@@ -256,33 +256,50 @@ test('keyboard multiple: Shift+Space selects the range from the anchor', async (
   expect(now.focused).toBe('Date');
 });
 
-test('keyboard multiple: Control+A selects all, again deselects all', async () => {
+test('keyboard multiple: primary+A selects all, again deselects all', async () => {
   await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple'));
   await page.keyboard.press('Tab');
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   expect((await read()).selected).toEqual(['Apple', 'Banana', 'Cherry']);
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   const now = await read();
   expect(now.selected).toEqual([]);
   expect(now.events).toEqual(Array(2).fill(['input', 'change']).flat());
 });
 
-test('keyboard multiple: Control+Shift+End selects to the last, Control+Arrow moves without selecting', async () => {
+test('keyboard multiple: primary+Shift+End selects to the last, primary+Arrow moves without selecting', async () => {
   await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date'], 'multiple'));
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Control+Shift+End');
+  await page.keyboard.press('ControlOrMeta+Shift+End');
   let now = await read();
   expect(now.selected).toEqual(['Banana', 'Cherry', 'Date']);
   expect(now.focused).toBe('Date');
   const events = now.events.length;
-  await page.keyboard.press('Control+ArrowUp');
+  await page.keyboard.press('ControlOrMeta+ArrowUp');
   now = await read();
   expect(now.focused).toBe('Cherry');
   expect(now.selected).toEqual(['Banana', 'Cherry', 'Date']);
   expect(now.events.length).toBe(events);
-  await page.keyboard.press('Control+Shift+Home');
+  await page.keyboard.press('ControlOrMeta+Shift+Home');
   expect((await read()).selected).toEqual(['Apple', 'Banana', 'Cherry', 'Date']);
+});
+
+test('keyboard multiple: Shift+Arrow at an end with wrap off does nothing', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  let now = await read();
+  expect(now.focused).toBe('Cherry');
+  expect(now.selected).toEqual([]);
+  expect(now.events).toEqual([]);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowUp');
+  now = await read();
+  expect(now.selected).toEqual([]);
+  expect(now.events).toEqual([]);
 });
 
 // Direction
@@ -354,19 +371,42 @@ test('pointer single: a click selects and sends one input and one change', async
   expect(now.events).toEqual(['input', 'change']);
 });
 
-test('pointer multiple: click replaces, Control+click toggles, Shift+click selects the range', async () => {
+test('pointer multiple: click replaces, primary+click toggles, Shift+click selects the range', async () => {
   await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date', 'Elder'], 'multiple'));
   await option('Banana').click();
   expect((await read()).selected).toEqual(['Banana']);
-  await option('Date').click({ modifiers: ['Control'] });
+  await option('Date').click({ modifiers: ['ControlOrMeta'] });
   expect((await read()).selected).toEqual(['Banana', 'Date']);
-  await option('Banana').click({ modifiers: ['Control'] });
+  await option('Banana').click({ modifiers: ['ControlOrMeta'] });
   expect((await read()).selected).toEqual(['Date']);
   await option('Apple').click();
   expect((await read()).selected).toEqual(['Apple']);
   await option('Cherry').click({ modifiers: ['Shift'] });
   expect((await read()).selected).toEqual(['Apple', 'Banana', 'Cherry']);
   expect((await read()).events).toEqual(Array(5).fill(['input', 'change']).flat());
+});
+
+test('pointer multiple: Shift+click ranges from the last selected option and keeps the anchor', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date', 'Elder'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await option('Date').click({ modifiers: ['Shift'] });
+  let now = await read();
+  expect(now.selected).toEqual(['Banana', 'Cherry', 'Date']);
+  // The anchor is still Banana.
+  await option('Elder').click({ modifiers: ['Shift'] });
+  now = await read();
+  expect(now.selected).toEqual(['Banana', 'Cherry', 'Date', 'Elder']);
+});
+
+test('pointer multiple: with nothing selected, Shift+click ranges from the option that was active', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date', 'Elder'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  expect((await read()).selected).toEqual([]);
+  await option('Date').click({ modifiers: ['Shift'] });
+  expect((await read()).selected).toEqual(['Banana', 'Cherry', 'Date']);
 });
 
 test('pointer multiple: a touch tap toggles', async () => {
@@ -391,6 +431,45 @@ test('pointer: a click on a disabled option does nothing', async () => {
   expect(now.selected).toEqual([]);
   expect(now.events).toEqual([]);
   expect(now.tabbable).toEqual(['Apple']);
+});
+
+test('pointer: a click on a disabled option keeps focus and the active option where they were', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple', { disabled: ['Banana'] }));
+  await page.keyboard.press('Tab');
+  await option('Banana').click({ force: true });
+  let now = await read();
+  expect(now.focused).toBe('Apple');
+  expect(now.tabbable).toEqual(['Apple']);
+  // Space acts on the option that is still focused.
+  await page.keyboard.press('Space');
+  now = await read();
+  expect(now.selected).toEqual(['Apple']);
+});
+
+test('roving focus alone: arrows, Home and End move focus, disabled items are skipped, other keys are left alone', async () => {
+  await page.evaluate(() => {
+    window.glassListbox.define();
+    document.body.innerHTML =
+      '<glass-roving-test id="rv"><button>One</button><button aria-disabled="true">Two</button><button>Three</button></glass-roving-test>';
+  });
+  const state = () =>
+    page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('#rv button')];
+      return { focused: document.activeElement?.textContent, tabbable: buttons.filter((b) => b.getAttribute('tabindex') === '0').map((b) => b.textContent) };
+    });
+  await page.keyboard.press('Tab');
+  expect(await state()).toEqual({ focused: 'One', tabbable: ['One'] });
+  await page.keyboard.press('ArrowDown');
+  expect((await state()).focused).toBe('Three');
+  await page.keyboard.press('ArrowDown');
+  expect((await state()).focused).toBe('Three');
+  await page.keyboard.press('Home');
+  expect((await state()).focused).toBe('One');
+  await page.keyboard.press('End');
+  expect(await state()).toEqual({ focused: 'Three', tabbable: ['Three'] });
+  // A modified arrow is not handled.
+  await page.keyboard.press('ControlOrMeta+ArrowUp');
+  expect((await state()).focused).toBe('Three');
 });
 
 // Typeahead

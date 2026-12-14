@@ -46,6 +46,7 @@ export class ListboxController implements ReactiveController {
   readonly roving: RovingFocusController;
   #anchor: HTMLElement | null = null;
   #pointerType = 'mouse';
+  #activeBeforePointer: HTMLElement | null = null;
   #initialised = false;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: ListboxControllerOptions) {
@@ -197,6 +198,8 @@ export class ListboxController implements ReactiveController {
       if (multiple && event.shiftKey) {
         if (edge) this.#commit(this.#range(this.#anchor ?? before ?? target, target));
         else {
+          // At an end with wrap off the focus did not move: nothing to extend.
+          if (target === before) return;
           this.#commit(this.#toggle(target));
           this.#anchor = target;
         }
@@ -243,12 +246,15 @@ export class ListboxController implements ReactiveController {
 
   readonly #onPointerDown = (event: PointerEvent): void => {
     this.#pointerType = event.pointerType;
+    // Pointer focus makes the clicked option active before the click event, so remember where focus was.
+    this.#activeBeforePointer = this.roving.active;
   };
 
   readonly #onClick = (event: MouseEvent): void => {
     const item = this.roving.itemFromEvent(event);
     if (!item || this.roving.isDisabled(item)) return;
-    const before = this.roving.active;
+    const before = this.#activeBeforePointer ?? this.roving.active;
+    this.#activeBeforePointer = null;
     this.roving.setActive(item, { focus: true });
     this.#typeahead.reset();
     if (!this.#multiple) {

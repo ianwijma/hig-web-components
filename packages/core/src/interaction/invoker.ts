@@ -68,8 +68,10 @@ export class CommandController implements ReactiveController {
 }
 
 /**
- * Points a button at a target and sets its command, through the properties. Use it when the target is in
- * another tree scope: an id in `commandfor` cannot cross a shadow boundary, the property can.
+ * Points a button at a target and sets its command, through the properties. An id in `commandfor` cannot cross
+ * a shadow boundary, the property can, but only in one direction: the button may be in a shadow root while the
+ * target is outside it (an ancestor scope, such as the document) or in the same scope. A button in the document
+ * cannot reach a target inside a shadow root: the browser ignores `commandForElement` then and nothing happens.
  * Pass `null` as target to clear the invoker.
  */
 export function setInvoker(button: HTMLButtonElement, target: Element | null, command: string): void {

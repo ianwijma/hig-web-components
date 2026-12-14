@@ -7,6 +7,7 @@ import {
   GlassConfig,
   GlassElement,
   ListboxController,
+  RovingFocusController,
   setInvoker,
   type GlassOrientation,
 } from '../../packages/core/src/index';
@@ -86,6 +87,19 @@ export class GlassListboxTest extends GlassElement {
   }
 }
 
+/** A group that uses roving focus alone, with its own key handling and no listbox on top. Items are slotted children. */
+export class GlassRovingTest extends GlassElement {
+  static tagName = 'glass-roving-test';
+
+  readonly roving = new RovingFocusController(this, {
+    items: () => [...this.children].filter((child): child is HTMLElement => child instanceof HTMLElement),
+  });
+
+  protected override render() {
+    return html`<slot></slot>`;
+  }
+}
+
 /** A target for `commandfor`. `--open` opens it, `--close` closes it, `--toggle` flips it. */
 export class GlassCommandTest extends GlassElement {
   static tagName = 'glass-command-test';
@@ -122,7 +136,7 @@ export class GlassCommandTest extends GlassElement {
 }
 
 const api = {
-  define: () => define(GlassConfig, GlassListboxTest, GlassCommandTest),
+  define: () => define(GlassConfig, GlassListboxTest, GlassCommandTest, GlassRovingTest),
   setInvoker,
 };
 

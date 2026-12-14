@@ -92,6 +92,7 @@ export class RovingFocusController implements ReactiveController {
     const host = this.#host;
     if (this.#options.handleKeys !== false) host.addEventListener('keydown', this.#onKeyDown);
     host.addEventListener('focusin', this.#onFocusIn);
+    host.addEventListener('pointerdown', this.#onPointerDown);
     this.sync();
   }
 
@@ -100,6 +101,7 @@ export class RovingFocusController implements ReactiveController {
     const host = this.#host;
     host.removeEventListener('keydown', this.#onKeyDown);
     host.removeEventListener('focusin', this.#onFocusIn);
+    host.removeEventListener('pointerdown', this.#onPointerDown);
     this.#root?.removeEventListener('slotchange', this.#onSlotChange);
     this.#root = null;
   }
@@ -165,7 +167,13 @@ export class RovingFocusController implements ReactiveController {
     if (item && !this.isDisabled(item)) this.setActive(item);
   };
 
-  readonly #onKeyDown = (event: KeyboardEvent): void => {
+  /** A disabled item must not take pointer focus: the focus and the active item stay where they were. */
+  readonly #onPointerDown = (event: PointerEvent): void => {
+    const item = this.itemFromEvent(event);
+    if (item && this.isDisabled(item)) event.preventDefault();
+  };
+
+  readonly #onKeyDown =(event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const action = navigationAction(event, this.orientation, resolveDirection(this.#host));
     if (!action || !this.itemFromEvent(event)) return;
