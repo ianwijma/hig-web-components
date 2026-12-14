@@ -1,7 +1,7 @@
 # 14. Chart libraries
 
 Task G29, decision P12 ([../decisions.md](../decisions.md)): look at existing chart libraries first, build our own only if none fits.
-Data, 2026-12-14: versions, dates and licences from the npm registry; gzip sizes from the bundlephobia API; the rest from the docs linked in the notes.
+Data, 2026-12-14: versions, dates and licences from the npm registry; gzip sizes from the bundlephobia API; the rest from the docs linked in the notes. Bundlephobia sizes were not rechecked after the first pass.
 **The verdict (section 5) is a proposal. The owner has not confirmed it.**
 
 ## 1. What we need
@@ -44,9 +44,9 @@ Sources: [npm registry](https://registry.npmjs.org/) per package; [bundlephobia 
 | Highcharts | Animations by duration and easing; custom easing function is possible (docs not re-read; unverified). No Reduce Motion switch found | Styled mode lets CSS do everything; strongest of the classic libraries | Styled mode: CSS classes and vars, live | Best in class: keyboard, screen reader, data table, **sonification** module ([a11y](https://www.highcharts.com/docs/accessibility/accessibility-module), [sonification](https://www.highcharts.com/docs/sonification/getting-started)) | Heavy, global side effects (module loading) | **Commercial**; internal, SaaS and OEM tiers ([agreement](https://shop.highcharts.com/license)). A library that ships it is OEM |
 | uPlot | None | Lines and bars only, minimal; not Apple-like by default | Canvas; separate `uPlot.min.css` must be adopted into the shadow root | None | Import is SSR-safe (guards on `window`); needs the CSS file | ok |
 | Vega-Lite | Transitions only through Vega signals; no tokens | Theme config is deep, JSON; effort high | Theme JSON, not CSS vars; re-render | Alt text and ARIA descriptions generated; no keyboard per mark found | Big runtime, JSON spec style | ok |
-| ApexCharts | Named easings, durations; no spring | Rounded bars, soft look by default. Close | SVG; theme via JS options, some CSS | Has an accessibility option (not re-verified) | Needs CSS and global state; large | **Dual licence**, 2 M USD revenue cap; OEM needed to ship it in a product ([licence](https://github.com/apexcharts/apexcharts.js/blob/main/LICENSE.md)) |
+| ApexCharts | Named easings, durations; no spring; has `respectReducedMotion` (default on, since 5.12) ([docs](https://apexcharts.com/docs/options/chart/animations/)) | Rounded bars, soft look by default. Close | SVG; theme via JS options, some CSS | Has an accessibility option (not re-verified) | Needs CSS and global state; large | **Dual licence**, 2 M USD revenue cap; OEM needed to ship it in a product ([licence](https://github.com/apexcharts/apexcharts.js/blob/main/LICENSE.md)) |
 | Unovis | Animation duration per component, easing only (not re-verified in docs) | SVG, d3 based, tidy look; medium | `--vis-*` CSS variables exist in the package, dark variables included | `ariaLabel` option exists in the package; no keyboard or audio found | Framework wrappers for React, Angular, Svelte, Vue, Solid; plain TS core; no web component ([repo](https://github.com/f5/unovis)) | ok |
-| TanStack Charts | **Spring and tween per mark, enter, update and exit; analytic spring with stiffness, damping, mass; interrupted springs keep velocity; `respectReducedMotion` snaps (default on)** ([motion](https://tanstack.com/charts/latest)); same raw spring form as Q11. Reduce Motion gives a snap, not our fade (to adapt) | SVG, per-mark style incl. corner radius, grid, axes, focus guide. Medium-close, we style it | CSS vars `--ts-chart-*`, follows `color`, live | `role=img`, label, `<desc>`; keyboard focus over points; linked data table example; live-region tooltip; no sonification | **Lit adapter, light DOM (not shadow)**, one `defineChartElement()`; Lit SSR not yet a tested contract; subpath imports keep it tree-shakeable | ok |
+| TanStack Charts | Springs (stiffness, damping, mass; interruption keeps velocity) live only in the optional `motion()` renderer; the **Lit adapter exposes only the default SVG surface**, which has `svgAnimation` (tween, 240 ms ease-out default, respects Reduce Motion as a snap) ([motion boundary](https://unpkg.com/@tanstack/charts@1.5.0/docs/examples/themes-and-motion.md)). Whether a Lit host can take `motion()` is unproven. Same raw spring form as Q11 | SVG, per-mark style incl. corner radius, grid, axes, focus guide. Medium-close, we style it | Paint uses `currentColor` (light/dark follows CSS `color`); palette `--ts-chart-1..n` and tooltip, focus, crosshair vars; the rest comes from options ([styling](https://unpkg.com/@tanstack/charts@1.5.0/docs/guides/themes-and-styling.md)) | `role=img`, label, `<desc>`; keyboard focus over points; linked data table example; live-region tooltip; no sonification | **Lit adapter, light DOM (not shadow)**, one `defineChartElement()`; Lit SSR not yet a tested contract; subpath imports keep it tree-shakeable | ok |
 
 Criterion 6 (size) is in section 2. Browser floor: all ten are plain DOM, SVG or canvas libraries and none documents a need beyond current evergreen browsers, but **none was run in Safari 26.2, Chrome 135 or Firefox 147 for this doc** (unverified).
 
@@ -56,7 +56,8 @@ Criterion 6 (size) is in section 2. Browser floor: all ten are plain DOM, SVG or
 - No classic library takes a spring. Their easings are named curves.
 - Our rule (doc 02): interruptible means JS spring, the rest means CSS `linear()`. A chart that redraws on data change is a `state` animation, entry is `enter`.
 - With canvas libraries (ECharts, Chart.js, uPlot) our tokens cannot reach the tween at all. With SVG ones (Highcharts, Apex, Unovis, Plot) we could animate attributes ourselves, but then we are rebuilding the animation layer.
-- TanStack Charts is the only one found with a spring and a Reduce Motion switch built in. Its spring takes stiffness, damping, mass, so a Q11 raw token maps over. Its Reduce Motion gives an instant snap; Q12 wants a fade for movement. Needs a spike.
+- Reduce Motion switches exist in ApexCharts (`respectReducedMotion`) and TanStack Charts; both snap, Q12 wants a fade for movement.
+- TanStack Charts is the only one found with a spring, in its optional `motion()` renderer. The Lit adapter documents only `svgAnimation` (a tween). A spring through Lit needs a spike.
 - A hybrid (D3 maths plus our own SVG) uses our solver and the motion controller directly.
 
 ### Apple look (criterion 2)
@@ -76,7 +77,7 @@ Criterion 6 (size) is in section 2. Browser floor: all ten are plain DOM, SVG or
 
 ### Maintenance
 - Active (release in the last two months): Chart.js, Apex, Highcharts (3 months), Plot, D3, Unovis, TanStack.
-- Slower: ECharts (7 months), uPlot (9 months).
+- Slower: ECharts (7 months), uPlot (about 21 months, last release 2025-03-14).
 - TanStack Charts is young: package created 2026-07-29, 1.0 declared stable, five months old. This is its main risk.
 
 ### Out of scope, one line each
@@ -107,23 +108,24 @@ Criterion 6 (size) is in section 2. Browser floor: all ten are plain DOM, SVG or
 
 | | Pick |
 |---|---|
-| **Recommended** | **TanStack Charts** (MIT) behind our own `glass-chart` wrapper |
-| **Runner-up** | **Hybrid: D3 modules for maths, own Lit and SVG rendering** |
+| **Recommended** | **Hybrid: D3 modules for maths (ISC), our own Lit and SVG rendering, our own motion tokens** |
+| **Runner-up** | **TanStack Charts** (MIT) behind our own `glass-chart` wrapper |
 
 Reasons for the pick:
-- Only candidate with SVG, springs, interruption, Reduce Motion, CSS-var theming, a Lit adapter and focus navigation in one package.
-- Spring input is stiffness, damping, mass: the same raw form as our tokens (Q11), so tokens can feed it.
-- Size is mid (about 43-50 kB suite, tree-shakeable subpaths), MIT.
-- Uses D3 internally, so the hybrid stays open as a fallback later.
+- Motion is the hard rule (Q10, Q11, Q12): only our own rendering drives `enter/exit` and `state` with our solver and a fade under Reduce Motion. No library does.
+- TanStack's spring is only in its optional `motion()` renderer; the documented Lit adapter has a tween (`svgAnimation`) and snaps under Reduce Motion. That is not our tokens.
+- SVG with our CSS vars gives accent (P13) and light/dark live, and full Apple styling.
+- D3 modules are mature, ISC, tree-shakeable and import-safe (Q24); a few kB per module.
+- Cost: large effort (axes, focus, tooltip, table fallback, keyboard); audio graph is our work in every option.
 
-Risks to check in a short spike before confirming:
-- Very young (five months), so the API may move; pin an exact version.
-- Runs in shadow DOM? Fade instead of snap under Reduce Motion? Our tokens feed its spring?
-- Lit SSR is not a tested contract (our own import must stay side-effect-free per Q24).
-- No sonification and no Apple look out of the box; both are our work.
+What a spike must show to flip to TanStack Charts:
+- Its `motion()` renderer works in a Lit host inside our shadow root, fed our stiffness, damping, mass.
+- Reduce Motion can become a fade, not a snap.
+- Apple look reachable with options and CSS alone; Lit SSR or import safety acceptable.
+- Its API holds still: the package is five months old.
 
 Why not the others: classic libraries cannot take our motion tokens (canvas or named easings only); Highcharts and ApexCharts have commercial terms that clash with shipping a library; uPlot has no animation and no a11y.
 
-If the spike fails, take the runner-up. Q28 (own library, no adopted UI kits) was about UI kits; the hybrid is closest to its spirit.
+Q28 (own library, no adopted UI kits) was about UI kits; the hybrid is closest to its spirit.
 
-**Open for the owner:** the pick is unconfirmed. Confirm TanStack Charts, the hybrid, or a full own build; the lead then records it in [../decisions.md](../decisions.md) and C3-17 is unblocked.
+**Open for the owner:** the pick is unconfirmed. Confirm the hybrid, TanStack Charts after a spike, or a full own build; the lead then records it in [../decisions.md](../decisions.md) and C3-17 is unblocked.
