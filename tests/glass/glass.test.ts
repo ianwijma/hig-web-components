@@ -130,7 +130,14 @@ for (const [engine, type] of ENGINES) {
     test('importing registers and animates nothing; a still surface costs no frames, an everyFrame renderer does', async () => {
       const before = await page.evaluate(() => ({ define: window.__defineCalls, raf: window.__rafCalls }));
       expect(before).toEqual({ define: 0, raf: 0 });
+      // The svg renderer is built in, but importing builds no node and detects no engine; css never asks for it.
+      const nodes = await page.evaluate(() => ({
+        svg: document.querySelectorAll('svg, filter, canvas').length,
+        detected: window.glassSurfaceTest.engineDetected(),
+      }));
+      expect(nodes).toEqual({ svg: 0, detected: false });
       await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      expect(await page.evaluate(() => window.glassSurfaceTest.engineDetected())).toBe(false);
       const idle = await page.evaluate(async () => {
         const first = window.__rafCalls;
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -310,6 +317,7 @@ for (const [engine, type] of ENGINES) {
           return a.activeRenderer;
         };
         const out: Record<string, unknown> = {};
+        // Nothing registered: the built-in svg renderer answers in Blink, and css everywhere else.
         out.nothingRegistered = await settle();
         const fake = t.createFakeRenderer('svg');
         window.__off = t.registerRenderer(fake);
@@ -324,18 +332,24 @@ for (const [engine, type] of ENGINES) {
         out.wantSvgRegistered = await settle();
         window.__off();
         out.wantSvgUnregistered = await settle();
+        // A registered svg renderer whose probe says no steps down to css.
+        window.__off = t.registerRenderer(t.createFakeRenderer('svg', false, undefined, () => false));
+        out.probeFalse = await settle();
+        window.__off();
         t.registerRenderer(t.createThrowingRenderer('svg'));
         out.throwing = await settle();
         return out;
       });
+      const builtIn = engine === 'chromium' ? 'svg' : 'css';
       expect(result).toEqual({
-        nothingRegistered: 'css',
+        nothingRegistered: builtIn,
         webglWithSvg: 'svg',
-        unregistered: 'css',
+        unregistered: builtIn,
         auto: 'css',
-        wantSvgNone: 'css',
+        wantSvgNone: builtIn,
         wantSvgRegistered: 'svg',
-        wantSvgUnregistered: 'css',
+        wantSvgUnregistered: builtIn,
+        probeFalse: 'css',
         throwing: 'css',
       });
       expect(errors.some((text) => text.includes('[glass]'))).toBe(true);
@@ -668,6 +682,457 @@ for (const [engine, type] of ENGINES) {
       expect(result.toFake).toEqual({ css: false, fake: true, own: true });
       expect(result.toCss).toEqual({ css: true, fake: false, own: true });
       expect(result.removed).toEqual({ css: false, fake: false, own: true });
+    });
+
+    // The built-in svg renderer (G9). Blink draws it. WebKit and Firefox report "not supported" and the surface
+    // steps down to css, with the same nodes, styles and pixels as a css surface.
+    const STRIPES = 'margin:0;background:repeating-linear-gradient(90deg,#e33 0 30px,#33e 30px 60px)';
+    const STAGE = 'position:absolute;left:60px;top:60px;width:200px;height:60px';
+    const SHOT = { x: 30, y: 30, width: 260, height: 120 };
+    // A surface large enough that its middle is out of reach of the bezel and the blur: only the edge may differ.
+    const BIG_STAGE = 'position:absolute;left:60px;top:60px;width:240px;height:120px';
+    const BIG_SHOT = { x: 30, y: 30, width: 300, height: 180 };
+    const BIG_CENTRE = { x: 140, y: 100, width: 80, height: 40 };
+    const BIG_BEZEL = { x: 60, y: 90, width: 20, height: 60 };
+
+    /** The refraction pixels of a big svg surface: the same surface with the displacement on and at scale 0. */
+    const refractionShots = async (page: Page, dark: boolean) => {
+      await page.evaluate((style) => {
+        document.body.setAttribute('style', style);
+      }, STRIPES);
+      await page.evaluate(async (scheme) => {
+        window.glassSurfaceTest.configure({ colorScheme: scheme });
+        await window.__frames(3);
+      }, dark ? ('dark' as const) : ('light' as const));
+      await mount(`<glass-surface id="a" renderer="svg" style="${BIG_STAGE}"></glass-surface>`);
+      await page.evaluate(() => window.__frames(3));
+      const svg = {
+        centre: await page.screenshot({ clip: BIG_CENTRE }),
+        bezel: await page.screenshot({ clip: BIG_BEZEL }),
+      };
+      await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.shadowRoot!.querySelector('feDisplacementMap')?.setAttribute('scale', '0');
+      });
+      const flat = {
+        centre: await page.screenshot({ clip: BIG_CENTRE }),
+        bezel: await page.screenshot({ clip: BIG_BEZEL }),
+      };
+      return { svg, flat };
+    };
+
+    test('svg: the bezel bends the backdrop and the centre of the lens does not (light)', async () => {
+      if (engine !== 'chromium') return;
+      const { svg, flat } = await refractionShots(page, false);
+      expect(svg.bezel.equals(flat.bezel)).toBe(false);
+      // A broken or empty map would shift the whole lens.
+      expect(svg.centre.equals(flat.centre)).toBe(true);
+    });
+
+    test('svg: the bezel bends the backdrop and the centre of the lens does not (dark)', async () => {
+      if (engine !== 'chromium') return;
+      const { svg, flat } = await refractionShots(page, true);
+      expect(svg.bezel.equals(flat.bezel)).toBe(false);
+      expect(svg.centre.equals(flat.centre)).toBe(true);
+    });
+
+    test('renderer="svg" needs no registration: Blink draws the lens, WebKit and Firefox step down to an identical css surface', async () => {
+      await page.evaluate((style) => {
+        document.body.setAttribute('style', style);
+      }, STRIPES);
+      await mount(`<glass-surface id="a" renderer="css" style="${BIG_STAGE}"></glass-surface>`);
+      const layerState = () =>
+        page.evaluate(() => {
+          const el = document.getElementById('a') as GlassSurface;
+          const layer = el.shadowRoot!.querySelector<HTMLElement>('.layer')!;
+          const filter = el.shadowRoot!.querySelector('filter');
+          const lens = layer.querySelector<HTMLElement>('.lens')!;
+          const style = getComputedStyle(lens);
+          return {
+            active: el.activeRenderer,
+            html: layer.innerHTML,
+            className: layer.className,
+            styleAttribute: layer.getAttribute('style'),
+            filter: !!filter,
+            nodes: layer.querySelectorAll('svg, filter, feImage, feDisplacementMap, canvas').length,
+            map: filter?.querySelector('feImage')?.getAttribute('href')?.slice(0, 22) ?? null,
+            scale: filter?.querySelector('feDisplacementMap')?.getAttribute('scale') ?? null,
+            backdrop: style.backdropFilter || (style as unknown as Record<string, string>).webkitBackdropFilter,
+          };
+        });
+      const setRenderer = (value: string) =>
+        page.evaluate(async (renderer) => {
+          const el = document.getElementById('a') as GlassSurface;
+          el.setAttribute('renderer', renderer);
+          await el.updateComplete;
+          await window.__frames(3);
+        }, value);
+      const asCss = await layerState();
+      const cssShot = await page.screenshot({ clip: BIG_SHOT });
+      await setRenderer('svg');
+      const asSvg = await layerState();
+      const svgShot = await page.screenshot({ clip: BIG_SHOT });
+      const svgCentre = await page.screenshot({ clip: BIG_CENTRE });
+      // The same lens with the displacement switched off: the difference is the refraction alone.
+      const flatShot = await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.shadowRoot!.querySelector('feDisplacementMap')?.setAttribute('scale', '0');
+      }).then(() => page.screenshot({ clip: BIG_SHOT }));
+      const flatCentre = await page.screenshot({ clip: BIG_CENTRE });
+      await setRenderer('css');
+      const backToCss = await layerState();
+      const backShot = await page.screenshot({ clip: BIG_SHOT });
+      expect(asCss).toMatchObject({ active: 'css', filter: false, nodes: 0 });
+      expect(asCss.backdrop).not.toContain('url(');
+      // Nothing is left behind by the svg renderer.
+      expect(backToCss).toEqual(asCss);
+      expect(backShot.equals(cssShot)).toBe(true);
+      if (engine === 'chromium') {
+        // A filter in the surface's own shadow root, with a displacement map, and the lens reads it.
+        expect(asSvg).toMatchObject({ active: 'svg', filter: true, map: 'data:image/png;base64,', scale: '28' });
+        expect(asSvg.nodes).toBe(4);
+        expect(asSvg.backdrop).toContain('url(');
+        expect(asSvg.backdrop).toContain('blur(8px)');
+        expect(await page.evaluate(() => window.glassSurfaceTest.engineDetected())).toBe(true);
+        // `backdrop-filter: url(#id)` from a shadow root DOES displace pixels in Chromium: the stripes bend near the edge.
+        expect(svgShot.equals(cssShot)).toBe(false);
+        expect(svgShot.equals(flatShot)).toBe(false);
+        // Only the bezel differs: the centre of the lens matches the scale 0 lens, so a broken or empty map fails.
+        expect(svgCentre.equals(flatCentre)).toBe(true);
+      } else {
+        // "Without wrong pixels": the same nodes, styles and pixels as css, and no svg leftovers.
+        expect(asSvg).toEqual(asCss);
+        expect(svgShot.equals(cssShot)).toBe(true);
+      }
+    });
+
+    test('svg: the map is drawn again only when the size or radius changes (after the resize settles)', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(300);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+        const filter = () => el.shadowRoot!.querySelector('filter')!;
+        const href = () => el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        const first = href();
+        // A tint change updates the surface but not the map.
+        el.tint = 'rgb(255 0 0 / 0.3)';
+        await el.updateComplete;
+        await window.__frames(3);
+        const tinted = href();
+        el.style.width = '220px';
+        await window.__frames(3);
+        // The new size shows at once (the old map stretches), the new map comes after the settle time.
+        const early = { sameMap: href() === first, size: filter().getAttribute('width') };
+        await wait(400);
+        const wider = href();
+        const sizes = filter().getAttribute('width');
+        el.setAttribute('radius', '10');
+        await el.updateComplete;
+        await window.__frames(3);
+        await wait(400);
+        return { same: tinted === first, early, widerChanged: wider !== first, sizes, radiusChanged: href() !== wider };
+      });
+      // 220 px plus the overscan on both sides.
+      expect(result).toEqual({ same: true, early: { sameMap: true, size: '284' }, widerChanged: true, sizes: '284', radiusChanged: true });
+    });
+
+    test('svg: a surface mounted at size 0 gets a map of its real size at once, not after the settle time', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" style="position:absolute;left:60px;top:60px;width:0;height:0"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const filter = () => el.shadowRoot!.querySelector('filter')!;
+        const href = () => el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        await window.__frames(3);
+        const hidden = href();
+        // A size no other test uses, so the cache cannot answer.
+        el.style.width = '237px';
+        el.style.height = '61px';
+        await window.__frames(3);
+        // Well inside the 150 ms settle time: the map must already be the real one.
+        return { changed: href() !== hidden, hasMap: !!href(), width: filter().getAttribute('width') };
+      });
+      // 237 px plus the overscan on both sides.
+      expect(result).toEqual({ changed: true, hasMap: true, width: '301' });
+    });
+
+    test('svg: a pixel ratio change updates the surface but does not redraw the map', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(300);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const href = () => el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        const first = href();
+        let dpr = 1;
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => dpr });
+        let draws = 0;
+        const original = HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL = function (...args) {
+          draws++;
+          return original.apply(this, args);
+        };
+        const before = getComputedStyle(el.shadowRoot!.querySelector('.lens')!).backdropFilter;
+        dpr = 2;
+        // `dirty` forces an update with the new pixel ratio.
+        el.tint = 'rgb(0 0 255 / 0.2)';
+        await el.updateComplete;
+        await window.__frames(3);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        HTMLCanvasElement.prototype.toDataURL = original;
+        const after = getComputedStyle(el.shadowRoot!.querySelector('.lens')!).backdropFilter;
+        return { sameHref: href() === first, draws, filterKept: before === after && after.includes('url(') };
+      });
+      expect(result).toEqual({ sameHref: true, draws: 0, filterKept: true });
+    });
+
+    test('svg: the map follows the layout size, not the scaled on-screen box (scaled ancestor)', async () => {
+      if (engine !== 'chromium') return;
+      await mount(
+        `<div id="wrap" style="position:absolute;left:0;top:0;transform:scale(.5);transform-origin:0 0">` +
+          `<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface></div>`,
+      );
+      await page.waitForTimeout(300);
+      const result = await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        const filter = el.shadowRoot!.querySelector('filter')!;
+        const image = el.shadowRoot!.querySelector('feImage')!;
+        return {
+          rectWidth: Math.round(el.getBoundingClientRect().width),
+          filter: [filter.getAttribute('width'), filter.getAttribute('height')],
+          image: [image.getAttribute('width'), image.getAttribute('height')],
+          hasMap: !!image.getAttribute('href'),
+        };
+      });
+      // 200 x 60 plus 2 * 32 overscan, although the box on screen is 100 wide.
+      expect(result.rectWidth).toBe(100);
+      expect(result.filter).toEqual(['264', '124']);
+      expect(result.image).toEqual(['264', '124']);
+      expect(result.hasMap).toBe(true);
+    });
+
+    test('svg: a press scale on the surface never shrinks the map or the filter', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(300);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const sizes = () => {
+          const filter = el.shadowRoot!.querySelector('filter')!;
+          const image = el.shadowRoot!.querySelector('feImage')!;
+          return [filter.getAttribute('width'), filter.getAttribute('height'), image.getAttribute('width'), image.getAttribute('height')].join();
+        };
+        const seen = new Set<string>([sizes()]);
+        const first = el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        el.style.scale = '0.9';
+        await window.__frames(3);
+        const scaledRect = Math.round(el.getBoundingClientRect().width);
+        seen.add(sizes());
+        // An update in the middle of the press.
+        el.tint = 'rgb(255 0 0 / 0.3)';
+        await el.updateComplete;
+        await window.__frames(3);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        seen.add(sizes());
+        const mid = el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        el.style.removeProperty('scale');
+        await window.__frames(3);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        seen.add(sizes());
+        return { seen: [...seen], scaledRect, sameMap: mid === first && el.shadowRoot!.querySelector('feImage')!.getAttribute('href') === first };
+      });
+      expect(result.scaledRect).toBe(180);
+      expect(result.seen).toEqual(['264,124,264,124']);
+      expect(result.sameMap).toBe(true);
+    });
+
+    test('svg: under a CSP without img-src data: the lens keeps the css look, shows no shift and is not marked broken', async () => {
+      if (engine !== 'chromium') return;
+      const csp = "default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self'";
+      await page.route('http://glass.test/**', async (route) => {
+        await route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': csp }, body: '<!doctype html><html><body></body></html>' });
+      });
+      await page.goto('http://glass.test/');
+      await page.addScriptTag({ content: code });
+      await page.evaluate((style) => {
+        document.body.setAttribute('style', style);
+      }, STRIPES);
+      await mount(`<glass-surface id="a" renderer="svg" style="${BIG_STAGE}"></glass-surface>`);
+      await page.waitForTimeout(500);
+      const result = await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        return {
+          active: el.activeRenderer,
+          backdrop: getComputedStyle(el.shadowRoot!.querySelector('.lens')!).backdropFilter,
+          filterProperty: el.shadowRoot!.querySelector<HTMLElement>('.layer')!.style.getPropertyValue('--_glass-svg-filter'),
+        };
+      });
+      expect(result.active).toBe('svg');
+      expect(result.backdrop).not.toContain('url(');
+      expect(result.filterProperty).toBe('');
+      // No shift: the surface looks like the same lens with the displacement off (and without any filter).
+      const shot = await page.screenshot({ clip: BIG_SHOT });
+      await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.shadowRoot!.querySelector('feDisplacementMap')?.setAttribute('scale', '0');
+      });
+      expect((await page.screenshot({ clip: BIG_SHOT })).equals(shot)).toBe(true);
+      // svg did not mark itself broken (no `[glass]` error).
+      expect(errors.some((text) => text.includes('[glass]') && !text.includes('Content Security Policy'))).toBe(false);
+      expect(warnings.some((text) => text.includes('img-src data:'))).toBe(true);
+    });
+
+    test('svg: a surface far larger than the map cap gets a capped map, and the other surfaces are not affected', async () => {
+      if (engine !== 'chromium') return;
+      await mount(
+        `<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface>` +
+          `<glass-surface id="huge" renderer="svg" style="position:absolute;left:0;top:300px;width:20000px;height:60px"></glass-surface>`,
+      );
+      await page.evaluate(() => window.__frames(4));
+      const result = await page.evaluate(async () => {
+        const read = (id: string) => {
+          const el = document.getElementById(id) as GlassSurface;
+          const image = el.shadowRoot!.querySelector('feImage');
+          const png = new Image();
+          png.src = image?.getAttribute('href') ?? '';
+          return {
+            active: el.activeRenderer,
+            backdrop: getComputedStyle(el.shadowRoot!.querySelector('.lens')!).backdropFilter,
+            href: image?.getAttribute('href') ?? null,
+            width: image?.getAttribute('width') ?? null,
+            png,
+          };
+        };
+        const huge = read('huge');
+        await huge.png.decode().catch(() => {});
+        return {
+          a: read('a').active,
+          hugeActive: huge.active,
+          hugeFilter: huge.backdrop.includes('url('),
+          hugeHasMap: !!huge.href?.startsWith('data:image/png'),
+          hugeCssWidth: huge.width,
+          hugePixels: [huge.png.naturalWidth, huge.png.naturalHeight],
+        };
+      });
+      expect(result.a).toBe('svg');
+      expect(result.hugeActive).toBe('svg');
+      expect(errors.some((text) => text.includes('[glass]'))).toBe(false);
+      // The map is capped (per side), and the filter still covers the whole surface in CSS px.
+      expect(result.hugeCssWidth).toBe('20064');
+      if (result.hugeFilter) {
+        expect(result.hugeHasMap).toBe(true);
+        expect(Math.max(...result.hugePixels)).toBeLessThanOrEqual(2048);
+      }
+    });
+
+    test('svg: a map that cannot be made gives that surface the plain css look, never an error, and a new surface still gets the lens', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const lensOf = (id: string) => document.getElementById(id) as GlassSurface;
+        const backdrop = (id: string) => getComputedStyle(lensOf(id).shadowRoot!.querySelector('.lens')!).backdropFilter;
+        // A size no other surface has: a map of a known size comes from the cache and is never drawn.
+        const add = async (id: string, width = 200) => {
+          const el = document.createElement('glass-surface') as GlassSurface;
+          el.id = id;
+          el.setAttribute('renderer', 'svg');
+          el.setAttribute('style', `position:absolute;left:60px;top:200px;width:${width}px;height:60px`);
+          document.body.append(el);
+          await el.updateComplete;
+          await window.__frames(3);
+        };
+        const original = HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
+        await add('failing', 210);
+        const failing = { active: lensOf('failing').activeRenderer, backdrop: backdrop('failing') };
+        HTMLCanvasElement.prototype.toDataURL = original;
+        // The failed surface tries again on its next size change.
+        lensOf('failing').style.width = '230px';
+        await window.__frames(3);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const retried = backdrop('failing');
+        await add('fresh');
+        return { failing, retried, fresh: { active: lensOf('fresh').activeRenderer, backdrop: backdrop('fresh') }, a: backdrop('a') };
+      });
+      expect(result.failing.active).toBe('svg');
+      expect(result.failing.backdrop).not.toContain('url(');
+      expect(result.failing.backdrop).toContain('blur(8px)');
+      expect(result.retried).toContain('url(');
+      expect(result.fresh).toMatchObject({ active: 'svg' });
+      expect(result.fresh.backdrop).toContain('url(');
+      expect(result.a).toContain('url(');
+      expect(errors.some((text) => text.includes('[glass]'))).toBe(false);
+    });
+
+    test('svg: switching css to svg and back while an animation runs keeps the node, its children and the run', async () => {
+      if (engine !== 'chromium') return;
+      await mount(
+        `<glass-glass-motion-test id="w"><glass-surface id="s" style="${SIZE}"><span id="child">Hi</span></glass-surface></glass-glass-motion-test>`,
+      );
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        const wrap = document.getElementById('w') as GlassGlassMotionTest;
+        const surface = document.getElementById('s') as GlassSurface;
+        const child = document.getElementById('child')!;
+        const press = wrap.motion.run('press', { x: 300 }, { target: surface });
+        const web = surface.animate([{ outlineOffset: '0px' }, { outlineOffset: '20px' }], { duration: 1500, easing: 'linear' });
+        await window.__frames(2);
+        const attributes = surface.getAttributeNames().join();
+        const snapshot = () => ({
+          running: wrap.motion.isRunning(),
+          active: surface.activeRenderer,
+          filter: !!surface.shadowRoot!.querySelector('filter'),
+          x: wrap.motion.current('x', surface) ?? -1,
+          velocity: wrap.motion.velocity('x', surface),
+          webInList: surface.getAnimations().includes(web),
+          webState: web.playState,
+          webTime: Number(web.currentTime ?? -1),
+        });
+        const before = snapshot();
+        t.configure({ renderer: 'svg' });
+        const toSvg = snapshot();
+        await window.__frames(3);
+        const midSvg = snapshot();
+        t.configure({ renderer: 'css' });
+        const toCss = snapshot();
+        await window.__frames(2);
+        const midCss = snapshot();
+        const finished = await press;
+        await web.finished;
+        return {
+          before,
+          toSvg,
+          midSvg,
+          toCss,
+          midCss,
+          finished,
+          end: wrap.motion.current('x', surface),
+          sameSurface: wrap.firstElementChild === surface,
+          sameChild: surface.firstElementChild === child && child.isConnected,
+          sameAttributes: surface.getAttributeNames().join() === attributes,
+        };
+      });
+      expect(result.before).toMatchObject({ running: true, active: 'css', filter: false });
+      expect(result.toSvg).toMatchObject({ running: true, active: 'svg', filter: true });
+      expect(result.midSvg).toMatchObject({ running: true, active: 'svg', filter: true });
+      expect(result.toCss).toMatchObject({ running: true, active: 'css', filter: false });
+      expect(result.midCss).toMatchObject({ running: true, active: 'css', filter: false });
+      const samples = [result.before, result.toSvg, result.midSvg, result.toCss, result.midCss];
+      expect(samples[0]!.x).toBeGreaterThan(0);
+      for (const [i, sample] of samples.entries()) {
+        expect(sample.velocity).toBeGreaterThan(0);
+        expect(sample.webInList).toBe(true);
+        expect(sample.webState).toBe('running');
+        if (i > 0) {
+          expect(sample.x).toBeGreaterThanOrEqual(samples[i - 1]!.x);
+          expect(sample.webTime).toBeGreaterThanOrEqual(samples[i - 1]!.webTime);
+        }
+      }
+      expect(result.finished).toBe(true);
+      expect(result.end).toBe(300);
+      expect(result.sameSurface && result.sameChild && result.sameAttributes).toBe(true);
     });
 
     test('a renderer whose update throws is not given an endFrame, and the surface steps down to css', async () => {

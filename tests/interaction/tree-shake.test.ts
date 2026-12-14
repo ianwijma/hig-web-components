@@ -33,6 +33,11 @@ test('importing PressController ships the press code and not hover or the focus 
   expect(code).not.toContain('focus-ring-apple');
 });
 
+test('importing nothing glass ships no SVG lens renderer code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  for (const marker of ['feDisplacementMap', 'glass-lens-', 'xChannelSelector']) expect(code).not.toContain(marker);
+});
+
 test('importing other parts of the package ships no interaction code', async () => {
   const code = await bundle('./tree-shake-none.ts');
   for (const marker of ['pointerdown', 'pointerenter', 'hover: hover', 'forced-colors', 'focus-ring-apple']) {

@@ -18,7 +18,11 @@ export interface GlassSurfaceHandle {
 
 /** Computed by the surface. G8b extends it. */
 export interface GlassSurfaceParams {
-  /** Corner radius in px, already clamped to half the shorter side. */
+  /** The surface's own layout width in CSS px (`offsetWidth`). Not affected by transforms, unlike the on-screen `rect`. */
+  readonly width: number;
+  /** The surface's own layout height in CSS px (`offsetHeight`). Not affected by transforms, unlike the on-screen `rect`. */
+  readonly height: number;
+  /** Corner radius in px, already clamped to half the shorter layout side. */
   readonly radius: number;
   /** Valid CSS tint colour, or `null` for the material tint. */
   readonly tint: string | null;

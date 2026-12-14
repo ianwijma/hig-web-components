@@ -11,6 +11,7 @@ import {
   setAutoPicker,
 } from '../../packages/core/src/glass/registry';
 import { cssRenderer } from '../../packages/core/src/glass/renderer-css';
+import { svgRenderer } from '../../packages/core/src/glass/renderer-svg';
 import type { GlassRenderer, GlassRendererName } from '../../packages/core/src/glass/renderer';
 
 const host = {} as Element;
@@ -45,9 +46,44 @@ test('the ladder is webgl, svg, css and frozen', () => {
 
 test('css is always returned, also with nothing registered', () => {
   expect(chooseRenderer('css', host)).toBe(cssRenderer);
+  // Outside a browser the built-in svg renderer's probe says no, so webgl steps down past it to css.
   expect(chooseRenderer('webgl', host)).toBe(cssRenderer);
-  expect(getRenderer('svg')).toBeUndefined();
   expect(getRenderer('css')).toBe(cssRenderer);
+  expect(getRenderer('webgl')).toBeUndefined();
+});
+
+test('svg is built in: found without registration, available by its probe, replaced by a registered one', () => {
+  expect(getRenderer('svg')).toBe(svgRenderer);
+  expect(svgRenderer.name).toBe('svg');
+  // No browser here: the engine is not Blink.
+  expect(isAvailable(svgRenderer)).toBe(false);
+  expect(chooseRenderer('svg', host)).toBe(cssRenderer);
+  const own = fake('svg');
+  register(own);
+  expect(getRenderer('svg')).toBe(own);
+  expect(chooseRenderer('svg', host)).toBe(own);
+});
+
+test('markBroken works on the built-in svg renderer', () => {
+  let notified = 0;
+  cleanups.push(onRendererChange(() => notified++));
+  expect(errors).not.toHaveBeenCalled();
+  markBroken(svgRenderer, new Error('boom'));
+  // Without markBroken neither the log nor the notification happens.
+  expect(errors).toHaveBeenCalledTimes(1);
+  expect(notified).toBe(1);
+  expect(isAvailable(svgRenderer)).toBe(false);
+});
+
+test('markBroken takes an available renderer out of the ladder', () => {
+  // The built-in svg renderer is not available without Blink, so a registered one shows the step down.
+  const svg = fake('svg', () => true);
+  register(svg);
+  expect(isAvailable(svg)).toBe(true);
+  expect(chooseRenderer('svg', host)).toBe(svg);
+  markBroken(svg, new Error('boom'));
+  expect(isAvailable(svg)).toBe(false);
+  expect(chooseRenderer('svg', host)).toBe(cssRenderer);
 });
 
 test('the ladder walks webgl, svg, css', () => {
@@ -76,7 +112,7 @@ test('unregister removes it; the unregister function of a replaced renderer does
   offFirst();
   expect(getRenderer('svg')).toBe(second);
   offSecond();
-  expect(getRenderer('svg')).toBeUndefined();
+  expect(getRenderer('svg')).toBe(svgRenderer);
 });
 
 test('a renderer whose probe says false is skipped; the probe runs once', () => {
