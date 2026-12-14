@@ -382,3 +382,14 @@ Record the result in the PR.
 - While a gesture is pending or live the tracker prevents the native `dragstart` on its target (images, links), and once the drag starts it prevents text selection (`selectstart`, and `user-select: none` on the target until the drag ends). A target swapped mid-drag by a re-render ends the drag through `onCancel`.
 - A drag that started swallows the click that follows it. A tap that never passed the slop clicks normally.
 - All numbers are tunable defaults and not verified against a real device: slop 10 px, commit velocity 300 px/s, rubber band coefficient 0.55, deceleration rate 0.998 per ms, velocity window 100 ms.
+
+## 19. Roving focus, listbox and invokers (G12b)
+
+- Key maps live in `interaction/key-map.ts` (`NAVIGATION_KEYS`, `navigationAction`, `hasPrimaryModifier`, `isApplePlatform`). Roving, listbox and typeahead all use it; never hand-write a key switch in a component. In RTL (read at key time with `resolveDirection`) ArrowLeft is next and ArrowRight is previous.
+- Roving focus: `RovingFocusController` keeps one item at `tabindex="0"` and the rest at `-1`, with real DOM focus on the item. Items may be slotted children or live in the shadow root; pass them as `items: () => [...]`. Disabled items are skipped. There is no `aria-activedescendant` mode.
+- Listbox: `ListboxController` sets `aria-selected` on each item. The host sets `role="listbox"` and `aria-multiselectable` through `internals`; items carry `role="option"`. Single selection follows focus. Multiple: Space and Enter toggle, Shift+Arrow extends, Shift+Space selects a range, primary modifier + A selects all (again to clear), primary + Shift + Home or End selects to the end, primary + Arrow moves without selecting.
+- Pointer: single click selects. Multiple: click replaces, primary-modifier click toggles, Shift+click selects a range, a touch tap toggles.
+- Events: a user change dispatches `input` (bubbles, composed) then `change` (bubbles) on the host, once per action and only if the selection changed, like a native `<select>`. `select()` is programmatic and fires nothing. No `CustomEvent` (D: P6).
+- Typeahead: `Typeahead` matches a printable key as a prefix of the option label (`aria-label` or text), starting after the focused option and wrapping. The buffer resets after `TYPEAHEAD_TIMEOUT_MS` (1000). A repeated letter cycles. Space joins the search while one is active.
+- Invokers use the native `commandfor` and `command` attributes, with no polyfill. A custom element that is a target creates `CommandController` and handles its `--custom` commands. `setInvoker(button, target, command)` wires a target in another tree scope, because an IDREF cannot cross a shadow boundary.
+- Nothing runs at import: no listeners, no `matchMedia`, no `navigator` reads. They start on connect or on the first key.
