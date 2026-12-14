@@ -161,6 +161,8 @@ export abstract class GlassElement extends LitElement {
     this.#touchQuery = globalThis.matchMedia?.(TOUCH_QUERY);
     this.#touchQuery?.addEventListener('change', this.#onTouchChange);
     this.#unsubscribeConfig = this.subscribeConfig() ?? undefined;
+    // The nearest area may have changed while disconnected, so read the settings again.
+    this.configChanged();
   }
 
   override disconnectedCallback(): void {

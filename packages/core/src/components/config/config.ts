@@ -1,4 +1,5 @@
 import { css, html } from 'lit';
+import { applyCssSettings } from '../../config/css';
 import { notifyConfigChange } from '../../config/store';
 import { GlassElement } from '../../glass-element';
 
@@ -57,6 +58,8 @@ export class GlassConfig extends GlassElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    // An area defined late is upgraded with its attributes already set: write its CSS settings too.
+    applyCssSettings(this);
     notifyConfigChange();
   }
 

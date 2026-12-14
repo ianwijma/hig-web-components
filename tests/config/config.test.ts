@@ -215,6 +215,119 @@ test('importing is side-effect free; define registers the area', async () => {
   expect(result.registered).toBe(true);
 });
 
+test('global-only warning is silent in a production build', async () => {
+  await mount(`<glass-config-test-element id="el"></glass-config-test-element>`);
+  await page.evaluate(() => {
+    // The code detects a production build with `process.env.NODE_ENV`.
+    (window as unknown as { process: unknown }).process = { env: { NODE_ENV: 'production' } };
+    document.getElementById('el')!.setAttribute('focus-ring', 'apple');
+    document.getElementById('el')!.setAttribute('renderer', 'bogus');
+    window.glassTest.configure({ renderer: 'nope' as never });
+  });
+  expect(warnings.filter((w) => w.startsWith('[glass]'))).toEqual([]);
+});
+
+test('two nested areas: the inner one wins', async () => {
+  await mount(
+    `<glass-config id="outer" renderer="svg"><glass-config id="inner" renderer="webgl"><glass-config-test-element id="el"></glass-config-test-element></glass-config></glass-config>`,
+  );
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as TestElement;
+    const out: Record<string, unknown> = { both: el.resolve('renderer') };
+    document.getElementById('inner')!.removeAttribute('renderer');
+    out.innerRemoved = el.resolve('renderer');
+    return out;
+  });
+  expect(result).toEqual({ both: 'webgl', innerRemoved: 'svg' });
+});
+
+test('moving an element between areas updates it', async () => {
+  await mount(
+    `<glass-config id="none" motion="none"><glass-config-test-element id="el"></glass-config-test-element></glass-config>
+     <glass-config id="full" motion="full"></glass-config>`,
+  );
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as TestElement;
+    const out: Record<string, unknown> = { before: el.resolve('motion') };
+    const rendersBefore = el.renders;
+    document.getElementById('full')!.append(el);
+    await el.updateComplete;
+    out.after = el.resolve('motion');
+    out.rendered = el.renders > rendersBefore;
+    // The new area is now the one that is watched.
+    document.getElementById('full')!.setAttribute('motion', 'reduced');
+    await el.updateComplete;
+    out.changed = el.resolve('motion');
+    return out;
+  });
+  expect(result).toEqual({ before: 'none', after: 'full', rendered: true, changed: 'reduced' });
+});
+
+test('an area defined after its children are connected: JS and CSS agree', async () => {
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = `<glass-config id="area" accent="#ff0000" motion="none" color-scheme="dark"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`;
+    const el = document.getElementById('el') as TestElement;
+    const area = document.getElementById('area')!;
+    // The child is defined and connected first; the area is still an unknown element.
+    customElements.define('glass-config-test-element', window.glassTest.GlassConfigTestElement);
+    await el.updateComplete;
+    const before = { motion: el.resolve('motion'), accentCss: getComputedStyle(el).getPropertyValue('--glass-accent').trim() };
+    const rendersBefore = el.renders;
+    window.glassTest.defineAll();
+    await el.updateComplete;
+    const prop = (name: string) => getComputedStyle(el).getPropertyValue(name).trim();
+    const out: Record<string, unknown> = {
+      before,
+      upgraded: area instanceof window.glassTest.GlassConfig,
+      rendered: el.renders > rendersBefore,
+      motion: el.resolve('motion'),
+      accent: el.resolve('accent'),
+      accentCss: prop('--glass-accent'),
+      schemeCss: prop('--glass-color-scheme'),
+    };
+    area.setAttribute('accent', '#00ff00');
+    area.setAttribute('motion', 'reduced');
+    await el.updateComplete;
+    out.laterMotion = el.resolve('motion');
+    out.laterAccent = el.resolve('accent');
+    out.laterAccentCss = prop('--glass-accent');
+    return out;
+  });
+  expect(result).toEqual({
+    before: { motion: 'none', accentCss: '' },
+    upgraded: true,
+    rendered: true,
+    motion: 'none',
+    accent: '#ff0000',
+    accentCss: '#ff0000',
+    schemeCss: 'dark',
+    laterMotion: 'reduced',
+    laterAccent: '#00ff00',
+    laterAccentCss: '#00ff00',
+  });
+});
+
+test('removing a CSS attribute from an area falls back to the next step', async () => {
+  await mount(`<glass-config id="area" accent="#ff0000"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as TestElement;
+    const area = document.getElementById('area')!;
+    const prop = (name: string) => getComputedStyle(el).getPropertyValue(name).trim();
+    const out: Record<string, unknown> = { set: { value: el.resolve('accent'), css: prop('--glass-accent') } };
+    window.glassTest.configure({ accent: 'browser' });
+    area.removeAttribute('accent');
+    out.global = { value: el.resolve('accent'), css: prop('--glass-accent'), areaStyle: area.style.getPropertyValue('--glass-accent') };
+    window.glassTest.resetConfig();
+    out.default = { value: el.resolve('accent'), css: prop('--glass-accent') };
+    return out;
+  });
+  expect(result).toEqual({
+    set: { value: '#ff0000', css: '#ff0000' },
+    global: { value: 'browser', css: 'AccentColor', areaStyle: '' },
+    default: { value: 'apple-blue', css: '' },
+  });
+});
+
 test('invalid component value falls through to the area and warns', async () => {
   await mount(
     `<glass-config renderer="webgl"><glass-config-test-element id="el" renderer="bogus"></glass-config-test-element></glass-config>`,
