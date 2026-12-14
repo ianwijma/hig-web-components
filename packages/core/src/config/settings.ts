@@ -139,13 +139,25 @@ function parseCount(raw: unknown): number | undefined {
   return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
 }
 
-/** Nearest `lang` on a flat-tree ancestor, else the document, else the browser language. */
+/** A BCP 47 tag, or `undefined` when empty or invalid (as `Intl.getCanonicalLocales` sees it), so the next level of the order is used (D: P1). */
+function parseLocale(raw: unknown): string | undefined {
+  const value = parseString(raw);
+  if (value === undefined) return undefined;
+  try {
+    Intl.getCanonicalLocales(value);
+  } catch {
+    return undefined;
+  }
+  return value;
+}
+
+/** Nearest valid `lang` on a flat-tree ancestor, else the document, else the browser language. */
 function localeFor(element: Element): string {
   for (let node = flatTreeParent(element); node; node = flatTreeParent(node)) {
-    const lang = (node as Element).getAttribute?.('lang');
+    const lang = parseLocale((node as Element).getAttribute?.('lang'));
     if (lang) return lang;
   }
-  return document.documentElement.lang || navigator.language;
+  return parseLocale(document.documentElement.lang) ?? navigator.language;
 }
 
 // The CSS property names are G3's carrier contract. G4 may rename them here, in one place.
@@ -340,7 +352,7 @@ export const SETTINGS = Object.freeze({
     channel: 'behaviour',
     attribute: 'lang',
     default: '',
-    parse: parseString,
+    parse: parseLocale,
     defaultFor: localeFor,
   },
   dir: {
