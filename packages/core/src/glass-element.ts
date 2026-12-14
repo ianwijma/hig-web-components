@@ -1,4 +1,5 @@
 import { LitElement } from 'lit';
+import { property } from 'lit/decorators.js';
 
 /** Platform a component can be asked to mimic. `auto` follows the input device (D: P3). */
 export type GlassPlatformSetting = 'auto' | 'ios' | 'macos';
@@ -33,22 +34,16 @@ export abstract class GlassElement extends LitElement {
     delegatesFocus: true,
   };
 
-  // Reactive properties are declared with `static properties`, not decorators:
-  // Vite 8 (Oxc) does not lower standard decorators, so they would not run in browsers.
-  // Subclasses declare theirs the same way and set defaults in the constructor.
-  static override properties = {
-    platform: { reflect: true },
-    controlSize: { attribute: 'control-size', reflect: true },
-  };
-
   /**
    * Platform set on this component. Unset by default (no attribute), so G3 can
    * look at the area, global and default levels (D: P1).
    */
-  declare platform: GlassPlatformSetting | undefined;
+  @property({ reflect: true })
+  accessor platform: GlassPlatformSetting | undefined;
 
   /** Size step set on this component. Unset by default, same as `platform`. */
-  declare controlSize: GlassControlSize | undefined;
+  @property({ attribute: 'control-size', reflect: true })
+  accessor controlSize: GlassControlSize | undefined;
 
   readonly #internals: ElementInternals = this.attachInternals();
   #unsubscribeConfig: (() => void) | undefined;

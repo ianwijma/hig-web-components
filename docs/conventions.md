@@ -6,7 +6,8 @@ Decision IDs are written as (D: Q23).
 ## 1. Package and imports
 
 - One package holds everything (D: Q24).
-- Components are built on Lit (D: P5).
+- Components are built on Lit (D: P5). `lit` is a normal `dependency` of the core package, kept external (not bundled, not a peer) (D: G2-b).
+- Properties use standard decorators with `accessor` (`@property() accessor x`), not legacy `experimentalDecorators` and not `static properties` (D: G2-a). Vite 8 does not lower them, so a Babel step (`build/babel-decorators.ts`) converts them in the package build, the browser tests and Storybook.
 - `package.json` has `"sideEffects": false`. Importing a file never registers an element.
 - Importing a component registers nothing. The app calls `define(...)` (D: G1-b). Apps register what they use:
 

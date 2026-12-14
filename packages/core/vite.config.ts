@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 
+import { babelDecorators } from '../../build/babel-decorators';
+
 export default defineConfig({
+  plugins: [babelDecorators()],
   build: {
     target: 'es2022',
     lib: {

@@ -1,24 +1,16 @@
 // Bundled and loaded in a real browser by glass-element.test.ts.
 import { html } from 'lit';
+import { property } from 'lit/decorators.js';
 import { define, GlassElement } from '../../packages/core/src/index';
 
 export class GlassTestElement extends GlassElement {
   static tagName = 'glass-test-element';
 
-  static override properties = {
-    ...GlassElement.properties,
-    label: { reflect: true },
-    active: { type: Boolean, reflect: true },
-  };
+  @property({ reflect: true })
+  accessor label = '';
 
-  declare label: string;
-  declare active: boolean;
-
-  constructor() {
-    super();
-    this.label = '';
-    this.active = false;
-  }
+  @property({ type: Boolean, reflect: true })
+  accessor active = false;
 
   configSubscribed = 0;
   configUnsubscribed = 0;

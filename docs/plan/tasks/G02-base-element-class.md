@@ -45,6 +45,10 @@ None.
 - [ ] Shadow root uses `delegatesFocus`.
 - [ ] Side-effect-free import (D: Q24).
 
+## Notes
+
+- The real-browser tests (`bun run test:browser`) run in the CI `stories` job until G21 builds the test setup and moves them into its own runner (D: G2-c).
+
 ## Suggested names
 
 - Branch: `feat/g02-base-element`

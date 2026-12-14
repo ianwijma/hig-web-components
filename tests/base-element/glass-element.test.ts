@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, afterEach, expect, test } from 'bun:te
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
 
 type TestElement = InstanceType<typeof window.GlassTestElement>;
 
@@ -22,6 +23,7 @@ beforeAll(async () => {
   const output = await build({
     configFile: false,
     logLevel: 'silent',
+    plugins: [babelDecorators()],
     build: {
       write: false,
       minify: false,
