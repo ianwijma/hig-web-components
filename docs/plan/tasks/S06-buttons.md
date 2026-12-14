@@ -43,7 +43,6 @@ Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
 - Q7: `transparency` and `contrast` settings.
-- Glass over glass: WebGL cannot sit between two glass layers.
 
 ## Done when
 

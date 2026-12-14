@@ -107,7 +107,7 @@ Chromium 156 had no html-in-canvas. We tested Chromium 159 with the feature swit
 
 ## Rough edges in the prototype
 
-- Overlapping glass (sheet over tab bar) and glass inside the adopted live root fall back from WebGL.
+- Overlapping glass (sheet over tab bar) and glass inside the adopted live root fall back from WebGL. **Decided: G10-c** for our renderer: overlapping surfaces both stay on WebGL; the top one does not refract the one below.
 - Benchmark numbers above come from software rendering, not a real GPU. Auto picked SVG with a p90 of about 17 ms.
 - Real-device results are in [12](./12-benchmark-results.md). "WebGL is the fastest": tie with CSS on desktop (both 64+ surfaces), yes on Android (48 vs 16), yes on iPhone (64+ vs 12, 1 repetition). Holds only over a declared backdrop. Limits: every run capped at 60 Hz, Full app test ran once on iPhone only, live-content WebGL not available on iPhone.
 - Headless rAF is capped at 60 Hz, so this bench cannot tell the tiers apart well.
@@ -118,4 +118,4 @@ Chromium 156 had no html-in-canvas. We tested Chromium 159 with the feature swit
 - QUESTION: Ship WebGL at all in v1, or CSS + SVG first and WebGL later? Suggested: CSS + SVG first.
 - QUESTION: May the library move app DOM into a canvas (html-in-canvas), or only use declared backdrops? Suggested: declared backdrops only, html-in-canvas opt-in.
 - QUESTION: Should Auto run a visible startup benchmark, or use capability rules plus the watchdog only? Suggested: rules + watchdog.
-- QUESTION: Is glass on glass (sheet over tab bar) required in WebGL, or is falling back acceptable?
+- QUESTION: Is glass on glass (sheet over tab bar) required in WebGL, or is falling back acceptable? **Decided: G10-c**, both surfaces stay on WebGL. Related, **decided: G10-b**: the 16-surface cap counts only surfaces in view; extras silently use CSS.

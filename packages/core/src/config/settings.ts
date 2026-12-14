@@ -19,7 +19,7 @@ export const TRANSPARENCY_VALUES = ['auto', 'reduced', 'full'] as const;
 export const CONTRAST_VALUES = ['auto', 'more'] as const;
 
 /** Default cap of WebGL surfaces before the silent CSS fallback. */
-// UNCONFIRMED (Q8)
+// Decided in G10-b: the cap counts only surfaces in view.
 export const DEFAULT_WEBGL_MAX_SURFACES = 16;
 
 /** Values of the per-key motion settings (`motion-enter` ... `motion-loop`): the map's token, no animation, or a preset (D: P1, A3). */

@@ -42,7 +42,6 @@ Components used from earlier tasks: `glass-text` C0-05 (S03), `glass-icon-button
 Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels (toast).
-- Glass over glass: toast can sit over other glass.
 
 ## Done when
 

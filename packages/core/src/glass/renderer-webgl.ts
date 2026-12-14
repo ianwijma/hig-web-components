@@ -1,0 +1,904 @@
+import { css } from 'lit';
+import { devWarn } from '../config/dev';
+import { resolveSetting } from '../config/resolve';
+import { DEFAULT_WEBGL_MAX_SURFACES } from '../config/settings';
+import { getConfig, onConfigChange } from '../config/store';
+import {
+  backdropSize,
+  findBackdrop,
+  getBackdropDrawable,
+  isBackdropActive,
+  isBackdropLive,
+  isGradient,
+  onBackdropChange,
+  type BackdropEntry,
+  type GlassBackdropDrawable,
+} from './backdrop';
+import { cancelFrame, requestFrame, type FrameClient } from './frame-loop';
+import { supportsHtmlInCanvas, uploadLayer } from './html-in-canvas';
+import { markBroken } from './registry';
+import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
+import { cssRenderer } from './renderer-css';
+import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
+
+/**
+ * How one surface is drawn right now (the renderer keeps this per surface):
+ * - `gl`: the shared WebGL canvas draws it, and the result is copied into the surface's own canvas.
+ * - `css`: the CSS renderer draws it. Used while it waits for a slot, has no usable backdrop, or the context is lost.
+ * - `paused`: out of view. Nothing is drawn and it does not count against `webglMaxSurfaces`.
+ */
+export type GlassWebglMode = 'gl' | 'css' | 'paused';
+
+// Placeholder look until the G8b levels are confirmed: how far in from the edge the glass bends the backdrop, and by how much.
+const REFRACT_DEPTH = 16;
+const REFRACT_SHIFT = 12;
+const BLUR_TAPS = 16;
+
+const VERTEX = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+uniform vec2 u_px;
+uniform vec2 u_size;
+uniform vec2 u_pos;
+uniform vec4 u_target;
+uniform vec2 u_uvScale;
+uniform vec2 u_uvOffset;
+uniform float u_radius;
+uniform float u_depth;
+uniform float u_shift;
+uniform float u_blur;
+uniform float u_lod;
+uniform float u_sat;
+uniform float u_bright;
+uniform vec4 u_tint;
+out vec4 o;
+
+float sd(vec2 p) {
+  vec2 q = abs(p) - u_size * 0.5 + u_radius;
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - u_radius;
+}
+
+vec2 uvOf(vec2 viewportPx) {
+  return u_uvOffset + (viewportPx - u_target.xy) / u_target.zw * u_uvScale;
+}
+
+void main() {
+  vec2 scale = u_px / u_size;
+  vec2 local = vec2(gl_FragCoord.x, u_px.y - gl_FragCoord.y) / scale;
+  vec2 p = local - u_size * 0.5;
+  float d = sd(p);
+  float mask = clamp(0.5 - d * min(scale.x, scale.y), 0.0, 1.0);
+  vec2 g = vec2(sd(p + vec2(0.5, 0.0)) - sd(p - vec2(0.5, 0.0)), sd(p + vec2(0.0, 0.5)) - sd(p - vec2(0.0, 0.5)));
+  vec2 n = length(g) > 1e-4 ? g / length(g) : vec2(0.0);
+  float edge = 1.0 - clamp(-d / u_depth, 0.0, 1.0);
+  vec2 centre = u_pos + local + n * edge * edge * u_shift;
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${BLUR_TAPS}; i++) {
+    float r = sqrt((float(i) + 0.5) / ${BLUR_TAPS}.0);
+    float a = float(i) * 2.39996323;
+    sum += textureLod(u_tex, uvOf(centre + vec2(cos(a), sin(a)) * r * u_blur), u_lod).rgb;
+  }
+  vec3 c = sum / ${BLUR_TAPS}.0;
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, u_sat) * u_bright;
+  c = mix(c, u_tint.rgb, u_tint.a);
+  o = vec4(clamp(c, 0.0, 1.0) * mask, mask);
+}`;
+
+const UNIFORMS = [
+  'u_tex',
+  'u_px',
+  'u_size',
+  'u_pos',
+  'u_target',
+  'u_uvScale',
+  'u_uvOffset',
+  'u_radius',
+  'u_depth',
+  'u_shift',
+  'u_blur',
+  'u_lod',
+  'u_sat',
+  'u_bright',
+  'u_tint',
+] as const;
+
+interface Resources {
+  program: WebGLProgram;
+  uniforms: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
+}
+
+/** Where a surface takes its texture from: the source the scope declared, or the live DOM of the scope (html-in-canvas). */
+type SourceKind = 'declared' | 'html';
+
+/** The texture of one scope and one source kind (D: G10-d: one texture per active scope). */
+interface Tex {
+  texture: WebGLTexture;
+  /** Entry version and source this texture shows. */
+  version: number;
+  drawable: unknown;
+  sourceWidth: number;
+  sourceHeight: number;
+  /** Size of the texture itself (smaller than the source when it was scaled down to fit `MAX_TEXTURE_SIZE`). */
+  width: number;
+  height: number;
+  uploadedFrame: number;
+  scratch: HTMLCanvasElement | undefined;
+}
+
+interface Material {
+  blur: number;
+  saturate: number;
+  brightness: number;
+  tint: [number, number, number, number];
+}
+
+interface Rec {
+  readonly handle: GlassSurfaceHandle;
+  readonly host: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+  readonly rim: HTMLElement;
+  readonly context: CanvasRenderingContext2D | null;
+  mode: GlassWebglMode;
+  /** `undefined` until the observer has reported once: the surface stays in CSS until then. */
+  inView: boolean | undefined;
+  /** The backdrop that applies to this surface (D: G10-d), found by the tree. */
+  entry: BackdropEntry | null;
+  rect: DOMRectReadOnly | null;
+  params: GlassSurfaceParams | null;
+  material: Material | null;
+  materialKey: string;
+  styleDirty: boolean;
+  needsMeasure: boolean;
+  dirty: boolean;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface World {
+  recs: Map<GlassSurfaceHandle, Rec>;
+  byHost: Map<Element, Rec>;
+  observer: IntersectionObserver | undefined;
+  unsubscribe: Array<() => void>;
+  tracker: FrameClient;
+  glCount: number;
+  gl: SharedGl | undefined;
+  resources: Resources | undefined;
+  /** Where each scope's backdrop sits (its element's rect, or the viewport for the page default). */
+  targets: Map<BackdropEntry, Box>;
+  textures: Map<BackdropEntry, Partial<Record<SourceKind, Tex>>>;
+  /**
+   * Uploads that failed, per scope: for `declared` the entry version, for `html` the layer. The scope stays unavailable
+   * until that changes (a new source, or a new layer), so a refusing browser is asked and warned once, not at every paint.
+   * Kept outside the textures, which are freed while a scope has no surface in GL.
+   */
+  failures: WeakMap<BackdropEntry, Partial<Record<SourceKind, unknown>>>;
+  maxTexture: number | undefined;
+  htmlSupported: boolean | undefined;
+  frameId: number;
+  allDirty: boolean;
+}
+
+// How far outside the viewport a surface still counts as in view. Surfaces warm up (take a slot and draw their first
+// frame) before they scroll in, so there is no blank frame; the margin is a share of the viewport, so it scales with it.
+const IN_VIEW_MARGIN = '25%';
+
+// Created when the first surface attaches and dropped with the last one. Nothing is built when the module loads.
+let world: World | undefined;
+
+/** Test only (not exported from `index.ts`): how the renderer draws a surface right now, or `undefined` when it does not hold it. */
+export function getWebglSurfaceMode(host: Element): GlassWebglMode | undefined {
+  return world?.byHost.get(host)?.mode;
+}
+
+/** Test only (not exported from `index.ts`): the surface's own canvas, where the WebGL pixels are copied to. */
+export function getWebglSurfaceCanvas(host: Element): HTMLCanvasElement | undefined {
+  return world?.byHost.get(host)?.canvas;
+}
+
+/** Test only (not exported from `index.ts`): how many surfaces use the shared WebGL canvas right now. */
+export function getWebglSurfaceCount(): number {
+  return world?.glCount ?? 0;
+}
+
+/** Test only (not exported from `index.ts`): how many scope textures exist (one per scope and source kind in use). */
+export function getWebglTextureCount(): number {
+  let count = 0;
+  for (const byKind of world?.textures.values() ?? []) count += Object.keys(byKind).length;
+  return count;
+}
+
+function maxSurfaces(): number {
+  return getConfig().webglMaxSurfaces ?? DEFAULT_WEBGL_MAX_SURFACES;
+}
+
+// ---------------------------------------------------------------------------
+// GL resources
+
+function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error('WebGL could not create a shader.');
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`The glass shader did not compile: ${log}`);
+  }
+  return shader;
+}
+
+function build(gl: WebGL2RenderingContext): Resources {
+  const program = gl.createProgram();
+  if (!program) throw new Error('WebGL could not create the glass program.');
+  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`The glass program did not link: ${gl.getProgramInfoLog(program)}`);
+  }
+  const uniforms = {} as Resources['uniforms'];
+  for (const name of UNIFORMS) uniforms[name] = gl.getUniformLocation(program, name);
+  return { program, uniforms };
+}
+
+function createTexture(gl: WebGL2RenderingContext): Tex {
+  const texture = gl.createTexture();
+  if (!texture) throw new Error('WebGL could not create a texture.');
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return {
+    texture,
+    version: -1,
+    drawable: null,
+    sourceWidth: 0,
+    sourceHeight: 0,
+    width: 0,
+    height: 0,
+    uploadedFrame: -1,
+    scratch: undefined,
+  };
+}
+
+/** Makes sure the shared context and its resources exist. `false` when they cannot be had right now. */
+function ensureGl(current: World): boolean {
+  if (isSharedGlLost()) return false;
+  if (!current.gl) {
+    const shared = acquireSharedGl({ lost: onContextLost, restored: onContextRestored });
+    if (!shared) throw new Error('A WebGL 2 context could not be created.');
+    current.gl = shared;
+  }
+  current.resources ??= build(current.gl.gl);
+  return true;
+}
+
+function dropGlState(current: World): void {
+  // Every WebGL resource died with the context: the program and every scope's texture are built again when needed.
+  current.resources = undefined;
+  current.textures.clear();
+  current.maxTexture = undefined;
+}
+
+function onContextLost(): void {
+  const current = world;
+  if (!current) return;
+  // Surfaces go to CSS now, in the same frame as the event.
+  dropGlState(current);
+  reconcile(false);
+}
+
+function onContextRestored(): void {
+  const current = world;
+  if (!current) return;
+  dropGlState(current);
+  current.allDirty = true;
+  reconcile(false);
+  if (world) requestFrame(world.tracker);
+}
+
+// ---------------------------------------------------------------------------
+// Modes
+
+function sourceKind(rec: Rec): SourceKind | null {
+  const level = resolveSetting(rec.host, 'webglBackdrop');
+  if (level === 'declared') return 'declared';
+  if (level === 'html-in-canvas') return 'html';
+  return null;
+}
+
+function textureOf(current: World, entry: BackdropEntry, kind: SourceKind): Tex | undefined {
+  return current.textures.get(entry)?.[kind];
+}
+
+/** What a failure of this kind is remembered against: it is forgotten when this changes. */
+function failureKey(entry: BackdropEntry, kind: SourceKind): unknown {
+  return kind === 'html' ? entry.html : entry.version;
+}
+
+function hasFailed(current: World, entry: BackdropEntry, kind: SourceKind): boolean {
+  const failures = current.failures.get(entry);
+  return !!failures && kind in failures && failures[kind] === failureKey(entry, kind);
+}
+
+/** Whether the scope has something WebGL can make a texture of right now (D: hig/09: otherwise the surface uses CSS). */
+function usable(current: World, entry: BackdropEntry, kind: SourceKind): boolean {
+  if (hasFailed(current, entry, kind)) return false;
+  if (kind === 'html') {
+    current.htmlSupported ??= supportsHtmlInCanvas();
+    return current.htmlSupported && !!entry.html?.image;
+  }
+  const source = entry.source;
+  if (!source || entry.unavailable) return false;
+  return isGradient(source) || backdropSize(source) !== null;
+}
+
+/** Whether a surface may be drawn with WebGL at all, before the cap and the view are looked at. Other glass surfaces over it never matter (D: G10-c). */
+function eligible(current: World, rec: Rec): boolean {
+  if (!rec.entry || !rec.rect || !rec.params || !rec.material || !rec.context) return false;
+  const kind = sourceKind(rec);
+  return !!kind && usable(current, rec.entry, kind) && current.targets.has(rec.entry);
+}
+
+/** A surface that is not over its scope's box has nothing to refract: CSS, never wrong pixels. Only checked for surfaces in view. */
+function overTarget(current: World, rec: Rec): boolean {
+  // The page default is the viewport, and a surface in view (margin included) is as good as over it: its texture is clamped at the edge.
+  if (!rec.entry!.element) return true;
+  const target = current.targets.get(rec.entry!)!;
+  const rect = rec.rect!;
+  return rect.right > target.x && rect.left < target.x + target.width && rect.bottom > target.y && rect.top < target.y + target.height;
+}
+
+/** Whether the rect is inside the real viewport (the observer's margin not counted). */
+function inViewport(rect: DOMRectReadOnly): boolean {
+  return rect.right > 0 && rect.left < globalThis.innerWidth && rect.bottom > 0 && rect.top < globalThis.innerHeight;
+}
+
+function applyParams(rec: Rec): void {
+  if (rec.rect && rec.params) cssRenderer.update(rec.handle, rec.rect, rec.params);
+}
+
+function setMode(rec: Rec, mode: GlassWebglMode): void {
+  if (rec.mode === mode) return;
+  const from = rec.mode;
+  rec.mode = mode;
+  const { layer } = rec.handle;
+  if (mode === 'css') {
+    // Leaving GL: take the canvas and the rim out. The CSS renderer builds its lens and rim again.
+    layer.classList.remove('glass');
+    layer.replaceChildren();
+    cssRenderer.attach(rec.handle);
+    applyParams(rec);
+    return;
+  }
+  if (from === 'css') {
+    cssRenderer.detach(rec.handle);
+    layer.classList.add('glass');
+    layer.append(rec.canvas, rec.rim);
+    applyParams(rec);
+  }
+  // A surface that enters GL stays hidden until its first frame is drawn (`draw` shows it), so there is no blank frame.
+  if (mode === 'paused' || from !== 'gl') rec.canvas.hidden = true;
+  if (mode === 'gl') {
+    rec.needsMeasure = true;
+    rec.dirty = true;
+  }
+}
+
+/**
+ * Decides the mode of every surface (D: G10-b, G10-c). Safe to call at any time; it only changes what changed.
+ * Surfaces in view that are eligible share `webglMaxSurfaces` slots: the ones already in GL keep theirs, the rest
+ * take free slots in the order they attached. Out-of-view surfaces are paused and take no slot. Surfaces that overlap
+ * each other all stay in GL.
+ *
+ * Only `endFrame` passes `promote`: a surface moves into GL there, in the frame that draws it, so the CSS lens is never
+ * taken away before the first GL pixels exist. Other callers can only move surfaces out of GL or keep them.
+ */
+function reconcile(promote: boolean): void {
+  const current = world;
+  if (!current) return;
+  const cap = maxSurfaces();
+  const wanted = new Map<Rec, GlassWebglMode>();
+  // Surfaces that want a slot, by priority: inside the real viewport first, then the ones warming up in the margin.
+  const visibleKeep: Rec[] = [];
+  const visibleWait: Rec[] = [];
+  const marginKeep: Rec[] = [];
+  const marginWait: Rec[] = [];
+  let used = 0;
+  for (const rec of current.recs.values()) {
+    rec.entry = findBackdrop(rec.host);
+    if (!eligible(current, rec)) wanted.set(rec, 'css');
+    // Not reported by the observer yet, or out of view and still CSS: nothing to swap, and it takes no slot.
+    else if (rec.inView === undefined || (!rec.inView && rec.mode === 'css')) wanted.set(rec, 'css');
+    else if (!rec.inView) wanted.set(rec, 'paused');
+    else if (!overTarget(current, rec)) wanted.set(rec, 'css');
+    else if (inViewport(rec.rect!)) (rec.mode === 'gl' ? visibleKeep : visibleWait).push(rec);
+    else (rec.mode === 'gl' ? marginKeep : marginWait).push(rec);
+  }
+  const grant = (rec: Rec): void => {
+    wanted.set(rec, 'gl');
+    used++;
+  };
+  for (const rec of visibleKeep) {
+    if (used < cap) grant(rec);
+    else wanted.set(rec, 'css');
+  }
+  // Without `promote` a waiting surface cannot enter GL yet, but it keeps a slot free: a margin surface yields it.
+  let reserved = 0;
+  for (const rec of visibleWait) {
+    if (!promote) {
+      wanted.set(rec, rec.mode);
+      if (used + reserved < cap) reserved++;
+    } else if (used < cap) grant(rec);
+    else wanted.set(rec, 'css');
+  }
+  for (const rec of marginKeep) {
+    if (used + reserved < cap) grant(rec);
+    else wanted.set(rec, 'css');
+  }
+  for (const rec of marginWait) {
+    if (!promote) wanted.set(rec, rec.mode);
+    else if (used < cap) grant(rec);
+    else wanted.set(rec, 'css');
+  }
+  const waitingCount = visibleWait.length + marginWait.length;
+  let wantsGl = used > 0 || [...wanted.values()].includes('paused');
+  if (wantsGl) {
+    try {
+      if (!ensureGl(current)) wantsGl = false;
+    } catch (error) {
+      markBroken(webglRenderer, error);
+      return;
+    }
+  }
+  if (!wantsGl) for (const [rec, mode] of wanted) if (mode !== 'css') wanted.set(rec, 'css');
+  for (const [rec, mode] of wanted) setMode(rec, mode);
+  current.glCount = 0;
+  for (const rec of current.recs.values()) if (rec.mode === 'gl') current.glCount++;
+  // Surfaces that wait for a slot or a draw are handled by the next frame.
+  if (!promote && waitingCount > 0) requestFrame(current.tracker);
+}
+
+// ---------------------------------------------------------------------------
+// Material (read from the computed style of the layer, once per change)
+
+function tokenNumber(style: CSSStyleDeclaration, name: string): number {
+  return Number.parseFloat(style.getPropertyValue(name));
+}
+
+function parseColor(value: string): [number, number, number, number] | null {
+  const match = /^(rgba?|color)\(\s*(?:srgb\s+)?([^)]*)\)$/i.exec(value.trim());
+  if (!match) return null;
+  const scale = match[1]!.toLowerCase() === 'color' ? 1 : 255;
+  const tokens = match[2]!.split(/[\s,/]+/).filter(Boolean);
+  const numbers = tokens.map((token, index) => {
+    const number = Number.parseFloat(token);
+    if (token.endsWith('%')) return number / 100;
+    return index < 3 ? number / scale : number;
+  });
+  if (numbers.length < 3 || numbers.some((number) => Number.isNaN(number))) return null;
+  return [numbers[0]!, numbers[1]!, numbers[2]!, numbers[3] ?? 1];
+}
+
+function readMaterial(rec: Rec): Material | null {
+  const { layer } = rec.handle;
+  const style = getComputedStyle(layer);
+  const large = layer.classList.contains('large');
+  const blur = tokenNumber(style, large ? '--glass-material-blur-large' : '--glass-material-blur');
+  const saturate = tokenNumber(style, '--glass-material-saturate');
+  const brightness = tokenNumber(style, rec.params?.dark ? '--glass-material-brightness-dark' : '--glass-material-brightness-light');
+  const tint = parseColor(style.color);
+  if (!tint || [blur, saturate, brightness].some((number) => Number.isNaN(number))) return null;
+  return { blur, saturate, brightness, tint };
+}
+
+function resolveMaterials(current: World): void {
+  for (const rec of current.recs.values()) {
+    if (!rec.styleDirty || !rec.params) continue;
+    rec.styleDirty = false;
+    rec.material = readMaterial(rec);
+    rec.dirty = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+
+function cover(source: { width: number; height: number }, target: Box, gradient: boolean): { scale: [number, number]; offset: [number, number] } {
+  if (gradient) return { scale: [1, 1], offset: [0, 0] };
+  const sourceAspect = source.width / source.height;
+  const targetAspect = target.width / target.height;
+  if (sourceAspect > targetAspect) {
+    const visible = targetAspect / sourceAspect;
+    return { scale: [visible, 1], offset: [(1 - visible) / 2, 0] };
+  }
+  const visible = sourceAspect / targetAspect;
+  return { scale: [1, visible], offset: [0, (1 - visible) / 2] };
+}
+
+function maxTextureSize(current: World, gl: WebGL2RenderingContext): number {
+  return (current.maxTexture ??= (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 2048);
+}
+
+/** The source to upload: itself, or a copy scaled down (same aspect) when a side is longer than `MAX_TEXTURE_SIZE`. */
+function fitToLimit(
+  tex: Tex,
+  drawable: GlassBackdropDrawable,
+  size: { width: number; height: number },
+  limit: number,
+): { image: TexImageSource; width: number; height: number } {
+  if (size.width <= limit && size.height <= limit) return { image: drawable, width: size.width, height: size.height };
+  const scale = limit / Math.max(size.width, size.height);
+  const width = Math.max(1, Math.floor(size.width * scale));
+  const height = Math.max(1, Math.floor(size.height * scale));
+  const scratch = (tex.scratch ??= document.createElement('canvas'));
+  scratch.width = width;
+  scratch.height = height;
+  scratch.getContext('2d')?.drawImage(drawable, 0, 0, width, height);
+  return { image: scratch, width, height };
+}
+
+/**
+ * Makes the scope's texture current: uploads when the scope changed or its source is live, once per frame.
+ * `null` when there is nothing to draw with (the scope then counts as unavailable and its surfaces go to CSS).
+ */
+function ensureTexture(current: World, shared: SharedGl, entry: BackdropEntry, kind: SourceKind, target: Box): Tex | null {
+  const { gl } = shared;
+  let byKind = current.textures.get(entry);
+  if (!byKind) current.textures.set(entry, (byKind = {}));
+  const tex = (byKind[kind] ??= createTexture(gl));
+  if (hasFailed(current, entry, kind)) return null;
+  if (tex.uploadedFrame === current.frameId) return tex;
+  try {
+    if (kind === 'html') {
+      const layer = entry.html;
+      if (!layer?.image) return null;
+      if (tex.version === entry.version && tex.drawable === layer.image) return tex;
+      gl.bindTexture(gl.TEXTURE_2D, tex.texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      const size = uploadLayer(gl, layer, tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      Object.assign(tex, { drawable: layer.image, sourceWidth: size.width, sourceHeight: size.height, width: size.width, height: size.height });
+    } else {
+      const drawable = getBackdropDrawable(entry, target.width, target.height);
+      const size = drawable ? backdropSize(drawable) : null;
+      if (!drawable || !size || entry.unavailable) return null;
+      const same =
+        tex.version === entry.version && tex.drawable === drawable && tex.sourceWidth === size.width && tex.sourceHeight === size.height;
+      if (same && !isBackdropLive(entry)) return tex;
+      const fitted = fitToLimit(tex, drawable, size, maxTextureSize(current, gl));
+      gl.bindTexture(gl.TEXTURE_2D, tex.texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fitted.image);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      Object.assign(tex, { drawable, sourceWidth: size.width, sourceHeight: size.height, width: fitted.width, height: fitted.height });
+    }
+  } catch (error) {
+    // A cross-origin image without CORS, or an upload the browser refuses, cannot be a texture: CSS rather than wrong pixels.
+    devWarn(`The glass backdrop cannot be used as a WebGL texture (${error instanceof Error ? error.message : String(error)}). Using CSS.`);
+    current.failures.set(entry, { ...current.failures.get(entry), [kind]: failureKey(entry, kind) });
+    return null;
+  }
+  tex.version = entry.version;
+  tex.uploadedFrame = current.frameId;
+  return tex;
+}
+
+function draw(shared: SharedGl, resources: Resources, rec: Rec, tex: Tex, target: Box): void {
+  const { gl, canvas } = shared;
+  const { rect, params, material, context } = rec;
+  if (!rect || !params || !material || !context) return;
+  const width = Math.round(rect.width * params.dpr);
+  const height = Math.round(rect.height * params.dpr);
+  if (width < 1 || height < 1) return;
+  if (canvas.width < width || canvas.height < height) {
+    canvas.width = Math.max(canvas.width, width);
+    canvas.height = Math.max(canvas.height, height);
+  }
+  if (rec.canvas.width !== width || rec.canvas.height !== height) {
+    rec.canvas.width = width;
+    rec.canvas.height = height;
+  }
+  // A gradient and the live DOM are made for the target's own aspect, so they are never cropped.
+  const mapping = cover(tex, target, rec.entry?.source ? isGradient(rec.entry.source) : true);
+  const texelsPerPx = (tex.width * mapping.scale[0]) / target.width;
+  const u = resources.uniforms;
+  gl.useProgram(resources.program);
+  gl.viewport(0, 0, width, height);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex.texture);
+  gl.uniform1i(u.u_tex, 0);
+  gl.uniform2f(u.u_px, width, height);
+  gl.uniform2f(u.u_size, rect.width, rect.height);
+  gl.uniform2f(u.u_pos, rect.x, rect.y);
+  gl.uniform4f(u.u_target, target.x, target.y, target.width, target.height);
+  gl.uniform2f(u.u_uvScale, mapping.scale[0], mapping.scale[1]);
+  gl.uniform2f(u.u_uvOffset, mapping.offset[0], mapping.offset[1]);
+  gl.uniform1f(u.u_radius, params.radius);
+  gl.uniform1f(u.u_depth, Math.max(1, Math.min(REFRACT_DEPTH, Math.min(rect.width, rect.height) / 2)));
+  gl.uniform1f(u.u_shift, REFRACT_SHIFT);
+  gl.uniform1f(u.u_blur, material.blur);
+  gl.uniform1f(u.u_lod, Math.log2(Math.max(1, material.blur * texelsPerPx * 0.5)));
+  gl.uniform1f(u.u_sat, material.saturate);
+  gl.uniform1f(u.u_bright, material.brightness);
+  gl.uniform4f(u.u_tint, material.tint[0], material.tint[1], material.tint[2], material.tint[3]);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // Copy right after drawing, in the same task: the drawing buffer is still valid then. GL's origin is bottom left.
+  context.clearRect(0, 0, width, height);
+  context.drawImage(canvas, 0, canvas.height - height, width, height, 0, 0, width, height);
+  rec.dirty = false;
+  // Only now the surface shows its canvas: the pixels are there.
+  rec.canvas.hidden = false;
+}
+
+/** Deletes the textures of scopes that were cleared, and of scopes with no surface in GL (uploaded again when one returns). */
+function sweepTextures(current: World, gl: WebGL2RenderingContext): void {
+  const used = new Set<BackdropEntry>();
+  for (const rec of current.recs.values()) if (rec.mode === 'gl' && rec.entry) used.add(rec.entry);
+  for (const [entry, byKind] of current.textures) {
+    const active = isBackdropActive(entry);
+    if (active && used.has(entry)) continue;
+    for (const tex of Object.values(byKind)) gl.deleteTexture(tex.texture);
+    current.textures.delete(entry);
+    if (!active) current.targets.delete(entry);
+  }
+}
+
+function endFrame(): void {
+  const current = world;
+  if (!current) return;
+  current.frameId++;
+  resolveMaterials(current);
+  reconcile(true);
+  if (world !== current) return;
+  const { gl: shared, resources } = current;
+  if (!shared || !resources || isSharedGlLost()) return;
+  sweepTextures(current, shared.gl);
+  if (current.glCount === 0) return;
+  // GL surfaces follow their backdrop element (and a live source) every frame while they exist.
+  requestFrame(current.tracker);
+  const all = current.allDirty;
+  current.allDirty = false;
+  for (const rec of current.recs.values()) {
+    const { entry } = rec;
+    const target = entry ? current.targets.get(entry) : undefined;
+    const kind = sourceKind(rec);
+    if (rec.mode !== 'gl' || !entry || !target || !kind) continue;
+    const tex = ensureTexture(current, shared, entry, kind, target);
+    if (!tex) {
+      // The scope cannot be a texture: this and every surface under it go to CSS in this same frame.
+      reconcile(false);
+      continue;
+    }
+    if (all || rec.dirty || tex.uploadedFrame === current.frameId) draw(shared, resources, rec, tex, target);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The renderer
+
+function createWorld(): World {
+  const created: World = {
+    recs: new Map(),
+    byHost: new Map(),
+    observer: undefined,
+    unsubscribe: [],
+    glCount: 0,
+    gl: undefined,
+    resources: undefined,
+    targets: new Map(),
+    textures: new Map(),
+    failures: new WeakMap(),
+    maxTexture: undefined,
+    htmlSupported: undefined,
+    frameId: 0,
+    allDirty: true,
+    tracker: {
+      read() {
+        // Layout reads only: where each scope's backdrop sits (its element, or the viewport), and where surfaces that just entered GL are.
+        const next = new Map<BackdropEntry, Box>();
+        for (const rec of created.recs.values()) {
+          const entry = (rec.entry = findBackdrop(rec.host));
+          if (!entry || next.has(entry)) continue;
+          const box = entry.element?.getBoundingClientRect();
+          next.set(
+            entry,
+            box
+              ? { x: box.x, y: box.y, width: box.width, height: box.height }
+              : { x: 0, y: 0, width: globalThis.innerWidth, height: globalThis.innerHeight },
+          );
+        }
+        for (const [entry, box] of next) {
+          const old = created.targets.get(entry);
+          if (old && old.x === box.x && old.y === box.y && old.width === box.width && old.height === box.height) continue;
+          for (const rec of created.recs.values()) if (rec.entry === entry) rec.dirty = true;
+        }
+        created.targets = next;
+        for (const rec of created.recs.values()) {
+          if (!rec.needsMeasure) continue;
+          rec.needsMeasure = false;
+          rec.rect = rec.host.getBoundingClientRect();
+          rec.dirty = true;
+        }
+      },
+      write() {
+        // Keeps the loop going while GL surfaces exist, so a moving backdrop element is followed.
+        if (world === created && created.glCount > 0) requestFrame(created.tracker);
+        return webglRenderer;
+      },
+    },
+  };
+  created.unsubscribe.push(
+    onConfigChange(() => {
+      reconcile(false);
+      requestFrame(created.tracker);
+    }),
+    onBackdropChange(() => {
+      created.allDirty = true;
+      reconcile(false);
+      requestFrame(created.tracker);
+    }),
+  );
+  if (typeof IntersectionObserver !== 'undefined') {
+    // `root: null` is the viewport; `IN_VIEW_MARGIN` makes surfaces warm up before they scroll in.
+    created.observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const rec = created.byHost.get(entry.target);
+          if (!rec) continue;
+          rec.inView = entry.isIntersecting;
+          // The rect the surface last reported may be from before it scrolled; this one is from the same moment as the entry.
+          rec.rect = entry.boundingClientRect;
+          rec.dirty = true;
+        }
+        reconcile(false);
+        requestFrame(created.tracker);
+      },
+      { root: null, rootMargin: IN_VIEW_MARGIN },
+    );
+  }
+  return created;
+}
+
+function teardown(current: World): void {
+  if (world === current) world = undefined;
+  cancelFrame(current.tracker);
+  current.observer?.disconnect();
+  for (const off of current.unsubscribe) off();
+  current.unsubscribe = [];
+  releaseSharedGl();
+}
+
+/**
+ * The WebGL renderer: one shared offscreen WebGL canvas draws every surface (refraction near the rim, blur,
+ * saturation, tint) over the backdrop declared with `setGlassBackdrop` or `<glass-backdrop>` (D: G10-a), and copies
+ * each surface's pixels into a canvas inside that surface. A surface without a usable backdrop silently uses CSS.
+ * Nothing registers on import: the app calls `registerRenderer(webglRenderer)` (D: Q24).
+ */
+export const webglRenderer: GlassRenderer = {
+  name: 'webgl',
+  styles: css`
+    ${cssRenderer.styles ?? css``}
+    .glass {
+      color: var(--_glass-tint, var(--glass-material-tint));
+    }
+    .glass.large {
+      color: var(--_glass-tint, var(--glass-material-tint-large));
+    }
+    .glass canvas {
+      position: absolute;
+      inset: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      border-radius: inherit;
+    }
+    .glass canvas[hidden] {
+      display: none;
+    }
+  `,
+
+  probe: probeWebgl2,
+
+  /** True while a surface is drawn with WebGL: it follows the backdrop and the surface's movement frame by frame. */
+  get everyFrame(): boolean {
+    return (world?.glCount ?? 0) > 0;
+  },
+
+  attach(surface: GlassSurfaceHandle): void {
+    const current = (world ??= createWorld());
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    const rim = document.createElement('div');
+    rim.className = 'rim';
+    const rec: Rec = {
+      handle: surface,
+      host: surface.host,
+      canvas,
+      rim,
+      context: canvas.getContext('2d'),
+      mode: 'css',
+      // Without an observer there is no way to know, so every surface counts as in view.
+      inView: current.observer ? undefined : true,
+      entry: null,
+      rect: null,
+      params: null,
+      material: null,
+      materialKey: '',
+      styleDirty: true,
+      needsMeasure: false,
+      dirty: true,
+    };
+    current.recs.set(surface, rec);
+    current.byHost.set(surface.host, rec);
+    // Every surface starts in CSS: it is the floor, and nothing is wrong while the first measurements are made.
+    cssRenderer.attach(surface);
+    current.observer?.observe(surface.host);
+    requestFrame(current.tracker);
+  },
+
+  update(surface: GlassSurfaceHandle, rect: DOMRectReadOnly, params: GlassSurfaceParams): void {
+    const rec = world?.recs.get(surface);
+    if (!rec) return;
+    cssRenderer.update(surface, rect, params);
+    const key = `${params.tint}|${params.dark}|${surface.layer.classList.contains('large')}`;
+    if (key !== rec.materialKey) {
+      rec.materialKey = key;
+      rec.styleDirty = true;
+    }
+    const old = rec.rect;
+    const oldParams = rec.params;
+    if (
+      !old ||
+      !oldParams ||
+      old.x !== rect.x ||
+      old.y !== rect.y ||
+      old.width !== rect.width ||
+      old.height !== rect.height ||
+      oldParams.radius !== params.radius ||
+      oldParams.dpr !== params.dpr
+    ) {
+      rec.dirty = true;
+    }
+    rec.rect = rect;
+    rec.params = params;
+  },
+
+  detach(surface: GlassSurfaceHandle): void {
+    const current = world;
+    const rec = current?.recs.get(surface);
+    if (!current || !rec) return;
+    current.observer?.unobserve(rec.host);
+    current.recs.delete(surface);
+    current.byHost.delete(rec.host);
+    // Clears the layer (canvas, rim, lens), the classes and the custom properties, whatever the mode was.
+    cssRenderer.detach(surface);
+    if (current.recs.size === 0) {
+      current.glCount = 0;
+      teardown(current);
+      return;
+    }
+    reconcile(false);
+    // A freed slot goes to the next waiting surface in the next frame, where it is drawn at once.
+    requestFrame(current.tracker);
+  },
+
+  endFrame,
+};

@@ -41,7 +41,6 @@ Components used from earlier tasks: `glass-toolbar` C5-01 base (S32), `glass-win
 Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
-- Glass over glass: ornament sits on a glass window.
 
 ## Done when
 

@@ -44,7 +44,7 @@ Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: names and count of `glassLevel` values, and the default. Use the placeholders from A2 only as placeholders.
 - Q7: `transparency` and `contrast` settings.
-- Q8: `webglMaxSurfaces` cap (16).
+- `webglMaxSurfaces` cap (16) is decided (D: G10-b); it counts only surfaces in view.
 
 ## Done when
 
@@ -58,7 +58,7 @@ Stop and report `QUESTION:` instead of deciding these.
 ## Notes
 
 - The real-browser tests are in `tests/config` and run with `bun run test:browser` (D: G2-c).
-- Unconfirmed values (glass levels and their default, Q7 `transparency` / `contrast`, Q8 cap) are marked placeholders at the top of `packages/core/src/config/settings.ts`.
+- Unconfirmed values (glass levels and their default, Q7 `transparency` / `contrast`) are marked placeholders at the top of `packages/core/src/config/settings.ts`.
 - CSS settings are carried as custom properties (`--glass-color-scheme`, `--glass-accent`, `--glass-font`, `--glass-text-unit`, `--glass-text-scale`). At the built-in default the property is `initial`, so the consumer's `var()` fallback (G4) applies.
 
 ## Suggested names
