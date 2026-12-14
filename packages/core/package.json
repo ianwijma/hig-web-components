@@ -16,6 +16,7 @@
       "default": "./dist/icons/tabler.js"
     },
     "./tokens.css": "./dist/tokens.css",
+    "./fonts/inter.css": "./dist/fonts/inter/inter.css",
     "./custom-elements.json": "./custom-elements.json"
   },
   "customElements": "custom-elements.json",
@@ -27,7 +28,7 @@
     "lit": "^3.3.3"
   },
   "scripts": {
-    "build": "bun ../../scripts/build-icons.ts && bun ../../scripts/build-tokens.ts && vite build && bun ../../scripts/build-tokens.ts --css dist/tokens.css && tsc -p tsconfig.build.json && cem analyze",
+    "build": "bun ../../scripts/build-icons.ts && bun ../../scripts/build-fonts.ts && bun ../../scripts/build-tokens.ts && vite build && bun ../../scripts/build-tokens.ts --css dist/tokens.css && bun ../../scripts/build-fonts.ts --out dist/fonts/inter && tsc -p tsconfig.build.json && cem analyze",
     "typecheck": "tsc --noEmit"
   }
 }
