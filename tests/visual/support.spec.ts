@@ -43,6 +43,47 @@ test('a button with no outline and no shadow has a missing focus indicator', asy
   expect(await focusIndicatorMissing(page)).toBe(false);
 });
 
+test('a ring on the shadow host counts as an indicator', async ({ page }) => {
+  await fixture(page, '<div id="host"></div>');
+  await page.evaluate(() => {
+    const root = document.getElementById('host')!.attachShadow({ mode: 'open', delegatesFocus: true });
+    root.innerHTML =
+      '<style>:host(:focus) { outline: 2px solid red; } button { outline: none; }</style><button>Inner</button>';
+  });
+  await page.keyboard.press('Tab');
+  expect(await focusIndicatorMissing(page)).toBe(false);
+});
+
+test('a transparent or zero-width outline is a missing indicator', async ({ page }) => {
+  await fixture(
+    page,
+    '<button id="clear">Clear</button><button id="zero">Zero</button>',
+    '#clear:focus { outline: 2px solid transparent; } #zero:focus { outline: 0 solid red; }',
+  );
+  await page.keyboard.press('Tab');
+  expect(await focusIndicatorMissing(page)).toBe(true);
+  await page.keyboard.press('Tab');
+  expect(await focusIndicatorMissing(page)).toBe(true);
+});
+
+test('more than 50 tab stops are not a trap', async ({ page }) => {
+  await fixture(page, Array.from({ length: 60 }, (_, n) => `<button>B${n}</button>`).join(''));
+  expect(await tabSequence(page)).toHaveLength(60);
+});
+
+test('a cycle through two elements is a trap', async ({ page }) => {
+  await fixture(
+    page,
+    `<button id="one">One</button><button id="two">Two</button>
+     <script>
+       document.addEventListener('keydown', (event) => {
+         if (event.key === 'Tab' && document.activeElement.id === 'two') { event.preventDefault(); document.getElementById('one').focus(); }
+       });
+     </script>`,
+  );
+  await expect(tabSequence(page)).rejects.toThrow(/Focus trap/);
+});
+
 test('focus inside a shadow root is followed to the deepest element', async ({ page }) => {
   await fixture(page, '<div id="host"></div>');
   await page.evaluate(() => {
