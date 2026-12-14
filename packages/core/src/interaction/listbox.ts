@@ -12,7 +12,7 @@
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { resolveDirection } from '../locale/resolve';
-import { hasPrimaryModifier, isSelectAll, isTypeaheadKey, navigationAction, SELECT_KEYS, type GlassOrientation } from './key-map';
+import { hasPrimaryModifier, isComposing, isSelectAll, isTypeaheadKey, navigationAction, SELECT_KEYS, type GlassOrientation } from './key-map';
 import { RovingFocusController } from './roving-focus';
 import { Typeahead } from './typeahead';
 
@@ -158,7 +158,9 @@ export class ListboxController implements ReactiveController {
   }
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || event.altKey) return;
+    if (event.defaultPrevented || event.altKey || isComposing(event)) return;
+    // Keys from anything that is not an option (a filter input slotted into the listbox) belong to that element.
+    if (event.composedPath()[0] !== this.roving.itemFromEvent(event)) return;
     const multiple = this.#multiple;
     const primary = hasPrimaryModifier(event);
     const active = this.roving.active;
@@ -184,6 +186,8 @@ export class ListboxController implements ReactiveController {
       if ((event.ctrlKey || event.metaKey) && !primary) return;
       event.preventDefault();
       const edge = action === 'first' || action === 'last';
+      // A page key extends like an edge key: the range from the anchor to where focus lands.
+      const ranged = edge || action === 'pageUp' || action === 'pageDown';
       const before = active;
       if (multiple && event.shiftKey && primary && edge) {
         // Primary + Shift + Home or End selects from the focused option to the first or last.
@@ -196,7 +200,7 @@ export class ListboxController implements ReactiveController {
       if (!target) return;
       if (primary) return;
       if (multiple && event.shiftKey) {
-        if (edge) this.#commit(this.#range(this.#anchor ?? before ?? target, target));
+        if (ranged) this.#commit(this.#range(this.#anchor ?? before ?? target, target));
         else {
           // At an end with wrap off the focus did not move: nothing to extend.
           if (target === before) return;

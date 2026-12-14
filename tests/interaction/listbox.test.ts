@@ -3,10 +3,13 @@
 import { expect, test as bunTest } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
+import { type Browser, type BrowserContext, type BrowserType, chromium, firefox, type Page, webkit } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import type { GlassCommandTest, GlassListboxTest } from './listbox-fixture';
+
+const BROWSER_TYPES: Record<string, BrowserType> = { chromium, firefox, webkit };
+const ENGINE_NAME = process.env.BROWSER ?? 'chromium';
 
 let browser: Browser;
 let context: BrowserContext;
@@ -30,7 +33,11 @@ async function launch(): Promise<void> {
   });
   const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-  browser = await chromium.launch();
+  // One engine per run, like tests/layout and tests/glass (G21): BROWSER=webkit or BROWSER=firefox runs the same tests
+  // in that engine. Default: chromium. CI runs all three.
+  const engine = BROWSER_TYPES[ENGINE_NAME];
+  if (!engine) throw new Error(`Unknown BROWSER "${ENGINE_NAME}". Use chromium, firefox or webkit.`);
+  browser = await engine.launch();
 }
 
 /** Opens a fresh page that counts the calls a side-effect-free import must not make, and the events the code dispatches. */
@@ -470,6 +477,170 @@ test('roving focus alone: arrows, Home and End move focus, disabled items are sk
   // A modified arrow is not handled.
   await page.keyboard.press('ControlOrMeta+ArrowUp');
   expect((await state()).focused).toBe('Three');
+});
+
+// Keys from other elements, IME, hidden options
+
+test('keys from a filter input inside the listbox stay in the input', async () => {
+  await mount(
+    `<glass-listbox-test id="lb" multiple><input id="filter" aria-label="Filter"><div role="option">Apple</div><div role="option">Banana</div><div role="option">Cherry</div></glass-listbox-test>`,
+  );
+  await page.locator('#filter').focus();
+  await page.keyboard.type('b a');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+a');
+  const now = await page.evaluate(() => ({
+    value: (document.getElementById('filter') as HTMLInputElement).value,
+    inInput: document.activeElement?.id === 'filter',
+    selected: [...document.querySelectorAll('#lb [role="option"][aria-selected="true"]')].length,
+    // Select all inside the input selects its text.
+    selection: (document.getElementById('filter') as HTMLInputElement).selectionEnd! - (document.getElementById('filter') as HTMLInputElement).selectionStart!,
+  }));
+  expect(now).toEqual({ value: 'b a', inInput: true, selected: 0, selection: 3 });
+});
+
+test('keys during IME composition never navigate, search or select', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => {
+    const focused = document.activeElement!;
+    for (const init of [{ key: 'b' }, { key: 'ArrowDown' }, { key: ' ' }, { key: 'Enter' }, { key: 'b', keyCode: 229 }]) {
+      const composing = init.keyCode === 229 ? {} : { isComposing: true };
+      focused.dispatchEvent(new KeyboardEvent('keydown', { ...init, ...composing, bubbles: true, composed: true, cancelable: true }));
+    }
+  });
+  const now = await read();
+  expect(now.focused).toBe('Apple');
+  expect(now.selected).toEqual([]);
+  expect(now.events).toEqual([]);
+});
+
+test('hidden options are skipped by Tab, arrows and typeahead', async () => {
+  await mount(
+    `<glass-listbox-test id="lb"><div role="option" hidden>Apple</div><div role="option">Avocado</div><div role="option">Banana</div></glass-listbox-test>`,
+  );
+  expect((await read()).tabbable).toEqual(['Avocado']);
+  await page.keyboard.press('Tab');
+  expect((await read()).focused).toBe('Avocado');
+  await page.keyboard.press('ArrowUp');
+  expect((await read()).focused).toBe('Avocado');
+  await page.keyboard.press('a');
+  expect((await read()).focused).toBe('Avocado');
+  await page.keyboard.press('Home');
+  expect((await read()).focused).toBe('Avocado');
+});
+
+test('inert options are skipped', async () => {
+  await mount(`<glass-listbox-test id="lb"><div role="option" inert>Apple</div><div role="option">Banana</div></glass-listbox-test>`);
+  expect((await read()).tabbable).toEqual(['Banana']);
+});
+
+test('options that are not rendered are skipped', async () => {
+  await mount(`<glass-listbox-test id="lb"><div role="option" style="display:none">Apple</div><div role="option">Banana</div></glass-listbox-test>`);
+  expect((await read()).tabbable).toEqual(['Banana']);
+});
+
+test('a move continues from the last known position when the active option is no longer usable', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date']));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  // Style changes are not observed, so no resync has run when the move starts.
+  const moved = await page.evaluate(() => {
+    const el = document.getElementById('lb') as GlassListboxTest;
+    const banana = el.children[1] as HTMLElement;
+    banana.style.display = 'none';
+    return [el.listbox.roving.move('next')?.textContent, el.listbox.roving.move('previous')?.textContent];
+  });
+  expect(moved).toEqual(['Cherry', 'Apple']);
+});
+
+test('removing the focused option moves focus to the nearest option', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date']));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.evaluate(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.remove());
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Cherry');
+  expect((await read()).tabbable).toEqual(['Cherry']);
+});
+
+test('disabling the focused option moves focus to the nearest option', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry']));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('End');
+  await page.evaluate(() => document.querySelector('#lb [role="option"]:nth-child(3)')!.setAttribute('aria-disabled', 'true'));
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Banana');
+  expect((await read()).tabbable).toEqual(['Banana']);
+});
+
+test('an option that becomes hidden or enabled again is picked up without a call', async () => {
+  await mount(listbox(['Apple', 'Banana'], '', { disabled: ['Apple'] }));
+  expect((await read()).tabbable).toEqual(['Banana']);
+  await page.evaluate(() => document.querySelector('#lb [role="option"]')!.removeAttribute('aria-disabled'));
+  await page.evaluate(() => document.querySelector('#lb [role="option"]:nth-child(2)')!.setAttribute('hidden', ''));
+  await page.waitForFunction(() => document.querySelector('#lb [role="option"]')!.getAttribute('tabindex') === '0');
+  expect((await read()).tabbable).toEqual(['Apple']);
+});
+
+// PageUp and PageDown
+
+const ITEMS = Array.from({ length: 20 }, (_, i) => `Item${i}`);
+
+test('PageDown and PageUp move by the options that fit the scroll area and clamp at the ends', async () => {
+  await mount(listbox(ITEMS));
+  await page.evaluate(() => {
+    const el = document.getElementById('lb') as HTMLElement;
+    el.style.cssText = 'height:100px;overflow:auto';
+    for (const o of el.children) (o as HTMLElement).style.cssText = 'flex:none;height:25px;box-sizing:border-box;padding:0';
+  });
+  // Firefox puts a scrollable container in the Tab order, so focus the first option directly.
+  await option('Item0').focus();
+  await page.keyboard.press('PageDown');
+  expect((await read()).focused).toBe('Item4');
+  await page.keyboard.press('PageDown');
+  // Scrolling the first page into view can leave a partly hidden option at the top, so the step is three or four.
+  expect(['Item7', 'Item8']).toContain((await read()).focused ?? '');
+  await page.keyboard.press('End');
+  await page.keyboard.press('PageDown');
+  expect((await read()).focused).toBe('Item19');
+  await page.keyboard.press('PageUp');
+  expect((await read()).focused).toBe('Item15');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('PageUp');
+  expect((await read()).focused).toBe('Item0');
+});
+
+test('PageDown moves by ten when there is no scroll area', async () => {
+  await mount(listbox(ITEMS));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('PageDown');
+  expect((await read()).focused).toBe('Item10');
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('PageDown');
+  expect((await read()).focused).toBe('Item19');
+});
+
+test('Shift+PageDown and Shift+PageUp extend the selection in a multiple listbox', async () => {
+  await mount(listbox(ITEMS, 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Shift+PageDown');
+  let now = await read();
+  expect(now.focused).toBe('Item11');
+  expect(now.selected).toEqual(ITEMS.slice(1, 12));
+  await page.keyboard.press('Shift+PageUp');
+  now = await read();
+  expect(now.focused).toBe('Item1');
+  expect(now.selected).toEqual(['Item1']);
+});
+
+test('PageDown in a single listbox selects the option it lands on', async () => {
+  await mount(listbox(ITEMS));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('PageDown');
+  expect((await read()).selected).toEqual(['Item10']);
 });
 
 // Typeahead

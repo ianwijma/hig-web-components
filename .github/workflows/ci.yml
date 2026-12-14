@@ -67,12 +67,12 @@ jobs:
           restore-keys: bun-playwright-
       - run: bun install --frozen-lockfile
       - run: bun run test:browser
-      # test:browser ran the layout and glass tests in Chromium. They also run in the WebKit and Firefox builds of
+      # test:browser ran the layout, glass and listbox tests in Chromium. They also run in the WebKit and Firefox builds of
       # the Playwright image, in this job only (same container and HOME as above), one engine per step.
-      - run: bun test tests/layout tests/glass/glass.test.ts
+      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts
         env:
           BROWSER: webkit
-      - run: bun test tests/layout tests/glass/glass.test.ts
+      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts
         env:
           BROWSER: firefox
       - run: bun run test:visual

@@ -10,7 +10,7 @@
 export type GlassOrientation = 'horizontal' | 'vertical' | 'both';
 
 /** Where a navigation key moves focus. */
-export type GlassNavigationAction = 'previous' | 'next' | 'first' | 'last';
+export type GlassNavigationAction = 'previous' | 'next' | 'first' | 'last' | 'pageUp' | 'pageDown';
 
 /**
  * The navigation key table. `vertical` and `horizontal` list the orientations in which the key works.
@@ -23,6 +23,8 @@ export const NAVIGATION_KEYS = {
   ArrowRight: { action: 'next', rtlAction: 'previous', orientations: ['horizontal', 'both'] },
   Home: { action: 'first', orientations: ['horizontal', 'vertical', 'both'] },
   End: { action: 'last', orientations: ['horizontal', 'vertical', 'both'] },
+  PageUp: { action: 'pageUp', orientations: ['horizontal', 'vertical', 'both'] },
+  PageDown: { action: 'pageDown', orientations: ['horizontal', 'vertical', 'both'] },
 } as const satisfies Record<
   string,
   { action: GlassNavigationAction; rtlAction?: GlassNavigationAction; orientations: readonly GlassOrientation[] }
@@ -63,6 +65,11 @@ export function hasPrimaryModifier(event: KeyboardEvent | MouseEvent): boolean {
   return isApplePlatform() ? event.metaKey : event.ctrlKey;
 }
 
+/** True while an input method (IME) is composing text. Such a key belongs to the IME and never navigates or searches. */
+export function isComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /** True for the select-all shortcut: the primary modifier and the letter A. */
 export function isSelectAll(event: KeyboardEvent): boolean {
   return hasPrimaryModifier(event) && event.key.toLowerCase() === 'a';
@@ -70,7 +77,7 @@ export function isSelectAll(event: KeyboardEvent): boolean {
 
 /** True for a key that starts or continues a typeahead search: one printable character, no Ctrl, Meta or Alt. */
 export function isTypeaheadKey(event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (isComposing(event) || event.ctrlKey || event.metaKey || event.altKey) return false;
   // Spread counts code points, so one astral character is one key.
   return [...event.key].length === 1;
 }
