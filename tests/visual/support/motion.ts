@@ -1,17 +1,24 @@
 import type { Page } from '@playwright/test';
 
+type Mode = 'now' | 'watch' | 'report';
+
 /**
- * Running or pending animations and transitions that move something: transform, translate, rotate,
- * scale, offset-*, inset*, top, right, bottom or left. Looks inside shadow roots. Fades are allowed
- * (Q12). Each entry reads `<element>: <property>`.
+ * One in-page function for all three modes, because `page.evaluate` cannot share helpers.
+ * - `now`: running or pending moving animations at this moment.
+ * - `watch`: start sampling on every animation frame and remember everything seen.
+ * - `report`: everything remembered since `watch`, plus what runs now.
  */
-export async function movingAnimations(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const moving = /^(transform|translate|rotate|scale|offset(-.*)?|inset(-.*)?|top|right|bottom|left)$/;
-    const toKebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+function run(mode: Mode): string[] {
+  const state = ((window as unknown as { __moving?: { found: Set<string>; frame: number } }).__moving ??= {
+    found: new Set<string>(),
+    frame: 0,
+  });
+  const moving = /^(transform|translate|rotate|scale|offset(-.*)?|inset(-.*)?|top|right|bottom|left)$/;
+  const toKebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+  const sample = (): Set<string> => {
     const seen = new Set<Animation>();
     const found = new Set<string>();
-
     const visit = (scope: Document | ShadowRoot | Element) => {
       for (const animation of scope.getAnimations({ subtree: true })) {
         if (seen.has(animation) || (animation.playState !== 'running' && !animation.pending)) continue;
@@ -30,7 +37,6 @@ export async function movingAnimations(page: Page): Promise<string[]> {
         }
       }
     };
-
     visit(document);
     // Animations inside shadow roots are not reported by the document, so visit each root too.
     const walk = (scope: Document | ShadowRoot) => {
@@ -42,6 +48,42 @@ export async function movingAnimations(page: Page): Promise<string[]> {
       }
     };
     walk(document);
-    return [...found].sort();
-  });
+    return found;
+  };
+
+  if (mode === 'now') return [...sample()].sort();
+
+  if (mode === 'watch') {
+    state.found.clear();
+    cancelAnimationFrame(state.frame);
+    const tick = () => {
+      for (const entry of sample()) state.found.add(entry);
+      state.frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return [];
+  }
+
+  cancelAnimationFrame(state.frame);
+  for (const entry of sample()) state.found.add(entry);
+  return [...state.found].sort();
+}
+
+/**
+ * Running or pending animations and transitions that move something: transform, translate, rotate,
+ * scale, offset-*, inset*, top, right, bottom or left. Looks inside shadow roots. Fades are allowed
+ * (Q12). Each entry reads `<element>: <property>`.
+ */
+export async function movingAnimations(page: Page): Promise<string[]> {
+  return page.evaluate<string[], Mode>(run, 'now');
+}
+
+/** Starts sampling on every animation frame, so a movement that ends before the check is still caught. */
+export async function watchMovingAnimations(page: Page): Promise<void> {
+  await page.evaluate<string[], Mode>(run, 'watch');
+}
+
+/** Stops the watch and returns every moving animation seen since `watchMovingAnimations`, plus the current ones. */
+export async function watchedMovingAnimations(page: Page): Promise<string[]> {
+  return page.evaluate<string[], Mode>(run, 'report');
 }
