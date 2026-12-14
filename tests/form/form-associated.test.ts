@@ -461,6 +461,57 @@ test('typing renders again with value in the changed map', async () => {
   expect(result.updates).toBeGreaterThan(before);
 });
 
+test('set, reset and restore update form data and validity synchronously', async () => {
+  await mount('<form><glass-test-field name="n" value="start" required></glass-test-field></form>');
+  const result = await page.evaluate(() => {
+    const form = document.querySelector('form')!;
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    const entries = () => [...new FormData(form).entries()];
+    const submitted: [string, FormDataEntryValue][][] = [];
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitted.push([...new FormData(form).entries()]);
+    });
+
+    el.value = 'Bergen';
+    form.requestSubmit();
+    const afterSet = entries();
+
+    el.value = '';
+    const emptyValid = el.checkValidity();
+    el.value = 'x';
+    const filledValid = el.checkValidity();
+
+    form.reset();
+    const afterReset = { entries: entries(), inner: el.shadowRoot!.querySelector('input')!.value };
+
+    el.formStateRestoreCallback('restored', 'restore');
+    const afterRestore = { entries: entries(), valid: el.checkValidity() };
+    el.formStateRestoreCallback('', 'restore');
+    const restoredEmptyValid = el.checkValidity();
+
+    return { submitted, afterSet, emptyValid, filledValid, afterReset, afterRestore, restoredEmptyValid };
+  });
+  expect(result).toEqual({
+    submitted: [[['n', 'Bergen']]],
+    afterSet: [['n', 'Bergen']],
+    emptyValid: false,
+    filledValid: true,
+    afterReset: { entries: [['n', 'start']], inner: 'start' },
+    afterRestore: { entries: [['n', 'restored']], valid: true },
+    restoredEmptyValid: false,
+  });
+});
+
+test('a readonly attribute on the host bars it from validation', async () => {
+  await mount('<form><glass-test-field name="n" required readonly></glass-test-field></form>');
+  const result = await page.evaluate(() => {
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    return { willValidate: el.willValidate, valid: el.checkValidity() };
+  });
+  expect(result).toEqual({ willValidate: false, valid: true });
+});
+
 test('the form value is set on insertion, before the first render', async () => {
   const result = await page.evaluate(() => {
     window.defineTestField();

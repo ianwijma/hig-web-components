@@ -116,17 +116,20 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       const old = this.value;
       this.#value = next == null ? '' : String(next);
       this.#dirty = true;
+      this.#syncValueNow();
       this.requestUpdate('value', old);
     }
 
     constructor(...args: any[]) {
       super(...args);
       // A `value` set on the element before `define()` (a framework that renders before the
-      // upgrade) is an own property that hides this accessor. Move it through the setter.
+      // upgrade) is an own property that hides this accessor. Move it into our state. The form
+      // value is sent on connect, not here: a subclass's fields (read by `formValue()`) do not exist yet.
       if (Object.hasOwn(this, 'value')) {
         const early = (this as { value?: unknown }).value;
         delete (this as { value?: unknown }).value;
-        this.value = early as string;
+        this.#value = early == null ? '' : String(early);
+        this.#dirty = true;
       }
     }
 
@@ -180,6 +183,7 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       const old = this.value;
       this.#dirty = false;
       this.#value = '';
+      this.#syncValueNow();
       this.requestUpdate('value', old);
     }
 
@@ -255,6 +259,17 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
     #syncForm(): void {
       this.#syncValidity();
       this.internals.setFormValue(this.formValue(), this.formState());
+    }
+
+    /**
+     * Pushes `value` into the rendered control and sends form value and validity straight away,
+     * so `new FormData(form)`, `checkValidity()` and a submit right after a set, reset or restore
+     * see the new value without waiting for the next update. `updated()` syncs again later.
+     */
+    #syncValueNow(): void {
+      const control = this.#renderedControl();
+      if (control && control.value !== this.value) control.value = this.value;
+      this.#syncForm();
     }
 
     /** The wrapped control, or `null` before the first render (the shadow root may not exist yet). */

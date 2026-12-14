@@ -173,4 +173,5 @@ Component styles under `src/components/` (not stories or tests) use tokens only.
 - The native `change` is not composed, so the mixin dispatches `new Event('change', { bubbles: true })` on the host.
 - The host's `invalid` comes from `ElementInternals` (`checkValidity()`, `reportValidity()`, form submit). Do not forward the inner control's `invalid`.
 - A control that is not a text value (a switch or checkbox) overrides `formValue()` and `formState()`. It returns `null` when off. It also overrides `formStateRestoreCallback()`, because the default only restores a string state into `value`.
+- Known gap: a read-only inner control is barred from validation, but the host is not. A read-only control also sets the `readonly` attribute on the host; the browser then bars the host (its `willValidate` is false), like a native input.
 - Override `updated()` only with `super.updated(changed)` first. The mixin sends the form value there.
