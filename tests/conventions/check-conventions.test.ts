@@ -101,6 +101,18 @@ describe('checkConventions', () => {
         ...Array(7).fill('side-effects/top-level'),
       ].sort(),
     ],
+    [
+      'hard-coded-length',
+      [
+        'no-hard-coded-values/declaration',
+        'no-hard-coded-values/length',
+        'no-hard-coded-values/length',
+        'no-hard-coded-values/length',
+      ],
+    ],
+    ['hard-coded-width', ['no-hard-coded-values/length', 'no-hard-coded-values/length']],
+    ['hard-coded-colour', ['no-hard-coded-values/colour', 'no-hard-coded-values/colour']],
+    ['hard-coded-allow-no-reason', ['no-hard-coded-values/allow-no-reason', 'no-hard-coded-values/length']],
   ];
 
   for (const [fixture, expected] of cases) {
@@ -108,6 +120,39 @@ describe('checkConventions', () => {
       expect(rulesFor(fixture)).toEqual(expected);
     });
   }
+
+  test('hard-coded values are reported on the right lines', () => {
+    const lines = checkConventions(join(fixtures, 'hard-coded-length')).map((v) => v.line);
+    expect(lines).toEqual([5, 6, 7, 17]);
+  });
+
+  test('width tokens pass and 1px / 2px widths fail on the right lines', () => {
+    const lines = checkConventions(join(fixtures, 'hard-coded-width')).map((v) => v.line);
+    expect(lines).toEqual([9, 10]);
+  });
+
+  test('hard-coded bypasses (interpolated units, new units, aliases, unsafeCSS, svg, styleMap) are reported', () => {
+    const found = checkConventions(join(fixtures, 'hard-coded-bypass'))
+      .filter((v) => v.rule.startsWith('no-hard-coded-values/'))
+      .map((v) => `${v.line}:${v.rule}`);
+    const L = 'no-hard-coded-values/length';
+    const C = 'no-hard-coded-values/colour';
+    expect(found.sort()).toEqual(
+      [
+        `6:${L}`, `6:${L}`, `7:${L}`, `7:${L}`, `8:${C}`, `9:${L}`, `10:${L}`, `10:${C}`, `11:${L}`,
+        `12:${L}`, `12:${C}`, `13:${L}`, `13:${C}`, `14:${L}`, `14:${L}`, `14:${L}`, `14:${C}`,
+        // <style> in html, unsafeCSS(CONST), style assignments / setProperty / cssText
+        `20:${L}`, `20:${C}`, `21:${L}`, `24:${L}`, `25:${L}`, `26:${L}`,
+      ].sort(),
+    );
+  });
+
+  test('percent values and id selectors are not hard-coded values', () => {
+    const found = checkConventions(join(fixtures, 'hard-coded-ok')).filter((v) =>
+      v.rule.startsWith('no-hard-coded-values/'),
+    );
+    expect(found).toEqual([]);
+  });
 
   test('violation paths are relative to the package root', () => {
     const [violation] = checkConventions(join(fixtures, 'tag-mismatch'));

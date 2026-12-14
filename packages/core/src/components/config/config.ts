@@ -1,7 +1,9 @@
 import { css, html } from 'lit';
 import { applyCssSettings } from '../../config/css';
-import { notifyConfigChange } from '../../config/store';
-import { GlassElement } from '../../glass-element';
+import { SETTINGS } from '../../config/settings';
+import { getConfig, notifyConfigChange, onConfigChange } from '../../config/store';
+import { flatTreeParent } from '../../config/tree';
+import { CONTROL_SIZES, GlassElement, TOUCH_QUERY } from '../../glass-element';
 
 /**
  * A configuration area (D: P2). It sets the three-levels settings for everything
@@ -12,6 +14,9 @@ import { GlassElement } from '../../glass-element';
  * `configure()`, then the built-in default. The area is found by walking the flat
  * tree (slots and shadow roots), the same path CSS inheritance takes. Changing an
  * attribute, or moving the area, updates the components inside.
+ *
+ * The metric tokens of the area follow its own `platform` / `control-size`, else the nearest
+ * ancestor with the attribute (area or page element), then `configure()`, then the device.
  *
  * Global-only settings (font, text sizing, text scale, transparency, contrast and
  * so on) are not allowed here. They warn in dev builds and are ignored. Set them
@@ -53,8 +58,37 @@ export class GlassConfig extends GlassElement {
     notifyConfigChange();
   }
 
-  /** An area does not need to render again when the config changes. */
-  protected override subscribeConfig(): void {}
+  /** An area does not render again when the config changes. It only refreshes its metric states, which depend on `configure()`. */
+  protected override subscribeConfig(): () => void {
+    return onConfigChange(() => this.syncMetricStates());
+  }
+
+  /**
+   * The metric states of an area follow the nearest value in the flat tree, so
+   * they match what CSS inheritance gives its light-DOM content: its own
+   * attribute, the nearest ancestor with the attribute (area or page element),
+   * `configure()`, then the default.
+   */
+  protected override syncMetricStates(): void {
+    const platform = this.#nearest('platform') ?? getConfig().platform ?? 'auto';
+    const resolved = platform !== 'auto' ? platform : globalThis.matchMedia?.(TOUCH_QUERY).matches ? 'ios' : 'macos';
+    this.setCustomState('platform-ios', resolved === 'ios');
+    this.setCustomState('platform-macos', resolved === 'macos');
+    const size = this.#nearest('controlSize') ?? getConfig().controlSize ?? 'medium';
+    for (const step of CONTROL_SIZES) this.setCustomState(`control-size-${step}`, step === size);
+  }
+
+  /** The first valid attribute value on this element or an ancestor in the flat tree. */
+  #nearest<K extends 'platform' | 'controlSize'>(name: K): ReturnType<(typeof SETTINGS)[K]['parse']> | undefined {
+    const { attribute, parse } = SETTINGS[name];
+    for (let node: Node | null = this; node; node = flatTreeParent(node)) {
+      if (node.nodeType !== 1) continue;
+      const raw = (node as Element).getAttribute(attribute);
+      const value = raw === null ? undefined : parse(raw);
+      if (value !== undefined) return value as ReturnType<(typeof SETTINGS)[K]['parse']>;
+    }
+    return undefined;
+  }
 
   override connectedCallback(): void {
     super.connectedCallback();
