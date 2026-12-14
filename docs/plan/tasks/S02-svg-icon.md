@@ -15,6 +15,12 @@ Build `glass-svg-icon` for the app's own SVG icons, with the same sizing rules a
 - Icon set is not a setting: each set gets its own wrapper (D: P15).
 - No custom events.
 
+## Moved into G5 (G5-6)
+
+G5 builds a minimal `glass-svg-icon`: the tag, the class on the icon base, the app's `<svg>` in the default slot, sizing by `text-style` and `scale`, `label` and `flip-rtl` (default no flip). Marked "extra" in its JSDoc.
+
+Stays in S02: everything else listed here, such as safe inline SVG markup, the full definition of done (A4), CEM docs, the "extra" mark in docs, and any source other than a slotted `<svg>`.
+
 ## Out of scope
 
 - `glass-tabler-icon`: done in G24a, used not built.
