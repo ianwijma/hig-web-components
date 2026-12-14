@@ -1,11 +1,12 @@
-// Generates the token files from packages/core/src/tokens/colors.ts and metrics.ts.
-//   bun scripts/build-tokens.ts                  writes colors.generated.ts, metrics.generated.ts and motion.generated.ts
-//   bun scripts/build-tokens.ts --css <path>     also writes a plain CSS file (colours, metrics, then motion; selector :root)
+// Generates the token files from packages/core/src/tokens/colors.ts, metrics.ts, motion.ts and material.ts.
+//   bun scripts/build-tokens.ts                  writes colors.generated.ts, metrics.generated.ts, motion.generated.ts and material.generated.ts
+//   bun scripts/build-tokens.ts --css <path>     also writes a plain CSS file (colours, metrics, motion, then material; selector :root)
 //   bun scripts/build-tokens.ts --check          exits 1 when a committed file is out of date
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import {
   generateColorModule,
+  generateMaterialModule,
   generateMetricModule,
   generateMotionModule,
   generateTokenStylesheet,
@@ -17,6 +18,7 @@ const files = [
   { path: resolve(tokensDir, 'colors.generated.ts'), text: generateColorModule(), label: 'colors.generated.ts' },
   { path: resolve(tokensDir, 'metrics.generated.ts'), text: generateMetricModule(), label: 'metrics.generated.ts' },
   { path: resolve(tokensDir, 'motion.generated.ts'), text: generateMotionModule(), label: 'motion.generated.ts' },
+  { path: resolve(tokensDir, 'material.generated.ts'), text: generateMaterialModule(), label: 'material.generated.ts' },
 ];
 
 if (args.includes('--check')) {
