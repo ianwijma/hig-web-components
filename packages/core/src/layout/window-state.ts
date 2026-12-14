@@ -35,7 +35,8 @@ function onEvent(event: Event): void {
   if (event.type === 'focus' || event.type === 'blur') {
     // Focus events of inner elements do not bubble, but ignore anything not aimed at the window.
     if (event.target !== window) return;
-    active = event.type === 'focus';
+    // Focus moving into an iframe fires a window `blur`, but the page still has focus: ask the document.
+    active = document.hasFocus();
   }
   const next = getWindowState();
   if (last && last.active === next.active && last.visible === next.visible && last.fullscreen === next.fullscreen) return;

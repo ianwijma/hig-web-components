@@ -18,15 +18,15 @@ export const SIZE_CLASS_PROPERTY_HORIZONTAL = '--glass-size-class-horizontal';
 /** Custom property that holds the vertical size class (`compact` or `regular`) on every glass element. */
 export const SIZE_CLASS_PROPERTY_VERTICAL = '--glass-size-class-vertical';
 
+/** Attribute of the sentinel element inside the shadow root of every glass element (see {@link sizeClassStyles}). */
+export const SIZE_CLASS_SENTINEL_ATTRIBUTE = 'data-glass-size-class';
+
 /**
  * `transition` list that makes the browser tell a glass element when a size class changed.
  * Both properties switch at once (`step-start`), and the native `transitionrun` event fires.
  * No ResizeObserver and no measuring in JS.
- *
- * `sizeClassStyles` sets it on `:host`. A subclass that sets its own `transition` on `:host`
- * replaces it, so it must append this list: `transition: opacity 0.2s, ${unsafeCSS(SIZE_CLASS_TRANSITION)};`.
  */
-export const SIZE_CLASS_TRANSITION = `${SIZE_CLASS_PROPERTY_HORIZONTAL} 1ms step-start allow-discrete, ${SIZE_CLASS_PROPERTY_VERTICAL} 1ms step-start allow-discrete`;
+const SIZE_CLASS_TRANSITION = `${SIZE_CLASS_PROPERTY_HORIZONTAL} 1ms step-start allow-discrete, ${SIZE_CLASS_PROPERTY_VERTICAL} 1ms step-start allow-discrete`;
 
 const H = unsafeCSS(SIZE_CLASS_PROPERTY_HORIZONTAL);
 const V = unsafeCSS(SIZE_CLASS_PROPERTY_VERTICAL);
@@ -44,11 +44,18 @@ const NAME = unsafeCSS(SIZE_CLASS_CONTAINER);
  * Opt in on any ancestor with the container name `glass-layout`:
  * - `container: glass-layout / inline-size` sets the horizontal class from its width. The vertical class keeps following the viewport height.
  * - `container: glass-layout / size` sets both. It needs a height that does not depend on its content.
+ *
+ * The change signal (`transitionrun`) comes from a sentinel element inside the shadow root, not
+ * from `:host`, so page CSS (a `transition` on the tag) cannot switch it off. The sentinel
+ * inherits the two custom properties, has no box and is not visible.
  */
 export const sizeClassStyles = css`
   :host {
     ${H}: compact;
     ${V}: compact;
+  }
+  [${unsafeCSS(SIZE_CLASS_SENTINEL_ATTRIBUTE)}] {
+    display: contents;
     transition: ${unsafeCSS(SIZE_CLASS_TRANSITION)};
   }
   @media (width >= ${W}px) {

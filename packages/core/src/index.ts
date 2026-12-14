@@ -94,7 +94,6 @@ export {
   SIZE_CLASS_CONTAINER,
   SIZE_CLASS_PROPERTY_HORIZONTAL,
   SIZE_CLASS_PROPERTY_VERTICAL,
-  SIZE_CLASS_TRANSITION,
   sizeClassStyles,
   readSizeClass,
 } from './layout/size-class';

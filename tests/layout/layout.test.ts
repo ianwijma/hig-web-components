@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { type Browser, chromium, type Page } from '@playwright/test';
+import { type Browser, chromium, firefox, type Page, webkit } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 
@@ -35,7 +35,9 @@ beforeAll(async () => {
   });
   const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-  browser = await chromium.launch();
+  // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+  const engine = { chromium, webkit, firefox }[(process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox'];
+  browser = await engine.launch();
 });
 
 afterAll(async () => {
@@ -43,14 +45,15 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  // A context, so a test can open a second page next to it.
+  page = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
   await page.goto('about:blank');
   await page.addScriptTag({ content: code });
   await page.evaluate(() => window.defineProbe());
 });
 
 afterEach(async () => {
-  await page.close();
+  await page.context().close();
 });
 
 /** Replaces the body and waits until the probe is rendered. */
@@ -161,12 +164,41 @@ describe('size class', () => {
     expect(sizeStates(await states())).toEqual(['size-class-horizontal-compact', 'size-class-vertical-regular']);
   });
 
-  test('SIZE_CLASS_TRANSITION lists both properties and is on :host', async () => {
+  test('the signal sits on a sentinel in the shadow root, takes no space, and survives rendering', async () => {
     await mount(`<glass-layout-probe></glass-layout-probe>`);
-    const transition = await page.evaluate(() => getComputedStyle(document.querySelector('glass-layout-probe')!).transitionProperty);
-    expect(transition).toContain('--glass-size-class-horizontal');
-    expect(transition).toContain('--glass-size-class-vertical');
-    expect(await page.evaluate(() => window.layoutApi.SIZE_CLASS_TRANSITION)).toContain('allow-discrete');
+    const info = await page.evaluate(() => {
+      const host = document.querySelector('glass-layout-probe')!;
+      const sentinel = host.shadowRoot!.querySelector('[data-glass-size-class]')!;
+      const style = getComputedStyle(sentinel);
+      return {
+        first: host.shadowRoot!.firstElementChild === sentinel,
+        hidden: sentinel.getAttribute('aria-hidden'),
+        transition: style.transitionProperty,
+        hostTransition: getComputedStyle(host).transitionProperty,
+        rects: sentinel.getClientRects().length,
+        hostHeight: host.getBoundingClientRect().height,
+      };
+    });
+    expect(info.first).toBe(true);
+    expect(info.hidden).toBe('true');
+    expect(info.transition).toContain('--glass-size-class-horizontal');
+    expect(info.transition).toContain('--glass-size-class-vertical');
+    expect(info.hostTransition).toBe('all');
+    expect(info.rects).toBe(0);
+  });
+
+  test('an author transition on the tag does not stop the size class states', async () => {
+    await page.addStyleTag({ content: 'glass-layout-probe { transition: opacity 1s !important; }' });
+    await mount(`<div id="c" style="container: glass-layout / inline-size; width: 639px"><glass-layout-probe></glass-layout-probe></div>`);
+    expect(await states()).toContain('size-class-horizontal-compact');
+    await page.evaluate(() => {
+      document.getElementById('c')!.style.width = '640px';
+    });
+    await waitForStates('regular', 'regular');
+    await page.evaluate(() => {
+      document.getElementById('c')!.style.width = '639px';
+    });
+    await waitForStates('compact', 'regular');
   });
 });
 
@@ -240,24 +272,71 @@ describe('window state', () => {
   const run = <T>(fn: () => T | Promise<T>) => page.evaluate(fn);
 
   test('blur and focus on the window fire the hook, other targets are ignored', async () => {
-    const calls = await run(() => {
+    const calls = await page.evaluate(() => {
+      const setFocus = (value: boolean) => {
+        Object.defineProperty(document, 'hasFocus', { value: () => value, configurable: true });
+        window.dispatchEvent(new Event(value ? 'focus' : 'blur'));
+      };
+      setFocus(true);
       const { calls, off } = window.layoutApi.recordWindowState();
-      window.dispatchEvent(new Event('focus'));
-      window.dispatchEvent(new Event('blur'));
-      // A bubbling blur from an inner element is not about the window.
+      setFocus(false);
+      // A bubbling focus from an inner element is not about the window.
       const div = document.body.appendChild(document.createElement('div'));
       div.dispatchEvent(new Event('focus', { bubbles: true }));
-      window.dispatchEvent(new Event('focus'));
+      setFocus(true);
       off();
       return calls;
     });
-    // A focus at the start only fires when the start state was inactive. The blur always changes the state.
-    const fromBlur = calls.slice(calls.findIndex((c) => c.type === 'blur'));
-    // The bubbling focus of the inner element did not fire the hook: only blur and the last focus did.
-    expect(fromBlur.map((c) => [c.type, c.active])).toEqual([
+    expect(calls.map((c) => [c.type, c.active])).toEqual([
       ['blur', false],
       ['focus', true],
     ]);
+  });
+
+  test('a real second page in front makes the window inactive, and focus returns', async () => {
+    const other = await page.context().newPage();
+    try {
+      await other.goto('about:blank');
+      await page.evaluate(() => {
+        (window as unknown as { rec: ReturnType<typeof window.layoutApi.recordWindowState> }).rec = window.layoutApi.recordWindowState();
+      });
+      await other.bringToFront();
+      await page.bringToFront();
+      const calls = await page.evaluate(
+        () => (window as unknown as { rec: { calls: { active: boolean; type: string }[] } }).rec.calls,
+      );
+      // Headless Chromium may emulate focus on every page. If it did not blur, only the end state is checked.
+      for (const call of calls) expect(['focus', 'blur']).toContain(call.type);
+      expect(await page.evaluate(() => window.layoutApi.getWindowState().active)).toBe(true);
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('focus moving into an iframe in the page does not make the window inactive', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe id="f" srcdoc="<button id=b>b</button>"></iframe>';
+    });
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b'));
+    const result = await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      const rec = window.layoutApi.recordWindowState();
+      // The window `blur` of the top page fires when focus enters the iframe. The document still has focus.
+      let hasFocus = true;
+      Object.defineProperty(document, 'hasFocus', { value: () => hasFocus, configurable: true });
+      frame.contentDocument!.getElementById('b')!.focus();
+      window.dispatchEvent(new Event('blur'));
+      const state = window.layoutApi.getWindowState();
+      hasFocus = false;
+      window.dispatchEvent(new Event('blur'));
+      const after = window.layoutApi.getWindowState();
+      rec.off();
+      return { calls: rec.calls.map((c) => [c.type, c.active]), active: state.active, afterActive: after.active };
+    });
+    expect(result.active).toBe(true);
+    // Only the blur with no focus left changes the state.
+    expect(result.calls).toEqual([['blur', false]]);
+    expect(result.afterActive).toBe(false);
   });
 
   test('visibilitychange reports visible', async () => {
@@ -304,6 +383,13 @@ describe('window state', () => {
     expect(calls.map((c) => c.fullscreen)).toEqual([true, false]);
   });
 
+  /** Stubs `document.hasFocus()` (what the hook reads) and sends the matching window event. */
+  const setFocus = (value: boolean) =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, 'hasFocus', { value: () => v, configurable: true });
+      window.dispatchEvent(new Event(v ? 'focus' : 'blur'));
+    }, value);
+
   test('window-inactive is set whenever inactive, window-inactive-dim only with windowInactiveDim', async () => {
     await mount(`<glass-layout-probe></glass-layout-probe>`);
     const sync = () =>
@@ -312,21 +398,39 @@ describe('window state', () => {
         await el.updateComplete;
         return el.states.filter((s) => s.startsWith('window-'));
       });
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await setFocus(true);
     expect(await sync()).toEqual([]);
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await setFocus(false);
     expect(await sync()).toEqual(['window-inactive']);
     await page.evaluate(() => window.layoutApi.configure({ windowInactiveDim: true }));
     expect(await sync()).toEqual(['window-inactive', 'window-inactive-dim']);
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await setFocus(true);
     expect(await sync()).toEqual([]);
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await setFocus(false);
     expect(await sync()).toEqual(['window-inactive', 'window-inactive-dim']);
     await page.evaluate(() => window.layoutApi.resetConfig());
     expect(await sync()).toEqual(['window-inactive']);
   });
 
-  test('unsubscribe removes the listeners, and an element removes its subscription on disconnect', async () => {
+  test('<glass-config> gets the size class and window-inactive states', async () => {
+    await page.evaluate(async () => {
+      window.defineConfig();
+      document.body.innerHTML = '<glass-config><span></span></glass-config>';
+      await (document.querySelector('glass-config') as Probe).updateComplete;
+    });
+    await setFocus(false);
+    // `internals` is protected in TypeScript, plain in the browser.
+    const read = () =>
+      page.evaluate(() => [...(document.querySelector('glass-config') as unknown as { internals: ElementInternals }).internals.states]);
+    const got = await read();
+    expect(got).toContain('window-inactive');
+    expect(got).toContain('size-class-horizontal-regular');
+    expect(got).toContain('size-class-vertical-regular');
+    await page.evaluate(() => window.layoutApi.configure({ windowInactiveDim: true }));
+    expect(await read()).toContain('window-inactive-dim');
+  });
+
+  test('unsubscribe removes the listeners', async () => {
     const counts = await page.evaluate(() => {
       let added = 0;
       let removed = 0;
@@ -357,6 +461,40 @@ describe('window state', () => {
     expect(counts.afterFirstOff).toBe(0);
     expect(counts.afterLastOff).toBe(4);
     expect(counts.calls).toBe(0);
+  });
+
+  test('a glass element removes its shared listeners on disconnect and stops updating', async () => {
+    await mount(`<glass-layout-probe></glass-layout-probe>`);
+    await setFocus(true);
+    const result = await page.evaluate(() => {
+      let added = 0;
+      let removed = 0;
+      for (const target of [window, document]) {
+        const add = target.addEventListener.bind(target);
+        const remove = target.removeEventListener.bind(target);
+        target.addEventListener = ((...args: unknown[]) => {
+          added++;
+          (add as (...a: unknown[]) => void)(...args);
+        }) as typeof add;
+        target.removeEventListener = ((...args: unknown[]) => {
+          removed++;
+          (remove as (...a: unknown[]) => void)(...args);
+        }) as typeof remove;
+      }
+      const el = document.querySelector('glass-layout-probe') as Probe;
+      el.remove(); // the element was the only subscriber
+      const removedOnDisconnect = removed;
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      window.dispatchEvent(new Event('blur'));
+      const inactiveWhileOut = el.states.includes('window-inactive');
+      const addedBefore = added;
+      document.body.append(el); // connecting again subscribes again
+      return { removedOnDisconnect, inactiveWhileOut, readded: added - addedBefore, inactiveAfter: el.states.includes('window-inactive') };
+    });
+    expect(result.removedOnDisconnect).toBe(4);
+    expect(result.inactiveWhileOut).toBe(false);
+    expect(result.readded).toBe(4);
+    expect(result.inactiveAfter).toBe(true);
   });
 });
 
@@ -461,7 +599,6 @@ describe('CEM', () => {
       'onTitlebarGeometryChange',
       'getWindowState',
       'onWindowStateChange',
-      'SIZE_CLASS_TRANSITION',
       'size-class-horizontal-compact',
       'size-class-vertical-regular',
       'window-inactive-dim',

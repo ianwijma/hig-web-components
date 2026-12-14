@@ -11,8 +11,8 @@ import {
   readInsets,
   readSizeClass,
   resetConfig,
+  GlassConfig,
   setTitlebarInsets,
-  SIZE_CLASS_TRANSITION,
 } from '../../packages/core/src/index';
 
 export class GlassLayoutProbe extends GlassElement {
@@ -69,13 +69,14 @@ declare global {
       recordWindowState: typeof recordWindowState;
       configure: typeof configure;
       resetConfig: typeof resetConfig;
-      SIZE_CLASS_TRANSITION: string;
     };
+    defineConfig: () => void;
   }
 }
 
 window.GlassLayoutProbe = GlassLayoutProbe;
 window.defineProbe = () => define(GlassLayoutProbe);
+window.defineConfig = () => define(GlassConfig);
 window.layoutApi = {
   readSizeClass,
   readInsets,
@@ -86,5 +87,4 @@ window.layoutApi = {
   recordWindowState,
   configure,
   resetConfig,
-  SIZE_CLASS_TRANSITION,
 };

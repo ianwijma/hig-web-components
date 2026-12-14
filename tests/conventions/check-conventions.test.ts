@@ -149,8 +149,9 @@ describe('checkConventions', () => {
 
   test('physical properties fail, logical ones and escape comments pass', () => {
     const found = checkConventions(join(fixtures, 'physical-property'));
-    expect(found.map((v) => v.rule)).toEqual(Array(9).fill('css/physical-property'));
-    expect(found.map((v) => v.line)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(found.map((v) => v.rule)).toEqual(Array(15).fill('css/physical-property'));
+    // 5-13 single properties. 37-41 background-position and four-value shorthands. 56 inline style attribute.
+    expect(found.map((v) => v.line).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 37, 38, 39, 40, 41, 56]);
     expect(found[0]?.message).toContain('margin-inline-start');
     expect(found[3]?.message).toContain('border-end-start-radius');
     expect(found[4]?.message).toContain('inset-inline-start');

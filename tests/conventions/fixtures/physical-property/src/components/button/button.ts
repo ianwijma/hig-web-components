@@ -1,4 +1,4 @@
-import { css } from 'lit';
+import { css, html } from 'lit';
 
 const styles = css`
   .bad {
@@ -33,9 +33,26 @@ const styles = css`
   .allowed-same {
     right: 0; /* glass-allow-value: mirrored by the asset */
   }
+  .four-bad {
+    background-position: left center;
+    background-position-x: right;
+    padding: 0 var(--glass-space-1) 0 0;
+    inset: 0 auto 0 0;
+    border-radius: var(--glass-radius-s) 0 0 var(--glass-radius-s);
+  }
+  .four-ok {
+    background-position: center;
+    padding: 0 var(--glass-space-1) 0 var(--glass-space-1);
+    margin: 0 auto 0 auto;
+    padding: 0 var(--glass-space-1);
+    border-radius: var(--glass-radius-s) var(--glass-radius-s) 0 0;
+  }
 `;
 
 export class GlassButton extends HTMLElement {
   static tagName = 'glass-button';
   static styles = styles;
+  render() {
+    return html`<span style="padding: 0 var(--glass-space-1) 0 0; margin-inline-start: 0"></span>`;
+  }
 }

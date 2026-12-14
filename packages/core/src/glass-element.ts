@@ -10,6 +10,7 @@ import {
   readSizeClass,
   SIZE_CLASS_PROPERTY_HORIZONTAL,
   SIZE_CLASS_PROPERTY_VERTICAL,
+  SIZE_CLASS_SENTINEL_ATTRIBUTE,
   sizeClassStyles,
   type GlassSizeClass,
 } from './layout/size-class';
@@ -162,12 +163,27 @@ export abstract class GlassElement extends LitElement {
 
   #windowActive = true;
   #unsubscribeWindow: (() => void) | undefined;
+  #unsubscribeWindowConfig: (() => void) | undefined;
+  // `transitionrun` is not composed, so the listener sits on the sentinel inside the shadow root.
   readonly #onSizeClassTransition = (event: TransitionEvent) => {
-    if (event.target !== this) return;
     if (event.propertyName === SIZE_CLASS_PROPERTY_HORIZONTAL || event.propertyName === SIZE_CLASS_PROPERTY_VERTICAL) {
       this.#syncSizeClassStates();
     }
   };
+
+  /**
+   * Adds the sentinel that signals size class changes (`transitionrun`) as first child of the shadow root.
+   * Page CSS cannot reach it, so a `transition` on the tag does not stop the states. Lit renders after it.
+   */
+  protected override createRenderRoot(): HTMLElement | DocumentFragment {
+    const root = super.createRenderRoot();
+    const sentinel = this.ownerDocument.createElement('span');
+    sentinel.setAttribute(SIZE_CLASS_SENTINEL_ATTRIBUTE, '');
+    sentinel.setAttribute('aria-hidden', 'true');
+    sentinel.addEventListener('transitionrun', this.#onSizeClassTransition);
+    root.prepend(sentinel);
+    return root;
+  }
 
   #syncSizeClassStates(): void {
     const { horizontal, vertical } = readSizeClass(this);
@@ -182,10 +198,12 @@ export abstract class GlassElement extends LitElement {
     this.setCustomState('window-inactive-dim', !this.#windowActive && resolveSetting(this, 'windowInactiveDim'));
   }
 
-  /** Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings. A subclass may override it (`<glass-config>` does). It also sets the size class and window states. */
+  /**
+   * Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings.
+   * A subclass may override it (`<glass-config>` does). The size class and window states do not
+   * depend on it: this class keeps them in sync on its own (connect, `transitionrun`, window events, config changes).
+   */
   protected syncMetricStates(): void {
-    this.#syncSizeClassStates();
-    this.#syncWindowStates();
     const platform = this.resolvedPlatform;
     this.setCustomState('platform-ios', platform === 'ios');
     this.setCustomState('platform-macos', platform === 'macos');
@@ -265,14 +283,17 @@ export abstract class GlassElement extends LitElement {
     this.#touchQuery = globalThis.matchMedia?.(TOUCH_QUERY);
     this.#touchQuery?.addEventListener('change', this.#onTouchChange);
     this.#unsubscribeConfig = this.subscribeConfig() ?? undefined;
-    this.addEventListener('transitionrun', this.#onSizeClassTransition);
     this.#unsubscribeWindow = onWindowStateChange((state) => {
       this.#windowActive = state.active;
       this.#syncWindowStates();
     });
+    // `windowInactiveDim` is global: a config change re-syncs the dim state, even when a subclass does not render again.
+    this.#unsubscribeWindowConfig = onConfigChange(() => this.#syncWindowStates());
     // Same value as the shared store, so every element agrees with getWindowState().
     this.#windowActive = getWindowState().active;
     // Set the states now, so the first paint already has the right metrics.
+    this.#syncSizeClassStates();
+    this.#syncWindowStates();
     this.syncMetricStates();
     // The nearest area may have changed while disconnected, so read the settings again.
     this.configChanged();
@@ -283,9 +304,10 @@ export abstract class GlassElement extends LitElement {
     this.#unsubscribeConfig = undefined;
     this.#touchQuery?.removeEventListener('change', this.#onTouchChange);
     this.#touchQuery = undefined;
-    this.removeEventListener('transitionrun', this.#onSizeClassTransition);
     this.#unsubscribeWindow?.();
     this.#unsubscribeWindow = undefined;
+    this.#unsubscribeWindowConfig?.();
+    this.#unsubscribeWindowConfig = undefined;
     super.disconnectedCallback();
   }
 }
