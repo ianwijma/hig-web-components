@@ -46,6 +46,9 @@ jobs:
     runs-on: ubuntu-latest
     # Must match the installed @playwright/test version exactly.
     container: mcr.microsoft.com/playwright:v1.66.0-noble
+    # The container runs as root. Firefox refuses to start when HOME is not owned by the user.
+    env:
+      HOME: /root
     steps:
       - uses: actions/checkout@v7
       # setup-bun needs unzip, which the Playwright image does not ship.
