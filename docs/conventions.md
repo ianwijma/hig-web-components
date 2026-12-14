@@ -281,3 +281,9 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 - Values are never merged with own values of the control.
 - Do not put your own `aria-label`, `aria-labelledby` or `aria-describedby` (attribute or element reflection) on a wired control. Put own defaults on the host, or on a control that is not wired.
 - In dev builds, wiring a control that has one of them logs a warning. The value of the helper wins.
+
+## 13. Locale and direction (G19)
+
+- Components format through `formatDate`, `formatNumber` and `formatList` and read the locale with `resolveLocale(element)`. They do not call `Intl` directly.
+- `resolveDirection(element)` uses a valid `dir` (`ltr`, `rtl`, `auto`) from the element, an area, the global config or an ancestor. Only when none is set does it use the direction of the `lang`.
+- That one case can differ from CSS `:dir()`: `<html lang="ar">` without `dir` gives `rtl` here and `ltr` in CSS. The app should set `dir` too, so CSS follows. Use `resolveDirection` for behaviour and `:dir()` for styles.

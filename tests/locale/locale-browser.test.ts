@@ -52,6 +52,24 @@ async function mount(markup: string, htmlAttributes: Record<string, string> = {}
   );
 }
 
+test('an invalid dir counts as not set, so lang decides', async () => {
+  await mount('<p id="p" lang="ar"></p><p id="upper" dir="RTL" lang="en"></p>', { dir: 'bogus' });
+  const result = await page.evaluate(() => {
+    const t = window.glassLocaleTest;
+    return { bogus: t.resolveDirection(document.getElementById('p')!), upper: t.resolveDirection(document.getElementById('upper')!) };
+  });
+  expect(result).toEqual({ bogus: 'rtl', upper: 'rtl' });
+});
+
+test('lang="ar" without dir gives rtl here while CSS :dir() says ltr (intended, documented)', async () => {
+  await mount('<p id="p"></p>', { lang: 'ar' });
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('p')!;
+    return { resolved: window.glassLocaleTest.resolveDirection(el), css: el.matches(':dir(rtl)') ? 'rtl' : 'ltr' };
+  });
+  expect(result).toEqual({ resolved: 'rtl', css: 'ltr' });
+});
+
 test('direction from lang when no dir is set', async () => {
   await mount('<p id="ar" lang="ar-EG"></p><p id="nl" lang="nl-NL"></p><p id="he"><span lang="he" id="deep"><b id="child"></b></span></p>');
   const result = await page.evaluate(() => {

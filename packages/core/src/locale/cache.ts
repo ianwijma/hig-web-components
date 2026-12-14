@@ -8,8 +8,9 @@ export interface LazyCache<T> {
   map?: Map<string, T>;
 }
 
-/** Returns the cached value for a key, or makes it once. */
-export function cached<T>(store: LazyCache<T>, key: string, make: () => T): T {
+/** Returns the cached value for a key, or makes it once. An `undefined` key means do not cache: make a fresh value. */
+export function cached<T>(store: LazyCache<T>, key: string | undefined, make: () => T): T {
+  if (key === undefined) return make();
   const map = (store.map ??= new Map());
   let value = map.get(key);
   if (value === undefined) {
@@ -20,9 +21,15 @@ export function cached<T>(store: LazyCache<T>, key: string, make: () => T): T {
   return value;
 }
 
-/** A stable key for an options object: the same options in any property order give the same key. */
-export function optionsKey(options: object | undefined): string {
+/**
+ * A stable key for an options object: the same options in any property order give the same key.
+ * Returns `undefined` when the object has a prototype other than `Object.prototype` or `null`:
+ * `Intl` also reads inherited options, which a key of own properties would miss, so such options are not cached.
+ */
+export function optionsKey(options: object | undefined): string | undefined {
   if (!options) return '';
+  const proto = Object.getPrototypeOf(options);
+  if (proto !== Object.prototype && proto !== null) return undefined;
   const entries = Object.entries(options)
     .filter(([, value]) => value !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

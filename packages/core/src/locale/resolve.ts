@@ -14,11 +14,15 @@ export function resolveLocale(element: Element): string {
   return normalizeLocale(resolveSetting(element, 'locale'));
 }
 
-/** True when a `dir` is set on the element, on an ancestor (crossing shadow roots) or globally. */
+/**
+ * True when a valid `dir` (`ltr`, `rtl` or `auto`, any case) is set on the element, on an
+ * ancestor (crossing shadow roots) or globally. An invalid value counts as not set.
+ */
 function hasExplicitDir(element: Element): boolean {
   if (getConfig().dir !== undefined) return true;
   for (let node: Node | null = element; node; node = flatTreeParent(node)) {
-    if ((node as Element).getAttribute?.('dir')) return true;
+    const value = (node as Element).getAttribute?.('dir')?.trim().toLowerCase();
+    if (value === 'ltr' || value === 'rtl' || value === 'auto') return true;
   }
   return false;
 }
@@ -27,6 +31,11 @@ function hasExplicitDir(element: Element): boolean {
  * The text direction of an element. A `dir` on the component, an area, the global config or
  * an ancestor decides (`dir="auto"` follows the content, as the browser does). When no `dir`
  * is set anywhere, the direction comes from the locale of the element.
+ *
+ * In that one case the result can differ from CSS `:dir()` and from the `dir` setting: with
+ * `<html lang="ar">` and no `dir`, this returns `rtl` while the browser lays the page out
+ * `ltr`. This is on purpose (G19: direction from `lang` when no `dir` is set), so a component
+ * can follow the language. The app should set `dir` as well, so CSS follows.
  */
 export function resolveDirection(element: Element): GlassDirection {
   // The element's own `dir="auto"` is read from its content by the browser, before any area or global level.

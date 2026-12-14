@@ -5,8 +5,10 @@ const dateFormats: LazyCache<Intl.DateTimeFormat> = {};
 const numberFormats: LazyCache<Intl.NumberFormat> = {};
 const listFormats: LazyCache<Intl.ListFormat> = {};
 
-function keyOf(locale: string, options: object | undefined): string {
-  return `${locale}|${optionsKey(options)}`;
+/** The cache key, or `undefined` for options that cannot be keyed safely (then no cache is used). */
+function keyOf(locale: string, options: object | undefined): string | undefined {
+  const key = optionsKey(options);
+  return key === undefined ? undefined : `${locale}|${key}`;
 }
 
 /**

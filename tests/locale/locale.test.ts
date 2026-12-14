@@ -49,6 +49,14 @@ test('formatters are cached by locale and options, in any option order', () => {
   expect(getListFormat('en-US', { type: 'unit' })).toBe(getListFormat('en-US', { type: 'unit' }));
 });
 
+test('options with an inherited property are not cached and do not poison the default', () => {
+  const inherited = Object.create({ style: 'percent' }) as Intl.NumberFormatOptions;
+  expect(formatNumber(0.5, 'en-US', inherited)).toBe('50%');
+  expect(formatNumber(0.5, 'en-US')).toBe('0.5');
+  expect(getNumberFormat('en-US', inherited)).not.toBe(getNumberFormat('en-US', inherited));
+  expect(formatNumber(0.5, 'en-US', Object.create(null) as Intl.NumberFormatOptions)).toBe('0.5');
+});
+
 test('an invalid or empty locale does not throw', () => {
   expect(() => formatNumber(1, 'not a locale!')).not.toThrow();
   expect(() => formatNumber(1, '')).not.toThrow();
