@@ -1,5 +1,6 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { resolveSetting } from '../config/resolve';
+import { type GlassSettings, SETTINGS } from '../config/settings';
 import { onConfigChange } from '../config/store';
 
 /** Media query for the reduced motion preference. */
@@ -31,19 +32,34 @@ function matches(query: string): boolean {
 }
 
 /**
- * Reads the four preference modes for an element. The `motion`, `transparency` and `contrast` settings
- * resolve as usual (component, area, global, default; D: P1) and `auto` falls back to the media query.
+ * Reads `transparency` or `contrast`: a valid attribute on the document root (`<html transparency="reduced">`,
+ * `<html contrast="more">`) wins over `configure()`, which wins over the default `auto` (D: Q7).
+ * An invalid attribute value is ignored. These two settings are global only.
+ */
+function resolveRootSetting<K extends 'transparency' | 'contrast'>(element: Element, name: K): GlassSettings[K] {
+  const { attribute, parse } = SETTINGS[name];
+  const raw = globalThis.document?.documentElement.getAttribute(attribute);
+  const fromAttribute = raw === null || raw === undefined ? undefined : parse(raw);
+  // Like the page-element attributes of `platform` and `control-size`: any valid value wins, `auto` too
+  // (it then follows the media query, not `configure()`).
+  return (fromAttribute ?? resolveSetting(element, name)) as GlassSettings[K];
+}
+
+/**
+ * Reads the four preference modes for an element. The `motion` setting resolves as usual (component, area,
+ * global, default; D: P1). `transparency` and `contrast` are global only: the root attribute
+ * `<html transparency="reduced">` or `<html contrast="more">` wins over `configure()`, then the default `auto`.
+ * `auto` from any source falls back to the media query (D: Q7).
  * Nothing is cached, so call it again after a change (or use `observePreferences`).
  */
 export function getPreferences(element: Element): GlassPreferences {
   const motion = resolveSetting(element, 'motion');
-  const transparency = resolveSetting(element, 'transparency');
-  const contrast = resolveSetting(element, 'contrast');
+  const transparency = resolveRootSetting(element, 'transparency');
+  const contrast = resolveRootSetting(element, 'contrast');
   return {
     motion: motion === 'auto' ? (matches(REDUCED_MOTION_QUERY) ? 'reduced' : 'full') : motion,
-    // UNCONFIRMED (Q7): placeholder values from settings.ts. Safari lacks the query, so `auto` there is false.
+    // D: Q7. Safari lacks the query, so `auto` there is false.
     reducedTransparency: transparency === 'auto' ? matches(REDUCED_TRANSPARENCY_QUERY) : transparency === 'reduced',
-    // UNCONFIRMED (Q7): placeholder values from settings.ts.
     moreContrast: contrast === 'auto' ? matches(MORE_CONTRAST_QUERY) : contrast === 'more',
     forcedColors: matches(FORCED_COLORS_QUERY),
   };
@@ -73,14 +89,26 @@ export function observePreferences(element: Element, callback: (prefs: GlassPref
   });
 }
 
-/** Runs `check` on every media query change and config change. Returns a function that removes the listeners. */
+/**
+ * Runs `check` on every media query change, config change and change of the root `transparency` or `contrast`
+ * attribute. Returns a function that removes the listeners. Created per subscription, never at import.
+ */
 function listen(check: () => void): () => void {
   const lists = QUERIES.map((query) => globalThis.matchMedia?.(query)).filter((list): list is MediaQueryList => !!list);
   for (const list of lists) list.addEventListener('change', check);
   const stopConfig = onConfigChange(check);
+  let attributes: MutationObserver | undefined;
+  if (typeof MutationObserver !== 'undefined' && globalThis.document) {
+    attributes = new MutationObserver(check);
+    attributes.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [SETTINGS.transparency.attribute, SETTINGS.contrast.attribute],
+    });
+  }
   return () => {
     for (const list of lists) list.removeEventListener('change', check);
     stopConfig();
+    attributes?.disconnect();
   };
 }
 

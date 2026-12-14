@@ -1,13 +1,40 @@
 import { css } from 'lit';
-import { GLASS_MATERIAL_LARGE_MIN } from '../tokens/material';
-import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
+import { resolveSurfaceParams } from './renderer';
+import type { GlassRenderer, GlassSurfaceHandle, ResolvedGlassSurfaceParams } from './renderer';
 
 const TINT_PROPERTY = '--_glass-tint';
+const BLUR_PROPERTY = '--_glass-blur';
+const DIM_PROPERTY = '--_glass-dim';
 const BRIGHTNESS_PROPERTY = '--_glass-brightness';
+const PRESS_X_PROPERTY = '--_glass-press-x';
+const PRESS_Y_PROPERTY = '--_glass-press-y';
+const PROPERTIES = [TINT_PROPERTY, BLUR_PROPERTY, DIM_PROPERTY, BRIGHTNESS_PROPERTY, PRESS_X_PROPERTY, PRESS_Y_PROPERTY];
+const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed'];
+
+/**
+ * The token for the tint, blur and dim of a level in the current modes (D: G8b-a..d, Q7).
+ * Both modes: the Reduce Transparency blur and the 0.97 tint. The level names only pick token names;
+ * every value lives in `tokens/material.ts`.
+ */
+function modeTokens(params: ResolvedGlassSurfaceParams): { blur: string; tint: string; dim: string } {
+  const { level, reducedTransparency, moreContrast } = params;
+  let tint = `--glass-material-${level}-tint`;
+  if (reducedTransparency && moreContrast) tint = `--glass-material-${level}-tint-reduced-contrast`;
+  else if (reducedTransparency) tint = `--glass-material-${level}-tint-reduced`;
+  else if (moreContrast) tint = `--glass-material-${level}-tint-contrast`;
+  return {
+    blur: reducedTransparency ? `--glass-material-${level}-blur-reduced` : `--glass-material-${level}-blur`,
+    tint,
+    // Reduce Transparency and Increase Contrast have no dim (the confirmed mock-up).
+    dim: reducedTransparency || moreContrast ? '' : `--glass-material-${level}-dim`,
+  };
+}
 
 /**
  * The built-in CSS renderer and the floor of the ladder: `backdrop-filter` blur and saturate,
- * a tint, a specular rim and a soft shadow. No refraction.
+ * a tint, an optional dim, a specular rim, a press glow and a soft shadow. No refraction.
+ * The five levels and the Reduce Transparency and Increase Contrast modes only change custom
+ * properties and classes on the layer, so nothing is rebuilt.
  */
 export const cssRenderer: GlassRenderer = {
   name: 'css',
@@ -16,20 +43,37 @@ export const cssRenderer: GlassRenderer = {
       box-shadow: var(--glass-material-shadow);
     }
     .glass .lens,
+    .glass .dim,
+    .glass .glow,
     .glass .rim {
       position: absolute;
       inset: 0;
       border-radius: inherit;
     }
     .glass .lens {
-      background: var(--_glass-tint, var(--glass-material-tint));
-      backdrop-filter: blur(var(--glass-material-blur)) saturate(var(--glass-material-saturate))
+      background: var(--_glass-tint);
+      backdrop-filter: blur(var(--_glass-blur)) saturate(var(--glass-material-saturate))
         brightness(var(--_glass-brightness, 1));
     }
-    .glass.large .lens {
-      background: var(--_glass-tint, var(--glass-material-tint-large));
-      backdrop-filter: blur(var(--glass-material-blur-large)) saturate(var(--glass-material-saturate))
-        brightness(var(--_glass-brightness, 1));
+    .glass .dim {
+      background: var(--_glass-dim, transparent);
+    }
+    .glass .glow {
+      background: radial-gradient(
+        circle farthest-corner at var(--_glass-press-x, 50%) var(--_glass-press-y, 50%),
+        color-mix(in srgb, var(--glass-material-rim) 70%, transparent) 0%,
+        transparent 70%
+      );
+      opacity: 0;
+      transition: opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
+    }
+    .glass.pressed .glow {
+      opacity: 1;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .glass .glow {
+        transition: none;
+      }
     }
     .glass .rim {
       box-shadow:
@@ -59,6 +103,23 @@ export const cssRenderer: GlassRenderer = {
         linear-gradient(black 0 0) content-box exclude,
         linear-gradient(black 0 0);
     }
+    .glass.more-contrast {
+      box-shadow: none;
+    }
+    /* A real border, not a box-shadow: forced colours removes shadows but keeps borders. The rim is absolute and border-box, so the border takes no layout space. */
+    .glass.more-contrast .rim {
+      box-shadow: none;
+      box-sizing: border-box;
+      border: var(--glass-material-contrast-border-width) solid var(--glass-material-contrast-border);
+    }
+    @media (forced-colors: active) {
+      .glass.more-contrast .rim {
+        border-color: CanvasText;
+      }
+    }
+    .glass.more-contrast .rim::before {
+      display: none;
+    }
   `,
 
   probe: () => CSS.supports('backdrop-filter', 'blur(1px)'),
@@ -66,28 +127,46 @@ export const cssRenderer: GlassRenderer = {
   attach(surface: GlassSurfaceHandle): void {
     const lens = document.createElement('div');
     lens.className = 'lens';
+    const dim = document.createElement('div');
+    dim.className = 'dim';
+    const glow = document.createElement('div');
+    glow.className = 'glow';
     const rim = document.createElement('div');
     rim.className = 'rim';
     surface.layer.classList.add('glass');
-    surface.layer.append(lens, rim);
+    surface.layer.append(lens, dim, glow, rim);
     surface.state.lens = lens;
     surface.state.rim = rim;
   },
 
-  update(surface, rect, params): void {
+  update(surface, _rect, input): void {
     const { layer } = surface;
-    if (params.tint === null) layer.style.removeProperty(TINT_PROPERTY);
-    else layer.style.setProperty(TINT_PROPERTY, params.tint);
+    const params = resolveSurfaceParams(input);
+    const tokens = modeTokens(params);
+    layer.style.setProperty(BLUR_PROPERTY, `var(${tokens.blur})`);
+    if (tokens.dim) layer.style.setProperty(DIM_PROPERTY, `var(${tokens.dim})`);
+    else layer.style.removeProperty(DIM_PROPERTY);
+    // A custom tint replaces the level tint. Under Reduce Transparency or Increase Contrast it is drawn over the mode tint, so the surface stays near-solid.
+    const base = `var(${tokens.tint})`;
+    if (params.tint === null) layer.style.setProperty(TINT_PROPERTY, base);
+    else if (params.reducedTransparency || params.moreContrast) {
+      layer.style.setProperty(TINT_PROPERTY, `linear-gradient(${params.tint}, ${params.tint}), ${base}`);
+    } else layer.style.setProperty(TINT_PROPERTY, params.tint);
     // A number cannot sit in `light-dark()`, so the light or the dark brightness token is picked here.
     layer.style.setProperty(BRIGHTNESS_PROPERTY, `var(--glass-material-brightness-${params.dark ? 'dark' : 'light'})`);
-    layer.classList.toggle('large', Math.min(rect.width, rect.height) > GLASS_MATERIAL_LARGE_MIN);
+    if (params.press) {
+      layer.style.setProperty(PRESS_X_PROPERTY, `${params.press.x}px`);
+      layer.style.setProperty(PRESS_Y_PROPERTY, `${params.press.y}px`);
+    }
+    layer.classList.toggle('pressed', params.press !== null);
+    layer.classList.toggle('reduced-transparency', params.reducedTransparency);
+    layer.classList.toggle('more-contrast', params.moreContrast);
   },
 
   detach(surface: GlassSurfaceHandle): void {
-    surface.layer.classList.remove('glass', 'large');
+    surface.layer.classList.remove(...CLASSES);
     surface.layer.replaceChildren();
-    surface.layer.style.removeProperty(TINT_PROPERTY);
-    surface.layer.style.removeProperty(BRIGHTNESS_PROPERTY);
+    for (const property of PROPERTIES) surface.layer.style.removeProperty(property);
     surface.state = {};
   },
 };

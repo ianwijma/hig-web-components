@@ -9,7 +9,7 @@ Sources: decisions.md, open-questions.md, hig/README.md, hig/01 to 13, `prototyp
 | Mark | Meaning |
 |---|---|
 | **D: Qn / D: Pn** | Settled by a decision in decisions.md |
-| **U: Qn** | Planned around a "To be confirmed" proposal (Q7, Q8, Q17, Q20, glass over glass). Not a decision. |
+| **U: Qn** | Planned around a "To be confirmed" proposal (Q8, Q17, Q20, glass over glass). Not a decision. |
 | **extra** | Not a HIG component page; shipped as an extra (D: P8, P18). 16 in total. |
 | **blocked** | Waits on a research task |
 | G1, G2 ... | Groundwork task |
@@ -48,7 +48,7 @@ Do these before any component. Order is the proposed order; "depends on" is the 
 | G5 | Icons | Shared icon base class and one **wrapper tag per icon set** (D: P15). Tabler first (`glass-tabler-icon`, D: Q16). Sets can be mixed freely on one page; no global icon setting. Size and stroke matched to text styles, RTL flip list. Animation presets per **U: Q17**. | G4 | Tabler icons render at every text style; a page mixes two sets; unused icons drop out of a test bundle. |
 | G6 | Inter font add-on | Optional entry that loads Inter and sets the font token. Default stays the system font stack (D: Q14). | G4 | Importing the add-on swaps the font; not importing it ships zero font bytes. |
 | G7 | Motion foundation | Spring solver (D: Q10, own closed form, prototype shape), motion tokens from one TS source to CSS `linear()` (D: Q11, duration + bounce with presets smooth / snappy / bouncy, or raw stiffness / damping / mass), Reduce Motion rule (D: Q12: move becomes fade, no bounce, drag still follows the finger). Shared **motion map** (A3) every component declares. Rule from doc 02: gesture or interruptible = JS spring, else CSS `linear()`. | G2, G3, G4 | A test element declares enter, exit, press, state and drag; all five run, can be interrupted, and switch to fades under Reduce Motion. |
-| G8 | Glass surface core + CSS renderer | `<glass-surface>`, renderer registry, one frame loop, live switching with state kept, per-surface override, default method CSS (D: P4). **See-through levels** (about five presets, D: P15; names unconfirmed, A2), tint, press, 35% dim for the clearest level. Reduce Transparency / Increase Contrast via media query + manual attribute (**U: Q7**). CSS renderer = T1 blur + tint + rim. | G2, G3, G4, G7 | Prototype `glass-switch` behaviour reproduced in TS; switching renderer or level mid-animation keeps state; works in Safari, Chrome, Firefox. |
+| G8 | Glass surface core + CSS renderer | `<glass-surface>`, renderer registry, one frame loop, live switching with state kept, per-surface override, default method CSS (D: P4). **See-through levels** (five presets `frosted`, `thick`, `regular`, `thin`, `clear`, D: P15, G8b-a; A2), tint, press, 35% dim for the clearest level. Reduce Transparency / Increase Contrast via media query + manual global setting (D: Q7). CSS renderer = T1 blur + tint + rim. | G2, G3, G4, G7 | Prototype `glass-switch` behaviour reproduced in TS; switching renderer or level mid-animation keeps state; works in Safari, Chrome, Firefox. |
 | G9 | SVG renderer | SVG lens (T2). Chromium only; engine check by engine, not `CSS.supports` (doc 12 bug 4). | G8 | Renders in Chromium; reports "not supported" on WebKit and Firefox and steps down. |
 | G10 | WebGL renderer | In core (D: Q5). One shared canvas, declared backdrop by default, html-in-canvas opt-in (D: Q6 leaves the source to the developer). Context cap and silent CSS fallback (**U: Q8**). Glass over glass falls back to CSS (**U: glass over glass**). Context loss handling. | G8 | Declared-backdrop scene renders on desktop, Android, iPhone; overlap and context loss fall back without wrong pixels. |
 | G11 | Auto-pick helper + watchdog | Optional helper: small bench, cached result, suggests a method, order WebGL > SVG > CSS (D: Auto-pick). Watchdog steps down one tier, never up. Per-surface coverage check (doc 12 iPhone run). | G8, G9, G10 | Helper returns a method and caches it; second load skips the bench. |
@@ -80,7 +80,7 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | Setting | What it controls | Scope | Default | Basis |
 |---|---|---|---|---|
 | `renderer` | Glass method: `css` / `svg` / `webgl` / `auto` | Three levels (also single surface) | `css` | D: Q30, P4 |
-| `glassLevel` | See-through level, about five presets from frosted (not see-through) to clear. Placeholder names: `frosted`, `thick`, `regular`, `thin`, `clear` (**unconfirmed**, see Still open) | Three levels | `regular` (unconfirmed) | D: P15 |
+| `glassLevel` | See-through level, about five presets from frosted (not see-through) to clear. Names: `frosted`, `thick`, `regular`, `thin`, `clear` | Three levels | `regular` | D: P15, G8b-a, G8b-c |
 | `platform` | Size set and shapes: `auto` / `ios` / `macos` (later `tvos`, `watchos`, `visionos`) | Three levels | `auto`: touch = iOS, mouse = macOS | D: Q1, P3 |
 | `controlSize` | Size step (iOS small / medium / large; macOS where measured) | Three levels | medium | doc 10 |
 | `colorScheme` | `auto` / `light` / `dark` | Three levels | `auto` (browser `prefers-color-scheme`) | browser default |
@@ -91,8 +91,8 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | `scrolling` | `browser` / `ios` (bounce, sides) | Three levels (per scroll view) | `browser` | D: Q13 |
 | `motion` | `auto` / `full` / `reduced` / `none` | Three levels | `auto` (follows `prefers-reduced-motion`) | D: Q12 |
 | `motionEnter`, `motionExit`, `motionPress`, `motionState`, `motionDrag`, `motionScroll`, `motionMorph`, `motionLoop` (attributes `motion-enter` ... `motion-loop`) | `auto` / `none` / `smooth` / `snappy` / `bouncy` | Three levels | `auto` (the token in the component's motion map) | D: P1, A3 |
-| `transparency` | `auto` / `reduced` (frostier) / `full` | Global only | `auto` (media query + attribute) | U: Q7 |
-| `contrast` | `auto` / `more` | Global only | `auto` | U: Q7 |
+| `transparency` | `auto` / `reduced` (frostier) / `full` | Global only | `auto` (media query); manual: `<html transparency>` attribute or `configure()`; the attribute wins | D: Q7 |
+| `contrast` | `auto` / `more` | Global only | `auto` (media query); manual: `<html contrast>` attribute or `configure()`; the attribute wins | D: Q7 |
 | `webglBackdrop` | `declared` / `html-in-canvas` / `none` | Three levels (also single surface) | `declared` | D: Q6 |
 | `webglMaxSurfaces` | Cap before silent CSS fallback | Global only | 16 | U: Q8 |
 | `autoPick` | Run the bench helper and cache | Global only | off | D: Auto-pick |
@@ -539,5 +539,4 @@ Owner answers of 2026-12-14 are rows **P1 to P18** in [../decisions.md](../decis
 
 | Item | What is open | Where |
 |---|---|---|
-| Glass levels | Exact count, names and look of the about five levels. Placeholders `frosted`, `thick`, `regular`, `thin`, `clear` and default `regular` are unconfirmed. Needs pictures. | open-questions.md "Glass levels", G8 |
-| Older proposals | Q7, Q8, Q17, Q20, glass over glass (marked **U:** in this plan) | open-questions.md "To be confirmed" |
+| Older proposals | Q8, Q17, Q20, glass over glass (marked **U:** in this plan) | open-questions.md "To be confirmed" |

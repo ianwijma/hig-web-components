@@ -1,15 +1,16 @@
 /**
- * Glass material token data: the single source of the `--glass-material-*` custom properties of the
- * regular level.
+ * Glass material token data: the single source of the `--glass-material-*` custom properties.
  *
  * Plain data only. `scripts/build-tokens.ts` turns it into `material.generated.ts` and
- * `dist/tokens.css` through `generate.ts`. Placeholder look: these are the regular-glass values of the
- * prototype (`prototypes/glass-switch/renderer-css.js`), until the G8b levels are confirmed.
+ * `dist/tokens.css` through `generate.ts`. The look of the five levels is decided (D: G8b-a..d, Q7).
  *
- * - Backdrop: `blur`, `saturate` and `brightness` of the lens (what is behind the glass). A number
+ * - Levels: {@link GLASS_MATERIAL_LEVELS} is the one table of blur, tint alpha and dim per level.
+ *   Per level it makes `-blur`, `-tint`, `-tint-contrast` (Increase Contrast), `-blur-reduced` and
+ *   `-tint-reduced` (Reduce Transparency) and `-dim`. The renderer only picks the token name.
+ * - Backdrop: `saturate` and `brightness` of the lens (what is behind the glass). A number
  *   cannot go in `light-dark()`, so brightness has a light and a dark token; the surface picks one.
- * - `tint`: the colour laid over the backdrop.
- * - Large surfaces (shorter side above {@link GLASS_MATERIAL_LARGE_MIN}) use `blur-large` and `tint-large`.
+ * - Modes: `reduced-*` are the Reduce Transparency floors, `-tint-reduced-contrast` (per level) is both modes at once,
+ *   `contrast-border*` the 2px outline of Increase Contrast.
  * - Rim: `rim-width` is the specular edge width, `rim` the bright edge colour, `rim-faint` the inner ring,
  *   `rim-glow` the full inset shadow of the soft glow under the top edge.
  * - `edge`: the thin dark line at the outer edge.
@@ -32,7 +33,38 @@ export interface MaterialColorToken {
   readonly dark: string;
 }
 
-/** The shorter side in px above which a surface counts as large (bigger blur, stronger tint). */
+/** One glass level: blur in px, tint alpha per scheme, and the dim laid over the backdrop. */
+export interface MaterialLevel {
+  /** Backdrop blur radius in px. */
+  readonly blur: number;
+  /** Alpha of the tint in the light scheme. */
+  readonly tintLight: number;
+  /** Alpha of the tint in the dark scheme. */
+  readonly tintDark: number;
+  /** Dim over the backdrop and under the content, or `null` for none (D: G8b-d). */
+  readonly dim: string | null;
+}
+
+/** The five levels, from frosted to clear. The keys equal `GLASS_LEVELS` in `config/settings.ts` (a unit test checks it). */
+export const GLASS_MATERIAL_LEVELS = Object.freeze({
+  frosted: { blur: 40, tintLight: 0.92, tintDark: 0.92, dim: null },
+  thick: { blur: 30, tintLight: 0.7, tintDark: 0.72, dim: null },
+  regular: { blur: 20, tintLight: 0.48, tintDark: 0.52, dim: null },
+  thin: { blur: 10, tintLight: 0.25, tintDark: 0.3, dim: null },
+  clear: { blur: 1, tintLight: 0.03, tintDark: 0.04, dim: 'rgb(0 0 0 / 0.35)' },
+} as const satisfies Record<string, MaterialLevel>);
+
+/** Reduce Transparency: the blur never goes below this (px). */
+export const GLASS_REDUCED_BLUR = 30;
+/** Reduce Transparency: the tint alpha never goes below this, light and dark. */
+export const GLASS_REDUCED_TINT = { light: 0.86, dark: 0.88 } as const;
+/**
+ * Increase Contrast: alpha added to the level tint (capped at 1). Both modes together use the higher
+ * of the two modes' alphas per level and scheme, so adding a mode never makes glass more see-through.
+ */
+export const GLASS_CONTRAST_TINT_BOOST = 0.6;
+
+/** The shorter side in px above which a surface counts as large. Kept from G8a; the level ramp no longer uses it. */
 export const GLASS_MATERIAL_LARGE_MIN = 120;
 
 /** SVG renderer lens: how far in from the edge the glass bends the backdrop, in px (capped to half the shorter side). */
@@ -47,8 +79,59 @@ export const GLASS_LENS_OVERSCAN = 32;
 /** SVG renderer lens: the most px per side of the displacement map canvas; a bigger surface gets a downscaled map that is stretched. */
 export const GLASS_LENS_MAP_MAX = 2048;
 
+// The per-level tokens below are written out, not computed: the conventions check allows no call at
+// module load. `tests/tokens/material-levels.test.ts` derives them from the table above and the
+// rules (blur max 30px, tint max .86/.88, contrast +0.6) and fails when they drift.
+
+/** Per-level tokens that hold one value for both colour schemes: blur, Reduce Transparency blur, dim. */
+const LEVEL_VALUE_TOKENS: readonly MaterialValueToken[] = [
+  { name: '--glass-material-frosted-blur', value: '40px' },
+  { name: '--glass-material-frosted-blur-reduced', value: '40px' },
+  { name: '--glass-material-frosted-dim', value: 'transparent' },
+  { name: '--glass-material-thick-blur', value: '30px' },
+  { name: '--glass-material-thick-blur-reduced', value: '30px' },
+  { name: '--glass-material-thick-dim', value: 'transparent' },
+  { name: '--glass-material-regular-blur', value: '20px' },
+  { name: '--glass-material-regular-blur-reduced', value: '30px' },
+  { name: '--glass-material-regular-dim', value: 'transparent' },
+  { name: '--glass-material-thin-blur', value: '10px' },
+  { name: '--glass-material-thin-blur-reduced', value: '30px' },
+  { name: '--glass-material-thin-dim', value: 'transparent' },
+  { name: '--glass-material-clear-blur', value: '1px' },
+  { name: '--glass-material-clear-blur-reduced', value: '30px' },
+  { name: '--glass-material-clear-dim', value: 'rgb(0 0 0 / 0.35)' },
+];
+
+/** Per-level colour tokens: the tint, the Increase Contrast tint, the Reduce Transparency tint and both modes at once. */
+const LEVEL_COLOR_TOKENS: readonly MaterialColorToken[] = [
+  { name: '--glass-material-frosted-tint', light: 'rgb(255 255 255 / 0.92)', dark: 'rgb(24 24 28 / 0.92)' },
+  { name: '--glass-material-frosted-tint-contrast', light: 'rgb(255 255 255 / 1)', dark: 'rgb(24 24 28 / 1)' },
+  { name: '--glass-material-frosted-tint-reduced', light: 'rgb(255 255 255 / 0.92)', dark: 'rgb(24 24 28 / 0.92)' },
+  { name: '--glass-material-frosted-tint-reduced-contrast', light: 'rgb(255 255 255 / 1)', dark: 'rgb(24 24 28 / 1)' },
+  { name: '--glass-material-thick-tint', light: 'rgb(255 255 255 / 0.7)', dark: 'rgb(24 24 28 / 0.72)' },
+  { name: '--glass-material-thick-tint-contrast', light: 'rgb(255 255 255 / 1)', dark: 'rgb(24 24 28 / 1)' },
+  { name: '--glass-material-thick-tint-reduced', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.88)' },
+  { name: '--glass-material-thick-tint-reduced-contrast', light: 'rgb(255 255 255 / 1)', dark: 'rgb(24 24 28 / 1)' },
+  { name: '--glass-material-regular-tint', light: 'rgb(255 255 255 / 0.48)', dark: 'rgb(24 24 28 / 0.52)' },
+  { name: '--glass-material-regular-tint-contrast', light: 'rgb(255 255 255 / 1)', dark: 'rgb(24 24 28 / 1)' },
+  { name: '--glass-material-regular-tint-reduced', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.88)' },
+  { name: '--glass-material-regular-tint-reduced-contrast', light: 'rgb(255 255 255 / 1)', dark: 'rgb(24 24 28 / 1)' },
+  { name: '--glass-material-thin-tint', light: 'rgb(255 255 255 / 0.25)', dark: 'rgb(24 24 28 / 0.3)' },
+  { name: '--glass-material-thin-tint-contrast', light: 'rgb(255 255 255 / 0.85)', dark: 'rgb(24 24 28 / 0.9)' },
+  { name: '--glass-material-thin-tint-reduced', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.88)' },
+  { name: '--glass-material-thin-tint-reduced-contrast', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.9)' },
+  { name: '--glass-material-clear-tint', light: 'rgb(255 255 255 / 0.03)', dark: 'rgb(24 24 28 / 0.04)' },
+  { name: '--glass-material-clear-tint-contrast', light: 'rgb(255 255 255 / 0.63)', dark: 'rgb(24 24 28 / 0.64)' },
+  { name: '--glass-material-clear-tint-reduced', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.88)' },
+  { name: '--glass-material-clear-tint-reduced-contrast', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.88)' },
+];
+
 /** Tokens with the same value in light and dark, in output order. */
 export const MATERIAL_VALUE_TOKENS: readonly MaterialValueToken[] = Object.freeze([
+  ...LEVEL_VALUE_TOKENS,
+  { name: '--glass-material-reduced-blur', value: '30px' },
+  { name: '--glass-material-contrast-border-width', value: '2px' },
+  // G8a tokens, kept (not used by the level ramp).
   { name: '--glass-material-blur', value: '8px' },
   { name: '--glass-material-blur-large', value: '12px' },
   { name: '--glass-material-saturate', value: '1.7' },
@@ -68,6 +151,10 @@ export const MATERIAL_VALUE_TOKENS: readonly MaterialValueToken[] = Object.freez
 
 /** Colour tokens with a light and a dark value, in output order. */
 export const MATERIAL_COLOR_TOKENS: readonly MaterialColorToken[] = Object.freeze([
+  ...LEVEL_COLOR_TOKENS,
+  { name: '--glass-material-reduced-tint', light: 'rgb(255 255 255 / 0.86)', dark: 'rgb(24 24 28 / 0.88)' },
+  { name: '--glass-material-contrast-border', light: 'rgb(0 0 0)', dark: 'rgb(255 255 255)' },
+  // G8a tokens, kept (not used by the level ramp).
   { name: '--glass-material-tint', light: 'rgb(255 255 255 / 0.14)', dark: 'rgb(24 24 28 / 0.3)' },
   { name: '--glass-material-tint-large', light: 'rgb(255 255 255 / 0.34)', dark: 'rgb(24 24 28 / 0.5)' },
   { name: '--glass-material-rim', light: 'rgb(255 255 255 / 0.8)', dark: 'rgb(255 255 255 / 0.55)' },

@@ -35,7 +35,7 @@ import { CONTROL_SIZES, GlassElement, TOUCH_QUERY } from '../../glass-element';
  * @attr {'auto' | 'ios' | 'macos'} platform - Size set and shapes.
  * @attr {'small' | 'medium' | 'large'} control-size - Size step.
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method.
- * @attr {string} glass-level - See-through level, one of `GLASS_LEVELS` (placeholder names, unconfirmed).
+ * @attr {string} glass-level - See-through level, one of `GLASS_LEVELS` (`frosted`, `thick`, `regular`, `thin`, `clear`; default `regular`).
  * @attr {'auto' | 'light' | 'dark'} color-scheme - Colour scheme. `auto` follows the browser.
  * @attr {string} accent - `apple-blue`, `browser` or any CSS colour.
  * @attr {'browser' | 'ios'} scrolling - Scroll behaviour of a scroll view.
