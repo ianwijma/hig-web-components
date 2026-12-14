@@ -1,6 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { getPreferences, observePreferences } from '../../a11y/preferences';
+import { type GlassPreferences, getPreferences, observePreferences } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import type { GlassLevel } from '../../config/settings';
 import { resolveSetting } from '../../config/resolve';
@@ -86,6 +86,7 @@ export class GlassSurface extends GlassElement {
   #resizeObserver: ResizeObserver | undefined;
   #schemeQuery: MediaQueryList | undefined;
   #unsubscribePreferences: (() => void) | undefined;
+  #preferences: GlassPreferences | undefined;
   #unsubscribeDpr: (() => void) | undefined;
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
   #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
@@ -113,7 +114,11 @@ export class GlassSurface extends GlassElement {
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
     // Media queries, config and the root `transparency` / `contrast` attributes (D: Q7).
-    this.#unsubscribePreferences = observePreferences(this, () => this.#requestFrame());
+    this.#preferences = getPreferences(this);
+    this.#unsubscribePreferences = observePreferences(this, (prefs) => {
+      this.#preferences = prefs;
+      this.#requestFrame();
+    });
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
   }
 
@@ -125,6 +130,7 @@ export class GlassSurface extends GlassElement {
     this.#schemeQuery = undefined;
     this.#unsubscribePreferences?.();
     this.#unsubscribePreferences = undefined;
+    this.#preferences = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
     this.#unsubscribeDpr?.();
@@ -273,7 +279,8 @@ export class GlassSurface extends GlassElement {
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
     const dpr = globalThis.devicePixelRatio;
     const level = resolveSetting(this, 'glassLevel');
-    const { reducedTransparency, moreContrast } = getPreferences(this);
+    // Cached: `getPreferences` calls `matchMedia`, and a call per frame stalls Firefox. `observePreferences` keeps it current.
+    const { reducedTransparency, moreContrast } = this.#preferences ?? (this.#preferences = getPreferences(this));
     const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
     const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr, level, press, reducedTransparency, moreContrast };
     const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
