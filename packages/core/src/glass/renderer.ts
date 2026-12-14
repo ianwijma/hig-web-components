@@ -22,6 +22,8 @@ export interface GlassSurfaceParams {
   readonly radius: number;
   /** Valid CSS tint colour, or `null` for the material tint. */
   readonly tint: string | null;
+  /** True when the surface is in the dark colour scheme (the `colorScheme` setting, `auto` follows the system). */
+  readonly dark: boolean;
 }
 
 /** A way to draw glass. */

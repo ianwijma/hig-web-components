@@ -1,7 +1,13 @@
 // Runs the glass surface, the renderer registry and the CSS renderer in real Chromium, Firefox and WebKit.
 // Needs the Playwright browsers (see test:browser). Every test gets a fresh page, so each one runs on its own.
-// test:browser runs this file in its own `bun test` process: in one process with the other browser files,
-// WebKit hooks timed out and other files lost their browser (seen locally and in the CI Playwright image).
+// test:browser runs this file in its own `bun test` process. Merged into the single list it failed 3 of 3 local runs:
+// the Firefox or WebKit `beforeEach` (`browser.newPage()`) timed out after 5 s from a few tests in. Bisected: this file
+// plus tests/a11y fails; this file plus any of base-element, config, form, motion, locale, tokens, icons or fonts passes.
+// Also fails with this file run first and a11y after. Passes with a11y when only one engine runs (each of the three
+// checked), and this file alone passed 7 of 7 runs locally and in the CI Playwright image. Not a leaked root hook
+// (bun runs files and their hooks in order), not the @axe-core/playwright import, and not a leak in the surface
+// (see the connect/disconnect test). Root cause not found: treated as a runner limit of three engines plus the a11y
+// file in one bun process.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type BrowserType, chromium, firefox, type Page, webkit } from '@playwright/test';
@@ -80,6 +86,19 @@ for (const [engine, type] of ENGINES) {
           window.__rafCalls++;
           return raf(callback);
         };
+        // Net count of colour-scheme `change` listeners, to prove a disconnected surface lets go of its media query.
+        window.__schemeListeners = 0;
+        const isScheme = (list: MediaQueryList, type: string) => type === 'change' && list.media.includes('prefers-color-scheme');
+        const addListener = MediaQueryList.prototype.addEventListener as (this: MediaQueryList, ...args: unknown[]) => void;
+        const removeListener = MediaQueryList.prototype.removeEventListener as (this: MediaQueryList, ...args: unknown[]) => void;
+        MediaQueryList.prototype.addEventListener = function (this: MediaQueryList, ...args: unknown[]) {
+          if (isScheme(this, String(args[0]))) window.__schemeListeners++;
+          return addListener.apply(this, args);
+        } as MediaQueryList['addEventListener'];
+        MediaQueryList.prototype.removeEventListener = function (this: MediaQueryList, ...args: unknown[]) {
+          if (isScheme(this, String(args[0]))) window.__schemeListeners--;
+          return removeListener.apply(this, args);
+        } as MediaQueryList['removeEventListener'];
         window.__frames = (count: number) =>
           new Promise<void>((resolve) => {
             const step = () => (count-- <= 0 ? resolve() : raf(step));
@@ -106,25 +125,79 @@ for (const [engine, type] of ENGINES) {
 
     const SIZE = 'width:200px;height:60px';
 
-    test('importing registers and animates nothing; the loop runs only while a surface is connected', async () => {
+    test('importing registers and animates nothing; a still surface costs no frames, an everyFrame renderer does', async () => {
       const before = await page.evaluate(() => ({ define: window.__defineCalls, raf: window.__rafCalls }));
       expect(before).toEqual({ define: 0, raf: 0 });
       await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
-      const running = await page.evaluate(async () => {
+      const idle = await page.evaluate(async () => {
+        const first = window.__rafCalls;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return { first, later: window.__rafCalls, pending: window.glassSurfaceTest.pendingFrameClients() };
+      });
+      expect(idle.first).toBeGreaterThan(0);
+      expect(idle.later).toBe(idle.first);
+      expect(idle.pending).toBe(0);
+      const animated = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        t.registerRenderer(t.createFakeRenderer('svg', true));
+        t.configure({ renderer: 'svg' });
+        await window.__frames(2);
         const first = window.__rafCalls;
         await new Promise((resolve) => setTimeout(resolve, 150));
         return { first, later: window.__rafCalls };
       });
-      expect(running.first).toBeGreaterThan(0);
-      expect(running.later).toBeGreaterThan(running.first);
+      expect(animated.later).toBeGreaterThan(animated.first);
       const stopped = await page.evaluate(async () => {
         document.body.innerHTML = '';
         await new Promise((resolve) => setTimeout(resolve, 100));
         const first = window.__rafCalls;
         await new Promise((resolve) => setTimeout(resolve, 200));
-        return { first, later: window.__rafCalls };
+        return { first, later: window.__rafCalls, pending: window.glassSurfaceTest.pendingFrameClients() };
       });
       expect(stopped.later).toBe(stopped.first);
+      expect(stopped.pending).toBe(0);
+    });
+
+    test('connecting and disconnecting five times leaks no listener, frame request or media query listener', async () => {
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        t.define();
+        const count = () => ({
+          pending: t.pendingFrameClients(),
+          renderers: t.rendererListenerCount(),
+          scheme: window.__schemeListeners,
+        });
+        const baseline = count();
+        const surface = document.createElement('glass-surface') as GlassSurface;
+        surface.style.cssText = 'width:200px;height:60px';
+        document.body.append(surface);
+        await surface.updateComplete;
+        // The first ResizeObserver callback asks for one more frame; four frames let it settle.
+        await window.__frames(4);
+        const connected = [count()];
+        const disconnected: ReturnType<typeof count>[] = [];
+        for (let round = 0; round < 5; round++) {
+          surface.remove();
+          disconnected.push(count());
+          document.body.append(surface);
+          await surface.updateComplete;
+          await window.__frames(4);
+          connected.push(count());
+        }
+        const active = surface.activeRenderer;
+        surface.remove();
+        await window.__frames(3);
+        const removed = count();
+        const first = window.__rafCalls;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return { baseline, connected, disconnected, active, removed, rafGrowth: window.__rafCalls - first };
+      });
+      expect(result.baseline).toEqual({ pending: 0, renderers: 0, scheme: 0 });
+      for (const state of result.connected) expect(state).toEqual({ pending: 0, renderers: 1, scheme: 1 });
+      for (const state of result.disconnected) expect(state).toEqual({ pending: 0, renderers: 0, scheme: 0 });
+      expect(result.active).toBe('css');
+      expect(result.removed).toEqual(result.baseline);
+      expect(result.rafGrowth).toBe(0);
     });
 
     test('the default renderer is css, with a lens, a rim, a backdrop filter and shadows', async () => {
@@ -276,6 +349,11 @@ for (const [engine, type] of ENGINES) {
         const wrap = document.getElementById('w') as GlassGlassMotionTest;
         const surface = document.getElementById('s') as GlassSurface;
         const child = document.getElementById('child')!;
+        // Every animation runs on the surface itself: a JS spring (x), a CSS run (opacity) and a plain Web Animation.
+        const press = wrap.motion.run('press', { x: 300 }, { target: surface });
+        const enter = wrap.motion.run('enter', { opacity: 1 }, { from: { opacity: 0.3 }, target: surface });
+        const web = surface.animate([{ outlineOffset: '0px' }, { outlineOffset: '20px' }], { duration: 1500, easing: 'linear' });
+        await window.__frames(2);
         const attributes = surface.getAttributeNames().join();
         const layer = () => surface.shadowRoot!.querySelector('.layer')!;
         const snapshot = () => ({
@@ -284,11 +362,13 @@ for (const [engine, type] of ENGINES) {
           lens: !!layer().querySelector('.lens'),
           rim: !!layer().querySelector('.rim'),
           outline: !!layer().querySelector('.fake-svg'),
-          x: wrap.motion.current('x') ?? -1,
+          x: wrap.motion.current('x', surface) ?? -1,
+          velocity: wrap.motion.velocity('x', surface),
+          opacity: wrap.motion.current('opacity', surface) ?? -1,
+          webInList: surface.getAnimations().includes(web),
+          webState: web.playState,
+          webTime: Number(web.currentTime ?? -1),
         });
-        const press = wrap.motion.run('press', { x: 300 });
-        const enter = wrap.motion.run('enter', { opacity: 1 }, { from: { opacity: 0.3 } });
-        await window.__frames(3);
         const before = snapshot();
         t.configure({ renderer: 'svg' });
         const toSvg = snapshot();
@@ -299,6 +379,7 @@ for (const [engine, type] of ENGINES) {
         await window.__frames(2);
         const midCss = snapshot();
         const finished = [await press, await enter];
+        await web.finished;
         return {
           before,
           toSvg,
@@ -306,7 +387,9 @@ for (const [engine, type] of ENGINES) {
           toCss,
           midCss,
           finished,
-          end: wrap.motion.current('x'),
+          end: wrap.motion.current('x', surface),
+          endOpacity: wrap.motion.current('opacity', surface),
+          webEnd: web.playState,
           sameSurface: wrap.firstElementChild === surface && document.getElementById('s') === surface,
           sameChild: surface.firstElementChild === child && child.isConnected,
           sameAttributes: surface.getAttributeNames().join() === attributes,
@@ -319,17 +402,73 @@ for (const [engine, type] of ENGINES) {
       expect(result.midSvg).toMatchObject({ running: true, active: 'svg' });
       expect(result.toCss).toMatchObject({ running: true, active: 'css', lens: true, rim: true, outline: false });
       expect(result.midCss.active).toBe('css');
-      // The spring continues from where it was: it does not go back to the start.
-      const xs = [result.before.x, result.toSvg.x, result.midSvg.x, result.toCss.x, result.midCss.x];
-      expect(xs[0]).toBeGreaterThan(0);
-      for (let i = 1; i < xs.length; i++) expect(xs[i]!).toBeGreaterThanOrEqual(xs[i - 1]!);
+      const samples = [result.before, result.toSvg, result.midSvg, result.toCss, result.midCss];
+      // The spring continues from where it was: it does not go back to the start, and its velocity is not reset.
+      expect(samples[0]!.x).toBeGreaterThan(0);
+      for (const [i, sample] of samples.entries()) {
+        expect(sample.velocity).toBeGreaterThan(0);
+        // The same Web Animation object stays on the surface, running, and its clock moves on.
+        expect(sample.webInList).toBe(true);
+        expect(sample.webState).toBe('running');
+        if (i > 0) {
+          const last = samples[i - 1]!;
+          expect(sample.x).toBeGreaterThanOrEqual(last.x);
+          expect(sample.opacity).toBeGreaterThanOrEqual(last.opacity);
+          expect(sample.webTime).toBeGreaterThanOrEqual(last.webTime);
+        }
+      }
+      // A swap must not restart the CSS run either: opacity never goes back to its start value.
+      for (const sample of samples) expect(sample.opacity).toBeGreaterThanOrEqual(0.3);
       expect(result.finished).toEqual([true, true]);
       expect(result.end).toBe(300);
+      expect(result.endOpacity).toBe(1);
+      expect(result.webEnd).toBe('finished');
       expect(result.sameSurface).toBe(true);
       expect(result.sameChild).toBe(true);
       expect(result.sameAttributes).toBe(true);
       expect(result.attach).toBe(1);
       expect(result.detach).toBe(1);
+    });
+
+    test('brightness follows the colour scheme, and a large surface gets the larger blur and the stronger tint', async () => {
+      await mount(
+        `<glass-surface id="small" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="big" style="width:300px;height:200px"></glass-surface>` +
+          `<glass-surface id="bigTint" tint="rgb(255 0 0 / 0.5)" style="width:300px;height:200px"></glass-surface>`,
+      );
+      const result = await page.evaluate(async () => {
+        const lens = (id: string) => {
+          const el = document.getElementById(id) as GlassSurface;
+          const node = el.shadowRoot!.querySelector<HTMLElement>('.lens')!;
+          const style = getComputedStyle(node);
+          return {
+            large: el.shadowRoot!.querySelector('.layer')!.classList.contains('large'),
+            filter: style.backdropFilter || (style as unknown as Record<string, string>).webkitBackdropFilter,
+            background: style.backgroundColor,
+          };
+        };
+        const light = { small: lens('small'), big: lens('big'), bigTint: lens('bigTint') };
+        const small = document.getElementById('small') as GlassSurface;
+        small.setAttribute('color-scheme', 'dark');
+        await small.updateComplete;
+        await window.__frames(3);
+        const dark = lens('small');
+        small.removeAttribute('color-scheme');
+        await small.updateComplete;
+        await window.__frames(3);
+        return { light, dark, again: lens('small') };
+      });
+      expect(result.light.small).toMatchObject({ large: false });
+      expect(result.light.small.filter).toContain('blur(8px)');
+      expect(result.light.small.filter).toContain('brightness(1.04)');
+      expect(result.light.big.large).toBe(true);
+      expect(result.light.big.filter).toContain('blur(12px)');
+      expect(result.light.big.background).not.toBe(result.light.small.background);
+      expect(result.light.bigTint.large).toBe(true);
+      expect(result.light.bigTint.background).toBe('rgba(255, 0, 0, 0.5)');
+      expect(result.dark.filter).toContain('brightness(1)');
+      expect(result.dark.filter).not.toContain('brightness(1.04)');
+      expect(result.again.filter).toContain('brightness(1.04)');
     });
 
     test('tint reaches the lens, and an invalid tint is ignored with a warning', async () => {

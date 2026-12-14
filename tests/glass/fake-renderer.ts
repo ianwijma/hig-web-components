@@ -22,11 +22,12 @@ export interface FakeRenderer extends GlassRenderer {
 }
 
 /** A renderer that records its calls and draws an outline into the layer. */
-export function createFakeRenderer(name: GlassRendererName = 'svg'): FakeRenderer {
+export function createFakeRenderer(name: GlassRendererName = 'svg', everyFrame = false): FakeRenderer {
   const calls: FakeCalls = { attach: [], update: 0, detach: [], lastParams: null, lastRect: null, byHost: {} };
   return {
     name,
     calls,
+    everyFrame,
     attach(surface: GlassSurfaceHandle) {
       calls.attach.push(surface.host);
       const outline = document.createElement('div');

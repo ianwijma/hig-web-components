@@ -44,7 +44,7 @@ None.
 - [x] Prototype `glass-switch` behaviour is reproduced in TS. The G8a parts: surface, registry, one frame loop, live switching, per-surface override, CSS renderer. Auto-pick, bench and watchdog are G11.
 - [x] Switching renderer mid-animation keeps state (`tests/glass/glass.test.ts`, with a test-only fake renderer).
 - [x] Per-surface override works.
-- [x] Works in Safari, Chrome and Firefox. Proven in the Playwright engines Chromium 160, Firefox 162 and WebKit 27.2 (locally and in the CI Playwright image). Not run in a real Safari or on the floor versions.
+- [x] Works in Safari, Chrome and Firefox. Actually run: Playwright Chromium 160.0.8195.19, Firefox 162.0 and WebKit 27.2 (locally and in the CI Playwright image); not real Safari, and not the Q21 floor versions (Safari 26.2, Chrome 135, Firefox 147).
 - [x] Side-effect-free import (D: Q24): browser test counts no `customElements.define` and no frame on import; conventions and manifest checks pass.
 
 ## Suggested names

@@ -1,5 +1,5 @@
 import { css } from 'lit';
-import { materialTokenStyles } from '../../tokens/material';
+import { materialTokenStyles } from '../../tokens/material.generated';
 
 export const surfaceStyles = [
   materialTokenStyles,

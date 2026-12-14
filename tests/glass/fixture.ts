@@ -10,7 +10,8 @@ import {
   resetConfig,
   type MotionMap,
 } from '../../packages/core/src/index';
-import { setAutoPicker, registerRenderer } from '../../packages/core/src/glass/registry';
+import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
+import { setAutoPicker, registerRenderer, rendererListenerCount } from '../../packages/core/src/glass/registry';
 import { createFakeRenderer, createThrowingRenderer } from './fake-renderer';
 
 /** Wraps a glass surface. Runs one JS spring (`press`, on x) and one CSS run (`enter`, on opacity). */
@@ -37,6 +38,8 @@ const api = {
   setAutoPicker,
   createFakeRenderer,
   createThrowingRenderer,
+  pendingFrameClients,
+  rendererListenerCount,
 };
 
 declare global {
@@ -44,6 +47,8 @@ declare global {
     glassSurfaceTest: typeof api;
     __defineCalls: number;
     __rafCalls: number;
+    /** Colour-scheme media query `change` listeners added minus removed. Set by the init script of glass.test.ts. */
+    __schemeListeners: number;
   }
 }
 

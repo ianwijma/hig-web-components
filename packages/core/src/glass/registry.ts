@@ -75,6 +75,11 @@ export function chooseRenderer(wanted: GlassRendererSetting, host: Element): Gla
   return cssRenderer;
 }
 
+/** Test only (not exported from `index.ts`): how many renderer-change listeners are subscribed. */
+export function rendererListenerCount(): number {
+  return listeners?.size ?? 0;
+}
+
 /** Subscribes to registrations, breakage and picker changes. Returns a function that unsubscribes. */
 export function onRendererChange(callback: () => void): () => void {
   (listeners ??= new Set()).add(callback);

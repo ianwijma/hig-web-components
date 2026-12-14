@@ -2,7 +2,19 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ACCENT_COLORS, BACKGROUND_COLORS, FILL_COLORS, GRAY_COLORS, LABEL_COLORS } from '../../packages/core/src/tokens/colors';
-import { generateColorCss, generateColorModule, generateColorStylesheet } from '../../packages/core/src/tokens/generate';
+import {
+  generateColorCss,
+  generateColorModule,
+  generateColorStylesheet,
+  generateMaterialCss,
+  generateMaterialModule,
+  generateTokenStylesheet,
+} from '../../packages/core/src/tokens/generate';
+import {
+  GLASS_MATERIAL_LARGE_MIN,
+  MATERIAL_COLOR_TOKENS,
+  MATERIAL_VALUE_TOKENS,
+} from '../../packages/core/src/tokens/material';
 
 const css = generateColorCss(':host');
 const [base = '', contrast = ''] = css.split('@media (prefers-contrast: more)');
@@ -62,6 +74,20 @@ test('the plain stylesheet uses :where(:root), so an app html rule wins on speci
   expect(sheet).toContain(':where(:root) {');
   expect(sheet).toContain('  :where(:root) {');
   expect(sheet).not.toMatch(/^\s*:root\b/m);
+});
+
+test('material tokens are in the combined stylesheet and in the committed module', () => {
+  const sheet = generateTokenStylesheet();
+  for (const token of MATERIAL_VALUE_TOKENS) expect(sheet).toContain(`${token.name}: ${token.value};`);
+  for (const token of MATERIAL_COLOR_TOKENS) {
+    expect(sheet).toContain(`${token.name}: light-dark(${token.light}, ${token.dark});`);
+  }
+  expect(sheet).toContain('--glass-material-brightness-light: 1.04;');
+  expect(sheet).toContain('--glass-material-tint-large: light-dark(');
+  expect(GLASS_MATERIAL_LARGE_MIN).toBe(120);
+  const committed = readFileSync(new URL('../../packages/core/src/tokens/material.generated.ts', import.meta.url), 'utf8');
+  expect(committed).toBe(generateMaterialModule());
+  expect(committed).toContain(generateMaterialCss(':host'));
 });
 
 test('the committed generated file equals fresh output', () => {

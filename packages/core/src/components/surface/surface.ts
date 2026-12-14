@@ -3,7 +3,7 @@ import { property } from 'lit/decorators.js';
 import { devWarn } from '../../config/dev';
 import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
-import { addFrameClient, removeFrameClient, type FrameClient } from '../../glass/frame-loop';
+import { cancelFrame, requestFrame, type FrameClient } from '../../glass/frame-loop';
 import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
 import type {
   GlassRenderer,
@@ -56,7 +56,10 @@ export class GlassSurface extends GlassElement {
   #radiusPx: number | null = null;
   #tint: string | null = null;
   #unsubscribeRenderers: (() => void) | undefined;
+  #resizeObserver: ResizeObserver | undefined;
+  #schemeQuery: MediaQueryList | undefined;
   readonly #client: FrameClient = { frame: () => this.#frame() };
+  readonly #onSchemeChange = (): void => this.#requestFrame();
 
   /** The renderer in use, or `null` when the surface is not connected. */
   get activeRenderer(): GlassRendererName | null {
@@ -71,11 +74,21 @@ export class GlassSurface extends GlassElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.#unsubscribeRenderers = onRendererChange(() => this.#sync());
-    addFrameClient(this.#client);
+    // Created per connection, never at module load. A frame is asked for only when something changed.
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#resizeObserver = new ResizeObserver(() => this.#requestFrame());
+      this.#resizeObserver.observe(this);
+    }
+    this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+    this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
   }
 
   override disconnectedCallback(): void {
-    removeFrameClient(this.#client);
+    cancelFrame(this.#client);
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = undefined;
+    this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
+    this.#schemeQuery = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
     this.#detachCurrent();
@@ -86,6 +99,17 @@ export class GlassSurface extends GlassElement {
   protected override configChanged(): void {
     super.configChanged();
     this.#sync();
+    this.#requestFrame();
+  }
+
+  protected override settingAttributeChanged(): void {
+    super.settingAttributeChanged();
+    // The colour scheme attribute is a CSS setting: it does not go through `configChanged`.
+    this.#requestFrame();
+  }
+
+  #requestFrame(): void {
+    if (this.isConnected) requestFrame(this.#client);
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -98,6 +122,7 @@ export class GlassSurface extends GlassElement {
     super.updated(changed);
     this.#sync();
     this.#dirty = true;
+    this.#requestFrame();
   }
 
   #parseRadius(): void {
@@ -174,6 +199,7 @@ export class GlassSurface extends GlassElement {
       return;
     }
     this.#dirty = true;
+    this.#requestFrame();
   }
 
   #adoptStyles(renderer: GlassRenderer): void {
@@ -190,8 +216,10 @@ export class GlassSurface extends GlassElement {
     const rect = this.getBoundingClientRect();
     const half = Math.min(rect.width, rect.height) / 2;
     const radius = Math.min(Math.max(this.#radiusPx ?? half, 0), half);
-    const params: GlassSurfaceParams = { radius, tint: this.#tint };
-    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${radius}|${params.tint}`;
+    const scheme = resolveSetting(this, 'colorScheme');
+    const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
+    const params: GlassSurfaceParams = { radius, tint: this.#tint, dark };
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${radius}|${params.tint}|${dark}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;
       this.#dirty = false;
@@ -201,6 +229,8 @@ export class GlassSurface extends GlassElement {
         markBroken(renderer, error);
       }
     }
+    // A renderer that animates on its own keeps asking. A still one costs no frames.
+    if (renderer.everyFrame) requestFrame(this.#client);
     return renderer;
   }
 }

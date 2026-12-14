@@ -1,7 +1,9 @@
 import { css } from 'lit';
+import { GLASS_MATERIAL_LARGE_MIN } from '../tokens/material';
 import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
 
 const TINT_PROPERTY = '--_glass-tint';
+const BRIGHTNESS_PROPERTY = '--_glass-brightness';
 
 /**
  * The built-in CSS renderer and the floor of the ladder: `backdrop-filter` blur and saturate,
@@ -21,7 +23,13 @@ export const cssRenderer: GlassRenderer = {
     }
     .glass .lens {
       background: var(--_glass-tint, var(--glass-material-tint));
-      backdrop-filter: blur(var(--glass-material-blur)) saturate(var(--glass-material-saturate));
+      backdrop-filter: blur(var(--glass-material-blur)) saturate(var(--glass-material-saturate))
+        brightness(var(--_glass-brightness, 1));
+    }
+    .glass.large .lens {
+      background: var(--_glass-tint, var(--glass-material-tint-large));
+      backdrop-filter: blur(var(--glass-material-blur-large)) saturate(var(--glass-material-saturate))
+        brightness(var(--_glass-brightness, 1));
     }
     .glass .rim {
       box-shadow:
@@ -66,15 +74,20 @@ export const cssRenderer: GlassRenderer = {
     surface.state.rim = rim;
   },
 
-  update(surface, _rect, params): void {
-    if (params.tint === null) surface.layer.style.removeProperty(TINT_PROPERTY);
-    else surface.layer.style.setProperty(TINT_PROPERTY, params.tint);
+  update(surface, rect, params): void {
+    const { layer } = surface;
+    if (params.tint === null) layer.style.removeProperty(TINT_PROPERTY);
+    else layer.style.setProperty(TINT_PROPERTY, params.tint);
+    // A number cannot sit in `light-dark()`, so the light or the dark brightness token is picked here.
+    layer.style.setProperty(BRIGHTNESS_PROPERTY, `var(--glass-material-brightness-${params.dark ? 'dark' : 'light'})`);
+    layer.classList.toggle('large', Math.min(rect.width, rect.height) > GLASS_MATERIAL_LARGE_MIN);
   },
 
   detach(surface: GlassSurfaceHandle): void {
-    surface.layer.classList.remove('glass');
+    surface.layer.classList.remove('glass', 'large');
     surface.layer.replaceChildren();
     surface.layer.style.removeProperty(TINT_PROPERTY);
+    surface.layer.style.removeProperty(BRIGHTNESS_PROPERTY);
     surface.state = {};
   },
 };
