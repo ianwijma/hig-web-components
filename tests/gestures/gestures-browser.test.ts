@@ -6,7 +6,7 @@ import { type Browser, chromium, type Page } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import { rubberBand } from '../../packages/core/src/gestures/rubber-band';
-import type { GlassDragTest } from './fixture';
+import type { GlassAxisTest, GlassDragTest } from './fixture';
 
 let browser: Browser;
 let page: Page;
@@ -34,7 +34,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  page = await browser.newPage();
+  page = await browser.newPage({ hasTouch: true }); // touch input through CDP needs it, the mouse is not affected
   pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   // Count the calls that a side-effect-free import must not make, from before the bundle loads.
@@ -452,4 +452,260 @@ test('disconnecting during a drag removes the listeners and restores touch-actio
   expect(after.touchAction).toBe('');
   expect(after.dragging).toBe(false);
   expect(pageErrors).toEqual([]);
+});
+
+interface TouchPoint {
+  x: number;
+  y: number;
+  id: number;
+}
+
+/** Real touch input through the DevTools protocol. */
+async function touchSession() {
+  const session = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: TouchPoint[]) =>
+    session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  return { send };
+}
+
+/** Left edge of the knob and of the track, to see where the knob really is. */
+async function rects(): Promise<{ knob: { left: number; right: number }; track: { left: number; right: number } }> {
+  return page.evaluate(() => {
+    const el = document.getElementById('el') as El;
+    const knob = el.knob.getBoundingClientRect();
+    const track = el.renderRoot.querySelector('.track')!.getBoundingClientRect();
+    return { knob: { left: knob.left, right: knob.right }, track: { left: track.left, right: track.right } };
+  });
+}
+
+const position = () => page.evaluate(() => (document.getElementById('el') as El).position);
+
+test('touch drag: the child that took the touch does not cancel the drag, the knob follows 1:1 and settles with the velocity', async () => {
+  await mount(DRAG);
+  expect((await snapshot()).touchAction).toBe('pan-y');
+  const c = await center();
+  const { send } = await touchSession();
+  await send('touchStart', [{ x: c.x, y: c.y, id: 1 }]);
+  for (const dx of [4, 12, 25, 40, 60]) {
+    await send('touchMove', [{ x: c.x + dx, y: c.y, id: 1 }]);
+    await page.waitForTimeout(8);
+  }
+  await page.waitForTimeout(50); // touch moves are delivered once per frame
+  const during = await snapshot();
+  expect(during.events).toEqual(['start']);
+  expect(during.x).toBeCloseTo(60, 6);
+  expect(during.running).toBe(false);
+  for (const dx of [75, 90, 105, 120]) {
+    await send('touchMove', [{ x: c.x + dx, y: c.y, id: 1 }]);
+    await page.waitForTimeout(8);
+  }
+  await send('touchEnd', []);
+  const after = await snapshot();
+  expect(after.events).toEqual(['start', 'end']);
+  expect(after.lastRelease!.velocity).toBeGreaterThan(300);
+  expect(await settle()).toBe(200);
+});
+
+test('RTL: a drag to the left moves the knob to the left 1:1 and commits to the inline-end', async () => {
+  for (const markup of [
+    '<div dir="rtl"><glass-drag-test id="el"></glass-drag-test></div>',
+    '<glass-config dir="rtl"><glass-drag-test id="el"></glass-drag-test></glass-config>',
+  ]) {
+    await page.evaluate(() => {
+      document.body.innerHTML = '';
+    });
+    await mount(markup);
+    const start = await rects();
+    expect(start.knob.right).toBeCloseTo(start.track.right, 6); // at the inline-start edge, on the right
+    const c = await center();
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.down();
+    await page.mouse.move(c.x - 20, c.y, { steps: 2 });
+    for (const dx of [50, 90, 130]) {
+      await page.mouse.move(c.x - dx, c.y, { steps: 3 });
+      const now = await rects();
+      expect(now.knob.left).toBeCloseTo(start.knob.left - dx, 6);
+      expect(now.knob.left).toBeGreaterThanOrEqual(now.track.left);
+      expect(now.knob.right).toBeLessThanOrEqual(now.track.right + 1e-6);
+      expect(await position()).toBeCloseTo(dx, 6);
+    }
+    await page.waitForTimeout(160);
+    await page.mouse.up();
+    expect((await snapshot()).lastRelease?.to).toBe(-200);
+    expect(await settle()).toBe(-200);
+    expect(await position()).toBe(200);
+    expect((await rects()).knob.left).toBeCloseTo((await rects()).track.left, 6);
+    expect(await page.evaluate(() => (document.getElementById('el') as El).knob.getAttribute('aria-valuenow'))).toBe('200');
+  }
+});
+
+test('RTL: a fast swipe to the left goes to page 1 and the arrows follow the inline direction', async () => {
+  await mount('<div dir="rtl"><glass-drag-test id="el" gesture="swipe"></glass-drag-test></div>');
+  const c = await center();
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x - 60, c.y, { steps: 2 });
+  await page.mouse.up();
+  const swiped = await snapshot();
+  expect(swiped.lastSwipe).toBe('left');
+  expect(swiped.page).toBe(1);
+  expect(swiped.lastRelease?.to).toBe(-100);
+  expect(await settle()).toBe(-100);
+
+  // Keys: ArrowRight goes back (toward the inline-start), ArrowLeft forward.
+  await page.evaluate(() => (document.getElementById('el') as El).knob.focus());
+  await page.keyboard.press('ArrowRight');
+  expect((await snapshot()).page).toBe(0);
+  expect(await settle()).toBe(0);
+  await page.keyboard.press('ArrowLeft');
+  expect([(await snapshot()).page, (await snapshot()).lastSwipe]).toEqual([1, 'left']);
+  expect(await settle()).toBe(-100);
+
+  await page.evaluate(() => {
+    document.body.innerHTML = '<div dir="rtl"><glass-drag-test id="el"></glass-drag-test></div>';
+  });
+  await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    await el.updateComplete;
+    el.knob.focus();
+  });
+  const before = await rects();
+  await page.keyboard.press('ArrowLeft');
+  expect(await settle()).toBe(-10);
+  expect(await position()).toBe(10);
+  expect((await rects()).knob.left).toBeCloseTo(before.knob.left - 10, 6);
+  await page.keyboard.press('ArrowRight');
+  expect(await settle()).toBe(0);
+});
+
+interface AxisSnapshot {
+  kinds: string[];
+  dx: number;
+  dy: number;
+  axis: string;
+}
+
+async function axisSnapshot(): Promise<AxisSnapshot> {
+  return page.evaluate(() => {
+    const el = document.getElementById('el') as unknown as GlassAxisTest;
+    const last = el.states.at(-1)!.state;
+    return { kinds: el.states.map((entry) => entry.kind), dx: last.dx, dy: last.dy, axis: last.axis };
+  });
+}
+
+async function padCenter(): Promise<{ x: number; y: number }> {
+  return page.evaluate(() => {
+    const rect = (document.getElementById('el') as unknown as GlassAxisTest).renderRoot.querySelector('.pad')!.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+}
+
+test('lockAxis: the dominant axis at the start wins, the other stays at 0; without it both change', async () => {
+  const c0 = async (markup: string) => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '';
+    });
+    await mount(markup);
+    return padCenter();
+  };
+
+  // Mostly horizontal first.
+  let c = await c0('<glass-axis-test id="el" lock></glass-axis-test>');
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 20, c.y + 5);
+  await page.mouse.move(c.x + 20, c.y + 60);
+  let state = await axisSnapshot();
+  expect([state.axis, state.dx, state.dy]).toEqual(['x', 20, 0]);
+  await page.mouse.up();
+
+  // Mostly vertical first.
+  c = await c0('<glass-axis-test id="el" lock></glass-axis-test>');
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 5, c.y + 20);
+  await page.mouse.move(c.x + 60, c.y + 20);
+  state = await axisSnapshot();
+  expect([state.axis, state.dx, state.dy]).toEqual(['y', 0, 20]);
+  await page.mouse.up();
+
+  // No lock: both follow.
+  c = await c0('<glass-axis-test id="el"></glass-axis-test>');
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 20, c.y + 5);
+  await page.mouse.move(c.x + 20, c.y + 60);
+  state = await axisSnapshot();
+  expect([state.axis, state.dx, state.dy]).toEqual(['both', 20, 60]);
+  await page.mouse.up();
+});
+
+test('a second pointer during a drag does not restart, move or end it', async () => {
+  await mount(DRAG);
+  const c = await pressAndMove(60);
+  await page.evaluate(() => {
+    const el = document.getElementById('el') as El;
+    const init = { pointerId: 77, isPrimary: false, pointerType: 'touch', bubbles: true, composed: true, button: 0 };
+    el.knob.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: 10, clientY: 10 }));
+    document.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: 400, clientY: 10 }));
+    document.dispatchEvent(new PointerEvent('pointerup', { ...init, clientX: 400, clientY: 10 }));
+    document.dispatchEvent(new PointerEvent('pointercancel', { ...init }));
+  });
+  const during = await snapshot();
+  expect(during.events).toEqual(['start']);
+  expect(during.x).toBeCloseTo(60, 6);
+  expect(await page.evaluate(() => (document.getElementById('el') as El).drag.dragging)).toBe(true);
+  await page.mouse.move(c.x + 100, c.y);
+  expect((await snapshot()).x).toBeCloseTo(100, 6);
+  await page.mouse.up();
+  expect((await snapshot()).events).toEqual(['start', 'end']);
+});
+
+test('a second touch point during a touch drag does not restart, move or end it', async () => {
+  await mount(DRAG);
+  const c = await center();
+  const { send } = await touchSession();
+  await send('touchStart', [{ x: c.x, y: c.y, id: 1 }]);
+  for (const dx of [5, 20, 40]) {
+    await send('touchMove', [{ x: c.x + dx, y: c.y, id: 1 }]);
+    await page.waitForTimeout(8);
+  }
+  const first = { x: c.x + 40, y: c.y, id: 1 };
+  await send('touchStart', [first, { x: c.x + 100, y: c.y + 100, id: 2 }]);
+  await send('touchMove', [first, { x: c.x + 220, y: c.y + 100, id: 2 }]);
+  await send('touchMove', [first, { x: c.x + 230, y: c.y + 100, id: 2 }]);
+  await page.waitForTimeout(50);
+  const during = await snapshot();
+  expect(during.events).toEqual(['start']);
+  expect(during.x).toBeCloseTo(40, 6);
+  await send('touchMove', [{ x: c.x + 70, y: c.y, id: 1 }, { x: c.x + 230, y: c.y + 100, id: 2 }]);
+  await page.waitForTimeout(50);
+  expect((await snapshot()).x).toBeCloseTo(70, 6);
+  await send('touchEnd', []);
+  expect((await snapshot()).events).toEqual(['start', 'end']);
+});
+
+test('gestures off globally: the mouse does nothing, touch-action is left alone, the keyboard works; on again it is live', async () => {
+  await page.evaluate(() => window.glassGestures.configure({ gestures: false }));
+  await mount(DRAG);
+  expect((await snapshot()).touchAction).toBe('');
+  await pressAndMove(80);
+  await page.mouse.up();
+  const off = await snapshot();
+  expect(off.events).toEqual([]);
+  expect(off.x ?? 0).toBe(0);
+  await page.evaluate(() => (document.getElementById('el') as El).knob.focus());
+  await page.keyboard.press('ArrowRight');
+  expect(await settle()).toBe(10);
+
+  await page.evaluate(() => window.glassGestures.configure({ gestures: true }));
+  expect((await snapshot()).touchAction).toBe('pan-y');
+  await page.evaluate(() => window.glassGestures.configure({ gestures: false }));
+  expect((await snapshot()).touchAction).toBe('');
+  await page.evaluate(() => window.glassGestures.resetConfig());
+  expect((await snapshot()).touchAction).toBe('pan-y');
+  await pressAndMove(80);
+  expect((await snapshot()).events).toEqual(['start']);
+  await page.mouse.up();
+  await settle();
 });

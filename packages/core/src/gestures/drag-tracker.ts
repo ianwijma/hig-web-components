@@ -81,6 +81,7 @@ export class DragTracker implements ReactiveController {
   readonly #options: DragTrackerOptions;
   readonly #velocity = new VelocityTracker();
   #listening: HTMLElement | undefined;
+  #captured: HTMLElement | undefined;
   #pointerId: number | undefined;
   #pending = false;
   #dragging = false;
@@ -215,7 +216,6 @@ export class DragTracker implements ReactiveController {
       ['pointermove', this.#onMove],
       ['pointerup', this.#onUp],
       ['pointercancel', this.#onCancel],
-      ['lostpointercapture', this.#onCancel],
     ];
     for (const [type, listener] of pairs) {
       if (add) target.addEventListener(type, listener as EventListener);
@@ -225,6 +225,9 @@ export class DragTracker implements ReactiveController {
 
   /** Forgets the pointer and removes its listeners. No callbacks. */
   #reset(): void {
+    // First: the capture released below fires its own lostpointercapture, which must not reach a callback.
+    this.#captured?.removeEventListener('lostpointercapture', this.#onLost);
+    this.#captured = undefined;
     if (this.#pointerId !== undefined) {
       this.#listen(false);
       try {
@@ -311,6 +314,9 @@ export class DragTracker implements ReactiveController {
     this.#dragging = true;
     try {
       this.#listening?.setPointerCapture(event.pointerId);
+      // After the call: on touch the pressed child had the implicit capture and loses it now, which is not a lost drag.
+      this.#captured = this.#listening;
+      this.#captured?.addEventListener('lostpointercapture', this.#onLost);
     } catch {
       // Synthetic events have no active pointer to capture.
     }
@@ -332,14 +338,18 @@ export class DragTracker implements ReactiveController {
 
   readonly #onCancel = (event: PointerEvent): void => {
     if (event.pointerId !== this.#pointerId) return;
-    // A capture lost by another element is not ours.
-    if (event.type === 'lostpointercapture' && !event.composedPath().includes(this.#listening!)) return;
     if (!this.#dragging) {
       this.#reset();
       return;
     }
     // The coordinates of a cancel event are not reliable: the state uses the last move.
     this.#finish('cancel');
+  };
+
+  /** The capture of the tracker's own target was lost. A child that bubbles the same event is not the target. */
+  readonly #onLost = (event: Event): void => {
+    if (event.target !== this.#captured) return;
+    this.#onCancel(event as PointerEvent);
   };
 
   /** Ends the drag. The state is taken first and the tracker is reset before the callback runs. */
