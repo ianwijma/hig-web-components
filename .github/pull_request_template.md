@@ -4,7 +4,7 @@
 
 ## Definition of done
 
-- [ ] Component PR: all 15 items of the [definition of done](../docs/definition-of-done.md) are ticked below (copy the list, write "n/a" and a reason where an item does not apply).
+- [ ] Component PR: all 15 items of the [definition of done](https://github.com/ianwijma/hig-web-components/blob/develop/docs/definition-of-done.md) are ticked below (copy the list, write "n/a" and a reason where an item does not apply).
 - [ ] Not a component PR: definition of done is n/a.
 
 <!-- Paste the checklist here for a component PR. -->
