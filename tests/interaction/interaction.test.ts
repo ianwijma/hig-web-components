@@ -53,15 +53,13 @@ async function open(options: { hasTouch?: boolean } = {}): Promise<void> {
     };
     const add = EventTarget.prototype.addEventListener;
     EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof add>) {
-      // Only events the controllers listen to count. The test tool adds pointerdown, pointerup and click itself.
-      if (/^(pointerenter|pointerleave|pointermove|pointercancel|key|focusout)/.test(String(args[0]))) {
-        window.__listenerCalls.push(String(args[0]));
-      }
+      // Every listener added while the bundle loads counts. The test tool's own listeners come from other tasks.
+      if (window.__importing) window.__listenerCalls.push(String(args[0]));
       return add.apply(this, args);
     };
   });
   await page.goto('about:blank');
-  await page.addScriptTag({ content: code });
+  await page.addScriptTag({ content: `window.__importing = true;\ntry {\n${code}\n} finally { window.__importing = false; }` });
 }
 
 beforeEach(async () => {
@@ -425,7 +423,63 @@ test('removed from the DOM while pressed by mouse: not pressed, no click later, 
   await page.mouse.up();
   await page.mouse.move(at.x + 5, at.y + 5);
   expect(await page.evaluate(() => (window as unknown as { held: GlassPressTest }).held.clicks)).toBe(0);
+  // Moved in the DOM (a list re-render): the scale is back at rest after it reconnects.
+  const rest = await page.evaluate(() => {
+    const el = (window as unknown as { held: GlassPressTest }).held;
+    document.body.append(el);
+    const button = el.shadowRoot!.querySelector('button')!;
+    return {
+      running: el.motion.isRunning('press'),
+      scale: el.motion.current('scale', button),
+      transform: getComputedStyle(button).scale,
+    };
+  });
+  expect(rest.running).toBe(false);
+  expect(rest.scale).toBe(1);
+  expect(['none', '1']).toContain(rest.transform);
   expect(errors).toEqual([]);
+});
+
+test('an ancestor that stops pointerup propagation does not leave the press stuck', async () => {
+  await mount();
+  await page.evaluate(() => document.body.addEventListener('pointerup', (event) => event.stopPropagation()));
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.mouse.up();
+  expect(await state('pressed')).toBe(false);
+  // Moving over the element with no button down must not press, and a new press must work.
+  await page.mouse.move(at.x + 2, at.y + 2);
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.mouse.up();
+});
+
+test('a pointermove with no buttons down ends the press', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.evaluate(() => {
+    const el = document.getElementById('el')!;
+    const box = el.getBoundingClientRect();
+    document.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        buttons: 0,
+        clientX: box.left + 2,
+        clientY: box.top + 2,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.up();
 });
 
 test('removed from the DOM while pressed by key: not pressed, no click later, no errors', async () => {

@@ -88,6 +88,7 @@ declare global {
     __defineCalls: number;
     __matchMediaCalls: number;
     __listenerCalls: string[];
+    __importing: boolean;
   }
 }
 

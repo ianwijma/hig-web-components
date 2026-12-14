@@ -82,7 +82,16 @@ export class PressController implements ReactiveController {
     this.#endPointer();
     this.#key = undefined;
     this.#clearSwallow();
+    const wasPressed = this.#pressed;
     this.#sync(false);
+    // The motion controller's own disconnect jumps a running press to its target. Retarget to rest first,
+    // so the scale is back at 1 when the element reconnects (for example a list re-render moved it).
+    const motion = this.#options.motion;
+    if (wasPressed && motion) {
+      const target = this.#options.motionTarget?.();
+      void motion.run('press', { scale: 1 }, target ? { target } : {});
+      motion.stop();
+    }
   }
 
   /** Lit lifecycle: a control that became disabled (for example in its own click handler) is no longer pressed. */
@@ -113,9 +122,9 @@ export class PressController implements ReactiveController {
   #endPointer(): void {
     if (this.#pointerId === undefined) return;
     const doc = this.#host.ownerDocument;
-    doc.removeEventListener('pointermove', this.#onPointerMove);
-    doc.removeEventListener('pointerup', this.#onPointerUp);
-    doc.removeEventListener('pointercancel', this.#onPointerCancel);
+    doc.removeEventListener('pointermove', this.#onPointerMove, true);
+    doc.removeEventListener('pointerup', this.#onPointerUp, true);
+    doc.removeEventListener('pointercancel', this.#onPointerCancel, true);
     this.#pointerId = undefined;
     this.#inside = false;
   }
@@ -131,14 +140,21 @@ export class PressController implements ReactiveController {
     this.#pointerId = event.pointerId;
     this.#inside = true;
     const doc = this.#host.ownerDocument;
-    doc.addEventListener('pointermove', this.#onPointerMove);
-    doc.addEventListener('pointerup', this.#onPointerUp);
-    doc.addEventListener('pointercancel', this.#onPointerCancel);
+    // Capture phase: an ancestor that stops propagation of pointerup must not leave the press stuck.
+    doc.addEventListener('pointermove', this.#onPointerMove, true);
+    doc.addEventListener('pointerup', this.#onPointerUp, true);
+    doc.addEventListener('pointercancel', this.#onPointerCancel, true);
     this.#sync();
   };
 
   readonly #onPointerMove = (event: PointerEvent): void => {
     if (event.pointerId !== this.#pointerId) return;
+    if (event.buttons === 0) {
+      // The release was missed (for example outside the window): a move with no button down ends the press.
+      this.#endPointer();
+      this.#sync();
+      return;
+    }
     if (this.#disabled) {
       this.#endPointer();
       this.#sync();
