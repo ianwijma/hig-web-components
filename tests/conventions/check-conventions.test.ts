@@ -135,6 +135,8 @@ describe('checkConventions', () => {
       [
         `6:${L}`, `6:${L}`, `7:${L}`, `7:${L}`, `8:${C}`, `9:${L}`, `10:${L}`, `10:${C}`, `11:${L}`,
         `12:${L}`, `12:${C}`, `13:${L}`, `13:${C}`, `14:${L}`, `14:${L}`, `14:${L}`, `14:${C}`,
+        // <style> in html, unsafeCSS(CONST), style assignments / setProperty / cssText
+        `20:${L}`, `20:${C}`, `21:${L}`, `24:${L}`, `25:${L}`, `26:${L}`,
       ].sort(),
     );
   });

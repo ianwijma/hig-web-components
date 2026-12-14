@@ -22,6 +22,14 @@ export const a = css`
   }
 `;
 export const b = svg`<use href="#add"></use>`;
+export const c = css`
+  .z {
+    --_s: var(--glass-font-body-size);
+    font-size: var(--_s);
+    line-height: 1;
+  }
+`;
+export const d = svg`<path d="M5q-.5 2q1 1 2 2" points="1px 2px" viewBox="0 0 5q 5q" transform="translate(5q)"></path>`;
 
 export class GlassButton extends HTMLElement {
   static tagName = 'glass-button';

@@ -978,6 +978,10 @@ const COLOUR_FN_RE = /(?<![\w-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(/
 const DECLARATION_RE =
   /(?<![\w-])(font-size|line-height|font-weight|letter-spacing|border-radius|border-(?:top|bottom)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius|font-family|font)\s*:\s*([^;}{]*)/gi;
 const CSS_WIDE = /^(?:inherit|initial|unset|revert|revert-layer|0)$/i;
+const UNITLESS_RE = /^\d*\.?\d+$/;
+/** Presentation attributes that hold geometry (path data, points), not CSS lengths. */
+const GEOMETRY_ATTRS = new Set(['d', 'points', 'viewbox', 'transform']);
+const STYLE_BLOCK_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi;
 const EXPR = '__EXPR__';
 const ALLOW_RE = /glass-allow-value:([^\n]*)/;
 
@@ -1045,7 +1049,8 @@ function scanCssText(raw: string, base: number): ValueFinding[] {
     if (literalOffsets.some((o) => o >= start && o < end)) continue; // already reported
     const value = (m[2] ?? '').replace(/!important/i, '').trim();
     if (value === '' || CSS_WIDE.test(value) || PERCENT_ONLY.test(value)) continue;
-    if (value.includes('var(--glass-') || value.includes(EXPR)) continue;
+    if (value.includes('var(--') || value.includes(EXPR)) continue;
+    if ((m[1] ?? '').toLowerCase() === 'line-height' && UNITLESS_RE.test(value)) continue;
     out.push({
       offset: base + start,
       rule: 'no-hard-coded-values/declaration',
@@ -1101,7 +1106,64 @@ function checkHardCodedValues(parsed: ParsedFile, violations: Violation[]): void
     }
   };
 
+  // `const X = '...'` / `` `...` `` bindings, so `unsafeCSS(X)` scans the literal.
+  const constLiterals = new Map<string, AnyNode>();
   visitAll(parsed.program, (n) => {
+    if (n.type !== 'VariableDeclaration' || n.kind !== 'const') return;
+    for (const d of n.declarations as AnyNode[]) {
+      const init = unwrap(d.init);
+      if (
+        d.id.type === 'Identifier' &&
+        init &&
+        (init.type === 'StringLiteral' || init.type === 'TemplateLiteral' || init.type === 'BinaryExpression')
+      ) {
+        constLiterals.set(d.id.name as string, init);
+      }
+    }
+  });
+
+  /** `x.style` or a bare `style` identifier. */
+  const isStyleObject = (node: AnyNode | undefined): boolean => {
+    const o = unwrap(node);
+    if (!o) return false;
+    if (o.type === 'Identifier') return o.name === 'style';
+    return isMember(o) && !o.computed && o.property.type === 'Identifier' && o.property.name === 'style';
+  };
+  const propName = (node: AnyNode): string | undefined =>
+    node.type === 'Identifier' && !node.computed ? (node.name as string) : undefined;
+
+  visitAll(parsed.program, (n) => {
+    if (n.type === 'AssignmentExpression' && n.operator === '=' && isMember(n.left) && isStyleObject(n.left.object)) {
+      const key = n.left.computed ? staticString(n.left.property) : propName(n.left.property);
+      if (key === undefined) return;
+      const src = new SourceText();
+      if (key === 'cssText') src.appendValue(unwrap(n.right) ?? n.right);
+      else {
+        src.add(`${key.startsWith('--') ? key : key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:`, n.loc?.start.line ?? 1);
+        src.appendValue(unwrap(n.right) ?? n.right);
+        src.text += ';';
+      }
+      report(src, scanCssText(src.text, 0));
+      return;
+    }
+    if (
+      n.type === 'CallExpression' &&
+      isMember(n.callee) &&
+      !n.callee.computed &&
+      propName(n.callee.property) === 'setProperty' &&
+      isStyleObject(n.callee.object)
+    ) {
+      const [nameArg, valueArg] = n.arguments as AnyNode[];
+      const key = staticString(nameArg);
+      if (key !== undefined && valueArg) {
+        const src = new SourceText();
+        src.add(`${key}:`, n.loc?.start.line ?? 1);
+        src.appendValue(unwrap(valueArg) ?? valueArg);
+        src.text += ';';
+        report(src, scanCssText(src.text, 0));
+      }
+      return;
+    }
     if (n.type === 'TaggedTemplateExpression') {
       const kind = kindOf(n.tag);
       if (kind !== 'css' && kind !== 'html' && kind !== 'svg') return;
@@ -1118,7 +1180,7 @@ function checkHardCodedValues(parsed: ParsedFile, violations: Violation[]): void
       if (!arg) return;
       if (kind === 'unsafeCSS') {
         const src = new SourceText();
-        src.appendValue(arg);
+        src.appendValue(arg.type === 'Identifier' ? (constLiterals.get(arg.name as string) ?? arg) : arg);
         report(src, scanCssText(src.text, 0));
       } else if (kind === 'styleMap' && arg.type === 'ObjectExpression') {
         const src = new SourceText();
@@ -1209,12 +1271,22 @@ class SourceText {
 const ATTR_RE = /([\w:.@?-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 /** `html`/`svg` template text: inline `style=` and presentation attributes. */
-function scanMarkupText(text: string): ValueFinding[] {
+function scanMarkupText(raw: string): ValueFinding[] {
   const out: ValueFinding[] = [];
+  // `<style>` blocks hold CSS: scan their contents as CSS, then blank them for the attribute scan.
+  let text = raw;
+  for (const b of raw.matchAll(STYLE_BLOCK_RE)) {
+    const open = b[1] ?? '';
+    const css = b[2] ?? '';
+    const start = b.index + open.length;
+    out.push(...scanCssText(css, start));
+    text = text.slice(0, start) + css.replace(/[^\n]/g, ' ') + text.slice(start + css.length);
+  }
   for (const m of text.matchAll(ATTR_RE)) {
     const name = (m[1] ?? '').toLowerCase();
     const value = m[2] ?? m[3] ?? '';
     const base = m.index + m[0].indexOf(value, m[0].indexOf('=') + 1);
+    if (GEOMETRY_ATTRS.has(name)) continue;
     if (name === 'style') {
       out.push(...scanCssText(value, base));
       continue;

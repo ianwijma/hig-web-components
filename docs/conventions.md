@@ -141,7 +141,7 @@ bun run test:unit          # tests the checker with fixtures
 | `side-effects/decorator` | A `@customElement` decorator (also renamed or namespace imports), or any class decorator on a component class that is not in `ALLOWED_CLASS_DECORATORS`. |
 | `no-hard-coded-values/length` | A length with a unit (any CSS length unit, case-insensitive: `px`, `rem`, `em`, `pt`, `pc`, `q`, `cm`, `mm`, `in`, `ch`, `ex`, `cap`, `ic`, `lh`, `rlh`, `rex`, `rch`, `ric`, `rcap`, `vh`, `vw`, `vi`, `vb`, `vmin`, `vmax`, the `d`/`s`/`l` viewport forms such as `dvh`, and the container units `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`; also `0px`) in a scanned source. A unit glued to an interpolation (`${n}px`, `${12}rem`) counts too. Plain `0`, `%` and unitless numbers are fine. |
 | `no-hard-coded-values/colour` | A hex colour (in a declaration value or a colour attribute such as `fill="#fff"`, not in a selector like `#face {` or `url(#id)`), `#${...}`, or an `rgb(`, `rgba(`, `hsl(`, `hsla(`, `hwb(`, `oklch(`, `oklab(`, `lab(`, `lch(`, `color(` literal there. |
-| `no-hard-coded-values/declaration` | `font-size`, `line-height`, `font-weight`, `letter-spacing`, `border-radius` (and its corner forms), `font-family` or `font` whose value has no `var(--glass-*)` (or interpolation, `0`, percentages such as `50%`, `inherit`, `initial`, `unset`, `revert`). |
+| `no-hard-coded-values/declaration` | `font-size`, `line-height`, `font-weight`, `letter-spacing`, `border-radius` (and its corner forms), `font-family` or `font` whose value has no `var(--*)` (or interpolation, a unitless `line-height`, `0`, percentages such as `50%`, `inherit`, `initial`, `unset`, `revert`). |
 | `no-hard-coded-values/allow-no-reason` | A `glass-allow-value:` comment with no reason. |
 | `parse-error` | The checker could not parse a source file. |
 
@@ -149,7 +149,7 @@ Adding a name to the P6 native list needs a decision. Other standard DOM names a
 
 ## 8. Tokens: no hard-coded values
 
-Component styles under `src/components/` (not stories or tests) use tokens only. Scanned: `css` and `unsafeCSS(...)` text, `html` and `svg` attribute values (`style=`, `fill=`, `stroke-width=`, ...) and `styleMap({...})` objects (numbers for length properties count as px). The lit helpers are found under any import name (`import { css as style }`) or namespace (`lit.css`).
+Component styles under `src/components/` (not stories or tests) use tokens only. Scanned: `css` and `unsafeCSS(...)` text (also `unsafeCSS(CONST)` when `CONST` is a `const` string or template literal in the same file), `<style>` blocks inside `html`/`svg` templates, `html` and `svg` attribute values (`style=`, `fill=`, `stroke-width=`, ...; geometry attributes `d`, `points`, `viewBox` and `transform` are skipped), `styleMap({...})` objects (numbers for length properties count as px) and literal values assigned through `el.style.x = '...'`, `style.setProperty(name, '...')` and `style.cssText = '...'`. The lit helpers are found under any import name (`import { css as style }`) or namespace (`lit.css`).
 
 - Colour `--glass-color-*`, type `--glass-font-*`, spacing `--glass-space-*`, radii `--glass-radius-*`, sizes `--glass-size-*`.
 - `GlassElement` sets the custom states `:state(platform-ios)`, `:state(platform-macos)` and `:state(control-size-small|medium|large)`. Tokens already change with them; style on a state only for structure.

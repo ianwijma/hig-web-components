@@ -16,3 +16,12 @@ export const i = styleMap({ width: 24, fontSize: '17px', color: '#fff', 'min-hei
 export class GlassButton extends HTMLElement {
   static tagName = 'glass-button';
 }
+
+export const j = markup`<style>.x { margin: 4px; color: #fff; }</style>`;
+const SHEET = 'padding: 8px';
+export const k = unsafeCSS(SHEET);
+export function apply(el: HTMLElement) {
+  el.style.width = '12px';
+  el.style.setProperty('--x', '3rem');
+  el.style.cssText = 'gap: 5px';
+}
