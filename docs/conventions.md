@@ -175,3 +175,25 @@ Component styles under `src/components/` (not stories or tests) use tokens only.
 - A control that is not a text value (a switch or checkbox) overrides `formValue()` and `formState()`. It returns `null` when off. It also overrides `formStateRestoreCallback()`, because the default only restores a string state into `value`.
 - Known gap: a read-only inner control is barred from validation, but the host is not. A read-only control also sets the `readonly` attribute on the host; the browser then bars the host (its `willValidate` is false), like a native input.
 - Override `updated()` only with `super.updated(changed)` first. The mixin sends the form value there.
+
+## 10. Stories (G20)
+
+- Component stories live next to the component as `<name>.stories.ts`. Storybook-only code (the template, the test element) lives in `stories/` and `.storybook/`, never in `packages/core/src` (it would ship).
+- Every component has three stories, made with `stories/template.ts`: `Default` (editable args), `States` (one labelled row per state) and `Sizes` (iOS and macOS rows by small, medium, large).
+- Write one literal `meta` (title `Components/<Name>`, `component: '<tag>'`, `tags: ['autodocs']`) and one `ComponentStories` object. Then `export const Default = defaultStory(stories)`, `States = statesStory(stories)`, `Sizes = sizesStory(stories)`.
+- `tags: ['autodocs']` and `component` give the docs page. It is built from the CEM, which Storybook regenerates on start (`.storybook/cem.config.mjs`), so write JSDoc (`@attr`, `@csspart`, `@cssstate`, `@slot`, `@fires`).
+- The toolbar has seven globals. Each has the name of its G3 setting, its default is the A2 default, and it is applied with `configure()`. A global at its default sets nothing.
+
+| Global | Items | Default |
+|---|---|---|
+| `platform` | auto, ios, macos | auto |
+| `colorScheme` | auto, light, dark | auto |
+| `renderer` | css, svg, webgl, auto | css |
+| `glassLevel` | `GLASS_LEVELS` | `DEFAULT_GLASS_LEVEL` |
+| `accent` | apple-blue, browser, teal, crimson | apple-blue |
+| `motion` | auto, full, reduced, none | auto |
+| `textSizing` | scalable, fixed | scalable |
+
+- Glass level names come from `GLASS_LEVELS` in `config/settings.ts` (placeholder until G8b). Never retype them.
+- Check a toolbar item live with the `glass-story-test` stories: its list shows the resolved value of each setting. They sit under `Internal/Story test`.
+- Known gap: the docs table also lists static members (`tagName`, `styles`, `shadowRootOptions`). G22 should hide them.

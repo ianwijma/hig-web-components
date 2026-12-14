@@ -7,6 +7,7 @@ playwright-report/
 
 # Generated from the component source
 packages/core/custom-elements.json
+.storybook/generated/
 packages/core/src/icons/tabler.generated.ts
 packages/core/src/fonts/inter/
 packages/react/src/components.ts
