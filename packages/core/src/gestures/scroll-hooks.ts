@@ -80,10 +80,21 @@ export function observeScrollEdges(scroller: Element, callback: (edges: ScrollEd
     resize?.observe(element);
   };
   const watchContent = (): void => {
+    const present = new Set<Element>();
+    const add = (element: Element): void => {
+      present.add(element);
+      watch(element);
+    };
     for (const child of Array.from(scroller.children)) {
       // A slot has no box of its own: its assigned nodes are the content.
-      if (child instanceof HTMLSlotElement) for (const node of child.assignedElements({ flatten: true })) watch(node);
-      else watch(child);
+      if (child instanceof HTMLSlotElement) for (const node of child.assignedElements({ flatten: true })) add(node);
+      else add(child);
+    }
+    // Elements that are gone are released, so a list whose rows are replaced does not leak observers.
+    for (const element of observed) {
+      if (present.has(element)) continue;
+      observed.delete(element);
+      resize?.unobserve(element);
     }
   };
   const rewatch = (): void => {

@@ -275,6 +275,13 @@ export class ScrollController implements ReactiveController {
     this.#releasing = false;
     this.#run++;
     for (const axis of this.#axes()) {
+      // An axis without an anchor was scrolled by another input during the spring back: it is no longer at the edge, so
+      // there is nothing to take over and the content on that axis rests at 0.
+      if (this.#anchor[axis] === undefined) {
+        this.#raw[axis] = 0;
+        this.#options.motion.track({ [axis]: 0 }, { target: content });
+        continue;
+      }
       const shown = this.#options.motion.current(axis, content) ?? 0;
       this.#options.motion.track({ [axis]: shown }, { target: content });
       const size = axis === 'y' ? scroller.clientHeight : scroller.clientWidth;
@@ -377,10 +384,14 @@ export class ScrollController implements ReactiveController {
     const unitX = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientWidth : 1;
     const unitY = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientHeight : 1;
     // An inner iOS scroller bounced for this event already: the outer one stays still.
-    const active = !bounced().has(event) && this.#push(scroller, -event.deltaX * unitX, -event.deltaY * unitY, event);
+    const inner = bounced().has(event);
+    const active = !inner && this.#push(scroller, -event.deltaX * unitX, -event.deltaY * unitY, event);
     if (active) bounced().add(event);
     clearTimeout(this.#timer);
-    this.#timer = active ? setTimeout(() => this.#springBack({}), WHEEL_IDLE_MS) : undefined;
+    // Still pulled past the edge from an earlier event: the spring back must stay planned, also when an inner scroller
+    // took this event.
+    const pulled = active || (inner && (this.#raw.x !== 0 || this.#raw.y !== 0));
+    this.#timer = pulled ? setTimeout(() => this.#springBack({}), WHEEL_IDLE_MS) : undefined;
   };
 
   readonly #onTouchStart = (event: TouchEvent): void => {

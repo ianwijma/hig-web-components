@@ -557,3 +557,84 @@ test('observeScrollEdges: content that grows without a scroll is measured again'
   await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
   await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
 });
+
+test('ios: an outer scroller that is still pulled springs back when an inner iOS scroller bounces for the next wheel', async () => {
+  await mount(IOS);
+  await page.evaluate(async () => {
+    const outer = document.getElementById('el') as El;
+    outer.content.style.position = 'relative';
+    outer.content.insertAdjacentHTML('afterbegin', '<glass-scroll-test id="inner" scrolling="ios"></glass-scroll-test>');
+    await (outer.content.querySelector('#inner') as El).updateComplete;
+  });
+  const innerOverscroll = () =>
+    page.evaluate(() => ((document.getElementById('el') as El).content.querySelector('#inner') as El).bounce.overscroll.y);
+  // Both wheel events in one task: the outer scroller is pulled, then the inner one takes the next event and bounces.
+  await page.evaluate(() => {
+    const outer = document.getElementById('el') as El;
+    const inner = outer.content.querySelector('#inner') as El;
+    const wheel = (target: Element) =>
+      target.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, composed: true, cancelable: true }));
+    wheel(outer.scroller);
+    wheel(inner.scroller);
+  });
+  expect((await overscroll()).y).toBeGreaterThan(0);
+  expect(await innerOverscroll()).toBeGreaterThan(0);
+  expect(await waitOverscroll('y', (value) => value === 0)).toBe(0); // the outer one springs back as well
+});
+
+test('ios: a wheel after a keyboard scroll in the spring back does not bounce away from the edge', async () => {
+  await mount(IOS);
+  await wheel(0, -100);
+  await waitOverscroll('y', (value) => value > 0);
+  await page.waitForTimeout(150); // the content springs back
+  await scrollTo(0, 50); // another input: the anchor is let go
+  await wheel(0, -20); // up, away from the edge it was pulled at: native scrolling, no bounce
+  await page.waitForFunction(() => (document.getElementById('el') as El).scroller.scrollTop < 50);
+  expect((await overscroll()).y).toBe(0); // the content rests: it did not carry on from the spring back
+  expect(await sampleMax('y', 200)).toBe(0);
+});
+
+test('observeScrollEdges: added children, slotted content and removed children', async () => {
+  await page.evaluate(() => {
+    document.body.innerHTML = '<div id="plain" style="overflow:auto;scrollbar-width:none;width:100px;height:100px"><div style="height:50px"></div></div>';
+    const log = window as unknown as { __log: Edges[]; __stop: () => void; __unobserved: Element[] };
+    log.__log = [];
+    log.__unobserved = [];
+    const unobserve = ResizeObserver.prototype.unobserve;
+    ResizeObserver.prototype.unobserve = function (this: ResizeObserver, target: Element) {
+      log.__unobserved.push(target);
+      return unobserve.call(this, target);
+    };
+    log.__stop = window.glassScroll.observeScrollEdges(document.getElementById('plain')!, (edges) => log.__log.push({ ...edges }));
+  });
+  const bottom = () => page.evaluate(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom);
+  expect(await bottom()).toBe(false);
+  // An added child grows the content, not the scroller.
+  await page.evaluate(() => document.getElementById('plain')!.insertAdjacentHTML('beforeend', '<div id="row" style="height:300px"></div>'));
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
+  // A removed child is no longer observed.
+  await page.evaluate(() => document.getElementById('row')!.remove());
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === false);
+  expect(await page.evaluate(() => (window as unknown as { __unobserved: Element[] }).__unobserved.map((e) => e.id))).toContain('row');
+  await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+
+  // Slotted content: the scroller is in a shadow root and its children come through a slot.
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.id = 'host';
+    host.attachShadow({ mode: 'open' }).innerHTML = '<div id="inner-scroller" style="overflow:auto;scrollbar-width:none;width:100px;height:100px"><slot></slot></div>';
+    host.innerHTML = '<div id="slotted" style="height:50px"></div>';
+    document.body.replaceChildren(host);
+    const log = window as unknown as { __log: Edges[]; __stop: () => void };
+    log.__log = [];
+    log.__stop = window.glassScroll.observeScrollEdges(host.shadowRoot!.getElementById('inner-scroller')!, (edges) => log.__log.push({ ...edges }));
+  });
+  expect(await bottom()).toBe(false);
+  await page.evaluate(() => (document.getElementById('slotted')!.style.height = '300px')); // an assigned node grows
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
+  await page.evaluate(() => (document.getElementById('slotted')!.style.height = '50px'));
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === false);
+  await page.evaluate(() => document.getElementById('host')!.insertAdjacentHTML('beforeend', '<div style="height:300px"></div>')); // a node is assigned
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
+  await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+});
