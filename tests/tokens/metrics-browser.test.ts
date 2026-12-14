@@ -220,6 +220,35 @@ test('tokens.css: control aliases follow the nearest [control-size] ancestor, ev
   expect(await readLight('e', 'height')).toBe('28px');
 });
 
+const probe = (id = 'p') => `<p id="${id}" style="font-size:var(--glass-font-body-size);height:var(--glass-size-control-height)">a</p>`;
+
+test('an area refreshes its metric tokens when configure() changes the platform', async () => {
+  await mount(`<glass-config accent="red">${probe()}</glass-config>`);
+  expect(await readLight('p', 'font-size')).toBe('13px');
+  await page.evaluate(() => window.glassTokens.configure({ platform: 'ios' }));
+  expect(await readLight('p', 'font-size')).toBe('17px');
+});
+
+test('a nested area follows the platform and control size of its outer area', async () => {
+  await mount(`<glass-config platform="macos"><glass-config accent="red">${probe()}</glass-config></glass-config>`);
+  expect(await readLight('p', 'font-size')).toBe('13px');
+  await page.evaluate(() => document.querySelector('glass-config')!.setAttribute('platform', 'ios'));
+  expect(await readLight('p', 'font-size')).toBe('17px');
+
+  await page.evaluate(() => document.querySelector('glass-config')!.setAttribute('control-size', 'small'));
+  expect(await readLight('p', 'height')).toBe('28px');
+  await page.evaluate(() => document.querySelector('glass-config')!.setAttribute('control-size', 'large'));
+  expect(await readLight('p', 'height')).toBe('50px');
+});
+
+test('an area without its own platform follows a page [platform] element above it', async () => {
+  await page.addStyleTag({ content: generateTokenStylesheet() });
+  await mount(`<div platform="ios" control-size="large"><glass-config accent="red">${probe()}</glass-config></div>`);
+  expect(await isCoarse()).toBe(false);
+  expect(await readLight('p', 'font-size')).toBe('17px');
+  expect(await readLight('p', 'height')).toBe('50px');
+});
+
 /** Makes `(pointer: coarse)` true or false with Chromium's touch emulation. */
 async function setTouch(enabled: boolean) {
   const cdp = await page.context().newCDPSession(page);

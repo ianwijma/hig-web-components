@@ -8,7 +8,7 @@ import { onConfigChange } from './config/store';
 import { colorTokenStyles } from './tokens/colors.generated';
 import { metricTokenStyles } from './tokens/metrics.generated';
 
-const CONTROL_SIZES: readonly GlassControlSize[] = ['small', 'medium', 'large'];
+export const CONTROL_SIZES: readonly GlassControlSize[] = ['small', 'medium', 'large'];
 
 /** Platform a component can be asked to mimic. `auto` follows the input device (D: P3). */
 export type GlassPlatformSetting = 'auto' | 'ios' | 'macos';
@@ -20,7 +20,7 @@ export type GlassPlatform = 'ios' | 'macos';
 export type GlassControlSize = 'small' | 'medium' | 'large';
 
 /** Query that is true on touch devices (D: P3). */
-const TOUCH_QUERY = '(pointer: coarse)';
+export const TOUCH_QUERY = '(pointer: coarse)';
 
 /**
  * Base class of every glass component (D: P5).
@@ -115,8 +115,8 @@ export abstract class GlassElement extends LitElement {
     return resolveSetting(this, 'controlSize');
   }
 
-  /** Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings. */
-  #syncMetricStates(): void {
+  /** Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings. A subclass may override it (`<glass-config>` does). */
+  protected syncMetricStates(): void {
     const platform = this.resolvedPlatform;
     this.setCustomState('platform-ios', platform === 'ios');
     this.setCustomState('platform-macos', platform === 'macos');
@@ -126,7 +126,7 @@ export abstract class GlassElement extends LitElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    this.#syncMetricStates();
+    this.syncMetricStates();
   }
 
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */
@@ -197,7 +197,7 @@ export abstract class GlassElement extends LitElement {
     this.#touchQuery?.addEventListener('change', this.#onTouchChange);
     this.#unsubscribeConfig = this.subscribeConfig() ?? undefined;
     // Set the states now, so the first paint already has the right metrics.
-    this.#syncMetricStates();
+    this.syncMetricStates();
     // The nearest area may have changed while disconnected, so read the settings again.
     this.configChanged();
   }
