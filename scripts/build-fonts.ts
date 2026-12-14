@@ -82,7 +82,7 @@ export function buildFonts(out: string): string[] {
   const css = [
     banner(license),
     ...faces.map((face) => face.rule),
-    '/* The font token, with the lowest specificity so an app rule or configure({ font }) wins. */',
+    '/* The font token, with the lowest specificity: an unlayered app rule or configure({ font }) wins; a rule inside a cascade layer does not. */',
     `:where(:root) {\n  --glass-font: "${FAMILY}", ${systemStack()};\n}`,
   ].join('\n\n');
 
