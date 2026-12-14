@@ -2,6 +2,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { assertSupportedNode, generateTablerModule } from '../../scripts/build-icons';
 import { generateMetricCss } from '../../packages/core/src/tokens/generate';
 import { ICON_SCALES, iconStrokeWidth, TEXT_STYLES } from '../../packages/core/src/tokens/metrics';
 import { getTablerRtl, TABLER_RTL_NAMES } from '../../packages/core/src/icons/tabler-rtl';
@@ -48,6 +49,30 @@ test('every TABLER_RTL name exists as an outline and a filled-or-outline Tabler 
   for (const name of TABLER_RTL_NAMES) expect(outline[name], name).toBeDefined();
   expect(getTablerRtl().has('arrow-left')).toBe(true);
   expect(getTablerRtl().has('home')).toBe(false);
+});
+
+test('the RTL list has no glyph icons (digits) and no icon that names a fixed text direction', () => {
+  for (const name of TABLER_RTL_NAMES) {
+    expect(name, name).not.toMatch(/\d/);
+    expect(name, name).not.toMatch(/(^|-)(ltr|rtl)(-|$)/);
+  }
+  expect(getTablerRtl().has('rewind-forward-10')).toBe(false);
+  expect(getTablerRtl().has('text-direction-rtl')).toBe(false);
+});
+
+test('the generator rejects a node tag or attribute that the renderer does not draw', () => {
+  expect(() => assertSupportedNode('ok', false, ['path', { d: 'M0 0', fill: 'none', stroke: 'red', opacity: '1' }])).not.toThrow();
+  expect(() => assertSupportedNode('circle-icon', false, ['circle', { cx: '1' }])).toThrow(/"circle-icon".*<circle>/);
+  expect(() => assertSupportedNode('rule-icon', true, ['path', { d: 'M0 0', 'fill-rule': 'evenodd' }])).toThrow(
+    /"rule-icon" \(filled\).*"fill-rule"/,
+  );
+});
+
+test('the generated file starts with the Tabler copyright and MIT notice', () => {
+  const text = generateTablerModule();
+  expect(text.startsWith('/*!')).toBe(true);
+  expect(text).toContain('Copyright (c) 2020-2026 Paweł Kuna');
+  expect(text).toContain('Permission is hereby granted, free of charge');
 });
 
 test('icon scales are 0.8, 1 and 1.25 and are in both stylesheets', () => {

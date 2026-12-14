@@ -2,11 +2,13 @@
  * Tabler icons that mirror in right-to-left text (decision G5-4, hig/01 RTL rules).
  *
  * The list holds icons that show reading direction or forward and back motion: back, next
- * and previous arrows, left and right chevrons, text direction, indent, alignment, list and
+ * and previous arrows, left and right chevrons, indent, alignment, list and
  * text-line icons, undo and redo curves. Names are Tabler names without the `-filled`
  * suffix, so one entry covers the outline and the filled icon.
  *
- * Left out on purpose: universal marks (check, plus, search), real objects (home, camera),
+ * Left out on purpose: glyphs (icons with digits or letters, such as `rewind-forward-10`),
+ * icons that name a fixed text direction (`text-direction-ltr`, `text-direction-rtl`),
+ * universal marks (check, plus, search), real objects (home, camera),
  * logos and brand icons, clocks and refresh arrows (a clock turns the same way in every
  * language), media play controls (the play triangle keeps its direction in RTL), and up or
  * down arrows. An app mirrors another icon with `flip-rtl` on that icon.
@@ -62,11 +64,7 @@ export const TABLER_RTL_NAMES: readonly string[] = Object.freeze([
   'player-skip-forward',
   'player-track-prev',
   'player-track-next',
-  'rewind-backward-10',
-  'rewind-forward-10',
-  // Text direction, indent and alignment
-  'text-direction-ltr',
-  'text-direction-rtl',
+  // Indent and alignment
   'indent-increase',
   'indent-decrease',
   'align-left',

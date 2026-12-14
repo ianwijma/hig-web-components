@@ -1,6 +1,19 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 import { babelDecorators } from '../../build/babel-decorators';
+
+/**
+ * The Tabler copyright and MIT notice: the first block comment of the generated icon module
+ * (scripts/build-icons.ts). A comment in the module does not survive the build, because it
+ * sits on code that is removed, so it is written as a banner on the icon chunk.
+ */
+function tablerNotice(): string {
+  const source = readFileSync(new URL('./src/icons/tabler.generated.ts', import.meta.url), 'utf8');
+  const notice = /^\/\*![\s\S]*?\*\//.exec(source)?.[0];
+  if (!notice) throw new Error('src/icons/tabler.generated.ts has no license banner. Run: bun run icons');
+  return notice;
+}
 
 export default defineConfig({
   plugins: [babelDecorators()],
@@ -13,6 +26,12 @@ export default defineConfig({
       fileName: (_format, name) => `${name}.js`,
     },
     // Lit is a dependency of the package; apps share one copy.
-    rolldownOptions: { external: [/^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//] },
+    rolldownOptions: {
+      external: [/^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//],
+      output: {
+        // Only the chunk that holds Tabler icon data ships the Tabler notice.
+        banner: (chunk) => (chunk.name === 'icons/tabler' ? tablerNotice() : ''),
+      },
+    },
   },
 });

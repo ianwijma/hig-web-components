@@ -188,6 +188,44 @@ test('RTL: the mirror follows a live change of flip-rtl and of the icon', async 
     await el.updateComplete;
   });
   expect(await transform('#a')).toBe('none');
+  // Changing the icon itself changes the default: arrow-left mirrors, home does not.
+  await page.evaluate(async () => {
+    const el = document.querySelector('#a') as HTMLElement & { updateComplete: Promise<unknown> };
+    window.glassIcons.setIcon('#a', 'tablerArrowLeft');
+    await el.updateComplete;
+  });
+  expect(await transform('#a')).toBe(MIRRORED);
+  await page.evaluate(async () => {
+    const el = document.querySelector('#a') as HTMLElement & { updateComplete: Promise<unknown> };
+    window.glassIcons.setIcon('#a', 'tablerHome');
+    await el.updateComplete;
+  });
+  expect(await transform('#a')).toBe('none');
+});
+
+test('RTL: the dir setting from configure() wins over the page direction', async () => {
+  await mount(`
+    <div dir="ltr"><glass-tabler-icon id="ltr-page" data-icon="tablerArrowLeft"></glass-tabler-icon></div>
+    <div dir="rtl"><glass-tabler-icon id="rtl-page" data-icon="tablerArrowLeft"></glass-tabler-icon></div>`);
+  expect(await transform('#ltr-page')).toBe('none');
+  expect(await transform('#rtl-page')).toBe(MIRRORED);
+  const update = () =>
+    page.evaluate(async () => {
+      await Promise.all(
+        [...document.querySelectorAll('glass-tabler-icon')].map((e) => (e as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete),
+      );
+    });
+  await page.evaluate(() => window.glassIcons.configure({ dir: 'rtl' }));
+  await update();
+  expect(await transform('#ltr-page')).toBe(MIRRORED);
+  expect(await transform('#rtl-page')).toBe(MIRRORED);
+  await page.evaluate(() => window.glassIcons.configure({ dir: 'ltr' }));
+  await update();
+  expect(await transform('#ltr-page')).toBe('none');
+  expect(await transform('#rtl-page')).toBe('none');
+  await page.evaluate(() => window.glassIcons.resetConfig());
+  await update();
+  expect(await transform('#rtl-page')).toBe(MIRRORED);
 });
 
 /** Role and name of an element in the browser's accessibility tree. */
@@ -222,4 +260,17 @@ test('label: role img with the name when labelled; decorative otherwise', async 
     await el.updateComplete;
   });
   expect((await accessibility('#named')).role).not.toBe('image');
+});
+
+test('a slotted svg in a decorative glass-svg-icon is hidden from assistive technology', async () => {
+  await mount(`
+    <glass-svg-icon id="deco"><svg id="deco-svg" viewBox="0 0 24 24" role="img" aria-label="Own shape"><circle cx="12" cy="12" r="10"></circle></svg></glass-svg-icon>
+    <glass-svg-icon id="named" label="Logo"><svg id="named-svg" viewBox="0 0 24 24" role="img" aria-label="Own shape"><circle cx="12" cy="12" r="10"></circle></svg></glass-svg-icon>`);
+  // The slot sits inside the aria-hidden box, so the svg is out of the accessibility tree even with its own role and name.
+  expect(
+    await page.evaluate(() => document.querySelector('#deco')!.shadowRoot!.querySelector('.base')!.contains(document.querySelector('#deco')!.shadowRoot!.querySelector('slot'))),
+  ).toBe(true);
+  expect((await accessibility('#deco-svg')).ignored).toBe(true);
+  // With a label the icon is an image and its svg is not hidden by the icon.
+  expect((await accessibility('#named')).role).toBe('image');
 });
