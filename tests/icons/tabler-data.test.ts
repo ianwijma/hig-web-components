@@ -60,6 +60,16 @@ test('the RTL list has no glyph icons (digits) and no icon that names a fixed te
   expect(getTablerRtl().has('text-direction-rtl')).toBe(false);
 });
 
+test('the RTL list has no media-control icon (player-*, playlist-*), which keep their direction', () => {
+  for (const name of TABLER_RTL_NAMES) {
+    expect(name, name).not.toMatch(/^player-/);
+    expect(name, name).not.toMatch(/^playlist/);
+  }
+  for (const name of ['player-skip-back', 'player-skip-forward', 'player-track-prev', 'player-track-next']) {
+    expect(getTablerRtl().has(name), name).toBe(false);
+  }
+});
+
 test('the generator rejects a node tag or attribute that the renderer does not draw', () => {
   expect(() => assertSupportedNode('ok', false, ['path', { d: 'M0 0', fill: 'none', stroke: 'red', opacity: '1' }])).not.toThrow();
   expect(() => assertSupportedNode('circle-icon', false, ['circle', { cx: '1' }])).toThrow(/"circle-icon".*<circle>/);
@@ -71,7 +81,7 @@ test('the generator rejects a node tag or attribute that the renderer does not d
 test('the generated file starts with the Tabler copyright and MIT notice', () => {
   const text = generateTablerModule();
   expect(text.startsWith('/*!')).toBe(true);
-  expect(text).toContain('Copyright (c) 2020-2026 Paweł Kuna');
+  expect(text).toMatch(/Copyright \(c\) \d{4}(-\d{4})? Paweł Kuna/);
   expect(text).toContain('Permission is hereby granted, free of charge');
 });
 

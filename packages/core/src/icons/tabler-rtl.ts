@@ -59,11 +59,6 @@ export const TABLER_RTL_NAMES: readonly string[] = Object.freeze([
   'corner-down-right',
   'arrow-back-up-double',
   'arrow-forward-up-double',
-  // Previous and next media and navigation
-  'player-skip-back',
-  'player-skip-forward',
-  'player-track-prev',
-  'player-track-next',
   // Indent and alignment
   'indent-increase',
   'indent-decrease',
