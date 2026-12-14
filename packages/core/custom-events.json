@@ -1,4 +1,4 @@
 {
-  "$comment": "Central list of custom glass- events, kept in step with the @fires lines by the conventions check. See docs/conventions.md. Read by the checker and later by the G22 manifest work.",
+  "$comment": "Central list of custom glass- events, kept in step with the @fires lines by the conventions check. See docs/conventions.md. Read by the conventions checker and by the manifest check (scripts/check-manifest.ts).",
   "events": []
 }
