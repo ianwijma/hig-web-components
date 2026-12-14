@@ -33,7 +33,8 @@ export const MOTION_TOKENS: readonly MotionTokenDef[] = Object.freeze([
   { id: 'spring.smooth', name: 'smooth', spring: { duration: 0.5, bounce: 0 } },
   { id: 'spring.snappy', name: 'snappy', spring: { duration: 0.5, bounce: 0.15 } },
   { id: 'spring.bouncy', name: 'bouncy', spring: { duration: 0.5, bounce: 0.3 } },
-  // Reduce Motion fade (D: Q12): the prototype's sheet fade is a critical spring of 0.3 s (P:671),
-  // inside the 0.2 to 0.3 s of docs/hig/02-motion.md. No bounce, so it never overshoots opacity.
+  // Reduce Motion fade (D: Q12): the prototype's sheet fade is a critical spring with duration 0.3 s (P:671).
+  // The CSS duration is its settle time, about 441 ms, not 0.3 s. The 0.2 to 0.3 s cross-dissolve figure
+  // in docs/hig/02-motion.md is unverified. No bounce, so the spring itself never overshoots opacity.
   { id: 'fade', name: 'fade', spring: { duration: 0.3, bounce: 0 } },
 ]);

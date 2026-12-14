@@ -183,6 +183,46 @@ test('CSS: easing and duration (ms) per token, in the host and root sheets', () 
   expect(sheet).toContain(':where(:root) {\n  --glass-motion-smooth-easing');
 });
 
+test('invalid spring tokens throw a clear error, and so does the token build', () => {
+  const bad: SpringToken[] = [
+    { duration: 0, bounce: 0 },
+    { duration: -1, bounce: 0 },
+    { duration: Number.NaN, bounce: 0 },
+    { duration: 0.5, bounce: 1 },
+    { duration: 0.5, bounce: -1 },
+    { duration: 0.5, bounce: Number.POSITIVE_INFINITY },
+    { stiffness: 0, damping: 1, mass: 1 },
+    { stiffness: 100, damping: 1, mass: 0 },
+    { stiffness: 100, damping: -1, mass: 1 },
+    { stiffness: 100, damping: Number.NaN, mass: 1 },
+  ];
+  for (const token of bad) {
+    expect(() => toPhysical(token)).toThrow(/Invalid spring token/);
+    expect(() => computeMotionData([{ id: 'fade', name: 'fade', spring: token }])).toThrow(/Invalid spring token/);
+  }
+  expect(() => toPhysical({ stiffness: 100, damping: 0, mass: 1 })).not.toThrow();
+});
+
+test('a clamped spring never crosses its target on a fast release', () => {
+  const free = new Spring(30, { duration: 0.5, bounce: 0 }, 0);
+  free.velocity = -1500;
+  const clamped = new Spring(30, { duration: 0.5, bounce: 0 }, 0);
+  clamped.velocity = -1500;
+  clamped.clamp = true;
+  let freeLow = 0;
+  let clampedLow = 0;
+  for (let i = 0; i < 300; i++) {
+    free.advance(1 / 60);
+    clamped.advance(1 / 60);
+    freeLow = Math.min(freeLow, free.value);
+    clampedLow = Math.min(clampedLow, clamped.value);
+  }
+  expect(freeLow).toBeLessThan(-10);
+  expect(clampedLow).toBe(0);
+  expect(clamped.value).toBe(0);
+  expect(clamped.velocity).toBe(0);
+});
+
 test('motion.generated.ts is up to date', () => {
   const path = new URL('../../packages/core/src/tokens/motion.generated.ts', import.meta.url);
   expect(readFileSync(path, 'utf8')).toBe(generateMotionModule());

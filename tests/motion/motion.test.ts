@@ -258,11 +258,12 @@ async function reducedChecks(): Promise<Record<string, unknown>> {
     await enter;
     out.enterEnd = m.current('opacity');
 
-    // exit: movement at its target at once, opacity fades out.
+    // exit: movement stays where it is (a fade in place), opacity fades out.
     const exit = m.run('exit', { y: 24 });
     out.exitAtOnce = [m.current('y'), m.isRunning('exit'), durations()];
     await exit;
     out.exitEnd = m.current('opacity');
+    out.exitStayed = m.current('y');
 
     // press (a JS spring): scale jumps, opacity fades and never undershoots.
     const press = m.run('press', { scale: 0.96, opacity: 0.5 }, { from: { opacity: 1 } });
@@ -294,6 +295,34 @@ async function reducedChecks(): Promise<Record<string, unknown>> {
     await drag;
     out.dragNoOvershoot = under >= -1e-9;
     out.dragEnd = m.current('x');
+
+    // A fast release (30 px at -1500 px/s) must not cross the target either.
+    m.track({ x: 30 });
+    const fast = m.release({ x: 0 }, { x: -1500 });
+    let fastLow = 0;
+    while (m.isRunning('drag')) {
+      await nextFrame();
+      fastLow = Math.min(fastLow, m.current('x')!);
+    }
+    await fast;
+    out.dragFastNoOvershoot = fastLow >= -1e-9;
+    out.dragFastEnd = m.current('x');
+
+    // An interrupted opacity fade (press is a JS spring) keeps its velocity but stops at the new target.
+    m.track({ x: 0 });
+    await m.run('press', { opacity: 1 }, { from: { opacity: 1 } });
+    const first = m.run('press', { opacity: 0.2 });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const ahead = m.current('opacity')! - 0.02;
+    const second = m.run('press', { opacity: ahead });
+    let floor = 1;
+    while (m.isRunning('press')) {
+      await nextFrame();
+      floor = Math.min(floor, m.current('opacity')!);
+    }
+    await Promise.all([first, second]);
+    out.fadeInterruptNoOvershoot = floor >= ahead - 1e-9;
+    out.fadeInterruptEnd = Math.abs(m.current('opacity')! - ahead) < 1e-9;
     out.fade = Math.round(fade);
     return out;
   });
@@ -305,8 +334,9 @@ function expectedReduced(fade: number) {
     enterAtOnce: [0, 1, '0px'],
     enterFade: [0, true, [fade]],
     enterEnd: 1,
-    exitAtOnce: [24, true, [fade]],
+    exitAtOnce: [0, true, [fade]],
     exitEnd: 0,
+    exitStayed: 0,
     pressAtOnce: [0.96, true],
     pressNoOvershoot: true,
     pressEnd: 0.5,
@@ -315,6 +345,10 @@ function expectedReduced(fade: number) {
     dragTrack: [30, false],
     dragNoOvershoot: true,
     dragEnd: 0,
+    dragFastNoOvershoot: true,
+    dragFastEnd: 0,
+    fadeInterruptNoOvershoot: true,
+    fadeInterruptEnd: true,
     fade,
   };
 }
@@ -393,6 +427,88 @@ test('motion-enter="bouncy" overrides the map token of that key only', async () 
   });
   expect(result.tokens).toEqual(['spring.bouncy', 'spring.smooth']);
   expect(result.duration).toBeCloseTo(result.bouncy, 3);
+});
+
+test('a nested target does not inherit the host movement (x, y, scale do not inherit)', async () => {
+  await mount(`<glass-motion-test id="el"><div id="child"></div></glass-motion-test>`);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as El;
+    const child = document.getElementById('child') as HTMLElement;
+    el.motion.track({ x: 40, scale: 2 });
+    // The child animates y only. Its translate reads --glass-motion-x, which must stay at its own 0.
+    el.motion.track({ y: 5 }, { target: child });
+    const read = (node: HTMLElement, name: string) => getComputedStyle(node).getPropertyValue(name);
+    return {
+      host: [read(el, '--glass-motion-x'), getComputedStyle(el).translate],
+      child: [read(child, '--glass-motion-x'), read(child, '--glass-motion-scale'), getComputedStyle(child).translate],
+    };
+  });
+  expect(result).toEqual({ host: ['40px', '40px'], child: ['0px', '1', '0px 5px'] });
+});
+
+test('reduced enter that interrupts a running exit fade continues from the current opacity', async () => {
+  await mount(`<glass-config motion="reduced">${EL}</glass-config>`);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const m = el.motion;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    m.run('exit', { opacity: 0 }, { from: { opacity: 1 } });
+    await wait(120);
+    const before = m.current('opacity')!;
+    const enter = m.run('enter', { opacity: 1 });
+    const after = m.current('opacity')!;
+    await enter;
+    return { mid: before > 0.05 && before < 0.95, continuous: Math.abs(after - before) < 0.05, end: m.current('opacity') };
+  });
+  expect(result).toEqual({ mid: true, continuous: true, end: 1 });
+});
+
+test('an animation cancelled from outside resolves the run and stops it', async () => {
+  await mount(EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const m = el.motion;
+    const run = m.run('enter', { y: 100 }, { from: { y: 0 } });
+    const before = m.isRunning('enter');
+    el.getAnimations()[0]!.cancel();
+    const settled = await Promise.race([run.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), 500))]);
+    return { before, settled, running: m.isRunning(), value: m.current('y') };
+  });
+  expect(result).toEqual({ before: true, settled: true, running: false, value: 100 });
+});
+
+test('a CSS run interrupted by a spring hands its velocity to the spring', async () => {
+  await mount(EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const m = el.motion;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const first = m.run('enter', { y: 100 }, { from: { y: 0 } });
+    await wait(100);
+    const second = m.run('press', { y: 0 });
+    const velocity = m.velocity('y');
+    await Promise.all([first, second]);
+    return velocity;
+  });
+  expect(result).toBeGreaterThan(50);
+});
+
+test('disconnecting cancels the pending animation frame', async () => {
+  await mount(EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const cancel = window.cancelAnimationFrame.bind(window);
+    let cancelled = 0;
+    window.cancelAnimationFrame = (id: number) => {
+      cancelled++;
+      cancel(id);
+    };
+    const run = el.motion.run('press', { scale: 0.5 });
+    el.remove();
+    await run;
+    return cancelled;
+  });
+  expect(result).toBe(1);
 });
 
 test('a component removed mid-run finishes at its targets and keeps no listeners', async () => {

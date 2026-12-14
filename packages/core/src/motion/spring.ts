@@ -44,8 +44,27 @@ export function isPhysical(token: SpringToken): token is SpringPhysical {
   return 'stiffness' in token;
 }
 
-/** The physical form of a token (mass 1 for duration + bounce). */
+function invalid(token: SpringToken, why: string): never {
+  throw new Error(`Invalid spring token ${JSON.stringify(token)}: ${why}.`);
+}
+
+/** Throws a clear error for values that would give NaN or nonsense. */
+function validate(token: SpringToken): void {
+  const values = Object.values(token) as number[];
+  if (!values.every((v) => typeof v === 'number' && Number.isFinite(v))) invalid(token, 'every value must be a finite number');
+  if (isPhysical(token)) {
+    if (token.stiffness <= 0) invalid(token, 'stiffness must be greater than 0');
+    if (token.mass <= 0) invalid(token, 'mass must be greater than 0');
+    if (token.damping < 0) invalid(token, 'damping must not be negative');
+    return;
+  }
+  if (token.duration <= 0) invalid(token, 'duration must be greater than 0');
+  if (token.bounce <= -1 || token.bounce >= 1) invalid(token, 'bounce must be greater than -1 and less than 1');
+}
+
+/** The physical form of a token (mass 1 for duration + bounce). Throws on values that make no spring. */
 export function toPhysical(token: SpringToken): SpringPhysical {
+  validate(token);
   if (isPhysical(token)) return token;
   const { duration, bounce } = token;
   const stiffness = (2 * Math.PI / duration) ** 2;
@@ -162,6 +181,8 @@ export class Spring {
   velocity = 0;
   target: number;
   physical: SpringPhysical;
+  /** When true the value never crosses the target: the step that would cross it lands on it and stops. Reduce Motion (D: Q12). */
+  clamp = false;
   /** Distance of the current move, the unit the rest thresholds are relative to. */
   #scale = 1;
 
@@ -203,10 +224,12 @@ export class Spring {
       return false;
     }
     const dt = Math.min(Math.max(dtSeconds, 0), MAX_STEP_SECONDS);
+    const before = this.value - this.target;
     const next = springValue(this.physical, dt, this.value, this.target, this.velocity);
     this.value = next.value;
     this.velocity = next.velocity;
-    if (this.atRest) {
+    const crossed = this.clamp && before !== 0 && Math.sign(before) !== Math.sign(this.value - this.target);
+    if (crossed || this.atRest) {
       this.value = this.target;
       this.velocity = 0;
       return false;

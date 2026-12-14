@@ -12,8 +12,9 @@
  *
  * Driver rule (docs/hig/02-motion.md 3.4): a gesture (`drag`) or an interruptible entry is a JS spring,
  * everything else is a CSS `linear()` easing played with the Web Animations API over the settle time.
- * Reduce Motion (D: Q12): movement (`x`, `y`, `scale`) jumps, other channels fade without bounce, a drag
- * still follows the finger 1:1 and its release spring has no overshoot. G3 settings `motion` and
+ * Reduce Motion (D: Q12): movement (`x`, `y`, `scale`) jumps (on `exit` it stays put while the element fades),
+ * other channels fade and never cross their target, a drag still follows the finger 1:1 and its release
+ * spring has no overshoot. G3 settings `motion` and
  * `motion-<key>` are read live, on every run and when they change.
  *
  * Nothing here runs at load (D: Q24): listeners and frames start only when a host connects or `run` is called.
@@ -26,7 +27,7 @@ import { onConfigChange } from '../config/store';
 import type { MotionTokenName } from '../tokens/motion';
 import { MOTION_TOKEN_DATA } from '../tokens/motion.generated';
 import { MOTION_KEY_SETTINGS, type MotionEntry, type MotionKey, type MotionMap } from './motion-map';
-import { Spring, springValue, withoutBounce, type SpringPhysical, type SpringToken } from './spring';
+import { Spring, springValue, withoutBounce, type SpringPhysical, type SpringState, type SpringToken } from './spring';
 
 /**
  * An animated number. `x` and `y` are pixels, `scale` and `opacity` are plain numbers.
@@ -77,6 +78,8 @@ interface CssBinding {
   readonly property: string;
   readonly syntax: string;
   readonly initial: string;
+  /** `x`, `y` and `scale` do not inherit: a nested target must not move with its host. Custom channels do, so descendants can read them. */
+  readonly inherits: boolean;
   format(value: number): string;
 }
 
@@ -87,15 +90,15 @@ const PLAIN = (value: number) => String(value);
 function bindingOf(name: MotionChannelName): CssBinding {
   switch (name) {
     case 'x':
-      return { property: '--glass-motion-x', syntax: '<length>', initial: '0px', format: PX };
+      return { property: '--glass-motion-x', syntax: '<length>', initial: '0px', inherits: false, format: PX };
     case 'y':
-      return { property: '--glass-motion-y', syntax: '<length>', initial: '0px', format: PX };
+      return { property: '--glass-motion-y', syntax: '<length>', initial: '0px', inherits: false, format: PX };
     case 'scale':
-      return { property: '--glass-motion-scale', syntax: '<number>', initial: '1', format: PLAIN };
+      return { property: '--glass-motion-scale', syntax: '<number>', initial: '1', inherits: false, format: PLAIN };
     case 'opacity':
-      return { property: 'opacity', syntax: '', initial: '', format: PLAIN };
+      return { property: 'opacity', syntax: '', initial: '', inherits: false, format: PLAIN };
     default:
-      return { property: name, syntax: '<number>', initial: '0', format: PLAIN };
+      return { property: name, syntax: '<number>', initial: '0', inherits: true, format: PLAIN };
   }
 }
 
@@ -106,8 +109,7 @@ function register(binding: CssBinding): void {
   if (!binding.syntax || registered?.has(binding.property)) return;
   (registered ??= new Set()).add(binding.property);
   try {
-    // Inherits, so descendants (and shadow trees) can read a custom channel.
-    CSS.registerProperty({ name: binding.property, syntax: binding.syntax, inherits: true, initialValue: binding.initial });
+    CSS.registerProperty({ name: binding.property, syntax: binding.syntax, inherits: binding.inherits, initialValue: binding.initial });
   } catch {
     // Already registered by the page. Its syntax stays.
   }
@@ -145,6 +147,9 @@ export class MotionController implements ReactiveController {
   }
 
   hostDisconnected(): void {
+    if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
+    this.#frame = undefined;
+    this.#last = undefined;
     this.#query?.removeEventListener('change', this.#onChange);
     this.#query = undefined;
     this.#unsubscribe?.();
@@ -189,8 +194,9 @@ export class MotionController implements ReactiveController {
     const values: MotionValues = { ...to };
     const from: MotionValues = { ...options.from };
     if (mode === 'reduced' && (key === 'enter' || key === 'exit') && values.opacity === undefined) {
-      // Appear and disappear become a fade (D: Q12).
-      if (key === 'enter') from.opacity ??= 0;
+      // Appear and disappear become a fade (D: Q12). An enter that interrupts a running fade continues from where it is.
+      const running = this.#channels.get(target)?.get('opacity');
+      if (key === 'enter' && !(running && this.#active.has(running))) from.opacity ??= 0;
       values.opacity = key === 'enter' ? 1 : 0;
     }
     const waits: Promise<void>[] = [];
@@ -201,6 +207,9 @@ export class MotionController implements ReactiveController {
       if (start !== undefined) this.#jump(channel, start);
       const instant = mode === 'none' || (mode === 'reduced' && key !== 'drag' && isMovement(name));
       if (instant) {
+        // A reduced exit fades in place (D: Q12): its movement is not applied, so the element does not
+        // jump away while it is still visible. It ends invisible at its last position.
+        if (mode === 'reduced' && key === 'exit') continue;
         this.#jump(channel, end);
         continue;
       }
@@ -208,8 +217,9 @@ export class MotionController implements ReactiveController {
       const id: MotionTokenName = mode === 'reduced' && key !== 'drag' ? 'fade' : token;
       const physical = MOTION_TOKEN_DATA[id]!.physical;
       const spring: SpringToken = mode === 'reduced' ? withoutBounce(physical) : physical;
-      this.#start(channel, end, useSpring ? { spring } : { id }, options.velocity?.[name]);
-      waits.push(new Promise<void>((resolve) => channel.waiters.push(resolve)));
+      this.#start(channel, end, useSpring ? { spring } : { id }, options.velocity?.[name], mode === 'reduced');
+      // A run that was already at its target finished inside #start; waiting for it would never end.
+      if (this.#active.has(channel)) waits.push(new Promise<void>((resolve) => channel.waiters.push(resolve)));
     }
     return Promise.all(waits).then(() => undefined);
   }
@@ -297,11 +307,14 @@ export class MotionController implements ReactiveController {
     channel.target.style.setProperty(binding.property, binding.format(value));
   }
 
-  #sample(channel: Channel): number {
-    const run = channel.css;
-    if (!run) return channel.value;
+  /** Value and velocity of a running CSS run, solved at the animation's elapsed time. */
+  #solve(run: CssRun): SpringState {
     const seconds = Number(run.anim.currentTime ?? 0) / 1000;
-    return springValue(run.physical, seconds, run.from, run.to).value;
+    return springValue(run.physical, seconds, run.from, run.to);
+  }
+
+  #sample(channel: Channel): number {
+    return channel.css ? this.#solve(channel.css).value : channel.value;
   }
 
   #targetOf(channel: Channel): number {
@@ -338,10 +351,19 @@ export class MotionController implements ReactiveController {
     this.#finish(channel);
   }
 
-  #start(channel: Channel, to: number, driver: { spring: SpringToken } | { id: MotionTokenName }, velocity?: number): void {
+  #start(
+    channel: Channel,
+    to: number,
+    driver: { spring: SpringToken } | { id: MotionTokenName },
+    velocity?: number,
+    reduced = false,
+  ): void {
     this.#resolveWaiters(channel); // the previous run is superseded
     if ('spring' in driver) {
+      // A CSS run that this spring interrupts hands over its velocity, so the motion does not stall.
+      const carried = channel.css ? this.#solve(channel.css).velocity : undefined;
       this.#stopCss(channel);
+      velocity ??= carried;
       if (channel.spring) {
         channel.spring.retarget(to, driver.spring, velocity);
       } else {
@@ -352,6 +374,8 @@ export class MotionController implements ReactiveController {
         channel.spring = new Spring(channel.value, driver.spring, to);
         if (velocity !== undefined) channel.spring.velocity = velocity;
       }
+      // Reduce Motion: the value never crosses its target (D: Q12).
+      channel.spring.clamp = reduced;
       this.#active.add(channel);
       this.#schedule();
       return;
@@ -377,6 +401,10 @@ export class MotionController implements ReactiveController {
     channel.css = { anim, from, to, physical: data.physical };
     this.#active.add(channel);
     anim.onfinish = () => {
+      if (channel.css?.anim === anim) this.#finish(channel);
+    };
+    // Cancelled from outside (for example `getAnimations()[0].cancel()`): the inline end value stays, the run is over.
+    anim.oncancel = () => {
       if (channel.css?.anim === anim) this.#finish(channel);
     };
   }
