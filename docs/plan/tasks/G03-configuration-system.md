@@ -48,12 +48,18 @@ Stop and report `QUESTION:` instead of deciding these.
 
 ## Done when
 
-- [ ] Every setting in A2 resolves through one function.
-- [ ] A test covers component, area, global and default for one setting of each kind (CSS, behaviour, global-only).
-- [ ] Global-only settings warn in dev builds when set on a component or area.
-- [ ] Changing a global or area value updates a mounted test element.
-- [ ] Side-effect-free import (D: Q24).
-- [ ] Config API documented in the CEM (G22 rules if merged, else JSDoc).
+- [x] Every setting in A2 resolves through one function.
+- [x] A test covers component, area, global and default for one setting of each kind (CSS, behaviour, global-only).
+- [x] Global-only settings warn in dev builds when set on a component or area.
+- [x] Changing a global or area value updates a mounted test element.
+- [x] Side-effect-free import (D: Q24).
+- [x] Config API documented in the CEM (G22 rules if merged, else JSDoc).
+
+## Notes
+
+- The real-browser tests are in `tests/config` and run with `bun run test:browser` (D: G2-c).
+- Unconfirmed values (glass levels and their default, Q7 `transparency` / `contrast`, Q8 cap) are marked placeholders at the top of `packages/core/src/config/settings.ts`.
+- CSS settings are carried as custom properties (`--glass-color-scheme`, `--glass-accent`, `--glass-font`, `--glass-text-unit`, `--glass-text-scale`). At the built-in default the property is `initial`, so the consumer's `var()` fallback (G4) applies.
 
 ## Suggested names
 

@@ -17,7 +17,7 @@
     "test:visual:docker:update": "docker run --rm --ipc=host --user \"$(id -u):$(id -g)\" -e HOME=/tmp -e PATH=/work/node_modules/.bin:/usr/local/bin:/usr/bin:/bin -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v1.66.0-noble sh -c \"node node_modules/storybook/dist/bin/dispatcher.js build --quiet && node node_modules/@playwright/test/cli.js test --pass-with-no-tests --update-snapshots\"",
     "lint:conventions": "bun scripts/check-conventions.ts",
     "test:unit": "bun test tests/conventions",
-    "test:browser": "bun test tests/base-element",
+    "test:browser": "bun test tests/base-element tests/config",
     "typecheck": "tsc --noEmit && bun run --filter '*' typecheck"
   },
   "devDependencies": {
