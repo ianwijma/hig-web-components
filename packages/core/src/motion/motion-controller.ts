@@ -126,6 +126,7 @@ function initialValue(target: HTMLElement, name: MotionChannelName): number {
 
 /** The motion controller. See the file comment. */
 export class MotionController implements ReactiveController {
+  /** The element this controller animates by default. */
   readonly host: ReactiveControllerHost & HTMLElement;
   readonly #channels = new WeakMap<HTMLElement, Map<string, Channel>>();
   readonly #active = new Set<Channel>();
@@ -140,12 +141,14 @@ export class MotionController implements ReactiveController {
     host.addController(this);
   }
 
+  /** Lit lifecycle: starts listening to the Reduce Motion query and to config changes. */
   hostConnected(): void {
     this.#query = globalThis.matchMedia?.(REDUCED_MOTION_QUERY);
     this.#query?.addEventListener('change', this.#onChange);
     this.#unsubscribe = onConfigChange(this.#onChange);
   }
 
+  /** Lit lifecycle: stops all motion and removes every listener. */
   hostDisconnected(): void {
     if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
     this.#frame = undefined;
@@ -157,6 +160,7 @@ export class MotionController implements ReactiveController {
     this.stop();
   }
 
+  /** Lit lifecycle: re-reads the motion settings, because a `motion-*` attribute may have changed. */
   hostUpdate(): void {
     // A `motion-*` attribute on the host may have changed.
     this.#reevaluate();

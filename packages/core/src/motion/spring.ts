@@ -7,10 +7,11 @@
  * Conversion and settle definition: docs/hig/02-motion.md section 2.1.
  */
 
-/** Spring written the way people think of it: pace and bounce. `bounce` 0 = critical, 1 = undamped, -1 = overdamped. */
+/** Spring written the way people think of it: pace and bounce. `bounce` 0 = critical, above 0 overshoots, below 0 is overdamped. */
 export interface SpringDurationBounce {
   /** Perceptual duration in seconds. This is not the settle time. */
   readonly duration: number;
+  /** Bounce from -1 to 1, both excluded: 0 is critical damping, above 0 overshoots, below 0 creeps. Other values throw. */
   readonly bounce: number;
 }
 
@@ -177,9 +178,13 @@ export function linearEasing(token: SpringToken, samples = 40): string {
  * current value and velocity, so the motion never jumps (D: doc 02 rule 2).
  */
 export class Spring {
+  /** Current position. */
   value: number;
+  /** Current velocity in units per second. */
   velocity = 0;
+  /** Position the spring moves toward. */
   target: number;
+  /** The spring in physical form. */
   physical: SpringPhysical;
   /** When true the value never crosses the target: the step that would cross it lands on it and stops. Reduce Motion (D: Q12). */
   clamp = false;
