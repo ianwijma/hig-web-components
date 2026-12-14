@@ -1,5 +1,6 @@
 import { css } from 'lit';
-import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
+import { resolveSurfaceParams } from './renderer';
+import type { GlassRenderer, GlassSurfaceHandle, ResolvedGlassSurfaceParams } from './renderer';
 
 const TINT_PROPERTY = '--_glass-tint';
 const BLUR_PROPERTY = '--_glass-blur';
@@ -15,17 +16,17 @@ const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed'];
  * Both modes: the Reduce Transparency blur and the 0.97 tint. The level names only pick token names;
  * every value lives in `tokens/material.ts`.
  */
-function modeTokens(params: GlassSurfaceParams): { blur: string; tint: string; dim: string } {
+function modeTokens(params: ResolvedGlassSurfaceParams): { blur: string; tint: string; dim: string } {
   const { level, reducedTransparency, moreContrast } = params;
   let tint = `--glass-material-${level}-tint`;
-  if (reducedTransparency && moreContrast) tint = '--glass-material-reduced-contrast-tint';
+  if (reducedTransparency && moreContrast) tint = `--glass-material-${level}-tint-reduced-contrast`;
   else if (reducedTransparency) tint = `--glass-material-${level}-tint-reduced`;
   else if (moreContrast) tint = `--glass-material-${level}-tint-contrast`;
   return {
     blur: reducedTransparency ? `--glass-material-${level}-blur-reduced` : `--glass-material-${level}-blur`,
     tint,
-    // Reduce Transparency has no dim.
-    dim: reducedTransparency ? '' : `--glass-material-${level}-dim`,
+    // Reduce Transparency and Increase Contrast have no dim (the confirmed mock-up).
+    dim: reducedTransparency || moreContrast ? '' : `--glass-material-${level}-dim`,
   };
 }
 
@@ -105,8 +106,16 @@ export const cssRenderer: GlassRenderer = {
     .glass.more-contrast {
       box-shadow: none;
     }
+    /* A real border, not a box-shadow: forced colours removes shadows but keeps borders. The rim is absolute and border-box, so the border takes no layout space. */
     .glass.more-contrast .rim {
-      box-shadow: inset 0 0 0 var(--glass-material-contrast-border-width) var(--glass-material-contrast-border);
+      box-shadow: none;
+      box-sizing: border-box;
+      border: var(--glass-material-contrast-border-width) solid var(--glass-material-contrast-border);
+    }
+    @media (forced-colors: active) {
+      .glass.more-contrast .rim {
+        border-color: CanvasText;
+      }
     }
     .glass.more-contrast .rim::before {
       display: none;
@@ -130,16 +139,17 @@ export const cssRenderer: GlassRenderer = {
     surface.state.rim = rim;
   },
 
-  update(surface, _rect, params): void {
+  update(surface, _rect, input): void {
     const { layer } = surface;
+    const params = resolveSurfaceParams(input);
     const tokens = modeTokens(params);
     layer.style.setProperty(BLUR_PROPERTY, `var(${tokens.blur})`);
     if (tokens.dim) layer.style.setProperty(DIM_PROPERTY, `var(${tokens.dim})`);
     else layer.style.removeProperty(DIM_PROPERTY);
-    // A custom tint replaces the level tint. Under Reduce Transparency it is drawn over the reduced tint, so the surface stays near-solid.
+    // A custom tint replaces the level tint. Under Reduce Transparency or Increase Contrast it is drawn over the mode tint, so the surface stays near-solid.
     const base = `var(${tokens.tint})`;
     if (params.tint === null) layer.style.setProperty(TINT_PROPERTY, base);
-    else if (params.reducedTransparency) {
+    else if (params.reducedTransparency || params.moreContrast) {
       layer.style.setProperty(TINT_PROPERTY, `linear-gradient(${params.tint}, ${params.tint}), ${base}`);
     } else layer.style.setProperty(TINT_PROPERTY, params.tint);
     // A number cannot sit in `light-dark()`, so the light or the dark brightness token is picked here.

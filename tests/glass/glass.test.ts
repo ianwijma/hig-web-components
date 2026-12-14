@@ -1177,11 +1177,12 @@ for (const [engine, type] of ENGINES) {
 
     // The decided look (D: G8b-a..d, Q7), written out on purpose: not read from the token file.
     const LEVEL_LOOK = {
-      frosted: { blur: 40, light: [0.92, 1, 0.92], dim: false },
-      thick: { blur: 30, light: [0.7, 1, 0.86], dim: false },
-      regular: { blur: 20, light: [0.48, 1, 0.86], dim: false },
-      thin: { blur: 10, light: [0.25, 0.85, 0.86], dim: false },
-      clear: { blur: 1, light: [0.03, 0.63, 0.86], dim: true },
+      // light: [normal, Increase Contrast, Reduce Transparency, both]
+      frosted: { blur: 40, light: [0.92, 1, 0.92, 1], dim: false },
+      thick: { blur: 30, light: [0.7, 1, 0.86, 1], dim: false },
+      regular: { blur: 20, light: [0.48, 1, 0.86, 1], dim: false },
+      thin: { blur: 10, light: [0.25, 0.85, 0.86, 0.86], dim: false },
+      clear: { blur: 1, light: [0.03, 0.63, 0.86, 0.86], dim: true },
     } as const;
     const LEVEL_NAMES = ['frosted', 'thick', 'regular', 'thin', 'clear'] as const;
 
@@ -1203,6 +1204,8 @@ for (const [engine, type] of ENGINES) {
           dim: getComputedStyle(root.querySelector('.dim')!).backgroundColor,
           layerShadow: getComputedStyle(layer).boxShadow,
           rimShadow: getComputedStyle(rim).boxShadow,
+          rimBorder: `${getComputedStyle(rim).borderTopWidth} ${getComputedStyle(rim).borderTopStyle} ${getComputedStyle(rim).borderTopColor}`,
+          layerWidth: layer.getBoundingClientRect().width,
           rimBefore: getComputedStyle(rim, '::before').display,
           fontWeight: content.fontWeight,
           color: content.color,
@@ -1310,6 +1313,36 @@ for (const [engine, type] of ENGINES) {
       }
     });
 
+    test('a custom tint is layered over the contrast tint, so Increase Contrast stays near-solid', async () => {
+      await mount(
+        `<glass-surface id="clear" glass-level="clear" tint="rgb(255 0 0 / 0.1)" style="${SIZE}">Hi</glass-surface>`,
+      );
+      await page.evaluate(() => window.glassSurfaceTest.configure({ contrast: 'more' }));
+      await frames();
+      const tint = await page.evaluate(() => {
+        const layer = (document.getElementById('clear') as GlassSurface).shadowRoot!.querySelector<HTMLElement>('.layer')!;
+        return layer.style.getPropertyValue('--_glass-tint');
+      });
+      expect(tint).toBe('linear-gradient(rgb(255 0 0 / 0.1), rgb(255 0 0 / 0.1)), var(--glass-material-clear-tint-contrast)');
+    });
+
+    test('the Increase Contrast border is a real border, survives forced colours and keeps the size', async () => {
+      await mount(levelSurfaces);
+      const before = (await look('regular')).layerWidth;
+      await page.evaluate(() => window.glassSurfaceTest.configure({ contrast: 'more' }));
+      await frames();
+      expect((await look('regular')).layerWidth).toBe(before);
+      await page.emulateMedia({ forcedColors: 'active' });
+      try {
+        await frames();
+        const forced = await look('regular');
+        expect(forced.rimBorder).toMatch(/^2px solid /);
+        expect(forced.rimBorder).not.toContain('rgba(0, 0, 0, 0)');
+      } finally {
+        await page.emulateMedia({ forcedColors: 'none' });
+      }
+    });
+
     test('pressed shows the glow and pressOrigin moves it; the default origin is the centre', async () => {
       await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
       const glow = () =>
@@ -1349,9 +1382,9 @@ for (const [engine, type] of ENGINES) {
         const reducedBlur = Math.max(look_.blur, 30);
         if (mode === 'contrast') expect(result.filter).toContain(`blur(${look_.blur}px)`);
         else expect(result.filter).toContain(`blur(${reducedBlur}px)`);
-        expect(result.tint).toBe(white(mode === 'reduced' ? look_.light[2] : mode === 'contrast' ? look_.light[1] : 0.97));
-        if (mode === 'contrast') expect(result.dim).toBe(look_.dim ? 'rgba(0, 0, 0, 0.35)' : 'rgba(0, 0, 0, 0)');
-        else expect(result.dim).toBe('rgba(0, 0, 0, 0)');
+        expect(result.tint).toBe(white(mode === 'reduced' ? look_.light[2] : mode === 'contrast' ? look_.light[1] : look_.light[3]));
+        // Neither mode keeps the dim.
+        expect(result.dim).toBe('rgba(0, 0, 0, 0)');
         if (mode === 'reduced') {
           expect(result.classes).toContain('reduced-transparency');
           expect(result.classes).not.toContain('more-contrast');
@@ -1360,7 +1393,8 @@ for (const [engine, type] of ENGINES) {
         } else {
           expect(result.classes).toContain('more-contrast');
           expect(result.layerShadow).toBe('none');
-          expect(result.rimShadow).toBe('rgb(0, 0, 0) 0px 0px 0px 2px inset');
+          expect(result.rimShadow).toBe('none');
+          expect(result.rimBorder).toBe('2px solid rgb(0, 0, 0)');
           expect(result.rimBefore).toBe('none');
           expect(result.fontWeight).toBe('700');
           expect(result.color).toBe('rgb(0, 0, 0)');

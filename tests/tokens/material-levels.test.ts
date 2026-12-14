@@ -47,6 +47,26 @@ test('every level has its blur, reduced blur, dim and three tint tokens, derived
     expect(colors.get(`${prefix}-tint-reduced`)).toMatchObject(
       tint(Math.max(tintLight, GLASS_REDUCED_TINT.light), Math.max(tintDark, GLASS_REDUCED_TINT.dark)),
     );
+    const contrastLight = tintLight + GLASS_CONTRAST_TINT_BOOST;
+    const contrastDark = tintDark + GLASS_CONTRAST_TINT_BOOST;
+    expect(colors.get(`${prefix}-tint-reduced-contrast`)).toMatchObject(
+      tint(
+        Math.max(contrastLight, tintLight, GLASS_REDUCED_TINT.light),
+        Math.max(contrastDark, tintDark, GLASS_REDUCED_TINT.dark),
+      ),
+    );
+  }
+});
+
+test('both modes together are never more see-through than either mode alone, at every level and scheme', () => {
+  const alphaOf = (value: string): number => Number(/\/ ([\d.]+)\)$/.exec(value)?.[1]);
+  for (const level of GLASS_LEVELS) {
+    const read = (suffix: string) => colors.get(`--glass-material-${level}-tint${suffix}`)!;
+    for (const scheme of ['light', 'dark'] as const) {
+      const both = alphaOf(read('-reduced-contrast')[scheme]);
+      expect(both).toBeGreaterThanOrEqual(alphaOf(read('-contrast')[scheme]));
+      expect(both).toBeGreaterThanOrEqual(alphaOf(read('-reduced')[scheme]));
+    }
   }
 });
 
@@ -56,10 +76,6 @@ test('the mode tokens and the generated CSS', () => {
   expect(colors.get('--glass-material-reduced-tint')).toMatchObject({
     light: 'rgb(255 255 255 / 0.86)',
     dark: 'rgb(24 24 28 / 0.88)',
-  });
-  expect(colors.get('--glass-material-reduced-contrast-tint')).toMatchObject({
-    light: 'rgb(255 255 255 / 0.97)',
-    dark: 'rgb(24 24 28 / 0.97)',
   });
   expect(colors.get('--glass-material-contrast-border')).toMatchObject({ light: 'rgb(0 0 0)', dark: 'rgb(255 255 255)' });
   const css = generateMaterialCss(':host');

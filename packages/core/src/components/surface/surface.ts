@@ -295,7 +295,7 @@ export class GlassSurface extends GlassElement {
       try {
         renderer.update(handle, due.rect, due.params);
         // Increase Contrast makes the slotted text bold and label-coloured (styled in surface.styles.ts).
-        this.renderRoot.querySelector('.content')?.classList.toggle('more-contrast', due.params.moreContrast);
+        this.renderRoot.querySelector('.content')?.classList.toggle('more-contrast', due.params.moreContrast === true);
       } catch (error) {
         markBroken(renderer, error);
         return null;

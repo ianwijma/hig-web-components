@@ -1,5 +1,5 @@
 import type { CSSResult } from 'lit';
-import type { GlassLevel } from '../config/settings';
+import { DEFAULT_GLASS_LEVEL, type GlassLevel } from '../config/settings';
 
 /** A glass renderer by name. */
 export type GlassRendererName = 'css' | 'svg' | 'webgl';
@@ -23,14 +23,14 @@ export interface GlassSurfaceParams {
   readonly width: number;
   /** The surface's own layout height in CSS px (`offsetHeight`). Not affected by transforms, unlike the on-screen `rect`. */
   readonly height: number;
-  /** Glass level (D: G8b-a): sets blur, tint and dim. */
-  readonly level: GlassLevel;
-  /** Press glow origin in px from the surface's top-left, or `null` when not pressed. */
-  readonly press: { readonly x: number; readonly y: number } | null;
-  /** Reduce Transparency is on: near-solid frost, no dim. */
-  readonly reducedTransparency: boolean;
-  /** Increase Contrast is on: stronger tint, 2px border, no rim or shadow, bold text. */
-  readonly moreContrast: boolean;
+  /** Glass level (D: G8b-a): sets blur, tint and dim. Default: `DEFAULT_GLASS_LEVEL`. */
+  readonly level?: GlassLevel;
+  /** Press glow origin in px from the surface's top-left, or `null` (the default) when not pressed. */
+  readonly press?: { readonly x: number; readonly y: number } | null;
+  /** Reduce Transparency is on: near-solid frost, no dim. Default: `false`. */
+  readonly reducedTransparency?: boolean;
+  /** Increase Contrast is on: stronger tint, 2px border, no rim or shadow, bold text. Default: `false`. */
+  readonly moreContrast?: boolean;
   /** Corner radius in px, already clamped to half the shorter layout side. */
   readonly radius: number;
   /** Valid CSS tint colour, or `null` for the material tint. */
@@ -39,6 +39,20 @@ export interface GlassSurfaceParams {
   readonly dark: boolean;
   /** `devicePixelRatio` at update time. */
   readonly dpr: number;
+}
+
+/** {@link GlassSurfaceParams} with the optional fields filled in. The one place the defaults live. */
+export type ResolvedGlassSurfaceParams = Required<GlassSurfaceParams>;
+
+/** Fills the optional fields of `params` with their defaults. */
+export function resolveSurfaceParams(params: GlassSurfaceParams): ResolvedGlassSurfaceParams {
+  return {
+    ...params,
+    level: params.level ?? DEFAULT_GLASS_LEVEL,
+    press: params.press ?? null,
+    reducedTransparency: params.reducedTransparency ?? false,
+    moreContrast: params.moreContrast ?? false,
+  };
 }
 
 /** A way to draw glass. */
