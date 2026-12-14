@@ -3,12 +3,15 @@
   "version": "0.0.0",
   "description": "Apple HIG styled web components in plain TypeScript, no framework.",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./tokens.css": "./dist/tokens.css",
     "./custom-elements.json": "./custom-elements.json"
   },
   "customElements": "custom-elements.json",
@@ -20,7 +23,7 @@
     "lit": "^3.3.3"
   },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.build.json && cem analyze",
+    "build": "bun ../../scripts/build-tokens.ts && vite build && bun ../../scripts/build-tokens.ts --css dist/tokens.css && tsc -p tsconfig.build.json && cem analyze",
     "typecheck": "tsc --noEmit"
   }
 }

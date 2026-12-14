@@ -31,6 +31,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run lint:conventions
+      - run: bun run tokens:check
       - run: bun run test:unit
       - run: bun run build
       - run: bun run typecheck

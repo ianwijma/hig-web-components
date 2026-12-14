@@ -1,10 +1,11 @@
-import { LitElement } from 'lit';
+import { LitElement, type CSSResultGroup, type CSSResultOrNative } from 'lit';
 import { property } from 'lit/decorators.js';
 import { applyCssSettings } from './config/css';
 import { devWarn } from './config/dev';
 import { resolveSetting } from './config/resolve';
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
 import { onConfigChange } from './config/store';
+import { colorTokenStyles } from './tokens/colors.generated';
 
 /** Platform a component can be asked to mimic. `auto` follows the input device (D: P3). */
 export type GlassPlatformSetting = 'auto' | 'ios' | 'macos';
@@ -24,6 +25,9 @@ const TOUCH_QUERY = '(pointer: coarse)';
  * It is abstract and has no tag. A component extends it, sets `static tagName`
  * and is registered by the app with `define(...)` (D: Q24, G1-b). Importing this
  * file registers nothing.
+ *
+ * Every glass element adopts the colour tokens (`--glass-color-*`) first, before the
+ * subclass's own `static styles`.
  *
  * The shadow root uses `delegatesFocus`, so focusing the host focuses the first
  * focusable part inside it.
@@ -52,6 +56,11 @@ export abstract class GlassElement extends LitElement {
     ...LitElement.shadowRootOptions,
     delegatesFocus: true,
   };
+
+  /** Puts the colour tokens before the subclass styles, whatever `static styles` is. */
+  protected static override finalizeStyles(styles?: CSSResultGroup): CSSResultOrNative[] {
+    return [colorTokenStyles, ...super.finalizeStyles(styles)];
+  }
 
   /**
    * Platform set on this component. Unset by default (no attribute), so G3 can
