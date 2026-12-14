@@ -359,3 +359,114 @@ test('host.value is already updated when an outside input listener runs', async 
   const values = await page.evaluate(() => (window as unknown as { __values: string[] }).__values);
   expect(values).toEqual(['a', 'doc:a', 'ab', 'doc:ab']);
 });
+
+test('setCustomValidity on a disabled control (own or fieldset) does not throw', async () => {
+  await mount(`
+    <form>
+      <glass-test-field name="own" disabled required></glass-test-field>
+      <fieldset disabled><glass-test-field name="fs" required></glass-test-field></fieldset>
+    </form>`);
+  const result = await page.evaluate(async () => {
+    const fields = [...document.querySelectorAll<TestField>('glass-test-field')];
+    const errors: string[] = [];
+    for (const el of fields) {
+      try {
+        el.setCustomValidity('x');
+        el.requestUpdate();
+        await el.updateComplete;
+      } catch (error) {
+        errors.push(String(error));
+      }
+    }
+    return { errors, willValidate: fields.map((el) => el.willValidate), valid: fields.map((el) => el.checkValidity()) };
+  });
+  expect(result).toEqual({ errors: [], willValidate: [false, false], valid: [true, true] });
+});
+
+test('toggling a fieldset disabled at runtime updates form data, inner input and state', async () => {
+  await mount('<form><fieldset><glass-test-field name="n" value="v"></glass-test-field></fieldset></form>');
+  const result = await page.evaluate(async () => {
+    const form = document.querySelector('form')!;
+    const fieldset = document.querySelector('fieldset')!;
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    const snap = async () => {
+      await el.updateComplete;
+      return {
+        entries: [...new FormData(form).entries()],
+        inner: el.shadowRoot!.querySelector('input')!.disabled,
+        state: el.matches(':state(disabled)'),
+      };
+    };
+    const before = await snap();
+    fieldset.disabled = true;
+    const off = await snap();
+    fieldset.disabled = false;
+    const on = await snap();
+    return { before, off, on };
+  });
+  const enabled: typeof result.before = { entries: [['n', 'v']], inner: false, state: false };
+  expect(result.before).toEqual(enabled);
+  expect(result.off).toEqual({ entries: [], inner: true, state: true });
+  expect(result.on).toEqual(enabled);
+});
+
+test('reportValidity returns false and fires one invalid on the host', async () => {
+  await mount('<form><glass-test-field name="n" required></glass-test-field></form>');
+  const result = await page.evaluate(() => {
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    let invalid = 0;
+    el.addEventListener('invalid', () => invalid++);
+    const empty = el.reportValidity();
+    const afterEmpty = invalid;
+    el.value = 'x';
+    return { empty, afterEmpty };
+  });
+  expect(result).toEqual({ empty: false, afterEmpty: 1 });
+  const filled = await page.evaluate(async () => {
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    await el.updateComplete;
+    return el.reportValidity();
+  });
+  expect(filled).toBe(true);
+});
+
+test('a value set before define() is used after the upgrade', async () => {
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = '<form><glass-test-field name="n"></glass-test-field></form>';
+    const el = document.querySelector('glass-test-field') as unknown as { value: string };
+    el.value = 'early';
+    window.defineTestField();
+    const field = document.querySelector<TestField>('glass-test-field')!;
+    await field.updateComplete;
+    return {
+      own: Object.hasOwn(field, 'value'),
+      value: field.value,
+      inner: field.shadowRoot!.querySelector('input')!.value,
+      entries: [...new FormData(document.querySelector('form')!).entries()],
+    };
+  });
+  expect(result).toEqual({ own: false, value: 'early', inner: 'early', entries: [['n', 'early']] });
+});
+
+test('typing renders again with value in the changed map', async () => {
+  await mount('<glass-test-field></glass-test-field>');
+  const before = await page.evaluate(() => document.querySelector<TestField>('glass-test-field')!.valueUpdates);
+  await page.locator('glass-test-field input').fill('hi');
+  const result = await page.evaluate(async () => {
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    await el.updateComplete;
+    return { echo: el.shadowRoot!.querySelector('#echo')!.textContent, updates: el.valueUpdates };
+  });
+  expect(result.echo).toBe('hi');
+  expect(result.updates).toBeGreaterThan(before);
+});
+
+test('the form value is set on insertion, before the first render', async () => {
+  const result = await page.evaluate(() => {
+    window.defineTestField();
+    document.body.innerHTML = '<form><glass-test-field name="n" value="v"></glass-test-field></form>';
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    return { rendered: el.hasUpdated, entries: [...new FormData(document.querySelector('form')!).entries()] };
+  });
+  expect(result).toEqual({ rendered: false, entries: [['n', 'v']] });
+});

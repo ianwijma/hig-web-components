@@ -13,8 +13,17 @@ export class GlassTestField extends FormAssociatedMixin(GlassElement) {
     return this.renderRoot.querySelector('input');
   }
 
+  /** How often an update saw `value` in its changed map. */
+  valueUpdates = 0;
+
+  protected override updated(changed: Map<PropertyKey, unknown>) {
+    super.updated(changed);
+    if (changed.has('value')) this.valueUpdates++;
+  }
+
   protected override render() {
-    return html`<input ?required=${this.required} />`;
+    // The echo shows whether a subclass that renders from `value` stays current.
+    return html`<input ?required=${this.required} /><span id="echo">${this.value}</span>`;
   }
 }
 

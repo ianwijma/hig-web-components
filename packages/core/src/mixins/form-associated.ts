@@ -113,9 +113,27 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
     }
 
     set value(next: string) {
+      const old = this.value;
       this.#value = next == null ? '' : String(next);
       this.#dirty = true;
-      this.requestUpdate();
+      this.requestUpdate('value', old);
+    }
+
+    constructor(...args: any[]) {
+      super(...args);
+      // A `value` set on the element before `define()` (a framework that renders before the
+      // upgrade) is an own property that hides this accessor. Move it through the setter.
+      if (Object.hasOwn(this, 'value')) {
+        const early = (this as { value?: unknown }).value;
+        delete (this as { value?: unknown }).value;
+        this.value = early as string;
+      }
+    }
+
+    override connectedCallback(): void {
+      super.connectedCallback();
+      // Send the form value now, so `new FormData(form)` sees the control before the first render.
+      this.#syncForm();
     }
 
     get form(): HTMLFormElement | null {
@@ -159,9 +177,10 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
     }
 
     formResetCallback(): void {
+      const old = this.value;
       this.#dirty = false;
       this.#value = '';
-      this.requestUpdate();
+      this.requestUpdate('value', old);
     }
 
     formStateRestoreCallback(state: string | File | FormData | null, _mode: 'restore' | 'autocomplete'): void {
@@ -225,9 +244,12 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
     };
 
     #readControl(control: GlassNativeControl): void {
+      const old = this.value;
       this.#value = control.value;
       this.#dirty = true;
       this.#syncForm();
+      // A subclass that renders from `value` must render again (and sees `changed.has('value')`).
+      this.requestUpdate('value', old);
     }
 
     #syncForm(): void {
@@ -242,7 +264,9 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
 
     #syncValidity(): void {
       const control = this.#renderedControl();
-      if (control) {
+      // A disabled control is barred from validation: it can keep `customError` with an empty
+      // `validationMessage`, which `setValidity` rejects. Then only our own custom message counts.
+      if (control?.willValidate) {
         if (control.validity.valid) this.internals.setValidity({});
         else this.internals.setValidity(control.validity, control.validationMessage, control);
       } else if (this.#customMessage) {

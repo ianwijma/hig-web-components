@@ -172,5 +172,5 @@ Component styles under `src/components/` (not stories or tests) use tokens only.
 - Events are native only. The native `input` is composed and reaches outside listeners, so it is never dispatched again. The mixin updates `value` before it arrives.
 - The native `change` is not composed, so the mixin dispatches `new Event('change', { bubbles: true })` on the host.
 - The host's `invalid` comes from `ElementInternals` (`checkValidity()`, `reportValidity()`, form submit). Do not forward the inner control's `invalid`.
-- A control that is not a text value (a switch or checkbox) overrides `formValue()` and `formState()`. It returns `null` when off.
+- A control that is not a text value (a switch or checkbox) overrides `formValue()` and `formState()`. It returns `null` when off. It also overrides `formStateRestoreCallback()`, because the default only restores a string state into `value`.
 - Override `updated()` only with `super.updated(changed)` first. The mixin sends the form value there.
