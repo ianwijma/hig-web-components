@@ -1,0 +1,153 @@
+// Manifest check (G22). `bun run manifest:check` runs the CEM analyzer on packages/core,
+// then checks the generated custom-elements.json:
+//   1. It validates against the custom-elements-manifest JSON schema.
+//   2. Every public API is documented (no empty description).
+//   3. Every class names its base class, every event is marked native or custom, and every
+//      custom event has its reason and its entry in custom-events.json (D: G1-c).
+// Rules are in docs/conventions.md, section 11. Tests: tests/manifest/.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Ajv } from 'ajv';
+import schema from 'custom-elements-manifest/schema.json' with { type: 'json' };
+import { eventKind } from './cem/glass-events-plugin.mjs';
+
+export interface ManifestViolation {
+  rule: string;
+  where: string;
+  message: string;
+}
+
+export interface CustomEventEntry {
+  name: string;
+  tag?: string;
+}
+
+/** The parts of a manifest the rules read. The schema check covers the rest. */
+interface Doc {
+  name: string;
+  description?: string;
+  summary?: string;
+}
+interface ManifestClass extends Doc {
+  kind: string;
+  tagName?: string;
+  superclass?: { name: string };
+  attributes?: Doc[];
+  members?: Array<Doc & { kind: string; privacy?: string; static?: boolean; inheritedFrom?: unknown }>;
+  events?: Array<Doc & { glassKind?: string; inheritedFrom?: unknown }>;
+  slots?: Doc[];
+  cssParts?: Doc[];
+  cssProperties?: Doc[];
+  cssStates?: Doc[];
+}
+interface Manifest {
+  modules?: Array<{ path: string; declarations?: ManifestClass[]; exports?: Array<{ kind: string }> }>;
+}
+
+const hasText = (item: Doc) => Boolean(item.description?.trim() || item.summary?.trim());
+
+export function checkManifest(
+  manifest: unknown,
+  options: { customEvents: CustomEventEntry[] },
+): ManifestViolation[] {
+  const violations: ManifestViolation[] = [];
+  const add = (rule: string, where: string, message: string) => violations.push({ rule, where, message });
+
+  const validate = new Ajv({ allErrors: true, strict: false }).compile(schema);
+  if (!validate(manifest)) {
+    for (const error of validate.errors ?? []) {
+      add('manifest/schema', error.instancePath || '/', error.message ?? 'invalid');
+    }
+    return violations; // The rules below assume a valid shape.
+  }
+
+  const seenEvents = new Set<string>();
+  for (const mod of (manifest as Manifest).modules ?? []) {
+    for (const decl of mod.declarations ?? []) {
+      if (decl.kind !== 'class') continue;
+      const at = `${mod.path} ${decl.name}`;
+      if (!hasText(decl)) add('manifest/no-description', at, 'class has no description');
+      if (!decl.superclass) add('manifest/no-base-class', at, 'class has no superclass');
+      if (decl.tagName && !decl.tagName.startsWith('glass-')) {
+        add('manifest/tag-prefix', at, `tag ${decl.tagName} does not start with glass-`);
+      }
+
+      const lists: Array<[string, Doc[] | undefined]> = [
+        ['attribute', decl.attributes],
+        ['slot', decl.slots],
+        ['css part', decl.cssParts],
+        ['css property', decl.cssProperties],
+        ['css state', decl.cssStates],
+      ];
+      for (const [label, items] of lists) {
+        for (const item of items ?? []) {
+          if (!hasText(item)) add('manifest/no-description', at, `${label} "${item.name || '(default)'}" has no description`);
+        }
+      }
+      // Own public instance members. Protected, private and static members are not public API.
+      for (const member of decl.members ?? []) {
+        if (member.inheritedFrom || member.static) continue;
+        if (member.privacy === 'private' || member.privacy === 'protected') continue;
+        if (!hasText(member)) add('manifest/no-description', at, `${member.kind} "${member.name}" has no description`);
+      }
+
+      for (const event of decl.events ?? []) {
+        if (event.inheritedFrom) continue; // Checked on the class that declares it.
+        const kind = eventKind(event.name);
+        if (event.glassKind !== kind) {
+          add('manifest/event-kind', at, `event "${event.name}" must have glassKind "${kind}", has "${event.glassKind}"`);
+        }
+        if (!hasText(event)) {
+          add(
+            kind === 'custom' ? 'manifest/event-no-reason' : 'manifest/no-description',
+            at,
+            `event "${event.name}" has no ${kind === 'custom' ? 'reason (@fires name - reason)' : 'description'}`,
+          );
+        }
+        if (kind !== 'custom') continue;
+        // G1-c: keyed on (name, tag); a class without a tag matches by name only.
+        const listed = options.customEvents.find(
+          (entry) => entry.name === event.name && (decl.tagName ? entry.tag === decl.tagName : true),
+        );
+        if (listed) seenEvents.add(`${event.name}|${listed.tag ?? ''}`);
+        else add('manifest/event-not-listed', at, `custom event "${event.name}" is not in custom-events.json`);
+      }
+    }
+    for (const exp of mod.exports ?? []) {
+      if (exp.kind === 'custom-element-definition') {
+        add('manifest/registers-on-import', mod.path, 'module registers an element when imported (D: G1-b)');
+      }
+    }
+  }
+
+  for (const entry of options.customEvents) {
+    if (!seenEvents.has(`${entry.name}|${entry.tag ?? ''}`)) {
+      add('manifest/event-list-stale', 'custom-events.json', `entry "${entry.name}" (${entry.tag}) is not in the manifest`);
+    }
+  }
+  return violations;
+}
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const core = join(root, 'packages/core');
+
+if (import.meta.main) {
+  const analyze = Bun.spawnSync([join(root, 'node_modules/.bin/cem'), 'analyze'], {
+    cwd: core,
+    stdout: 'inherit',
+    stderr: 'inherit',
+  });
+  if (analyze.exitCode !== 0) process.exit(analyze.exitCode ?? 1);
+
+  const manifestPath = join(core, 'custom-elements.json');
+  if (!existsSync(manifestPath)) {
+    console.error('manifest/missing: packages/core/custom-elements.json was not written');
+    process.exit(1);
+  }
+  const list = JSON.parse(readFileSync(join(core, 'custom-events.json'), 'utf8')) as { events: CustomEventEntry[] };
+  const violations = checkManifest(JSON.parse(readFileSync(manifestPath, 'utf8')), { customEvents: list.events });
+  for (const v of violations) console.error(`${v.rule}: ${v.where}: ${v.message}`);
+  console.log(violations.length ? `${violations.length} manifest violation(s)` : 'manifest ok');
+  process.exit(violations.length ? 1 : 0);
+}
