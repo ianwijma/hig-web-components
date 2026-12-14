@@ -107,6 +107,7 @@ export class GlassPreferencesController implements ReactiveController {
     return this.#value ?? getPreferences(this.#host);
   }
 
+  /** Lit controller hook: starts watching the preferences when the host connects. */
   hostConnected(): void {
     this.#stop?.();
     this.#value = getPreferences(this.#host);
@@ -124,6 +125,7 @@ export class GlassPreferencesController implements ReactiveController {
     this.#value = getPreferences(this.#host);
   }
 
+  /** Lit controller hook: stops watching the preferences when the host disconnects. */
   hostDisconnected(): void {
     this.#stop?.();
     this.#stop = undefined;

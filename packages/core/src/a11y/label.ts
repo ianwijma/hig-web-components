@@ -267,14 +267,17 @@ export class GlassLabelController implements ReactiveController {
     host.addController(this);
   }
 
+  /** Lit controller hook: wires the control when the host connects. */
   hostConnected(): void {
     this.#sync();
   }
 
+  /** Lit controller hook: rewires the control after the host updates. */
   hostUpdated(): void {
     this.#sync();
   }
 
+  /** Lit controller hook: unwires the control when the host disconnects. */
   hostDisconnected(): void {
     this.#unwire?.();
     this.#unwire = undefined;
