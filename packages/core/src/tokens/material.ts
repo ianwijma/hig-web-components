@@ -35,6 +35,15 @@ export interface MaterialColorToken {
 /** The shorter side in px above which a surface counts as large (bigger blur, stronger tint). */
 export const GLASS_MATERIAL_LARGE_MIN = 120;
 
+/** SVG renderer lens: how far in from the edge the glass bends the backdrop, in px (capped to half the shorter side). */
+export const GLASS_LENS_BEZEL = 22;
+
+/** SVG renderer lens: the largest shift of a backdrop pixel, at the very edge, in px. */
+export const GLASS_LENS_STRENGTH = 14;
+
+/** SVG renderer lens: px of backdrop the lens reads beyond each edge (clipped away), so edges and blur do not smear. */
+export const GLASS_LENS_OVERSCAN = 32;
+
 /** Tokens with the same value in light and dark, in output order. */
 export const MATERIAL_VALUE_TOKENS: readonly MaterialValueToken[] = Object.freeze([
   { name: '--glass-material-blur', value: '8px' },

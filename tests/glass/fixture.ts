@@ -11,6 +11,7 @@ import {
   type MotionMap,
 } from '../../packages/core/src/index';
 import { dprSubscriberCount } from '../../packages/core/src/glass/dpr';
+import { engineDetectedForTest } from '../../packages/core/src/glass/engine';
 import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
 import { setAutoPicker, registerRenderer, rendererListenerCount } from '../../packages/core/src/glass/registry';
 import {
@@ -54,6 +55,7 @@ const api = {
   createBatchedRenderer,
   createUpdateThrowingRenderer,
   fakeStyles,
+  engineDetected: engineDetectedForTest,
   pendingFrameClients,
   rendererListenerCount,
   dprSubscriberCount,

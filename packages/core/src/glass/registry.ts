@@ -1,4 +1,5 @@
 import { cssRenderer } from './renderer-css';
+import { svgRenderer } from './renderer-svg';
 import type { GlassAutoPicker, GlassRenderer, GlassRendererName, GlassRendererSetting } from './renderer';
 
 /** Renderers, best first. A request steps down this list until one is registered and available. */
@@ -27,12 +28,15 @@ export function registerRenderer(renderer: GlassRenderer): () => void {
   };
 }
 
-/** The registered renderer of that name. For `css` the built-in renderer when none is registered. */
+/**
+ * The registered renderer of that name. `css` and `svg` are built in: when none is registered under
+ * that name, the built-in renderer is returned. No app code registers them (owner decision, G9).
+ */
 export function getRenderer(name: GlassRendererName): GlassRenderer | undefined {
-  return renderers?.get(name) ?? (name === 'css' ? cssRenderer : undefined);
+  return renderers?.get(name) ?? (name === 'css' ? cssRenderer : name === 'svg' ? svgRenderer : undefined);
 }
 
-/** True when the renderer is not marked broken and its probe (run once) does not say `false`. The built-in css renderer is always available. */
+/** True when the renderer is not marked broken and its probe (run once) does not say `false`. The built-in css renderer is always available; the built-in svg renderer goes through its probe like any other. */
 export function isAvailable(renderer: GlassRenderer): boolean {
   if (renderer === cssRenderer) return true;
   if (broken?.has(renderer)) return false;
