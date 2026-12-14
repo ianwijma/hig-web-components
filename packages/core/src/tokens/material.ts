@@ -44,6 +44,9 @@ export const GLASS_LENS_STRENGTH = 14;
 /** SVG renderer lens: px of backdrop the lens reads beyond each edge (clipped away), so edges and blur do not smear. */
 export const GLASS_LENS_OVERSCAN = 32;
 
+/** SVG renderer lens: the most px per side of the displacement map canvas; a bigger surface gets a downscaled map that is stretched. */
+export const GLASS_LENS_MAP_MAX = 2048;
+
 /** Tokens with the same value in light and dark, in output order. */
 export const MATERIAL_VALUE_TOKENS: readonly MaterialValueToken[] = Object.freeze([
   { name: '--glass-material-blur', value: '8px' },

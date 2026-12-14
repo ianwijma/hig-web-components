@@ -67,9 +67,23 @@ test('svg is built in: found without registration, available by its probe, repla
 test('markBroken works on the built-in svg renderer', () => {
   let notified = 0;
   cleanups.push(onRendererChange(() => notified++));
+  expect(errors).not.toHaveBeenCalled();
   markBroken(svgRenderer, new Error('boom'));
+  // Without markBroken neither the log nor the notification happens.
+  expect(errors).toHaveBeenCalledTimes(1);
   expect(notified).toBe(1);
   expect(isAvailable(svgRenderer)).toBe(false);
+});
+
+test('markBroken takes an available renderer out of the ladder', () => {
+  // The built-in svg renderer is not available without Blink, so a registered one shows the step down.
+  const svg = fake('svg', () => true);
+  register(svg);
+  expect(isAvailable(svg)).toBe(true);
+  expect(chooseRenderer('svg', host)).toBe(svg);
+  markBroken(svg, new Error('boom'));
+  expect(isAvailable(svg)).toBe(false);
+  expect(chooseRenderer('svg', host)).toBe(cssRenderer);
 });
 
 test('the ladder walks webgl, svg, css', () => {

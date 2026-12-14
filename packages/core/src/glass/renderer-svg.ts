@@ -1,7 +1,7 @@
 import { css, unsafeCSS } from 'lit';
-import { GLASS_LENS_BEZEL, GLASS_LENS_OVERSCAN, GLASS_LENS_STRENGTH } from '../tokens/material';
+import { GLASS_LENS_BEZEL, GLASS_LENS_MAP_MAX, GLASS_LENS_OVERSCAN, GLASS_LENS_STRENGTH } from '../tokens/material';
 import { detectEngine } from './engine';
-import { applyMaterial, clearMaterial, glassRimStyles } from './material-styles';
+import { cssRenderer } from './renderer-css';
 import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -17,26 +17,43 @@ interface SvgState {
   rim?: HTMLElement;
   svg?: SVGSVGElement;
   filter?: SVGFilterElement;
+  filterId?: string;
   image?: SVGFEImageElement;
   displacement?: SVGFEDisplacementMapElement;
   canvas?: HTMLCanvasElement;
-  /** Size, radius and pixel ratio of the map that is in the filter now. */
+  /** Size and radius of the map that was tried last (also when it failed, so a failure is not retried every frame). */
   mapKey?: string;
 }
 
 /**
- * Draws the displacement map of a lens into the canvas: neutral grey (no shift) in the middle and
- * outside the shape, and inside a bezel along the rounded edge a shift towards the inside that grows to
- * the edge. Red is the x shift and green the y shift; 128 is zero. The map covers the surface plus
- * the overscan on every side. Sizes are in CSS px; the canvas has `dpr` pixels per CSS px.
+ * Draws the displacement map of a lens into the canvas and returns it as a PNG data URL, or `null`
+ * when that is not possible. The map is neutral grey (no shift) in the middle and outside the shape, and
+ * inside a bezel along the rounded edge a shift towards the inside that grows to the edge. Red is the
+ * x shift and green the y shift; 128 is zero. The map covers the surface plus the overscan on every
+ * side. Sizes are in CSS px; the canvas has one pixel per CSS px, and at most `GLASS_LENS_MAP_MAX` pixels
+ * per side (a bigger surface gets a downscaled map that the filter stretches).
  */
-function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number, dpr: number): void {
-  const pixelsX = Math.max(1, Math.round((width + 2 * GLASS_LENS_OVERSCAN) * dpr));
-  const pixelsY = Math.max(1, Math.round((height + 2 * GLASS_LENS_OVERSCAN) * dpr));
+function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number): string | null {
+  try {
+    return paintMap(canvas, width, height, radius);
+  } catch {
+    return null;
+  }
+}
+
+function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number): string | null {
+  const totalX = width + 2 * GLASS_LENS_OVERSCAN;
+  const totalY = height + 2 * GLASS_LENS_OVERSCAN;
+  const fit = Math.min(1, GLASS_LENS_MAP_MAX / Math.max(totalX, totalY));
+  const pixelsX = Math.max(1, Math.round(totalX * fit));
+  const pixelsY = Math.max(1, Math.round(totalY * fit));
+  // Canvas pixels per CSS px, per axis.
+  const scaleX = pixelsX / totalX;
+  const scaleY = pixelsY / totalY;
   canvas.width = pixelsX;
   canvas.height = pixelsY;
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('A 2D canvas is not available.');
+  if (!context) return null;
   const image = context.createImageData(pixelsX, pixelsY);
   const data = image.data;
   const bezel = Math.max(1, Math.min(GLASS_LENS_BEZEL, Math.min(width, height) / 2));
@@ -47,11 +64,11 @@ function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radiu
   const cornerX = halfX - radius;
   const cornerY = halfY - radius;
   for (let row = 0; row < pixelsY; row++) {
-    const py = (row + 0.5) / dpr - centreY;
+    const py = (row + 0.5) / scaleY - centreY;
     const qy = Math.abs(py) - cornerY;
     const signY = py < 0 ? -1 : 1;
     for (let column = 0; column < pixelsX; column++) {
-      const px = (column + 0.5) / dpr - centreX;
+      const px = (column + 0.5) / scaleX - centreX;
       const qx = Math.abs(px) - cornerX;
       const signX = px < 0 ? -1 : 1;
       // Signed distance to the rounded rectangle (negative inside) and the direction towards the outside.
@@ -89,6 +106,9 @@ function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radiu
     }
   }
   context.putImageData(image, 0, 0);
+  const href = canvas.toDataURL('image/png');
+  // A canvas that cannot be read back gives `data:,`.
+  return href.startsWith('data:image/png') ? href : null;
 }
 
 /**
@@ -103,23 +123,21 @@ function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radiu
 export const svgRenderer: GlassRenderer = {
   name: 'svg',
   styles: css`
-    ${glassRimStyles}
+    ${cssRenderer.styles ?? css``}
     .glass .clip {
       position: absolute;
       inset: 0;
       border-radius: inherit;
       overflow: hidden;
     }
-    .glass .lens {
-      position: absolute;
+    .glass .clip .lens {
       inset: calc(${OVERSCAN} * -1);
-      background: var(--_glass-tint, var(--glass-material-tint));
-      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)}) blur(var(--glass-material-blur))
+      border-radius: 0;
+      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--glass-material-blur))
         saturate(var(--glass-material-saturate)) brightness(var(--_glass-brightness, 1));
     }
-    .glass.large .lens {
-      background: var(--_glass-tint, var(--glass-material-tint-large));
-      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)}) blur(var(--glass-material-blur-large))
+    .glass.large .clip .lens {
+      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--glass-material-blur-large))
         saturate(var(--glass-material-saturate)) brightness(var(--_glass-brightness, 1));
     }
     .glass svg {
@@ -169,8 +187,8 @@ export const svgRenderer: GlassRenderer = {
     svg.append(filter);
 
     surface.layer.classList.add('glass');
-    surface.layer.style.setProperty(FILTER_PROPERTY, `url(#${id})`);
     surface.layer.append(clip, rim, svg);
+    state.filterId = id;
     state.lens = lens;
     state.rim = rim;
     state.svg = svg;
@@ -180,29 +198,35 @@ export const svgRenderer: GlassRenderer = {
   },
 
   update(surface, rect, params): void {
-    applyMaterial(surface, rect, params);
+    cssRenderer.update(surface, rect, params);
     const state = surface.state as SvgState;
-    const { filter, image } = state;
-    if (!filter || !image) return;
+    const { filter, image, filterId } = state;
+    if (!filter || !image || !filterId) return;
     const width = Math.round(rect.width);
     const height = Math.round(rect.height);
     const radius = Math.round(params.radius * 10) / 10;
-    const key = `${width}|${height}|${radius}|${params.dpr}`;
+    const key = `${width}|${height}|${radius}`;
     if (key === state.mapKey) return;
     state.mapKey = key;
     const canvas = (state.canvas ??= document.createElement('canvas'));
-    drawMap(canvas, width, height, radius, params.dpr);
+    const href = drawMap(canvas, width, height, radius);
+    if (href === null) {
+      // No map for this surface: it shows the plain CSS look until the next size change.
+      surface.layer.style.removeProperty(FILTER_PROPERTY);
+      image.removeAttribute('href');
+      return;
+    }
     const total = (size: number) => String(size + 2 * GLASS_LENS_OVERSCAN);
     filter.setAttribute('width', total(width));
     filter.setAttribute('height', total(height));
     image.setAttribute('width', total(width));
     image.setAttribute('height', total(height));
-    image.setAttribute('href', canvas.toDataURL('image/png'));
+    image.setAttribute('href', href);
+    surface.layer.style.setProperty(FILTER_PROPERTY, `url(#${filterId})`);
   },
 
   detach(surface: GlassSurfaceHandle): void {
-    clearMaterial(surface);
+    cssRenderer.detach(surface);
     surface.layer.style.removeProperty(FILTER_PROPERTY);
-    surface.state = {};
   },
 };
