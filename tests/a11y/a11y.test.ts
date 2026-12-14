@@ -459,6 +459,55 @@ test('wireLabel: the own aria-describedby of the control survives and is restore
   expect(await described()).toEqual(['own-desc']);
 });
 
+/** Accessible descriptions of all buttons in the browser accessibility tree (CDP). */
+async function buttonDescriptions(): Promise<string[]> {
+  const { nodes } = (await session.send('Accessibility.getFullAXTree')) as {
+    nodes: { ignored?: boolean; role?: { value: string }; description?: { value: string } }[];
+  };
+  return nodes.filter((n) => !n.ignored && n.role?.value === 'button').map((n) => n.description?.value ?? '');
+}
+
+test('wireLabel: an own aria-describedby whose id renders later works after the restore', async () => {
+  await mount(`<span id="host-d">Host description</span><glass-a11y-hint-test-element id="el" aria-describedby="host-d"></glass-a11y-hint-test-element>`);
+  const attribute = () => page.evaluate(() => (document.getElementById('el') as unknown as TestElement).button.getAttribute('aria-describedby'));
+  expect(await buttonDescriptions()).toEqual(['Host description']);
+  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-describedby'));
+  await settle();
+  expect(await attribute()).toBe('hint');
+  await page.evaluate(async () => {
+    const el = document.getElementById('el') as unknown as TestElement & { showHint: boolean };
+    el.showHint = true;
+    await el.updateComplete;
+  });
+  await settle();
+  expect(await buttonDescriptions()).toEqual(['Hint text']);
+});
+
+test('wireLabel: an own change of aria-label while the host name applies is restored later', async () => {
+  await mount(`<glass-a11y-bound-test-element id="el" aria-label="Host"></glass-a11y-bound-test-element>`);
+  const attribute = () => page.evaluate(() => (document.getElementById('el') as unknown as TestElement).button.getAttribute('aria-label'));
+  expect(await buttonNames()).toEqual(['Host']);
+  await page.evaluate(async () => {
+    const el = document.getElementById('el') as unknown as TestElement & { own: string };
+    el.own = 'B';
+    await el.updateComplete;
+  });
+  await settle();
+  expect(await buttonNames()).toEqual(['Host']);
+  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-label'));
+  await settle();
+  expect(await buttonNames()).toEqual(['B']);
+  expect(await attribute()).toBe('B');
+});
+
+test('wireLabel: a host aria-label wins over the own aria-labelledby of the control', async () => {
+  await mount(`<glass-a11y-own-labelled-test-element id="el" aria-label="Host"></glass-a11y-own-labelled-test-element>`);
+  expect(await buttonNames()).toEqual(['Host']);
+  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-label'));
+  await settle();
+  expect(await buttonNames()).toEqual(['Own name']);
+});
+
 test('GlassLabelController: a moved host keeps its accessible name (label for and aria-labelledby)', async () => {
   await mount(
     `<label for="a">For label</label><glass-a11y-test-element id="a"></glass-a11y-test-element>

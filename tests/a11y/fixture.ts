@@ -57,6 +57,63 @@ export class GlassA11yOwnAriaTestElement extends GlassElement {
   }
 }
 
+/** The shadow button has `aria-describedby="hint"`, and the hint is rendered only when `showHint` is set. */
+export class GlassA11yHintTestElement extends GlassElement {
+  static tagName = 'glass-a11y-hint-test-element';
+  static properties = { showHint: { type: Boolean } };
+
+  declare showHint: boolean;
+
+  constructor() {
+    super();
+    this.showHint = false;
+  }
+
+  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'));
+
+  get button(): HTMLButtonElement {
+    return this.renderRoot.querySelector('button')!;
+  }
+
+  protected override render() {
+    return html`<button type="button" aria-describedby="hint">X</button>${this.showHint ? html`<span id="hint">Hint text</span>` : null}`;
+  }
+}
+
+/** The shadow button has a Lit-bound `aria-label`. */
+export class GlassA11yBoundTestElement extends GlassElement {
+  static tagName = 'glass-a11y-bound-test-element';
+  static properties = { own: { type: String } };
+
+  declare own: string;
+
+  constructor() {
+    super();
+    this.own = 'A';
+  }
+
+  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'));
+
+  get button(): HTMLButtonElement {
+    return this.renderRoot.querySelector('button')!;
+  }
+
+  protected override render() {
+    return html`<button type="button" aria-label=${this.own}>X</button>`;
+  }
+}
+
+/** The shadow button has an own `aria-labelledby` that points at a span in the shadow root. */
+export class GlassA11yOwnLabelledTestElement extends GlassElement {
+  static tagName = 'glass-a11y-own-labelled-test-element';
+
+  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'));
+
+  protected override render() {
+    return html`<span id="own-name">Own name</span><button type="button" aria-labelledby="own-name">X</button>`;
+  }
+}
+
 /** A plain element that sets its default role on internals, to test `setAria` on `ElementInternals`. */
 export class GlassInternalsTestElement extends HTMLElement {
   static tagName = 'glass-internals-test-element';
@@ -78,12 +135,18 @@ const api = {
   GlassConfig,
   GlassA11yTestElement,
   GlassA11yOwnAriaTestElement,
+  GlassA11yHintTestElement,
+  GlassA11yBoundTestElement,
+  GlassA11yOwnLabelledTestElement,
   GlassInternalsTestElement,
   defineAll: () =>
     define(
       GlassConfig,
       GlassA11yTestElement,
       GlassA11yOwnAriaTestElement as unknown as typeof GlassA11yTestElement,
+      GlassA11yHintTestElement as unknown as typeof GlassA11yTestElement,
+      GlassA11yBoundTestElement as unknown as typeof GlassA11yTestElement,
+      GlassA11yOwnLabelledTestElement as unknown as typeof GlassA11yTestElement,
       GlassInternalsTestElement as unknown as typeof GlassA11yTestElement,
     ),
 };
