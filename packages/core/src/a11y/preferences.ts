@@ -65,12 +65,16 @@ function same(a: GlassPreferences, b: GlassPreferences): boolean {
  */
 export function observePreferences(element: Element, callback: (prefs: GlassPreferences) => void): () => void {
   let current = getPreferences(element);
-  const check = () => {
+  return listen(() => {
     const next = getPreferences(element);
     if (same(current, next)) return;
     current = next;
     callback(next);
-  };
+  });
+}
+
+/** Runs `check` on every media query change and config change. Returns a function that removes the listeners. */
+function listen(check: () => void): () => void {
   const lists = QUERIES.map((query) => globalThis.matchMedia?.(query)).filter((list): list is MediaQueryList => !!list);
   for (const list of lists) list.addEventListener('change', check);
   const stopConfig = onConfigChange(check);
@@ -106,8 +110,11 @@ export class GlassPreferencesController implements ReactiveController {
   hostConnected(): void {
     this.#stop?.();
     this.#value = getPreferences(this.#host);
-    this.#stop = observePreferences(this.#host, (prefs) => {
-      this.#value = prefs;
+    // One last-seen value: the same field that `hostUpdate` refreshes.
+    this.#stop = listen(() => {
+      const next = getPreferences(this.#host);
+      if (this.#value && same(this.#value, next)) return;
+      this.#value = next;
       this.#host.requestUpdate();
     });
   }

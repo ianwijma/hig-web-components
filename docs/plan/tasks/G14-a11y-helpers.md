@@ -53,6 +53,7 @@ Stop and report `QUESTION:` instead of deciding these.
 - Components use `GlassLabelController` (wires on connect, unwires on disconnect, re-wires when the control changes), so a moved host keeps its name. `wireLabel` is the low-level function behind it.
 - The first message of a new live region (also a re-created one) is set after 150 ms, so screen readers have the region in the accessibility tree. Later messages use the next task.
 - `wireLabel` uses one shared `MutationObserver` per root. It only reacts to `id`/`for` attributes and added or removed labels and elements with an `id`, and it reads the labels of the root once per flush for all wired hosts.
+- `wireLabel` follows the native name precedence (host `aria-labelledby`, then `aria-label`, then label elements; only the winner is applied) and never clobbers the control's own ARIA: it saves the value when it first takes a property and restores it when it lets go or unwires.
 - Element reflection only reaches the same tree or a shadow-including ancestor tree (inner control to light DOM label works; the reverse does not).
 
 ## Suggested names

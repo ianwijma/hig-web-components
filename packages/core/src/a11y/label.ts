@@ -1,5 +1,5 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
-import { setAriaElements } from './aria';
+import { type GlassAriaElementProperty, setAriaElements } from './aria';
 
 const OBSERVED_HOST_ATTRIBUTES = ['aria-label', 'aria-labelledby', 'aria-describedby', 'id'];
 
@@ -111,15 +111,64 @@ function detach(root: Node, wiring: Wiring): void {
   registries().delete(root);
 }
 
+/** A property of the control that the helper may own. While owned, the value from before is kept to restore. */
+interface Slot<T> {
+  /** Takes the property (saving the current value first) and writes `value`; `null` releases it. */
+  set(value: T | null): void;
+  /** Restores the saved value if the slot is owned. */
+  release(): void;
+}
+
+function slot<T>(read: () => T | null, write: (value: T | null) => void): Slot<T> {
+  let owned = false;
+  let saved: T | null = null;
+  const release = () => {
+    if (!owned) return;
+    owned = false;
+    write(saved);
+    saved = null;
+  };
+  return {
+    set(value) {
+      if (value === null) return release();
+      if (!owned) {
+        saved = read();
+        owned = true;
+      }
+      write(value);
+    },
+    release,
+  };
+}
+
+function elementSlot(control: Element, property: GlassAriaElementProperty): Slot<readonly Element[]> {
+  return slot<readonly Element[]>(
+    () => {
+      const existing = (control as unknown as Record<string, readonly Element[] | null>)[property];
+      return existing ? [...existing] : null;
+    },
+    (value) => setAriaElements(control, property, value),
+  );
+}
+
 /**
  * Makes a control, usually a native element inside the shadow root of the host, take its accessible name
- * and description from the light DOM of the host:
+ * and description from the light DOM of the host.
  *
- * - `aria-label` on the host becomes `aria-label` of the control.
- * - `aria-labelledby` and `aria-describedby` on the host are resolved in the tree of the host and set
- *   by element reflection, so they reach across the shadow root.
- * - A `<label for="host-id">` and a wrapping `<label>` are added to the labels. A form-associated host
- *   (`static formAssociated`) skips them, because form association (G13) handles its labels.
+ * The name follows the native precedence, and only the winning source is applied to the control:
+ *
+ * 1. `aria-labelledby` on the host (when it resolves to at least one element), resolved in the tree of the
+ *    host and set by element reflection, so it reaches across the shadow root.
+ * 2. `aria-label` on the host, which becomes `aria-label` of the control.
+ * 3. A `<label for="host-id">` and a wrapping `<label>`. A form-associated host (`static formAssociated`)
+ *    skips them, because form association (G13) handles its labels.
+ *
+ * `aria-describedby` on the host is resolved and set the same way as the first source.
+ *
+ * The helper never clobbers the own ARIA of the control: when it first takes `aria-label`,
+ * `ariaLabelledByElements` or `ariaDescribedByElements`, it saves the existing value. When it no longer
+ * needs the property, and when it is unwired, it restores the saved value. A property it does not own is
+ * never touched.
  *
  * It stays current: host attributes are observed per host, and the tree of the host is observed by one
  * shared observer per root (all wired hosts of a root share it). Only changes that can matter reach the
@@ -143,8 +192,13 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
   let scheduled = false;
   let stopped = false;
   let root: Node | undefined;
-  let labelled = false;
-  let described = false;
+
+  const ariaLabel = slot<string>(
+    () => control.getAttribute('aria-label'),
+    (value) => (value === null ? control.removeAttribute('aria-label') : control.setAttribute('aria-label', value)),
+  );
+  const labelledBy = elementSlot(control, 'ariaLabelledByElements');
+  const describedBy = elementSlot(control, 'ariaDescribedByElements');
 
   const wiring: Wiring = { host, update: (shared) => update(shared) };
 
@@ -158,27 +212,24 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
       attach(current, wiring);
     }
 
-    const label = host.getAttribute('aria-label');
-    if (label === null) control.removeAttribute('aria-label');
-    else control.ariaLabel = label;
-
-    const labelledBy = byIds(current, host.getAttribute('aria-labelledby'));
-    if (!(host.constructor as { formAssociated?: boolean }).formAssociated) {
-      if (host.id) {
-        const labels = shared?.root === current ? shared.labels : indexLabels(current);
-        for (const element of labels.get(host.id) ?? []) {
-          if (!labelledBy.includes(element)) labelledBy.push(element);
+    // Native precedence: aria-labelledby, then aria-label, then the label elements. Only the winner is applied.
+    let nameElements: Element[] = byIds(current, host.getAttribute('aria-labelledby'));
+    let nameText: string | null = null;
+    if (nameElements.length === 0) {
+      nameText = host.getAttribute('aria-label');
+      if (nameText === null && !(host.constructor as { formAssociated?: boolean }).formAssociated) {
+        if (host.id) {
+          const labels = shared?.root === current ? shared.labels : indexLabels(current);
+          nameElements = [...(labels.get(host.id) ?? [])];
         }
+        const wrapping = host.closest('label');
+        if (wrapping && !nameElements.includes(wrapping)) nameElements.push(wrapping);
       }
-      const wrapping = host.closest('label');
-      if (wrapping && !labelledBy.includes(wrapping)) labelledBy.push(wrapping);
     }
-    setAriaElements(control, 'ariaLabelledByElements', labelledBy);
-    labelled = labelledBy.length > 0;
-
-    const describedBy = byIds(current, host.getAttribute('aria-describedby'));
-    setAriaElements(control, 'ariaDescribedByElements', describedBy);
-    described = describedBy.length > 0;
+    ariaLabel.set(nameText);
+    labelledBy.set(nameElements.length > 0 ? nameElements : null);
+    const describing = byIds(current, host.getAttribute('aria-describedby'));
+    describedBy.set(describing.length > 0 ? describing : null);
   };
 
   const hostObserver = new MutationObserver(() => {
@@ -195,11 +246,9 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
     hostObserver.disconnect();
     if (root) detach(root, wiring);
     root = undefined;
-    control.removeAttribute('aria-label');
-    if (labelled) setAriaElements(control, 'ariaLabelledByElements', null);
-    if (described) setAriaElements(control, 'ariaDescribedByElements', null);
-    labelled = false;
-    described = false;
+    ariaLabel.release();
+    labelledBy.release();
+    describedBy.release();
   };
 }
 
