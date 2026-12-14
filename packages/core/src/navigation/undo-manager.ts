@@ -40,6 +40,7 @@ export class UndoManager {
   #group: { label: string; actions: UndoAction[] } | undefined;
   #depth = 0;
   #running = false;
+  #deferred: UndoAction[] = [];
   readonly #listeners = new Set<() => void>();
 
   constructor(options: UndoManagerOptions = {}) {
@@ -79,10 +80,14 @@ export class UndoManager {
 
   /**
    * Records a step and clears the redo stack. While a group is open the step joins the group.
-   * A push made by an action that runs during `undo` or `redo` is ignored.
+   * A push made while an `undo` or `redo` runs (by the action itself or by the app) waits and is recorded when the
+   * undo or redo has finished, after the undone step moved to the other stack, so it clears the redo stack like any push.
    */
   push(action: UndoAction): void {
-    if (this.#running) return;
+    if (this.#running) {
+      this.#deferred.push(action);
+      return;
+    }
     if (this.#group) {
       this.#group.actions.push(action);
       return;
@@ -169,20 +174,24 @@ export class UndoManager {
     const action = from.pop()!;
     this.#running = true;
     try {
-      await action[kind]();
-    } catch (error) {
-      // The step failed: it stays where it was, so the stacks still match the document.
-      from.push(action);
-      throw error;
+      try {
+        await action[kind]();
+      } catch (error) {
+        // The step failed: it stays where it was, so the stacks still match the document.
+        from.push(action);
+        throw error;
+      }
+      // `clear` may have run meanwhile: then the stacks are new and the step is gone.
+      if (from === this.#undoStack || from === this.#redoStack) {
+        to.push(action);
+        if (to === this.#undoStack && to.length > this.#limit) to.splice(0, to.length - this.#limit);
+      }
     } finally {
       this.#running = false;
+      // Pushes that came during the run are recorded now, in order. Each one clears the redo stack.
+      for (const deferred of this.#deferred.splice(0)) this.push(deferred);
+      this.#notify();
     }
-    // `clear` may have run meanwhile: then the stacks are new and the step is gone.
-    if (from === this.#undoStack || from === this.#redoStack) {
-      to.push(action);
-      if (to === this.#undoStack && to.length > this.#limit) to.splice(0, to.length - this.#limit);
-    }
-    this.#notify();
     return true;
   }
 

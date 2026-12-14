@@ -114,6 +114,7 @@ interface Snapshot {
   swipes: [number, string][];
   marks: (string | undefined)[];
   restored: string[];
+  restoreMarks: (string | undefined)[];
   value: string;
   usesApi: boolean;
   historyLength: number;
@@ -138,6 +139,7 @@ async function snapshot(): Promise<Snapshot> {
       swipes: el.swipes,
       marks: el.marks,
       restored: el.restored,
+      restoreMarks: el.restoreMarks,
       value: el.value,
       usesApi: el.nav.usesNavigationApi,
       historyLength: history.length,
@@ -295,6 +297,182 @@ test('restore: the hook gets the value that was saved when the entry was left', 
   const now = await snapshot();
   expect(now.restored).toEqual(['first']);
   expect(now.value).toBe('first');
+  // Restored inside the view transition's update callback, not after it ended.
+  expect(now.restoreMarks).toEqual(['pop-slide']);
+});
+
+/** Sets the value the restore hook saves. */
+async function setValue(value: string): Promise<void> {
+  await page.evaluate((v) => ((document.getElementById('el') as GlassNavTest).value = v), value);
+}
+
+test('restore across several levels, Navigation API path', async () => {
+  await mount();
+  await setValue('r');
+  await push('a');
+  await setValue('a-val');
+  await push('b');
+  await setValue('b-val');
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  expect((await snapshot()).restored).toEqual(['a-val']);
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  let now = await snapshot();
+  expect(now.restored).toEqual(['a-val', 'r']);
+  expect(now.value).toBe('r');
+
+  // Two levels at once, by the browser: the root gets its own value back.
+  await push('a');
+  await setValue('a2');
+  await push('b');
+  await page.evaluate(() => history.go(-2));
+  await waitForDepth(1);
+  now = await snapshot();
+  expect(now.restored.at(-1)).toBe('r');
+});
+
+test('restore on the fallback path, across several levels', async () => {
+  await mount('', { api: false });
+  await setValue('r');
+  await push('a');
+  await setValue('a-val');
+  await push('b');
+  await setValue('b-val');
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  const now = await snapshot();
+  expect(now.usesApi).toBe(false);
+  expect(now.restored).toEqual(['a-val', 'r']);
+  expect(now.restoreMarks).toEqual(['pop-slide', 'pop-slide']);
+});
+
+test('a browser forward saves the snapshot of the entry it leaves', async () => {
+  await mount();
+  await setValue('one');
+  await push('a');
+  await page.evaluate(() => history.back());
+  await waitForDepth(1);
+  await setValue('two'); // changed after the way back
+  await page.evaluate(() => history.forward());
+  await waitForDepth(2);
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  expect((await snapshot()).restored.at(-1)).toBe('two');
+});
+
+test('browser back with duplicate keys goes one level, not to the first match', async () => {
+  await mount();
+  await page.evaluate(async () => {
+    const nav = (document.getElementById('el') as GlassNavTest).nav;
+    for (const n of [1, 2, 3]) await nav.push({ key: 'd', url: `/d${n}` });
+  });
+  expect((await snapshot()).depth).toBe(4);
+  await page.evaluate(() => history.back());
+  await waitForDepth(3);
+  expect((await snapshot()).keys).toEqual(['root', 'd', 'd']);
+  await page.evaluate(() => history.forward());
+  await waitForDepth(4);
+});
+
+test('keyboard back is ignored in text fields and editable content', async () => {
+  await mount();
+  await push('a');
+  const result = await page.evaluate(() => {
+    const host = document.getElementById('el')!;
+    const input = document.createElement('input');
+    const editable = document.createElement('div');
+    editable.contentEditable = 'true';
+    host.append(input, editable);
+    const send = (target: Element, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    return [
+      send(input, { key: 'ArrowLeft', altKey: true }),
+      send(editable, { key: 'ArrowLeft', altKey: true }),
+      send(input, { key: '[', metaKey: true }),
+    ];
+  });
+  expect(result).toEqual([false, false, false]);
+  expect((await snapshot()).depth).toBe(2);
+});
+
+test('a horizontal drag that starts away from the edge is left to the content', async () => {
+  await mount();
+  await push('a');
+  const rect = await page.evaluate(() => {
+    const r = document.getElementById('el')!.getBoundingClientRect();
+    return { x: r.x, y: r.y + r.height / 2 };
+  });
+  await page.mouse.move(rect.x + 150, rect.y);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + 300, rect.y, { steps: 10 });
+  // A tracked drag would capture the pointer and switch text selection off on the host.
+  const during = await page.evaluate(() => {
+    const el = document.getElementById('el')!;
+    return { userSelect: el.style.userSelect, captured: el.hasPointerCapture(1) };
+  });
+  await page.mouse.up();
+  expect(during).toEqual({ userSelect: '', captured: false });
+  const now = await snapshot();
+  expect(now.depth).toBe(2);
+  expect(now.swipes).toEqual([]);
+});
+
+/** Two stacks on one page: popping the first must still change the URL. */
+async function twoStacks(api: boolean): Promise<void> {
+  await mount('', { api });
+  await page.evaluate(async () => {
+    const second = document.createElement('glass-nav-test') as GlassNavTest;
+    second.id = 'el2';
+    document.body.append(second);
+    await second.updateComplete;
+  });
+  await push('a');
+  expect((await snapshot()).path).toBe('/a');
+  const popped = await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  expect(popped).toBe(true);
+  const now = await snapshot();
+  expect(now.depth).toBe(1);
+  expect(now.path).toBe('/'); // the URL moved back with the stack
+  expect(now.changes.at(-1)).toMatchObject({ direction: 'pop', trigger: 'api' });
+}
+
+test('two stacks on one page keep their own history marks, Navigation API path', async () => {
+  await twoStacks(true);
+});
+
+test('two stacks on one page keep their own history marks, fallback path', async () => {
+  await twoStacks(false);
+});
+
+test('push and pop before connect or after disconnect do not fire the fallback events where the Navigation API exists', async () => {
+  await mount();
+  const before = (await snapshot()).historyLength;
+  const result = await page.evaluate(async () => {
+    const el = document.createElement('glass-nav-test') as GlassNavTest;
+    const events: string[] = [];
+    document.addEventListener('glass-push', (event) => events.push(event.type));
+    document.addEventListener('glass-pop', (event) => events.push(event.type));
+    el.addEventListener('glass-push', () => events.push('own-push'));
+    el.addEventListener('glass-pop', () => events.push('own-pop'));
+    await el.nav.push({ key: 'x', url: '/x' }); // before the host connects
+    const depthAfterPush = el.nav.depth;
+    await el.nav.pop();
+    document.body.append(el);
+    await el.updateComplete;
+    await el.nav.push({ key: 'y', url: '/y' });
+    el.remove();
+    await el.nav.push({ key: 'z', url: '/z' }); // after it disconnected
+    const depthAfterDisconnect = el.nav.depth;
+    await el.nav.pop();
+    return { events, depthAfterPush, depthAfterDisconnect, depth: el.nav.depth, path: location.pathname, length: history.length };
+  });
+  expect(result.events).toEqual([]);
+  expect(result.depthAfterPush).toBe(2);
+  expect(result.depthAfterDisconnect).toBe(3);
+  expect(result.depth).toBe(2);
+  expect(result.path).toBe('/y'); // only the connected push touched the URL
+  expect(result.length).toBe(before + 1);
 });
 
 test('Navigation API path: push navigates without a document load, back pops, no glass-push fires', async () => {

@@ -28,6 +28,8 @@ export class GlassNavTest extends GlassElement {
   value = 'first';
   /** What the restore hook was asked to put back. */
   restored: string[] = [];
+  /** The `data-glass-nav` value seen inside the restore hook (set while the view transition runs). */
+  restoreMarks: (string | undefined)[] = [];
 
   readonly restore = new RestoreRegistry();
 
@@ -47,6 +49,7 @@ export class GlassNavTest extends GlassElement {
       save: () => this.value,
       restore: (state: string) => {
         this.restored.push(state);
+        this.restoreMarks.push(document.documentElement.dataset.glassNav);
         this.value = state;
       },
     });

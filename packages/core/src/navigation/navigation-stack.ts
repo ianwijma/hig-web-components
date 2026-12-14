@@ -29,7 +29,8 @@
  * With `document.startViewTransition`, `onNavigate` runs inside a view transition and `data-glass-nav="<direction>-<transition>"`
  * (for example `push-slide`) is set on `<html>` until it finishes, so the app can style `::view-transition-*`. No CSS ships here.
  *
- * Push and pop that arrive while a transition runs wait their turn. Push after the host has connected.
+ * Push and pop that arrive while a transition runs wait their turn. Push after the host has connected: before that, or
+ * after it disconnects, a push or pop changes the stack alone (no history entry, no event) where the Navigation API exists.
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
@@ -87,6 +88,11 @@ export interface NavigationStackOptions<S = unknown> {
   edgeWidth?: number;
   /** Lets the host draw the interactive swipe. `progress` is 0 to 1 of the host width; `end` commits the pop, `cancel` returns. */
   onBackSwipe?: (progress: number, phase: 'move' | 'end' | 'cancel') => void;
+  /**
+   * Names the stack in the history entries it writes. Give one when a page has several stacks and must keep working across reloads.
+   * Default: a number by creation order, which is stable as long as the stacks are created in the same order.
+   */
+  id?: string;
 }
 
 // The parts of the Navigation API and View Transitions that this file uses. The DOM lib may not have them yet.
@@ -113,12 +119,16 @@ interface ViewTransitionLike {
   readonly updateCallbackDone: Promise<void>;
 }
 
-/** The marks the stack writes into history state, to tell its own entries from the app's. */
+/** What one stack writes on a history entry: which screen it is and how deep. */
+interface StackMark {
+  key: string;
+  depth: number;
+  snapshot?: RestoreSnapshot;
+}
+
+/** The marks the stacks write into history state, to tell their own entries from the app's. One slot per stack id, so several stacks coexist. */
 interface NavState {
-  glassNavId?: number;
-  glassNavKey?: string;
-  glassNavDepth?: number;
-  glassNavSnapshot?: RestoreSnapshot;
+  glassNavStacks?: Record<string, StackMark>;
 }
 
 type Trigger = NavigationChange['trigger'];
@@ -148,7 +158,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   /** The element the stack lives on. Events fire here and gestures are tracked here. */
   readonly host: ReactiveControllerHost & HTMLElement;
   readonly #options: NavigationStackOptions<S>;
-  readonly #id = nextId++;
+  readonly #id: string;
   #entries: NavigationEntry<S>[];
   #snapshots: (RestoreSnapshot | undefined)[] = [];
   #forward: NavigationEntry<S>[] = [];
@@ -164,11 +174,13 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   constructor(host: ReactiveControllerHost & HTMLElement, options: NavigationStackOptions<S>) {
     this.host = host;
     this.#options = options;
+    this.#id = options.id ?? `stack-${nextId++}`;
     this.#entries = [options.root];
     if (options.backSwipe !== false) {
       this.#drag = new DragTracker(host, {
         axis: 'x',
-        onStart: (state) => this.#onSwipeStart(state),
+        shouldStart: (event) => this.#shouldStartSwipe(event),
+        onStart: () => this.#onSwipeStart(),
         onMove: (state) => this.#onSwipeMove(state),
         onEnd: (state) => this.#onSwipeEnd(state),
         onCancel: () => this.#onSwipeCancel(),
@@ -234,9 +246,9 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       this.#forward = [];
       const nav = this.#api;
       if (nav) await this.#pushWithApi(nav, entry);
+      else if (this.#hasApi()) await this.#commitPush(entry, 'api'); // Not connected: nothing intercepts a navigation, so the stack changes alone.
       else {
-        const state: NavState = { glassNavId: this.#id, glassNavKey: entry.key, glassNavDepth: this.#entries.length + 1 };
-        history.pushState(state, '', entry.url);
+        history.pushState(this.#state(undefined, { key: entry.key, depth: this.#entries.length + 1 }), '', entry.url);
         await this.#commitPush(entry, 'api');
       }
     });
@@ -257,9 +269,26 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       const index = this.#entries.length - 2;
       const nav = this.#api;
       if (nav) await this.#popWithApi(nav, index, trigger);
+      else if (this.#hasApi()) await this.#commitPop(index, trigger);
       else await this.#popWithHistory(index, trigger);
       return true;
     });
+  }
+
+  /** Whether the browser has the Navigation API, connected or not. It picks the path (D: P17), so a stack that is not connected never fires the fallback events. */
+  #hasApi(): boolean {
+    return ((globalThis as { navigation?: NavigationLike | null }).navigation ?? undefined) !== undefined;
+  }
+
+  /** What this stack's mark says about a history state, if it wrote one. */
+  #markOf(state: unknown): StackMark | undefined {
+    return (state as NavState | null | undefined)?.glassNavStacks?.[this.#id];
+  }
+
+  /** A history state with this stack's mark set, and the marks of other stacks and the app's own state kept. */
+  #state(existing: unknown, mark: StackMark): NavState {
+    const base = (existing ?? {}) as NavState;
+    return { ...base, glassNavStacks: { ...base.glassNavStacks, [this.#id]: mark } };
   }
 
   /** Runs tasks one after the other, also when one fails. */
@@ -274,7 +303,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   async #pushWithApi(nav: NavigationLike, entry: NavigationEntry<S>): Promise<void> {
     const pending: Pending = { direction: 'push', entry, trigger: 'api' };
     this.#pending = pending;
-    const state: NavState = { glassNavId: this.#id, glassNavKey: entry.key, glassNavDepth: this.#entries.length + 1 };
+    const state = this.#state(undefined, { key: entry.key, depth: this.#entries.length + 1 });
     try {
       await nav.navigate(entry.url ?? location.href, { state, history: 'push', info: { glassNav: this.#id } }).finished;
     } finally {
@@ -284,8 +313,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
 
   async #popWithApi(nav: NavigationLike, index: number, trigger: Trigger): Promise<void> {
     const at = nav.currentEntry?.index ?? -1;
-    const previous = at > 0 ? (nav.entries()[at - 1]?.getState() as NavState | undefined) : undefined;
-    if (previous?.glassNavId !== this.#id || previous.glassNavKey !== this.#entries[index]!.key) {
+    const previous = at > 0 ? this.#markOf(nav.entries()[at - 1]?.getState()) : undefined;
+    if (previous?.depth !== index + 1 || previous.key !== this.#entries[index]!.key) {
       // The history entry before is not ours (for example after a reload): pop the stack alone.
       await this.#commitPop(index, trigger);
       return;
@@ -301,7 +330,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
 
   readonly #onNavigateEvent = (event: NavigateEventLike): void => {
     if (!event.canIntercept) return;
-    const info = event.info as { glassNav?: number } | undefined;
+    const info = event.info as { glassNav?: string } | undefined;
     const pending = this.#pending;
     if (info?.glassNav === this.#id && pending) {
       // Our own navigation: no document load, and the stack changes here. The queue is waiting on this, so no queueing.
@@ -317,8 +346,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       return;
     }
     if (event.navigationType !== 'traverse') return;
-    const state = event.destination.getState() as NavState | undefined;
-    const target = this.#browserTarget(state);
+    const target = this.#browserTarget(this.#markOf(event.destination.getState()));
     if (target) {
       event.intercept({ scroll: 'manual', focusReset: 'manual', handler: () => this.#enqueue(target) });
     }
@@ -327,8 +355,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   // --- History fallback path ------------------------------------------------------------------------------
 
   async #popWithHistory(index: number, trigger: Trigger): Promise<void> {
-    const state = history.state as NavState | null;
-    if (state?.glassNavId !== this.#id || state.glassNavDepth !== this.#entries.length || history.length < 2) {
+    const mark = this.#markOf(history.state);
+    if (mark?.depth !== this.#entries.length || history.length < 2) {
       await this.#commitPop(index, trigger);
       return;
     }
@@ -356,7 +384,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       void this.#commitPop(pending.index!, pending.trigger).finally(() => pending.settle?.());
       return;
     }
-    const target = this.#browserTarget(event.state as NavState | null);
+    const target = this.#browserTarget(this.#markOf(event.state));
     if (target) void this.#enqueue(target);
   };
 
@@ -366,19 +394,23 @@ export class NavigationStack<S = unknown> implements ReactiveController {
    * A history entry of ours that the browser moved to: back to an entry that is in the stack, or forward to one that
    * was popped before. Returns the work to queue, or nothing for an entry that is not ours.
    */
-  #browserTarget(state: NavState | null | undefined): (() => Promise<void>) | undefined {
-    if (state?.glassNavId !== this.#id) return undefined;
-    const index = this.#entries.findIndex((entry) => entry.key === state.glassNavKey);
-    if (index >= 0) {
-      if (index === this.#entries.length - 1) return undefined;
+  #browserTarget(mark: StackMark | undefined): (() => Promise<void>) | undefined {
+    if (!mark) return undefined;
+    // Matched on the stored depth, not the key: keys may repeat in a stack.
+    const index = mark.depth - 1;
+    if (index >= 0 && index < this.#entries.length) {
+      if (this.#entries[index]!.key !== mark.key || index === this.#entries.length - 1) return undefined;
       return () => this.#commitPop(index, 'browser');
     }
-    const ahead = this.#forward.map((entry) => entry.key).lastIndexOf(state.glassNavKey ?? '');
-    if (ahead < 0) return undefined;
+    // `#forward` ends with the entry one deeper than the stack, so an entry at depth d sits at this index.
+    const ahead = this.#forward.length - (mark.depth - this.#entries.length);
+    if (ahead < 0 || ahead >= this.#forward.length || this.#forward[ahead]!.key !== mark.key) return undefined;
     return async () => {
       const taken = this.#forward.splice(ahead).reverse();
       const last = taken.pop();
       if (!last) return;
+      // The traversal already happened, so only the memory copy is saved: the history entry is the target's, not the one left.
+      this.#saveSnapshot(false);
       this.#entries.push(...taken);
       await this.#commitPush(last, 'browser');
     };
@@ -408,14 +440,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       trigger,
     };
     await this.#render(change);
-    if (direction === 'pop') {
-      try {
-        this.#options.restore?.restore(this.#snapshots[this.#entries.length - 1]);
-      } catch (error) {
-        globalThis.reportError?.(error);
-      }
-    }
-    if (!this.#api) {
+    if (!this.#hasApi()) {
       // No Navigation API: there is no native event, so these report the change (D: P17).
       if (direction === 'push') {
         this.host.dispatchEvent(new CustomEvent('glass-push', { bubbles: true, composed: true, detail: change }));
@@ -425,17 +450,18 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     }
   }
 
-  /** Saves the restore state on the current entry, in memory and (when it can be cloned) in the history entry. */
-  #saveSnapshot(): void {
+  /** Saves the restore state on the current entry, in memory and (with `persist`, when it can be cloned) in the history entry. */
+  #saveSnapshot(persist = true): void {
     const registry = this.#options.restore;
     if (!registry) return;
     const snapshot = registry.save();
     this.#snapshots[this.#entries.length - 1] = snapshot;
+    if (!persist) return;
     try {
       const nav = this.#api;
-      const own: NavState = { glassNavId: this.#id, glassNavKey: this.current.key, glassNavDepth: this.#entries.length, glassNavSnapshot: snapshot };
-      if (nav) nav.updateCurrentEntry({ state: { ...(nav.currentEntry?.getState() as object | undefined), ...own } });
-      else history.replaceState({ ...(history.state as object | null), ...own }, '');
+      const own: StackMark = { key: this.current.key, depth: this.#entries.length, snapshot };
+      if (nav) nav.updateCurrentEntry({ state: this.#state(nav.currentEntry?.getState(), own) });
+      else if (!this.#hasApi()) history.replaceState(this.#state(history.state, own), '');
     } catch {
       // The snapshot cannot be cloned or the document is not fully active. It stays in memory.
     }
@@ -445,11 +471,11 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   #stamp(): void {
     if (this.#stamped) return;
     this.#stamped = true;
-    const own: NavState = { glassNavId: this.#id, glassNavKey: this.#entries[0]!.key, glassNavDepth: 1 };
+    const own: StackMark = { key: this.#entries[0]!.key, depth: 1 };
     try {
       const nav = this.#api;
-      if (nav) nav.updateCurrentEntry({ state: { ...(nav.currentEntry?.getState() as object | undefined), ...own } });
-      else history.replaceState({ ...(history.state as object | null), ...own }, '');
+      if (nav) nav.updateCurrentEntry({ state: this.#state(nav.currentEntry?.getState(), own) });
+      else history.replaceState(this.#state(history.state, own), '');
     } catch {
       // No history to mark (for example a sandboxed or detached document).
     }
@@ -469,6 +495,14 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   async #render(change: NavigationChange<S>): Promise<void> {
     const run = async (): Promise<void> => {
       await this.#options.onNavigate?.(change);
+      // Inside the update callback, so the scroll position is back in the new view before the transition shows it.
+      if (change.direction === 'pop') {
+        try {
+          this.#options.restore?.restore(this.#snapshots[this.#entries.length - 1]);
+        } catch (error) {
+          globalThis.reportError?.(error);
+        }
+      }
     };
     const doc = this.host.ownerDocument;
     const start = (doc as { startViewTransition?: (callback: () => Promise<void>) => ViewTransitionLike }).startViewTransition;
@@ -498,6 +532,9 @@ export class NavigationStack<S = unknown> implements ReactiveController {
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || !this.canGoBack) return;
+    // Alt+Left and Meta+[ belong to a text field that has focus (word jump, and so on): the stack leaves them alone.
+    const target = event.composedPath()[0] as HTMLElement | undefined;
+    if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
     const alt = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'ArrowLeft';
     const meta = event.metaKey && !event.altKey && !event.ctrlKey && event.key === '[';
     if (!alt && !meta) return;
@@ -505,16 +542,19 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     void this.#pop('keyboard');
   };
 
-  #onSwipeStart(state: DragState): void {
-    this.#swiping = false;
-    if (!this.canGoBack) return this.#drag?.cancel();
+  /** Decided at pointerdown: only a press in the leading edge strip is tracked, so a drag elsewhere in the host is left to its content. */
+  #shouldStartSwipe(event: PointerEvent): boolean {
+    if (!this.canGoBack) return false;
     const rect = this.host.getBoundingClientRect();
     const rtl = getComputedStyle(this.host).direction === 'rtl';
-    const startX = state.event.clientX - state.dx;
-    const fromEdge = rtl ? rect.right - startX : startX - rect.left;
-    if (fromEdge < 0 || fromEdge > (this.#options.edgeWidth ?? 20)) return this.#drag?.cancel();
+    const fromEdge = rtl ? rect.right - event.clientX : event.clientX - rect.left;
+    if (fromEdge < 0 || fromEdge > (this.#options.edgeWidth ?? 20)) return false;
     this.#rtl = rtl;
     this.#swipeWidth = Math.max(rect.width, 1);
+    return true;
+  }
+
+  #onSwipeStart(): void {
     this.#swiping = true;
   }
 

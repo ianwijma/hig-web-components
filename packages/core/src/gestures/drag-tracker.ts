@@ -67,6 +67,11 @@ export interface DragTrackerOptions {
   slop?: number;
   /** Let the tracker set `touch-action` on the target. Default true. */
   touchAction?: boolean;
+  /**
+   * Asked at pointerdown. Return false and the press is not tracked at all: no capture, no selection guard, no
+   * click guard, so a nested slider or a text selection in the target keeps working. Default: every press is tracked.
+   */
+  shouldStart?(event: PointerEvent): boolean;
   /** The drag started (slop passed). Followed by `onMove` for the same position. */
   onStart?(state: DragState): void;
   /** The pointer moved. */
@@ -314,6 +319,7 @@ export class DragTracker implements ReactiveController {
 
   readonly #onDown = (event: PointerEvent): void => {
     if (this.#dragging || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0) || !this.enabled) return;
+    if (this.#options.shouldStart && !this.#options.shouldStart(event)) return;
     // A pointer still pending whose end was never seen (it left the target before the slop): start over.
     this.#reset();
     this.#pointerId = event.pointerId;

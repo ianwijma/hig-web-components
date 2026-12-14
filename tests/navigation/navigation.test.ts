@@ -82,16 +82,26 @@ describe('UndoManager', () => {
     expect(undo.undoLabels).toEqual(['3', '2']);
   });
 
-  test('pushes made while undoing are ignored', async () => {
+  test('a push made during an async undo is recorded after it, and clears the redo stack', async () => {
     const undo = new UndoManager();
-    undo.push({
-      label: 'A',
-      undo: () => undo.push({ label: 'ghost', undo() {}, redo() {} }),
-      redo: () => undo.push({ label: 'ghost', undo() {}, redo() {} }),
-    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    undo.push({ label: 'A', undo: () => gate, redo() {} });
+    const running = undo.undo();
+    undo.push({ label: 'B', undo() {}, redo() {} }); // the app pushes while the undo is still running
+    expect(undo.undoLabels).toEqual([]);
+    release();
+    expect(await running).toBe(true);
+    expect(undo.undoLabels).toEqual(['B']);
+    expect(undo.redoLabels).toEqual([]); // A was undone, then B was recorded: redo is gone
+  });
+
+  test('a push made during a redo is recorded after it', async () => {
+    const undo = new UndoManager();
+    undo.push({ label: 'A', undo() {}, redo: async () => undo.push({ label: 'B', undo() {}, redo() {} }) });
     await undo.undo();
     await undo.redo();
-    expect(undo.undoLabels).toEqual(['A']);
+    expect(undo.undoLabels).toEqual(['B', 'A']);
     expect(undo.redoLabels).toEqual([]);
   });
 
