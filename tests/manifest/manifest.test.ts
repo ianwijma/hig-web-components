@@ -8,11 +8,12 @@ const root = resolve(import.meta.dir, '../..');
 const customEvents: CustomEventEntry[] = [{ name: 'glass-manifest-test-signal', tag: 'glass-manifest-test' }];
 
 // Loose view of the manifest, enough for the assertions.
-type Item = { name: string; description?: string; glassKind?: string; inheritedFrom?: unknown; static?: boolean; privacy?: string };
+type Item = { name?: string; kind?: string; description?: string; glassKind?: string; inheritedFrom?: unknown; static?: boolean; privacy?: string };
 type Decl = {
   name: string;
   description?: string;
   kind: string;
+  customElement?: boolean;
   tagName?: string;
   superclass?: { name: string };
   attributes?: Item[];
@@ -63,6 +64,22 @@ test('a module that registers on import fails the check, even with a dynamic nam
   expect(checkManifest(clean, { customEvents: [] }).map((v) => v.rule)).not.toContain('manifest/registers-on-import');
 });
 
+test('an event with a dynamic name is a rule violation, not a crash', () => {
+  const m = analyze(['tests/manifest/register-fixtures/dynamic-event.ts', 'packages/core/src/glass-element.ts']);
+  const events = m.modules.flatMap((x) => x.declarations ?? []).find((d) => d.name === 'GlassDynamicEvent')?.events ?? [];
+  expect(events.some((e) => !e.name)).toBe(true); // the analyzer reports an event with no name
+  expect(checkManifest(m, { customEvents: [] }).map((v) => v.rule)).toContain('manifest/event-no-name');
+});
+
+test('the form-associated mixin is checked and its native events are in the manifest', () => {
+  const m = analyze(['packages/core/src/mixins/form-associated.ts', 'packages/core/src/glass-element.ts']);
+  const mixin = m.modules.flatMap((x) => x.declarations ?? []).find((d) => d.name === 'FormAssociatedMixin')!;
+  expect(mixin.kind).toBe('mixin');
+  const events = (mixin.events ?? []).map((e) => `${e.name}:${e.glassKind}`).sort();
+  expect(events).toEqual(['change:native', 'input:native', 'invalid:native']);
+  expect(checkManifest(m, { customEvents: [] })).toEqual([]);
+});
+
 const names = (items?: Item[]) => (items ?? []).map((i) => i.name).sort();
 
 describe('manifest of the test element', () => {
@@ -73,6 +90,11 @@ describe('manifest of the test element', () => {
     expect(names(element.attributes)).not.toContain('items'); // property only
     const own = (element.members ?? []).filter((m) => !m.inheritedFrom && !m.static);
     expect(names(own)).toEqual(['active', 'items', 'label', 'maxCount', 'reset']);
+    // Internal members (`@state()` and a leading `_`) are not in the manifest.
+    expect(names(element.members)).not.toContain('pending');
+    expect(names(element.members)).not.toContain('_cache');
+    expect(names(element.members)).not.toContain('_refresh');
+    expect(names(element.attributes)).not.toContain('pending');
     expect(names(element.slots)).toEqual(['', 'icon']);
     expect(names(element.cssParts)).toEqual(['base', 'label']);
     expect(names(element.cssProperties)).toEqual(['--glass-manifest-test-gap']);
@@ -148,6 +170,57 @@ describe('checkManifest rules', () => {
     const definition = { kind: 'custom-element-definition', name: 'glass-x', declaration: { name: 'X', module: 'x.js' } };
     m.modules[0]!.exports = [definition];
     expect(rulesOf(m)).toContain('manifest/registers-on-import');
+  });
+
+  test('a mixin is checked: undocumented member, custom event without reason or list entry', () => {
+    const m = clone();
+    m.modules.push({
+      kind: 'javascript-module',
+      path: 'src/mixins/foo.ts',
+      declarations: [
+        {
+          kind: 'mixin',
+          name: 'FooMixin',
+          description: 'A mixin.',
+          members: [{ kind: 'field', name: 'bar' }],
+          events: [{ name: 'glass-foo', glassKind: 'custom' }],
+        },
+      ],
+    } as Manifest['modules'][number]);
+    expect(rulesOf(m)).toEqual(['manifest/event-no-reason', 'manifest/event-not-listed', 'manifest/no-description']);
+  });
+
+  test('a member that comes from a class is documented once, not on every subclass', () => {
+    const m = clone();
+    // An inherited, undescribed member on the subclass is not reported again.
+    el(m).members!.push({ name: 'inheritedThing', kind: 'field', inheritedFrom: { name: 'Base' } } as Item & { kind: string });
+    expect(rulesOf(m)).toEqual([]);
+  });
+
+  test('the tag must match the static tagName and the folder convention', () => {
+    const typo = clone();
+    el(typo).tagName = 'glass-manifest-tst';
+    const typoList = [{ name: 'glass-manifest-test-signal', tag: 'glass-manifest-tst' }];
+    expect(rulesOf(typo, typoList)).toEqual(['manifest/tag-mismatch']);
+    const missing = clone();
+    delete el(missing).tagName;
+    expect(rulesOf(missing)).toEqual(['manifest/tag-missing']);
+
+    const folder = clone();
+    folder.modules.push({
+      kind: 'javascript-module',
+      path: 'src/components/foo/foo.ts',
+      declarations: [
+        { kind: 'class', name: 'GlassFoo', description: 'Foo.', customElement: true, tagName: 'glass-fooo', superclass: { name: 'GlassElement' } },
+      ],
+    } as Manifest['modules'][number]);
+    expect(rulesOf(folder)).toEqual(['manifest/tag-mismatch']);
+  });
+
+  test('an internal member (leading _) in the manifest fails', () => {
+    const m = clone();
+    el(m).members!.push({ name: '_cache', kind: 'field', description: 'x' } as Item & { kind: string });
+    expect(rulesOf(m)).toEqual(['manifest/internal-member']);
   });
 
   test('an empty manifest fails', () => {

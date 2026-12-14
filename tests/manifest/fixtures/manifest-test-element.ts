@@ -1,7 +1,7 @@
 // Test element for the manifest check (G22). Never registered. Its JSDoc uses every kind of
 // public API the manifest must carry. Read by tests/manifest/manifest.test.ts, not shipped.
 import { html } from 'lit';
-import { property } from 'lit/decorators.js';
+import { property, state } from 'lit/decorators.js';
 import { GlassElement } from '../../../packages/core/src/glass-element';
 
 /**
@@ -40,6 +40,16 @@ export class GlassManifestTest extends GlassElement {
   reset(): void {
     this.label = '';
     this.items = [];
+  }
+
+  // Internal state. Not public API, so none of these may reach the manifest.
+  @state()
+  accessor pending = 0;
+
+  _cache = 0;
+
+  _refresh(): void {
+    this._cache++;
   }
 
   protected override render() {

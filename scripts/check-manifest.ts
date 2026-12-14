@@ -35,8 +35,8 @@ interface ManifestClass extends Doc {
   tagName?: string;
   superclass?: { name: string };
   attributes?: Doc[];
-  members?: Array<Doc & { kind: string; privacy?: string; static?: boolean; inheritedFrom?: unknown }>;
-  events?: Array<Doc & { glassKind?: string; inheritedFrom?: unknown }>;
+  members?: Array<Doc & { kind: string; privacy?: string; static?: boolean; default?: string; inheritedFrom?: unknown }>;
+  events?: Array<Omit<Doc, 'name'> & { name?: string; glassKind?: string; inheritedFrom?: unknown }>;
   slots?: Doc[];
   cssParts?: Doc[];
   cssProperties?: Doc[];
@@ -46,7 +46,7 @@ interface Manifest {
   modules?: Array<{ path: string; declarations?: ManifestClass[]; exports?: Array<{ kind: string } | null> }>;
 }
 
-const hasText = (item: Doc) => Boolean(item.description?.trim() || item.summary?.trim());
+const hasText = (item: Pick<Doc, 'description' | 'summary'>) => Boolean(item.description?.trim() || item.summary?.trim());
 
 export function checkManifest(
   manifest: unknown,
@@ -62,6 +62,14 @@ export function checkManifest(
     for (const exp of Array.isArray(mod.exports) ? mod.exports : []) {
       if (exp?.kind === 'custom-element-definition') {
         add('manifest/registers-on-import', mod.path, 'module registers an element when imported (D: G1-b)');
+      }
+    }
+    // An event built from a variable has no name in the manifest. Report it as a rule, not a crash.
+    for (const decl of Array.isArray(mod.declarations) ? mod.declarations : []) {
+      for (const event of Array.isArray(decl?.events) ? decl.events : []) {
+        if (typeof event?.name !== 'string' || !event.name) {
+          add('manifest/event-no-name', `${mod.path} ${decl.name}`, 'an event has no literal name (dynamic event names are not allowed, D: P6)');
+        }
       }
     }
   }
@@ -84,15 +92,35 @@ export function checkManifest(
   const seenEvents = new Set<string>();
   for (const mod of modules) {
     for (const decl of mod.declarations ?? []) {
-      if (decl.kind !== 'class') continue;
+      // Classes and mixins. Each API is documented once, where it is declared: inherited members
+      // and events (`inheritedFrom`) are skipped here and checked on the class or mixin that declares them.
+      if (decl.kind !== 'class' && decl.kind !== 'mixin') continue;
       const at = `${mod.path} ${decl.name}`;
-      if (!hasText(decl)) add('manifest/no-description', at, 'class has no description');
-      // The base class is documented for custom elements; a plain helper class may have none.
-      if ((decl.customElement || decl.tagName) && !decl.superclass) {
-        add('manifest/no-base-class', at, 'custom element class has no superclass');
-      }
-      if (decl.tagName && !decl.tagName.startsWith('glass-')) {
-        add('manifest/tag-prefix', at, `tag ${decl.tagName} does not start with glass-`);
+      if (!hasText(decl)) add('manifest/no-description', at, `${decl.kind} has no description`);
+      if (decl.kind === 'class') {
+        // The base class is documented for custom elements; a plain helper class may have none.
+        if ((decl.customElement || decl.tagName) && !decl.superclass) {
+          add('manifest/no-base-class', at, 'custom element class has no superclass');
+        }
+        if (decl.tagName && !decl.tagName.startsWith('glass-')) {
+          add('manifest/tag-prefix', at, `tag ${decl.tagName} does not start with glass-`);
+        }
+        // The tag in the JSDoc must be the real one: the file convention (src/components/<name>/<name>.ts
+        // is glass-<name>, D: G1-a) and the class's `static tagName`.
+        const staticTag = decl.members
+          ?.find((m) => m.static && m.name === 'tagName' && !m.inheritedFrom)
+          ?.default?.replace(/^(['"`])(.*)\1$/, '$2');
+        const folder = /(^|\/)src\/components\/([^/]+)\/\2\.ts$/.exec(mod.path)?.[2];
+        const expected = folder && (decl.customElement || decl.tagName || staticTag) ? `glass-${folder}` : staticTag;
+        if (expected) {
+          if (!decl.tagName) add('manifest/tag-missing', at, `class has no @tagname (expected ${expected})`);
+          else if (decl.tagName !== expected) {
+            add('manifest/tag-mismatch', at, `@tagname is ${decl.tagName}, expected ${expected}`);
+          }
+        }
+        if (staticTag && expected && staticTag !== expected) {
+          add('manifest/tag-mismatch', at, `static tagName is ${staticTag}, expected ${expected}`);
+        }
       }
 
       const lists: Array<[string, Doc[] | undefined]> = [
@@ -109,13 +137,17 @@ export function checkManifest(
       }
       // Own public instance members. Protected, private and static members are not public API.
       for (const member of decl.members ?? []) {
+        if (member.name.startsWith('_')) {
+          add('manifest/internal-member', at, `"${member.name}" is internal (leading _ or @state()) and must not be in the manifest`);
+        }
         if (member.inheritedFrom || member.static) continue;
         if (member.privacy === 'private' || member.privacy === 'protected') continue;
         if (!hasText(member)) add('manifest/no-description', at, `${member.kind} "${member.name}" has no description`);
       }
 
       for (const event of decl.events ?? []) {
-        if (event.inheritedFrom) continue; // Checked on the class that declares it.
+        if (event.inheritedFrom) continue; // Checked on the class or mixin that declares it.
+        if (!event.name) continue; // Reported above as manifest/event-no-name.
         const kind = eventKind(event.name);
         if (event.glassKind !== kind) {
           add('manifest/event-kind', at, `event "${event.name}" must have glassKind "${kind}", has "${event.glassKind}"`);
