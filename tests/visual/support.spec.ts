@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { focusIndicatorMissing, tabSequence } from './support/keyboard';
 import { movingAnimations } from './support/motion';
 
-// Self-tests of the helpers: they must fail on bad pages, or the generic runs prove nothing.
-test.skip(({ browserName }) => browserName !== 'chromium', 'Helper self-tests run in Chromium only');
+// Self-tests of the helpers: they must fail on bad pages, or the generic runs prove nothing. They run in
+// all three browsers, because Firefox and WebKit could otherwise pass with Tab never reaching the story.
 
 async function fixture(page: Page, body: string, style = ''): Promise<void> {
   await page.setContent(`<style>${style}</style><div id="storybook-root">${body}</div>`);
