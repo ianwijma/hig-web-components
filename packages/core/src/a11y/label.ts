@@ -1,4 +1,5 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
+import { devWarn } from '../config/dev';
 import { type GlassAriaElementProperty, setAriaElements } from './aria';
 
 const OBSERVED_HOST_ATTRIBUTES = ['aria-label', 'aria-labelledby', 'aria-describedby', 'id'];
@@ -111,62 +112,26 @@ function detach(root: Node, wiring: Wiring): void {
   registries().delete(root);
 }
 
-/** What the helper wants on a property: text, elements, or nothing (suppresses the own value of the control). */
-type Desired = { text: string } | { elements: readonly Element[] } | 'absent';
-
-/**
- * A property of the control that the helper may own, tracked by its content attribute. While owned, the
- * attribute string from before is kept to restore.
- */
-interface Slot {
-  /** Takes the property (saving the attribute string first) and writes `desired`. */
-  take(desired: Desired): void;
-  /** Writes the saved attribute string back if the slot is owned. */
-  release(): void;
-  /** Called when the attribute changed: a change that is not the helper's own write is a new own value. */
-  changed(): void;
+/** Clears a property of the control: the element list and the content attribute (reflection may leave `""`). */
+function clearElements(control: Element, property: GlassAriaElementProperty, attr: string): void {
+  setAriaElements(control, property, null);
+  control.removeAttribute(attr);
 }
 
-function slot(control: Element, attr: string, property: GlassAriaElementProperty | null): Slot {
-  let owned = false;
-  let saved: string | null = null;
-  let desired: Desired = 'absent';
-  let expected: string | null = null;
-
-  const apply = () => {
-    if (desired === 'absent') control.removeAttribute(attr);
-    else if ('text' in desired) control.setAttribute(attr, desired.text);
-    else setAriaElements(control, property!, desired.elements);
-    // Element reflection sets the attribute itself (maybe to an empty string): read it back.
-    expected = control.getAttribute(attr);
-  };
-  const release = () => {
-    if (!owned) return;
-    owned = false;
-    // Clear the reflected elements first, so the ids of the restored attribute are what counts.
-    if (property) setAriaElements(control, property, null);
-    if (saved === null) control.removeAttribute(attr);
-    else control.setAttribute(attr, saved);
-    saved = null;
-  };
-  return {
-    take(next) {
-      if (!owned) {
-        saved = control.getAttribute(attr);
-        owned = true;
-      }
-      desired = next;
-      apply();
-    },
-    release,
-    changed() {
-      if (!owned) return;
-      const now = control.getAttribute(attr);
-      if (now === expected) return;
-      saved = now;
-      apply();
-    },
-  };
+/** Warns in dev builds when a control handed to the helper has own naming or description ARIA. */
+function warnOwnAria(control: Element): void {
+  const own: [string, boolean][] = [
+    ['aria-label', control.hasAttribute('aria-label')],
+    ['aria-labelledby', control.hasAttribute('aria-labelledby') || (control as Element & { ariaLabelledByElements?: unknown }).ariaLabelledByElements != null],
+    ['aria-describedby', control.hasAttribute('aria-describedby') || (control as Element & { ariaDescribedByElements?: unknown }).ariaDescribedByElements != null],
+  ];
+  for (const [property, present] of own) {
+    if (present) {
+      devWarn(
+        `wireLabel: <${control.localName}> has its own ${property}. The helper owns it and replaces it with the value of the host. Put own defaults on the host.`,
+      );
+    }
+  }
 }
 
 /**
@@ -183,14 +148,13 @@ function slot(control: Element, attr: string, property: GlassAriaElementProperty
  *
  * `aria-describedby` on the host is resolved and set the same way as the first source.
  *
- * The helper never clobbers the own ARIA of the control. Each property is tracked by its attribute
- * (`aria-label`, `aria-labelledby`, `aria-describedby`): when the helper first takes one, it saves the
- * attribute string, so ids that resolve later still work after the restore. Own changes of the attribute
- * while the helper's value is applied (for example a Lit binding) are tracked: the new own value is the
- * one restored, and the helper's value is applied again. While a host `aria-label` applies, the own
- * `aria-labelledby` of the control is suppressed, so it cannot outrank the host name. When the helper no
- * longer needs a property, and when it is unwired, the saved attribute is restored. A property it does
- * not own is never touched.
+ * The helper owns three properties of the control: `aria-label`, `aria-labelledby` (with
+ * `ariaLabelledByElements`) and `aria-describedby` (with `ariaDescribedByElements`). On every update it
+ * writes each one from the host only, or clears it when the host gives nothing. It never reads, saves or
+ * restores a value of the control, and it never touches any other attribute. Unwiring clears the three
+ * properties. Do not put your own `aria-label`, `aria-labelledby` or `aria-describedby` (attribute or
+ * element reflection) on a wired control: put own defaults on the host, or on a control that is not wired.
+ * In dev builds wiring such a control warns, and the value of the helper wins.
  *
  * It stays current: host attributes are observed per host, and the tree of the host is observed by one
  * shared observer per root (all wired hosts of a root share it). Only changes that can matter reach the
@@ -215,28 +179,13 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
   let stopped = false;
   let root: Node | undefined;
 
-  const ariaLabel = slot(control, 'aria-label', null);
-  const labelledBy = slot(control, 'aria-labelledby', 'ariaLabelledByElements');
-  const describedBy = slot(control, 'aria-describedby', 'ariaDescribedByElements');
-  const slots = [ariaLabel, labelledBy, describedBy];
-
-  // Own changes while a value of the helper is applied (for example a Lit binding) become the value to restore.
-  const controlObserver = new MutationObserver(() => {
-    if (stopped) return;
-    for (const owned of slots) owned.changed();
-  });
-  controlObserver.observe(control, { attributes: true, attributeFilter: ['aria-label', 'aria-labelledby', 'aria-describedby'] });
-  // Handles own changes that are not delivered yet, so a release in the same task restores the newest value.
-  const syncOwn = () => {
-    if (controlObserver.takeRecords().length > 0) for (const owned of slots) owned.changed();
-  };
+  warnOwnAria(control);
 
   const wiring: Wiring = { host, update: (shared) => update(shared) };
 
   const update = (shared?: SharedIndex) => {
     scheduled = false;
     if (stopped) return;
-    syncOwn();
     const current = host.getRootNode();
     if (current !== root) {
       if (root) detach(root, wiring);
@@ -259,19 +208,18 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
       }
     }
     if (nameElements.length > 0) {
-      labelledBy.take({ elements: nameElements });
-      ariaLabel.release();
+      control.removeAttribute('aria-label');
+      setAriaElements(control, 'ariaLabelledByElements', nameElements);
     } else if (nameText !== null) {
-      // The own aria-labelledby of the control would outrank the host name, so it is suppressed.
-      ariaLabel.take({ text: nameText });
-      labelledBy.take('absent');
+      clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
+      control.setAttribute('aria-label', nameText);
     } else {
-      ariaLabel.release();
-      labelledBy.release();
+      control.removeAttribute('aria-label');
+      clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
     }
     const describing = byIds(current, host.getAttribute('aria-describedby'));
-    if (describing.length > 0) describedBy.take({ elements: describing });
-    else describedBy.release();
+    if (describing.length > 0) setAriaElements(control, 'ariaDescribedByElements', describing);
+    else clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
   };
 
   const hostObserver = new MutationObserver(() => {
@@ -284,13 +232,13 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
   update();
 
   return () => {
-    syncOwn();
     stopped = true;
     hostObserver.disconnect();
-    controlObserver.disconnect();
     if (root) detach(root, wiring);
     root = undefined;
-    for (const owned of slots) owned.release();
+    control.removeAttribute('aria-label');
+    clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
+    clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
   };
 }
 

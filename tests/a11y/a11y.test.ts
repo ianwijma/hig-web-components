@@ -49,6 +49,9 @@ beforeEach(async () => {
   context = await browser.newContext();
   page = await context.newPage();
   session = await context.newCDPSession(page);
+  // A11Y_CPU_THROTTLE=<rate> slows the page down, to check the tests do not race on a slow CI runner.
+  const throttle = Number(process.env.A11Y_CPU_THROTTLE);
+  if (throttle > 1) await session.send('Emulation.setCPUThrottlingRate', { rate: throttle });
   await page.addInitScript(() => {
     window.__defineCalls = 0;
     window.__waitFor = async (condition) => {
@@ -80,6 +83,14 @@ async function mount(markup: string) {
 /** Lets mutation observers, media events, microtasks and one task run. */
 async function settle() {
   await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+}
+
+/**
+ * Waits until the test element `#el` has rendered with a motion value. Media change events fire at the
+ * next rendering step, which can be late on a slow runner, so wait for the result, not for a fixed time.
+ */
+async function renderedMotion(motion: string) {
+  await page.waitForFunction((m) => (document.getElementById('el') as TestElement | null)?.seen?.motion === m, motion);
 }
 
 /** Accessible names of all buttons in the browser accessibility tree (CDP), so element reflection is covered. */
@@ -409,103 +420,107 @@ test('wireLabel: an aria-labelledby that resolves to nothing falls through to ar
   expect(await buttonNames()).toEqual(['Fallback']);
 });
 
-test('wireLabel: the own aria-label of the control survives updates and is restored', async () => {
-  await mount(`<glass-a11y-own-aria-test-element id="el"></glass-a11y-own-aria-test-element>`);
-  expect(await buttonNames()).toEqual(['Close']);
-  const button = () => page.evaluate(() => (document.getElementById('el') as unknown as TestElement).button.getAttribute('aria-label'));
-  // Unrelated host changes do not touch the control.
-  await page.evaluate(() => document.getElementById('el')!.setAttribute('title', 'x'));
-  await page.evaluate(() => (document.getElementById('el')!.id = 'el2'));
-  await page.evaluate(() => (document.getElementById('el2')!.id = 'el'));
-  await settle();
-  expect(await buttonNames()).toEqual(['Close']);
-  // The host aria-label takes over, and after its removal the own value is back.
-  await page.evaluate(() => document.getElementById('el')!.setAttribute('aria-label', 'Host name'));
-  await settle();
-  expect(await buttonNames()).toEqual(['Host name']);
+test('wireLabel: own ARIA on the control warns in dev, the host name applies, unwire clears all three', async () => {
+  await mount(`<span id="n">Host name</span><div id="h1" aria-label="Host"></div><div id="h2" aria-label="Host"></div><div id="h3" aria-describedby="n"></div>`);
+  const result = await page.evaluate(() => {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.join(' '));
+    const make = (id: string) => {
+      const host = document.getElementById(id)!;
+      const button = document.createElement('button');
+      host.attachShadow({ mode: 'open' }).append(button);
+      return { host, button };
+    };
+    const a = make('h1');
+    const own = document.createElement('span');
+    own.id = 'own';
+    a.host.shadowRoot!.append(own);
+    a.button.setAttribute('aria-labelledby', 'own');
+    const b = make('h2');
+    b.button.setAttribute('aria-label', 'Own label');
+    const c = make('h3');
+    c.button.ariaDescribedByElements = [c.host.shadowRoot!.appendChild(document.createElement('span'))];
+    const unwires = [a, b, c].map(({ host, button }) => window.glassA11y.wireLabel(host, button));
+    console.warn = original;
+    const applied = { a: [a.button.getAttribute('aria-label'), a.button.getAttribute('aria-labelledby')], b: b.button.getAttribute('aria-label') };
+    const described = c.button.ariaDescribedByElements?.map((e) => e.id);
+    for (const unwire of unwires) unwire();
+    const gone = [a, b, c].map(({ button }) => ({
+      attrs: ['aria-label', 'aria-labelledby', 'aria-describedby'].map((name) => button.hasAttribute(name)),
+      labelled: button.ariaLabelledByElements,
+      described: button.ariaDescribedByElements,
+    }));
+    return { warnings, applied, described, gone };
+  });
+  expect(result.warnings.length).toBe(3);
+  expect(result.warnings.some((w) => w.includes('aria-labelledby'))).toBe(true);
+  expect(result.warnings.some((w) => w.includes('own aria-label.'))).toBe(true);
+  expect(result.warnings.some((w) => w.includes('aria-describedby'))).toBe(true);
+  expect(result.applied).toEqual({ a: ['Host', null], b: 'Host' });
+  expect(result.described).toEqual(['n']);
+  for (const g of result.gone) expect(g).toEqual({ attrs: [false, false, false], labelled: null, described: null });
+});
+
+test('wireLabel: stateless, nothing is restored and the other name property is cleared', async () => {
+  await mount(`<span id="n">By id</span><glass-a11y-test-element id="el" aria-label="Host"></glass-a11y-test-element>`);
+  const state = () =>
+    page.evaluate(() => {
+      const button = (document.getElementById('el') as TestElement).button;
+      return { label: button.getAttribute('aria-label'), labelledby: button.getAttribute('aria-labelledby'), elements: button.ariaLabelledByElements };
+    });
+  expect(await state()).toEqual({ label: 'Host', labelledby: null, elements: null });
   await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-label'));
   await settle();
-  expect(await buttonNames()).toEqual(['Close']);
-  expect(await button()).toBe('Close');
-  // A host label also takes over (labelledby), and aria-label comes back when it goes.
-  await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<label for="el">Label</label>'));
+  expect(await state()).toEqual({ label: null, labelledby: null, elements: null });
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('aria-labelledby', 'n'));
   await settle();
-  expect(await buttonNames()).toEqual(['Label']);
-  await page.evaluate(() => document.querySelector('label')!.remove());
+  expect((await state()).elements?.length).toBe(1);
+  await page.evaluate(() => {
+    document.getElementById('el')!.removeAttribute('aria-labelledby');
+    document.getElementById('el')!.setAttribute('aria-label', 'Host');
+  });
   await settle();
-  expect(await buttonNames()).toEqual(['Close']);
-  // Disconnect restores the own value.
-  await page.evaluate(() => document.getElementById('el')!.setAttribute('aria-label', 'Host name'));
-  await settle();
-  const restored = await page.evaluate(() => {
-    const el = document.getElementById('el') as unknown as TestElement;
+  expect(await state()).toEqual({ label: 'Host', labelledby: null, elements: null });
+});
+
+test('GlassLabelController: a replaced control gets the host name and the old one is cleared', async () => {
+  await mount(`<glass-a11y-swap-test-element id="el" aria-label="Host" aria-describedby="el"></glass-a11y-swap-test-element>`);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as unknown as TestElement & { variant: number };
+    const old = el.button;
+    el.variant = 1;
+    await el.updateComplete;
+    const read = (button: HTMLButtonElement) => ({
+      label: button.getAttribute('aria-label'),
+      labelledby: button.hasAttribute('aria-labelledby'),
+      describedby: button.hasAttribute('aria-describedby'),
+    });
+    return { same: old === el.button, old: read(old), current: read(el.button) };
+  });
+  expect(result.same).toBe(false);
+  expect(result.old).toEqual({ label: null, labelledby: false, describedby: false });
+  expect(result.current).toEqual({ label: 'Host', labelledby: false, describedby: true });
+});
+
+test('GlassLabelController: reconnecting a host re-applies the name without a dev warning', async () => {
+  await mount(`<label for="el">Label</label><glass-a11y-test-element id="el" aria-label="Host"></glass-a11y-test-element>`);
+  const result = await page.evaluate(async () => {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.join(' '));
+    const el = document.getElementById('el') as TestElement;
     el.remove();
-    return el.button.getAttribute('aria-label');
-  });
-  expect(restored).toBe('Close');
-});
-
-test('wireLabel: the own aria-describedby of the control survives and is restored', async () => {
-  await mount(`<span id="d">Host description</span><glass-a11y-own-aria-test-element id="el"></glass-a11y-own-aria-test-element>`);
-  const described = () =>
-    page.evaluate(() => (document.getElementById('el') as unknown as TestElement).button.ariaDescribedByElements?.map((e) => e.id) ?? null);
-  // The own description is the static aria-describedby in the shadow root.
-  expect(await described()).toEqual(['own-desc']);
-  await page.evaluate(() => document.getElementById('el')!.setAttribute('aria-describedby', 'd'));
-  await settle();
-  expect(await described()).toEqual(['d']);
-  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-describedby'));
-  await settle();
-  expect(await described()).toEqual(['own-desc']);
-});
-
-/** Accessible descriptions of all buttons in the browser accessibility tree (CDP). */
-async function buttonDescriptions(): Promise<string[]> {
-  const { nodes } = (await session.send('Accessibility.getFullAXTree')) as {
-    nodes: { ignored?: boolean; role?: { value: string }; description?: { value: string } }[];
-  };
-  return nodes.filter((n) => !n.ignored && n.role?.value === 'button').map((n) => n.description?.value ?? '');
-}
-
-test('wireLabel: an own aria-describedby whose id renders later works after the restore', async () => {
-  await mount(`<span id="host-d">Host description</span><glass-a11y-hint-test-element id="el" aria-describedby="host-d"></glass-a11y-hint-test-element>`);
-  const attribute = () => page.evaluate(() => (document.getElementById('el') as unknown as TestElement).button.getAttribute('aria-describedby'));
-  expect(await buttonDescriptions()).toEqual(['Host description']);
-  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-describedby'));
-  await settle();
-  expect(await attribute()).toBe('hint');
-  await page.evaluate(async () => {
-    const el = document.getElementById('el') as unknown as TestElement & { showHint: boolean };
-    el.showHint = true;
+    document.body.append(el);
     await el.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    console.warn = original;
+    return { warnings, label: el.button.getAttribute('aria-label'), labelledby: el.button.ariaLabelledByElements };
   });
-  await settle();
-  expect(await buttonDescriptions()).toEqual(['Hint text']);
-});
-
-test('wireLabel: an own change of aria-label while the host name applies is restored later', async () => {
-  await mount(`<glass-a11y-bound-test-element id="el" aria-label="Host"></glass-a11y-bound-test-element>`);
-  const attribute = () => page.evaluate(() => (document.getElementById('el') as unknown as TestElement).button.getAttribute('aria-label'));
+  expect(result.warnings).toEqual([]);
+  expect(result.label).toBe('Host');
+  expect(result.labelledby).toBeNull();
   expect(await buttonNames()).toEqual(['Host']);
-  await page.evaluate(async () => {
-    const el = document.getElementById('el') as unknown as TestElement & { own: string };
-    el.own = 'B';
-    await el.updateComplete;
-  });
-  await settle();
-  expect(await buttonNames()).toEqual(['Host']);
-  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-label'));
-  await settle();
-  expect(await buttonNames()).toEqual(['B']);
-  expect(await attribute()).toBe('B');
-});
-
-test('wireLabel: a host aria-label wins over the own aria-labelledby of the control', async () => {
-  await mount(`<glass-a11y-own-labelled-test-element id="el" aria-label="Host"></glass-a11y-own-labelled-test-element>`);
-  expect(await buttonNames()).toEqual(['Host']);
-  await page.evaluate(() => document.getElementById('el')!.removeAttribute('aria-label'));
-  await settle();
-  expect(await buttonNames()).toEqual(['Own name']);
 });
 
 test('GlassLabelController: a moved host keeps its accessible name (label for and aria-labelledby)', async () => {
@@ -624,14 +639,18 @@ test('preferences: observePreferences reacts to media changes and stops after un
     w.calls = calls;
     w.stop = window.glassA11y.observePreferences(document.getElementById('el')!, (prefs) => calls.push(prefs));
   });
+  // Media change events fire at the next rendering step, which can be late on a slow runner. Changes that
+  // arrive together are reported as one call, so wait for each call before the next change.
+  const callCount = (n: number) =>
+    page.waitForFunction((count) => (window as unknown as { calls: unknown[] }).calls.length >= count, n);
   await emulate({ 'prefers-reduced-motion': 'reduce' });
-  await settle();
+  await callCount(1);
   await emulate({ 'prefers-reduced-motion': 'reduce', 'forced-colors': 'active' });
-  await settle();
+  await callCount(2);
   await emulate({ 'prefers-reduced-motion': 'reduce', 'forced-colors': 'active', 'prefers-reduced-transparency': 'reduce' });
-  await settle();
+  await callCount(3);
   await emulate({ 'prefers-reduced-motion': 'reduce', 'forced-colors': 'active', 'prefers-reduced-transparency': 'reduce', 'prefers-contrast': 'more' });
-  await settle();
+  await callCount(4);
   const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
   expect(calls).toEqual([
     { motion: 'reduced', reducedTransparency: false, moreContrast: false, forcedColors: false },
@@ -639,9 +658,16 @@ test('preferences: observePreferences reacts to media changes and stops after un
     { motion: 'reduced', reducedTransparency: true, moreContrast: false, forcedColors: true },
     { motion: 'reduced', reducedTransparency: true, moreContrast: true, forcedColors: true },
   ]);
-  await page.evaluate(() => (window as unknown as { stop: () => void }).stop());
+  await page.evaluate(() => {
+    (window as unknown as { stop: () => void }).stop();
+    // A probe listener added after the stop: once it fires, the stopped listeners would have fired too.
+    const probe = matchMedia('(prefers-reduced-motion: reduce)');
+    (window as unknown as { probed: Promise<void> }).probed = new Promise((resolve) =>
+      probe.addEventListener('change', () => resolve(), { once: true }),
+    );
+  });
   await emulate({});
-  await settle();
+  await page.evaluate(() => (window as unknown as { probed: Promise<void> }).probed);
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls.length)).toBe(4);
 });
 
@@ -725,7 +751,7 @@ test('preferences: the controller re-renders its host when a preference changes'
   });
   expect(first).toEqual({ renders: 1, motion: 'full' });
   await emulate({ 'prefers-reduced-motion': 'reduce' });
-  await settle();
+  await renderedMotion('reduced');
   const second = await page.evaluate(async () => {
     const el = document.getElementById('el') as TestElement;
     await el.updateComplete;
@@ -774,7 +800,7 @@ test('preferences: the controller sees a change after the host attribute was rem
   });
   expect(removed).toMatchObject({ before: 'reduced', seen: 'full' });
   await emulate({ 'prefers-reduced-motion': 'reduce' });
-  await settle();
+  await renderedMotion('reduced');
   const after = await page.evaluate(async () => {
     const el = document.getElementById('el') as TestElement;
     await el.updateComplete;
