@@ -1,4 +1,17 @@
 {
   "$comment": "Central list of custom glass- events, kept in step with the @fires lines by the conventions check. See docs/conventions.md. Read by the conventions checker and by the manifest check (scripts/check-manifest.ts).",
-  "events": []
+  "events": [
+    {
+      "name": "glass-push",
+      "class": "NavigationStack",
+      "file": "src/navigation/navigation-stack.ts",
+      "reason": "The Navigation API navigate event is the native event. glass-push fires only where that API is missing (P17)."
+    },
+    {
+      "name": "glass-pop",
+      "class": "NavigationStack",
+      "file": "src/navigation/navigation-stack.ts",
+      "reason": "The Navigation API navigate event is the native event. glass-pop fires only where that API is missing (P17)."
+    }
+  ]
 }

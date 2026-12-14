@@ -85,6 +85,11 @@ Each component has one folder in `src/components/` (D: G1-a).
   - `@fires glass-x` on a component class with tag `T` needs the entry `{ name: "glass-x", tag: "T" }`, even if nothing dispatches it.
   - An entry `{ name: "glass-x", tag: "glass-b" }` is satisfied only by `@fires glass-x` on the class with tag `glass-b`. An event of `GlassA` listed under `glass-b` fails twice (`event-list/no-fires` and `event-list/not-listed`).
   - A dispatch in a class without a `tagName` (a base or helper class) needs `@fires` on that class, and the entry is matched by name only.
+  - An entry for such a class uses `"class"` and `"file"` (relative to `packages/core`) instead of `"tag"`. Example for the navigation stack (G18):
+
+```json
+{ "name": "glass-push", "class": "NavigationStack", "file": "src/navigation/navigation-stack.ts", "reason": "The Navigation API navigate event is the native event; this only fires where it is missing." }
+```
 
 ```ts
 /**
@@ -109,7 +114,7 @@ The list file looks like this (it starts empty). `tag` is the component that dis
 
 - `@fires` is the Custom Elements Manifest syntax, so the CEM analyzer picks the event and its reason up from the same tag (section 11). The reason says why no native event fits. A native event is documented with `@fires change - when ...`; there the text says when it fires.
 - In the manifest every event has `"glassKind": "native"` or `"custom"` (set by the analyzer plugin `scripts/cem/glass-events-plugin.mjs`). The rule is the name: `glass-` prefix means custom, anything else is native.
-- Planned custom events (each re-checked when built): `glass-detent-change`, `glass-reorder`, `glass-sort`, `glass-swipe-action`, `glass-refresh`, `glass-push`, `glass-pop`.
+- Planned custom events (each re-checked when built): `glass-detent-change`, `glass-reorder`, `glass-sort`, `glass-swipe-action`, `glass-refresh`. `glass-push` and `glass-pop` are built (G18, only without the Navigation API, section 20).
 
 ## 7. The check
 
@@ -397,3 +402,12 @@ Record the result in the PR.
 - The listbox ignores keys that do not come from an option (a filter input inside it keeps its own keys) and keys during IME composition (`isComposing` or `keyCode` 229).
 - The engine uses roving tabindex only. An `aria-activedescendant` mode is left to a later task.
 - Nothing runs at import: no listeners, no `matchMedia`, no `navigator` reads. They start on connect or on the first key.
+
+## 20. Navigation and app state (G18)
+
+- The helpers live in `packages/core/src/navigation/`: `NavigationStack` (a Lit `ReactiveController`), `SelectionModel`, `UndoManager` and `RestoreRegistry`. None of them runs at load (D: Q24).
+- Events only, no router (D: Q20). The stack reports each navigation through `onNavigate` and events; the app decides what to show. There is no route table.
+- Native first (D: P6, P17). The Navigation API `navigate` event is used where `navigation` exists. `glass-push` and `glass-pop` are dispatched only without the Navigation API, with `@fires` and a `custom-events.json` entry (section 6).
+- Back swipe starts only inside the leading edge and honours the `gestures` setting (P11). Keyboard back is `Alt+ArrowLeft` and `Meta+[`, and is not gated by `gestures` (P11).
+- Transition is `slide` for full motion, `fade` for reduced and `none` for none, from the `motion-enter` / `motion` setting (Q12). Reduced motion keeps the drag following the finger.
+- During a view transition `<html>` carries `data-glass-nav="<direction>-<transition>"` (for example `push-slide`) so app CSS can style `::view-transition-*`. Components ship no such CSS.
