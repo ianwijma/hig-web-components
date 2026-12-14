@@ -9,6 +9,7 @@
     "scripts",
     "tests",
     ".storybook",
+    "stories",
     "playwright.config.ts",
     "packages/core/src/**/*.stories.ts"
   ]
