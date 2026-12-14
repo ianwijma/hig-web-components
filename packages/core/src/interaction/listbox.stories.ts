@@ -3,7 +3,7 @@ import { css, html, type TemplateResult } from 'lit';
 import { define } from '../define';
 import { GlassElement } from '../glass-element';
 import { CommandController } from './invoker';
-import { focusRingStyles } from './focus-ring';
+import { FocusRingController, focusRingRule } from './focus-ring';
 import type { GlassOrientation } from './key-map';
 import { ListboxController } from './listbox';
 
@@ -59,8 +59,13 @@ class GlassListboxDemo extends GlassElement {
         color: var(--glass-color-label-secondary);
       }
     `,
-    focusRingStyles,
+    // The options are slotted, so the shadow-root `:focus-visible` rule of `focusRingStyles` cannot reach them.
+    focusRingRule("::slotted([role='option']:focus-visible)"),
   ];
+
+  readonly focusRing = new FocusRingController(this, {
+    onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple'),
+  });
 
   declare multiple: boolean;
   declare orientation: GlassOrientation;
@@ -150,6 +155,7 @@ const frame =
  * typing a letter jumps to the matching option. Selecting fires `input` then `change`, like a native `<select>`.
  */
 export const Single: Story = {
+  tags: ['focusable'],
   render: () => {
     define(GlassListboxDemo);
     return html`<div style=${frame}>
@@ -168,6 +174,7 @@ export const Single: Story = {
  * selects a range, and Control (Command on Apple) with A selects all.
  */
 export const Multiple: Story = {
+  tags: ['focusable'],
   render: () => {
     define(GlassListboxDemo);
     return html`<div style=${frame}>
@@ -184,6 +191,7 @@ export const Multiple: Story = {
 
 /** A horizontal listbox in a left-to-right row and a right-to-left row. In right-to-left, ArrowLeft moves forward. */
 export const Horizontal: Story = {
+  tags: ['focusable'],
   render: () => {
     define(GlassListboxDemo);
     const row = (dir: 'ltr' | 'rtl', items: string[]): TemplateResult => html`
@@ -207,15 +215,18 @@ export const Horizontal: Story = {
  * `CommandController`. The second uses `command="toggle-popover"` on a native popover, with no library code.
  */
 export const Invoker: Story = {
+  tags: ['focusable'],
   render: () => {
     define(GlassCommandDemo);
+    // Native buttons keep the UA colours, which fail contrast on the themed background in dark mode (WebKit).
+    const button = 'color:var(--glass-color-label);background:var(--glass-color-fill-quaternary)';
     return html`<div style=${frame}>
       <div style="display:flex;align-items:center;gap:12px">
-        <button type="button" commandfor="glass-story-command" command="--toggle">Toggle</button>
+        <button type="button" style=${button} commandfor="glass-story-command" command="--toggle">Toggle</button>
         <glass-command-demo id="glass-story-command"></glass-command-demo>
       </div>
       <div style="display:flex;align-items:center;gap:12px">
-        <button type="button" commandfor="glass-story-popover" command="toggle-popover">Popover</button>
+        <button type="button" style=${button} commandfor="glass-story-popover" command="toggle-popover">Popover</button>
         <div id="glass-story-popover" popover style="padding:12px">Native popover</div>
       </div>
     </div>`;
