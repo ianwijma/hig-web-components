@@ -1,13 +1,6 @@
-// Runs the glass surface, the renderer registry and the CSS renderer in real Chromium, Firefox and WebKit.
-// Needs the Playwright browsers (see test:browser). Every test gets a fresh page, so each one runs on its own.
-// test:browser runs this file in its own `bun test` process. Merged into the single list it failed 3 of 3 local runs:
-// the Firefox or WebKit `beforeEach` (`browser.newPage()`) timed out after 5 s from a few tests in. Bisected: this file
-// plus tests/a11y fails; this file plus any of base-element, config, form, motion, locale, tokens, icons or fonts passes.
-// Also fails with this file run first and a11y after. Passes with a11y when only one engine runs (each of the three
-// checked), and this file alone passed 7 of 7 runs locally and in the CI Playwright image. Not a leaked root hook
-// (bun runs files and their hooks in order), not the @axe-core/playwright import, and not a leak in the surface
-// (see the connect/disconnect test). Root cause not found: treated as a runner limit of three engines plus the a11y
-// file in one bun process.
+// Runs the glass surface, the renderer registry and the CSS renderer in a real browser: Chromium in test:browser,
+// WebKit and Firefox through BROWSER in the CI job (see ENGINES). Needs the Playwright browsers.
+// Every test gets a fresh page, so each one runs on its own.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type BrowserType, chromium, firefox, type Page, webkit } from '@playwright/test';
@@ -33,11 +26,12 @@ declare global {
   }
 }
 
-const ENGINES: [string, BrowserType][] = [
-  ['chromium', chromium],
-  ['firefox', firefox],
-  ['webkit', webkit],
-];
+// One engine per run, like tests/layout (G21): BROWSER=webkit or BROWSER=firefox runs the same tests in that
+// engine. Default: chromium. The CI job `Browser tests (Playwright)` runs all three.
+const BROWSER_TYPES: Record<string, BrowserType> = { chromium, firefox, webkit };
+const ENGINE_NAME = process.env.BROWSER ?? 'chromium';
+if (!BROWSER_TYPES[ENGINE_NAME]) throw new Error(`Unknown BROWSER "${ENGINE_NAME}". Use chromium, firefox or webkit.`);
+const ENGINES: [string, BrowserType][] = [[ENGINE_NAME, BROWSER_TYPES[ENGINE_NAME]!]];
 
 let code: string;
 
