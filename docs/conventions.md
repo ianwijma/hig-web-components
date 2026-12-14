@@ -322,3 +322,48 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 - Focus ring: the browser's `:focus-visible` ring by default. With the global setting `focusRing: 'apple'`, `focusRingStyles` draws the Apple ring and follows the control's `border-radius`. The colour is the accent colour at 50%, not the kit's fixed #0088FF (G12a-a). The geometry is 3.5 outside the control plus 1 inside, drawn over its edge, not 4.5 all outside (G12a-b). Both widths come from `--glass-width-focus-ring` and `--glass-width-focus-ring-inner`. In forced colours it becomes a `Highlight` outline.
 - A disabled control is never pressed or hovered: pass `disabled: () => this.disabled`.
 - Importing the helpers registers and listens to nothing (D: Q24). Listeners and queries start on connect.
+
+## 17. Tests (G21)
+
+Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI.
+
+- The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.
+- Axe runs in every cell, on `#storybook-root`.
+
+| Renderer | Browsers | Platform | Colour scheme | Checks |
+|---|---|---|---|---|
+| css (default, P4) | Chromium, Firefox, WebKit | ios, macos | light, dark | axe, snapshot |
+| svg | Chromium only | ios, macos | light, dark | axe, snapshot |
+
+Every story also gets these runs, in all three browsers (Q21):
+
+- Reduced motion, two ways: the OS preference (`reducedMotion: 'reduce'`) and the `motion: reduced` global. After tabbing through the story, no animation may move anything (transform, translate, rotate, scale, offset, inset, top, right, bottom, left). Fades are allowed (Q12).
+- Keyboard: Tab leaves the story with no focus trap, Shift+Tab visits the same stops in reverse, and every stop shows a focus indicator (an outline or a box shadow). A story with nothing focusable has an empty sequence, which is fine.
+
+Files, all in `tests/visual/`:
+
+| File | What it does |
+|---|---|
+| `stories.spec.ts` | Toolbar checks (Chromium) and the snapshot matrix |
+| `reduced-motion.spec.ts` | The two reduced motion runs |
+| `keyboard.spec.ts` | The keyboard run |
+| `support.spec.ts` | Self-tests of the helpers on small fixtures, so the runs above can be shown to fail |
+| `support/` | Helpers: `stories.ts`, `axe.ts`, `keyboard.ts`, `motion.ts` |
+
+- The helpers live under `tests/` and never ship (Q24).
+- Update snapshots with one command: `bun run test:visual:update`. It needs Docker and runs in the same image as CI, so the baselines match CI. Review the PNG diff before you commit.
+- Check locally like CI with `bun run test:visual:docker`.
+- The CI job `Browser tests (Playwright)` also runs `bun run test:browser` (G2-c). Make it a required check in branch protection.
+
+### WebGL: manual check
+
+The automated matrix does not cover the WebGL renderer (Q30). Check it by hand when a component changes:
+
+1. Run `bun run storybook` and set the toolbar Renderer to `webgl`.
+2. For every story, check iOS and macOS in light and dark, in Chrome, Safari and Firefox.
+3. The glass renders: no blank or black surface.
+4. The layout matches the CSS renderer.
+5. Switching the renderer live keeps the state.
+6. The console shows no WebGL errors.
+
+Record the result in the PR.
