@@ -33,6 +33,26 @@ export type {
   GlassSettingScope,
   GlassSettingChannel,
 } from './config/settings';
+export {
+  REDUCED_MOTION_QUERY,
+  REDUCED_TRANSPARENCY_QUERY,
+  MORE_CONTRAST_QUERY,
+  FORCED_COLORS_QUERY,
+  getPreferences,
+  observePreferences,
+  GlassPreferencesController,
+} from './a11y/preferences';
+export type { GlassPreferences } from './a11y/preferences';
+export { announce, clearAnnouncements } from './a11y/announce';
+export type { GlassPoliteness, GlassAnnounceOptions } from './a11y/announce';
+export { setAria, setAriaElements, setAriaActiveDescendant } from './a11y/aria';
+export type {
+  GlassAriaElementProperty,
+  GlassAriaStringProperty,
+  GlassAriaTarget,
+  GlassAriaValues,
+} from './a11y/aria';
+export { wireLabel, GlassLabelController } from './a11y/label';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';

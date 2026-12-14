@@ -272,3 +272,12 @@ The check (`bun run manifest:check`, CI job `check`, after the build) runs the a
 Classes and mixins are all checked. Each API is documented once, where it is declared; a subclass does not repeat what it inherits (inherited members and events are skipped on the subclass and checked on their declaring class or mixin).
 
 The analyzer options live in one place, `scripts/cem/config.mjs`, used by the package and by the tests. The plugin also drops the `custom-element-definition` export the analyzer reports for `src/define.ts` (the `define()` helper registers nothing on import). Any other definition stays and fails the check. Tests: `tests/manifest/` (part of `bun run test:unit`).
+
+## 12. Label wiring (G14)
+
+- `wireLabel` and `GlassLabelController` write three properties of the wired control, from the host only: `aria-label`, `aria-labelledby` (with `ariaLabelledByElements`) and `aria-describedby` (with `ariaDescribedByElements`). When the host gives nothing, the property is cleared.
+- It never touches any other attribute, and it never reads, saves or restores a value of the control. Unwiring clears the three properties.
+- The name follows host `aria-labelledby` (when it resolves), then host `aria-label` (empty or whitespace-only counts as missing), then `<label for>` and a wrapping `<label>` (skipped for form-associated hosts). Only the winner is written. Host `aria-describedby` is the description.
+- Values are never merged with own values of the control.
+- Do not put your own `aria-label`, `aria-labelledby` or `aria-describedby` (attribute or element reflection) on a wired control. Put own defaults on the host, or on a control that is not wired.
+- In dev builds, wiring a control that has one of them logs a warning. The value of the helper wins.

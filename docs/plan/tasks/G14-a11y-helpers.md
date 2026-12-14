@@ -39,10 +39,22 @@ Stop and report `QUESTION:` instead of deciding these.
 
 ## Done when
 
-- [ ] Helpers are unit-tested.
-- [ ] Axe is clean on the test elements.
-- [ ] The four preference modes are detected and react to changes.
-- [ ] Side-effect-free import (D: Q24).
+- [x] Helpers are unit-tested.
+- [x] Axe is clean on the test elements.
+- [x] The four preference modes are detected and react to changes.
+- [x] Side-effect-free import (D: Q24).
+
+## Notes
+
+- The real-browser tests are in `tests/a11y` and run with `bun run test:browser` (or `bun test tests/a11y`).
+- The helpers are in `packages/core/src/a11y/`: `preferences.ts`, `announce.ts`, `aria.ts`, `label.ts`. Nothing runs at import; the DOM is touched on the first call.
+- Q7 placeholders: `transparency` `reduced`/`full`/`auto` and `contrast` `more`/`auto` map to `reducedTransparency` and `moreContrast`. `auto` reads the media query (Safari lacks `prefers-reduced-transparency`, so `auto` is false there). Both settings are global-only in G3. Marked `// UNCONFIRMED (Q7)` in `preferences.ts`.
+- The live regions sit in `document.body`. A modal dialog layer (G15b) may make them inert and need its own region.
+- Components use `GlassLabelController` (wires on connect, unwires on disconnect, re-wires when the control changes), so a moved host keeps its name. `wireLabel` is the low-level function behind it.
+- The first message of a new live region (also a re-created one) is set after 150 ms, so screen readers have the region in the accessibility tree. Later messages use the next task.
+- `wireLabel` uses one shared `MutationObserver` per root. It only reacts to `id`/`for` attributes and added or removed labels and elements with an `id`, and it reads the labels of the root once per flush for all wired hosts.
+- `wireLabel` is stateless: it owns `aria-label`, `aria-labelledby` and `aria-describedby` of the wired control and writes them from the host only. See `docs/conventions.md` section 12 (Label wiring).
+- Element reflection only reaches the same tree or a shadow-including ancestor tree (inner control to light DOM label works; the reverse does not).
 
 ## Suggested names
 
