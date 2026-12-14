@@ -325,7 +325,7 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 
 ## 17. Tests (G21)
 
-Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI. Every CI job is a required check on `develop` (decision G21-a).
+Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI. Both CI jobs, `check` and `Browser tests (Playwright)`, are to be set as required checks in the branch protection of `develop`. That is done right after this PR merges (decision G21-a); until then a red run does not block a merge by itself.
 
 - The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.
 - Axe runs in every cell, on `#storybook-root`.
@@ -338,8 +338,9 @@ Playwright runs against every story in `storybook-static/index.json`. A new stor
 
 Every story also gets these runs, in all three browsers (Q21):
 
-- Reduced motion, two ways: the OS preference (`reducedMotion: 'reduce'`) and the `motion: reduced` global. While tabbing through the story (sampled on every frame, so short animations count), no animation may move anything (transform, translate, rotate, scale, offset, inset, top, right, bottom, left). Fades are allowed (Q12).
-- Keyboard: Tab leaves the story with no focus trap, Shift+Tab visits the same stops in reverse, and every stop shows a focus indicator (an outline or a box shadow). A story with nothing focusable has an empty sequence, which is fine.
+- Reduced motion, two ways: the OS preference (`reducedMotion: 'reduce'`) and the `motion: reduced` global. While tabbing through the story (sampled on every frame, so short animations count), no animation may move anything (transform, translate, rotate, scale, offset, inset, top, right, bottom, left, and the controller channels `--glass-motion-x`, `-y`, `-scale`). Fades are allowed (Q12).
+- Keyboard: Tab leaves the story, Shift+Tab visits the same stops in reverse, and every stop shows a focus indicator. A trap is focus coming back to an element it already visited (any number of stops is fine). The indicator is a visible outline (not `none`, not zero wide, not transparent) or a box shadow, on the focused element or on a shadow host above it (`:host(:focus-visible)`). A story with nothing focusable has an empty sequence, which is fine.
+- Tag a story `focusable` (`tags: ['focusable']`) when it has a Tab stop. The keyboard run then fails if Tab finds none. The internal story test element has a focusable chip that grows on focus (a press animation, Reduce Motion makes it a fade), so both runs check something real.
 
 Files, all in `tests/visual/`:
 
@@ -354,7 +355,7 @@ Files, all in `tests/visual/`:
 - The helpers live under `tests/` and never ship (Q24).
 - Update snapshots with one command: `bun run test:visual:update`. It needs Docker and runs in the same image as CI, so the baselines match CI. Review the PNG diff before you commit.
 - Check locally like CI with `bun run test:visual:docker`.
-- The CI job `Browser tests (Playwright)` also runs `bun run test:browser` (G2-c). Make it a required check in branch protection.
+- The CI job `Browser tests (Playwright)` also runs `bun run test:browser` (G2-c). It and `check` are the required checks (see the top of this section).
 
 ### WebGL: manual check
 
