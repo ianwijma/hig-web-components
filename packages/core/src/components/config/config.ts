@@ -40,6 +40,7 @@ import { CONTROL_SIZES, GlassElement, TOUCH_QUERY } from '../../glass-element';
  * @attr {string} accent - `apple-blue`, `browser` or any CSS colour.
  * @attr {'browser' | 'ios'} scrolling - Scroll behaviour of a scroll view.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level. `auto` follows `prefers-reduced-motion`.
+ * @attr {'auto' | 'none' | 'smooth' | 'snappy' | 'bouncy'} motion-enter - Token of the enter animation. `auto` uses the component's motion map. Same for `motion-exit`, `motion-press`, `motion-state`, `motion-drag`, `motion-scroll`, `motion-morph` and `motion-loop`.
  * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.
  * @attr {'browser' | 'apple'} context-menu - Native menu or the Apple long-press menu.
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.

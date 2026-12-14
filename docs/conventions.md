@@ -287,3 +287,10 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 - Components format through `formatDate`, `formatNumber` and `formatList` and read the locale with `resolveLocale(element)`. They do not call `Intl` directly.
 - `resolveDirection(element)` uses a valid `dir` (`ltr`, `rtl`, `auto`) from the element, an area, the global config or an ancestor. Only when none is set does it use the direction of the `lang`.
 - That one case can differ from CSS `:dir()`: `<html lang="ar">` without `dir` gives `rtl` here and `ltr` in CSS. The app should set `dir` too, so CSS follows. Use `resolveDirection` for behaviour and `:dir()` for styles.
+## 14. Motion
+
+- Declare every animation once, as `static motion: MotionMap` (keys `enter`, `exit`, `press`, `state`, `drag`, `scroll`, `morph`, `loop`). Each entry names a token (`spring.smooth`, `spring.snappy`, `spring.bouncy`, `fade`) and may set `interruptible: true`. Create `readonly motion = new MotionController(this)` in the component and call `this.motion.run(key, { x, y, scale, opacity, '--custom': n })`.
+- Driver rule (doc 02): `drag` and `interruptible` entries run as a JS spring (velocity carries over on interruption, `track()` follows the finger 1:1, `release()` hands the velocity to the spring). Every other entry plays the token's CSS `linear()` easing with `element.animate`. Never write a duration or a curve in a component: tokens only (`--glass-motion-<name>-easing` and `-duration` exist for plain CSS transitions).
+- Reduce Motion (D: Q12) is applied by the controller, not the component: `x`, `y` and `scale` jump, other channels fade with the `fade` token, `enter` and `exit` get an opacity fade, a drag release has no overshoot. `motion="reduced"`, `motion="none"` and `auto` (media query, live) come from G3.
+- Apps override one key per component or area with `motion-<key>` (`motion-press="bouncy"`): `auto` keeps the map's token, `none` jumps, `smooth`, `snappy`, `bouncy` swap the token.
+- Importing motion code registers and starts nothing (D: Q24). Listeners, frames and `CSS.registerProperty` happen on connect or on the first `run`.

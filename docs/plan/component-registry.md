@@ -90,6 +90,7 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | `textScale` | Dynamic Type style multiplier | Global only | 1 (follows browser font size) | doc 04 s1.6 |
 | `scrolling` | `browser` / `ios` (bounce, sides) | Three levels (per scroll view) | `browser` | D: Q13 |
 | `motion` | `auto` / `full` / `reduced` / `none` | Three levels | `auto` (follows `prefers-reduced-motion`) | D: Q12 |
+| `motionEnter`, `motionExit`, `motionPress`, `motionState`, `motionDrag`, `motionScroll`, `motionMorph`, `motionLoop` (attributes `motion-enter` ... `motion-loop`) | `auto` / `none` / `smooth` / `snappy` / `bouncy` | Three levels | `auto` (the token in the component's motion map) | D: P1, A3 |
 | `transparency` | `auto` / `reduced` (frostier) / `full` | Global only | `auto` (media query + attribute) | U: Q7 |
 | `contrast` | `auto` / `more` | Global only | `auto` | U: Q7 |
 | `webglBackdrop` | `declared` / `html-in-canvas` / `none` | Three levels (also single surface) | `declared` | D: Q6 |
