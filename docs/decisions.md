@@ -64,3 +64,9 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G4b-c | 2026-12-14 | macOS control heights use the Apple AppKit values: small 20, medium 24, large 32. Small and large are not from the Figma kit (exception to Q27). | packages/core/src/tokens/metrics.ts |
 | G4b-d | 2026-12-14 | Border, separator, stroke and focus-ring width tokens are part of G4b, with values from the Figma kit (hig/10). Components do not hard-code widths. | packages/core/src/tokens/metrics.ts |
 | G4b-e | 2026-12-14 | The macOS focus-ring width is 3.5 plus a 1 inner line (hig/10 lines 341, 682), not the 3 from the summary at line 745. | packages/core/src/tokens/metrics.ts |
+| G5-1 | 2026-12-14 | An app passes an icon as an imported value: a build script generates one ES export per Tabler icon, and the app sets `.icon=${tablerHome}`. No name registry, no runtime fetch. `@tabler/icons` is a dev dependency. | docs/plan/tasks/G05-icons.md |
+| G5-2 | 2026-12-14 | Icon box = text style font size × scale. Scale is small 0.8, medium 1.0 (default) or large 1.25. | docs/plan/tasks/G05-icons.md |
+| G5-3 | 2026-12-14 | Default icon stroke width follows the text weight: 1.5 for regular, 2 for semibold and bold. | docs/plan/tasks/G05-icons.md |
+| G5-4 | 2026-12-14 | Right-to-left: a curated list of direction icons in code flips by default; a `flip-rtl` attribute overrides it per icon. | docs/plan/tasks/G05-icons.md |
+| G5-5 | 2026-12-14 | No icon animation presets in G5. They wait for Q17. | docs/plan/tasks/G05-icons.md |
+| G5-6 | 2026-12-14 | A minimal `glass-svg-icon` is built in G5 as the real second icon set, to prove a page can mix two sets. This moves part of S02 into G5. | docs/plan/tasks/G05-icons.md, docs/plan/tasks/S02-svg-icon.md |

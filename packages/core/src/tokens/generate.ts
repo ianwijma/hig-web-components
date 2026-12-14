@@ -17,6 +17,8 @@ import {
   DERIVED_RADII,
   FONT_FAMILIES,
   HIT_TARGETS,
+  ICON_SCALES,
+  iconStrokeWidth,
   RADII,
   SIZES,
   SPACING,
@@ -127,6 +129,7 @@ function textDeclarations(platform: MetricPlatform): string[] {
     );
     if (m.emphasizedWeight !== undefined) lines.push(`${base}-weight-emphasized: ${m.emphasizedWeight};`);
     lines.push(`${base}-tracking: ${textLength(m.tracking)};`);
+    lines.push(`${base}-icon-stroke: ${iconStrokeWidth(m.weight)};`);
   }
   return lines;
 }
@@ -169,6 +172,7 @@ function sharedDeclarations(): string[] {
   return [
     ...FONT_FAMILIES.map((f) => `--glass-font-${f.name}: ${f.value};`),
     ...TARGET_GAPS.map((g) => `--glass-space-${g.name}: ${g.value}px;`),
+    ...ICON_SCALES.map((s) => `--glass-icon-scale-${s.name}: ${s.value};`),
   ];
 }
 

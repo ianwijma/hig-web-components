@@ -11,13 +11,24 @@ Build a shared icon base class and one wrapper tag per icon set, Tabler first. S
 - Sets can be mixed freely on one page; no global icon setting.
 - Size and stroke matched to text styles.
 - RTL flip list.
-- Animation presets (symbol effects), per the unconfirmed Q17.
+- Animation presets (symbol effects), per the unconfirmed Q17. Removed from G5 (G5-5).
+- Minimal `glass-svg-icon`, the second icon set (G5-6).
 
 ## Out of scope
 
 - Building `glass-tabler-icon` end to end (G24a).
-- `glass-svg-icon` for the app's own icons (S02).
+- The rest of `glass-svg-icon` for the app's own icons (S02). G5 only has the tag, the base, a slotted `<svg>`, sizing, label and `flip-rtl`.
 - Icon buttons (S06).
+- Icon animation presets (G5-5, Q17).
+
+## Decisions (owner, 2026-12-14)
+
+- G5-1: an app passes an icon as an imported value (`.icon=${tablerHome}`). A build script generates one ES export per Tabler icon (`scripts/build-icons.ts`). `@tabler/icons` is a dev dependency. No name registry, no runtime fetch.
+- G5-2: the icon box is the text style font size times a scale: small 0.8, medium 1 (default), large 1.25.
+- G5-3: the default stroke width follows the text weight: 1.5 for regular, 2 for semibold and bold.
+- G5-4: a curated RTL list in code flips by default; the `flip-rtl` attribute overrides it per icon.
+- G5-5: no animation presets in G5. They wait for Q17.
+- G5-6: a minimal `glass-svg-icon` is built here to prove a page can mix two sets. This moves part of S02 into G5.
 
 ## Depends on
 
@@ -33,9 +44,7 @@ Build a shared icon base class and one wrapper tag per icon set, Tabler first. S
 
 ## Unconfirmed items it builds on
 
-Stop and report `QUESTION:` instead of deciding these.
-
-- Q17: animation presets for icons (symbol effects).
+None. Q17 (icon animation) is not part of G5 (G5-5).
 
 ## Done when
 
