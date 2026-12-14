@@ -1,0 +1,187 @@
+// Runs the metric tokens in real Chromium. Needs the Playwright browser (see test:browser).
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, chromium, type Page } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import { generateTokenStylesheet } from '../../packages/core/src/tokens/generate';
+
+declare global {
+  interface Window {
+    __defineCalls: number;
+  }
+}
+
+let browser: Browser;
+let page: Page;
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+beforeEach(async () => {
+  page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.__defineCalls = 0;
+    const original = customElements.define.bind(customElements);
+    customElements.define = (...args: Parameters<typeof customElements.define>) => {
+      window.__defineCalls++;
+      original(...args);
+    };
+  });
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+});
+
+afterEach(async () => {
+  await page.evaluate(() => window.glassTokens.resetConfig());
+  await page.close();
+});
+
+/** Defines the elements and renders the markup into the body. */
+async function mount(markup: string) {
+  await page.evaluate(async (m) => {
+    window.glassTokens.defineAll();
+    document.body.innerHTML = m;
+    await Promise.all(
+      [...document.querySelectorAll('*')].map((e) => (e as HTMLElement & { updateComplete?: Promise<unknown> }).updateComplete),
+    );
+  }, markup);
+}
+
+/** One computed style property of a part inside the shadow root of the element with the id `el`. */
+function computed(part: string, property: string): Promise<string> {
+  return page.evaluate(
+    ([partId, prop]) => {
+      const host = document.getElementById('el')!;
+      return getComputedStyle(host.shadowRoot!.getElementById(partId!)!).getPropertyValue(prop!);
+    },
+    [part, property],
+  );
+}
+
+const el = (attributes = '') => `<glass-metric-test-element id="el" ${attributes}></glass-metric-test-element>`;
+
+test('platform picks the type size: iOS body 17px, macOS body 13px', async () => {
+  await mount(el('platform="ios"'));
+  expect(await computed('body', 'font-size')).toBe('17px');
+  expect(await computed('body', 'line-height')).toBe('22px');
+  expect(await computed('body', 'font-weight')).toBe('400');
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('platform', 'macos'));
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await computed('body', 'font-size')).toBe('13px');
+  expect(await computed('body', 'line-height')).toBe('16px');
+});
+
+test('the platform custom states are exclusive', async () => {
+  await mount(el('platform="ios"'));
+  const states = () =>
+    page.evaluate(() => {
+      const host = document.getElementById('el')!;
+      return ['platform-ios', 'platform-macos', 'control-size-small', 'control-size-medium', 'control-size-large'].filter((s) =>
+        host.matches(`:state(${s})`),
+      );
+    });
+  expect(await states()).toEqual(['platform-ios', 'control-size-medium']);
+  await page.evaluate(() => {
+    const host = document.getElementById('el')!;
+    host.setAttribute('platform', 'macos');
+    host.setAttribute('control-size', 'large');
+  });
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await states()).toEqual(['platform-macos', 'control-size-large']);
+});
+
+test('scalable text follows the root font size; fixed uses Apple px; textScale multiplies', async () => {
+  await mount(el('platform="ios"'));
+  await page.evaluate(() => (document.documentElement.style.fontSize = '20px'));
+  expect(await computed('body', 'font-size')).toBe('21.25px');
+  await page.evaluate(() => window.glassTokens.configure({ textSizing: 'fixed' }));
+  expect(await computed('body', 'font-size')).toBe('17px');
+  await page.evaluate(() => window.glassTokens.configure({ textSizing: 'scalable', textScale: 2 }));
+  expect(await computed('body', 'font-size')).toBe('42.5px');
+  await page.evaluate(() => window.glassTokens.configure({ textSizing: 'fixed' }));
+  expect(await computed('body', 'font-size')).toBe('34px');
+});
+
+test('control-size switches the control height alias (iOS 28 / 34 / 50)', async () => {
+  await mount(el('platform="ios" control-size="small"'));
+  expect(await computed('control', 'height')).toBe('28px');
+  expect(await computed('control', 'padding-left')).toBe('10px');
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('control-size', 'large'));
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await computed('control', 'height')).toBe('50px');
+  expect(await computed('control', 'padding-left')).toBe('20px');
+  await page.evaluate(() => document.getElementById('el')!.removeAttribute('control-size'));
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await computed('control', 'height')).toBe('34px');
+});
+
+test('concentric radii: sheet inner is 38 - 16 on iOS and 16 - 20 -> 0 on macOS', async () => {
+  await mount(el('platform="ios"'));
+  expect(await computed('sheet', 'border-top-left-radius')).toBe('38px');
+  expect(await computed('sheet-inner', 'border-top-left-radius')).toBe('22px');
+  expect(await computed('menu-inner', 'border-top-left-radius')).toBe('24px');
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('platform', 'macos'));
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await computed('sheet', 'border-top-left-radius')).toBe('16px');
+  expect(await computed('sheet-inner', 'border-top-left-radius')).toBe('0px');
+  expect(await computed('menu-inner', 'border-top-left-radius')).toBe('7px');
+});
+
+test('fine pointer hit targets are 28px and 20px, whatever the platform', async () => {
+  await mount(el('platform="ios"'));
+  expect(await computed('hit', 'width')).toBe('28px');
+  expect(await computed('hit', 'height')).toBe('20px');
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('platform', 'macos'));
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await computed('hit', 'width')).toBe('28px');
+});
+
+test('tokens.css: macOS by default, iOS by attribute, derived radii follow the attribute', async () => {
+  await page.setContent(`<!doctype html><html><head><style>${generateTokenStylesheet()}
+    .probe { border-radius: var(--glass-radius-sheet-inner); height: var(--glass-size-control-height); font-size: var(--glass-font-body-size); }
+  </style></head><body>
+    <div id="a" class="probe"></div>
+    <div platform="ios"><div id="b" class="probe"></div></div>
+    <div platform="ios" control-size="large"><div id="c" class="probe"></div></div>
+  </body></html>`);
+  const read = (id: string, prop: string) => page.evaluate(([i, p]) => getComputedStyle(document.getElementById(i!)!).getPropertyValue(p!), [id, prop]);
+  expect(await read('a', 'height')).toBe('24px');
+  expect(await read('a', 'font-size')).toBe('13px');
+  expect(await read('a', 'border-top-left-radius')).toBe('0px');
+  expect(await read('b', 'height')).toBe('34px');
+  expect(await read('b', 'font-size')).toBe('17px');
+  expect(await read('b', 'border-top-left-radius')).toBe('22px');
+  expect(await read('c', 'height')).toBe('50px');
+});
+
+test('importing the library registers nothing and leaves the document untouched', async () => {
+  const result = await page.evaluate(() => ({
+    defineCalls: window.__defineCalls,
+    metric: customElements.get('glass-metric-test-element'),
+    style: document.documentElement.getAttribute('style'),
+    adopted: document.adoptedStyleSheets.length,
+  }));
+  expect(result.defineCalls).toBe(0);
+  expect(result.metric).toBeUndefined();
+  expect(result.style ?? '').toBe('');
+  expect(result.adopted).toBe(0);
+});

@@ -1,0 +1,171 @@
+// Unit tests for the metric token generator. No browser needed.
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import {
+  concentricRadius,
+  CONTROL_ALIASES,
+  DERIVED_RADII,
+  FONT_FAMILIES,
+  HIT_TARGETS,
+  RADII,
+  SIZES,
+  SPACING,
+  TARGET_GAPS,
+  TEXT_STYLES,
+} from '../../packages/core/src/tokens/metrics';
+import {
+  generateMetricCss,
+  generateMetricModule,
+  generateTokenStylesheet,
+} from '../../packages/core/src/tokens/generate';
+
+const host = generateMetricCss('host');
+const root = generateMetricCss('root');
+
+/** The text of the block that starts with `header` (up to its closing brace on its own line). */
+function block(css: string, header: string): string {
+  const start = css.indexOf(`${header} {`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  return css.slice(start, css.indexOf('\n}', start));
+}
+
+test('there are 11 text styles and each has both platforms', () => {
+  expect(TEXT_STYLES.map((s) => s.name)).toEqual([
+    'large-title',
+    'title-1',
+    'title-2',
+    'title-3',
+    'headline',
+    'body',
+    'callout',
+    'subheadline',
+    'footnote',
+    'caption-1',
+    'caption-2',
+  ]);
+  for (const style of TEXT_STYLES) {
+    for (const platform of [style.ios, style.macos]) {
+      expect(platform.size).toBeGreaterThan(0);
+      expect(platform.lineHeight).toBeGreaterThanOrEqual(platform.size);
+      expect(platform.weight).toBeGreaterThan(0);
+      expect(typeof platform.tracking).toBe('number');
+    }
+  }
+});
+
+test('known text values: iOS body 17/22 and macOS body 13/16', () => {
+  const body = TEXT_STYLES.find((s) => s.name === 'body')!;
+  expect(body.ios).toMatchObject({ size: 17, lineHeight: 22, weight: 400, emphasizedWeight: 590, tracking: -0.43 });
+  expect(body.macos).toMatchObject({ size: 13, lineHeight: 16, weight: 400, emphasizedWeight: 600, tracking: 0 });
+  expect(TEXT_STYLES.find((s) => s.name === 'headline')!.ios.emphasizedWeight).toBeUndefined();
+});
+
+test('the generated module equals the committed file', () => {
+  const committed = readFileSync(new URL('../../packages/core/src/tokens/metrics.generated.ts', import.meta.url), 'utf8');
+  expect(generateMetricModule()).toBe(committed);
+  expect(committed).toContain('src/tokens/metrics.ts');
+  expect(committed).toContain('export const metricTokenStyles = css`');
+});
+
+test('the host sheet declares every token name', () => {
+  const names: string[] = [];
+  for (const style of TEXT_STYLES) {
+    for (const part of ['size', 'line-height', 'weight', 'tracking']) names.push(`--glass-font-${style.name}-${part}`);
+    if (style.ios.emphasizedWeight !== undefined) names.push(`--glass-font-${style.name}-weight-emphasized`);
+  }
+  for (const f of FONT_FAMILIES) names.push(`--glass-font-${f.name}`);
+  for (const t of SPACING) names.push(`--glass-space-${t.name}`);
+  for (const t of TARGET_GAPS) names.push(`--glass-space-${t.name}`);
+  for (const t of RADII) names.push(`--glass-radius-${t.name}`);
+  for (const t of DERIVED_RADII) names.push(`--glass-radius-${t.name}`);
+  for (const t of SIZES) names.push(`--glass-size-${t.name}`);
+  for (const t of HIT_TARGETS) names.push(`--glass-size-${t.name}`);
+  for (const base of CONTROL_ALIASES) names.push(`--glass-${base}`);
+  expect(names.length).toBeGreaterThan(90);
+  for (const name of names) {
+    expect(host).toContain(`  ${name}: `);
+    expect(root).toContain(`  ${name}: `);
+  }
+});
+
+test('text lengths use the text unit and scale', () => {
+  expect(host).toContain(
+    '--glass-font-body-size: calc(17 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));',
+  );
+  expect(host).toContain('--glass-font-body-tracking: calc(-0.43 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));');
+  expect(host).toContain('--glass-font-sans: var(--glass-font, system-ui,');
+  // The settings themselves belong to G3: this sheet never sets them.
+  expect(host).not.toContain('--glass-text-unit:');
+  expect(host).not.toContain('--glass-text-scale:');
+  expect(host).not.toMatch(/^\s*--glass-font:/m);
+});
+
+test('host sheet: iOS by default, macOS and control sizes by custom state, density by pointer', () => {
+  expect(block(host, ':host')).toContain('--glass-size-control-height-medium: 34px;');
+  expect(block(host, ':host(:state(platform-macos))')).toContain('--glass-size-control-height-medium: 24px;');
+  expect(block(host, ':host(:state(control-size-small))')).toContain(
+    '--glass-size-control-height: var(--glass-size-control-height-small);',
+  );
+  expect(block(host, ':host(:state(control-size-large))')).toContain(
+    '--glass-space-control-inline: var(--glass-space-control-inline-large);',
+  );
+  expect(block(host, ':host')).toContain('--glass-size-hit-target: 28px;');
+  expect(host).toContain('@media (pointer: coarse) {\n  :host {\n    --glass-size-hit-target: 44px;');
+});
+
+test('the macOS block differs from the iOS block for platform tokens', () => {
+  const ios = block(host, ':host');
+  const macos = block(host, ':host(:state(platform-macos))');
+  for (const t of [...SPACING, ...RADII, ...SIZES]) {
+    const group = SPACING.includes(t) ? 'space' : RADII.includes(t) ? 'radius' : 'size';
+    expect(ios).toContain(`--glass-${group}-${t.name}: ${t.ios}px;`);
+    expect(macos).toContain(`--glass-${group}-${t.name}: ${t.macos}px;`);
+  }
+  expect(ios).toContain('--glass-font-body-size: calc(17 ');
+  expect(macos).toContain('--glass-font-body-size: calc(13 ');
+  // Fonts and target gaps do not depend on the platform.
+  expect(macos).not.toContain('--glass-font-sans');
+  expect(macos).not.toContain('target-gap');
+  // Hit targets follow the pointer, not the platform.
+  expect(macos).not.toContain('hit-target');
+});
+
+test('concentricRadius subtracts the padding and never goes below zero', () => {
+  expect(concentricRadius('var(--a)', 'var(--b)')).toBe('max(0px, calc(var(--a) - var(--b)))');
+  expect(concentricRadius('38px', '16px')).toBe('max(0px, calc(38px - 16px))');
+  expect(host).toContain(
+    '--glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));',
+  );
+  expect(host).toContain(
+    '--glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));',
+  );
+  expect(host).toContain(
+    '--glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-content)));',
+  );
+});
+
+test('root sheet: macOS default, iOS on touch and by attribute, only :where() selectors', () => {
+  expect(block(root, ':where(:root)')).toContain('--glass-size-control-height-medium: 24px;');
+  expect(root).toContain('@media (pointer: coarse) {\n  :where(:root) {');
+  expect(block(root, ':where([platform="ios"])')).toContain('--glass-size-control-height-medium: 34px;');
+  expect(block(root, ':where([platform="macos"])')).toContain('--glass-size-control-height-medium: 24px;');
+  expect(block(root, ':where([control-size="small"])')).toContain(
+    '--glass-size-control-height: var(--glass-size-control-height-small);',
+  );
+  const selectors = root.split('\n').filter((line) => /^\s*[^\s@].*\{$/.test(line));
+  expect(selectors.length).toBeGreaterThanOrEqual(6);
+  for (const selector of selectors) expect(selector.trim().startsWith(':where(')).toBe(true);
+  expect(root).not.toContain(':host');
+  // Derived radii are declared again in every block that changes their inputs.
+  for (const header of [':where(:root)', ':where([platform="ios"])', ':where([platform="macos"])']) {
+    expect(block(root, header)).toContain('--glass-radius-sheet-inner: ');
+  }
+});
+
+test('the combined stylesheet has colours, then metrics', () => {
+  const sheet = generateTokenStylesheet();
+  expect(sheet.indexOf('--glass-color-red')).toBeGreaterThan(0);
+  expect(sheet.indexOf('--glass-color-red')).toBeLessThan(sheet.indexOf('--glass-font-body-size'));
+  expect(sheet).toContain(root);
+  expect(sheet).toContain('metrics.ts');
+});

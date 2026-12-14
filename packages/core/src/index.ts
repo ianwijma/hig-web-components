@@ -20,4 +20,6 @@ export type {
   GlassSettingScope,
   GlassSettingChannel,
 } from './config/settings';
+export { concentric } from './tokens/concentric';
+export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';

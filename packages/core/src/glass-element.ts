@@ -1,4 +1,4 @@
-import { LitElement, type CSSResultGroup, type CSSResultOrNative } from 'lit';
+import { LitElement, type CSSResultGroup, type CSSResultOrNative, type PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
 import { applyCssSettings } from './config/css';
 import { devWarn } from './config/dev';
@@ -6,6 +6,9 @@ import { resolveSetting } from './config/resolve';
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
 import { onConfigChange } from './config/store';
 import { colorTokenStyles } from './tokens/colors.generated';
+import { metricTokenStyles } from './tokens/metrics.generated';
+
+const CONTROL_SIZES: readonly GlassControlSize[] = ['small', 'medium', 'large'];
 
 /** Platform a component can be asked to mimic. `auto` follows the input device (D: P3). */
 export type GlassPlatformSetting = 'auto' | 'ios' | 'macos';
@@ -26,8 +29,17 @@ const TOUCH_QUERY = '(pointer: coarse)';
  * and is registered by the app with `define(...)` (D: Q24, G1-b). Importing this
  * file registers nothing.
  *
- * Every glass element adopts the colour tokens (`--glass-color-*`) first, before the
- * subclass's own `static styles`.
+ * Every glass element adopts the colour tokens (`--glass-color-*`) and the metric tokens
+ * (`--glass-font-*`, `--glass-space-*`, `--glass-radius-*`, `--glass-size-*`) first, before
+ * the subclass's own `static styles`. The metric tokens switch with the custom states
+ * `platform-ios` / `platform-macos` and `control-size-*`, which this class keeps in sync
+ * with the resolved settings (G4b).
+ *
+ * @cssstate platform-ios - The resolved platform is iOS. Exactly one of `platform-ios` and `platform-macos` is set.
+ * @cssstate platform-macos - The resolved platform is macOS.
+ * @cssstate control-size-small - The resolved control size is small. Exactly one `control-size-*` state is set.
+ * @cssstate control-size-medium - The resolved control size is medium.
+ * @cssstate control-size-large - The resolved control size is large.
  *
  * The shadow root uses `delegatesFocus`, so focusing the host focuses the first
  * focusable part inside it.
@@ -59,7 +71,7 @@ export abstract class GlassElement extends LitElement {
 
   /** Puts the colour tokens before the subclass styles, whatever `static styles` is. */
   protected static override finalizeStyles(styles?: CSSResultGroup): CSSResultOrNative[] {
-    return [colorTokenStyles, ...super.finalizeStyles(styles)];
+    return [colorTokenStyles, metricTokenStyles, ...super.finalizeStyles(styles)];
   }
 
   /**
@@ -98,9 +110,23 @@ export abstract class GlassElement extends LitElement {
     return touch ? 'ios' : 'macos';
   }
 
-  /** The size step in use: the resolved `controlSize` setting (component, area, global, default `medium`). G4b maps it to a size set. */
+  /** The size step in use: the resolved `controlSize` setting (component, area, global, default `medium`). Shown as the `control-size-*` custom state, which picks the `--glass-size-control-height` alias. */
   get resolvedControlSize(): GlassControlSize {
     return resolveSetting(this, 'controlSize');
+  }
+
+  /** Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings. */
+  #syncMetricStates(): void {
+    const platform = this.resolvedPlatform;
+    this.setCustomState('platform-ios', platform === 'ios');
+    this.setCustomState('platform-macos', platform === 'macos');
+    const size = this.resolvedControlSize;
+    for (const step of CONTROL_SIZES) this.setCustomState(`control-size-${step}`, step === size);
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    this.#syncMetricStates();
   }
 
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */
@@ -170,6 +196,8 @@ export abstract class GlassElement extends LitElement {
     this.#touchQuery = globalThis.matchMedia?.(TOUCH_QUERY);
     this.#touchQuery?.addEventListener('change', this.#onTouchChange);
     this.#unsubscribeConfig = this.subscribeConfig() ?? undefined;
+    // Set the states now, so the first paint already has the right metrics.
+    this.#syncMetricStates();
     // The nearest area may have changed while disconnected, so read the settings again.
     this.configChanged();
   }
