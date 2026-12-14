@@ -9,6 +9,11 @@ function cssChannel(element: Element, property: string): string {
   return value === '' || value === 'initial' ? 'default' : value;
 }
 
+/** G3 carries `textSizing` as the text unit: unset is `scalable`, `fixed` writes a px unit. Shows the setting and its carrier value. */
+function textSizing(unit: string): string {
+  return unit === 'default' ? 'default' : `fixed (--glass-text-unit: ${unit})`;
+}
+
 /**
  * Test element of the story pattern (G20). It lives outside `src`, so it never ships.
  *
@@ -88,7 +93,7 @@ export class GlassStoryTest extends GlassElement {
       ['motion', resolveSetting(this, 'motion')],
       ['colorScheme', cssChannel(this, '--glass-color-scheme')],
       ['accent', cssChannel(this, '--glass-accent')],
-      ['textSizing', cssChannel(this, '--glass-text-unit')],
+      ['textSizing', textSizing(cssChannel(this, '--glass-text-unit'))],
     ];
     return html`<span class="chip" part="chip">${this.label}</span>
       <dl part="settings">
