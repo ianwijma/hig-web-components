@@ -1,5 +1,6 @@
 import type { StoryObj } from '@storybook/web-components-vite';
 import { CONTROL_SIZES } from '../packages/core/src/glass-element';
+import { resolveArgs, type Manifest, type ResolvedArgs } from './args';
 
 /** One component's story setup. A story file holds one of these and passes it to the three story helpers. */
 export interface ComponentStories {
@@ -24,14 +25,16 @@ const STYLES = `
 .glass-story-grid { display: grid; grid-template-columns: 120px repeat(3, max-content); align-items: center; gap: var(--glass-space-content); }
 `;
 
-/** Turns story args into attributes. `true` stays as an empty attribute, `false`, `null` and `undefined` leave it out. */
-function toAttributes(args: Record<string, unknown>): Record<string, string | boolean> {
-  const attributes: Record<string, string | boolean> = {};
-  for (const [name, value] of Object.entries(args)) {
-    if (value === undefined || value === null) continue;
-    attributes[name] = typeof value === 'boolean' ? value : String(value);
-  }
-  return attributes;
+// main.ts generates the manifest (gitignored). A glob import keeps typecheck working before it exists.
+const manifests = import.meta.glob<Manifest>('../.storybook/generated/custom-elements.json', {
+  eager: true,
+  import: 'default',
+});
+const manifest = manifests['../.storybook/generated/custom-elements.json'];
+
+/** Story args as attributes and properties, through the manifest (see `resolveArgs`). */
+function toAttributes(tag: string, args: Record<string, unknown>): ResolvedArgs {
+  return resolveArgs(manifest, tag, args);
 }
 
 /**
@@ -40,17 +43,20 @@ function toAttributes(args: Record<string, unknown>): Record<string, string | bo
  * @param tag - Tag name of the component.
  * @param attributes - Attributes to set.
  * @param content - Optional light DOM content (markup).
+ * @param properties - Properties to set, for args that have no attribute.
  */
 export function renderComponent(
   tag: string,
   attributes: Record<string, string | boolean>,
   content?: string,
+  properties: Record<string, unknown> = {},
 ): HTMLElement {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
     if (value === false) continue;
     element.setAttribute(name, value === true ? '' : value);
   }
+  Object.assign(element, properties);
   if (content !== undefined) element.innerHTML = content;
   return element;
 }
@@ -78,7 +84,8 @@ export function defaultStory(config: ComponentStories): StoryObj {
     args: config.args ?? {},
     render: (args) => {
       config.register?.();
-      return renderComponent(config.tag, toAttributes(args as Record<string, unknown>), config.content);
+      const { attributes, properties } = toAttributes(config.tag, args as Record<string, unknown>);
+      return renderComponent(config.tag, attributes, config.content, properties);
     },
   };
 }
@@ -113,8 +120,9 @@ export function sizesStory(config: ComponentStories): StoryObj {
       for (const platform of SIZE_PLATFORMS) {
         grid.append(label(platform));
         for (const size of CONTROL_SIZES) {
-          const attributes = { ...toAttributes(config.args ?? {}), platform, 'control-size': size };
-          grid.append(renderComponent(config.tag, attributes, config.content));
+          const resolved = toAttributes(config.tag, config.args ?? {});
+          const attributes = { ...resolved.attributes, platform, 'control-size': size };
+          grid.append(renderComponent(config.tag, attributes, config.content, resolved.properties));
         }
       }
       root.append(grid);
