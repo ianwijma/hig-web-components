@@ -325,7 +325,7 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 
 ## 17. Tests (G21)
 
-Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI.
+Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI. Every CI job is a required check on `develop` (decision G21-a).
 
 - The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.
 - Axe runs in every cell, on `#storybook-root`.
