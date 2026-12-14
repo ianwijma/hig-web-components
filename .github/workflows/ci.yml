@@ -45,7 +45,11 @@ jobs:
     name: Browser tests (Playwright)
     runs-on: ubuntu-latest
     # Must match the installed @playwright/test version exactly.
-    container: mcr.microsoft.com/playwright:v1.66.0-noble
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      # Playwright's advice for containers: the default 64 MB /dev/shm can crash Firefox and WebKit
+      # under load; --ipc=host shares the host's. --init reaps the browsers' zombie processes.
+      options: --ipc=host --init
     # The container runs as root. Firefox refuses to start when HOME is not owned by the user.
     env:
       HOME: /root
@@ -63,15 +67,14 @@ jobs:
           restore-keys: bun-playwright-
       - run: bun install --frozen-lockfile
       - run: bun run test:browser
-      # The layout tests also run in the WebKit and Firefox builds of the Playwright image.
+      # test:browser ran the layout tests in Chromium. They also run in the WebKit and Firefox builds of
+      # the Playwright image, in this job only (same container and HOME as above), one engine per step.
       - run: bun test tests/layout
         env:
           BROWSER: webkit
       - run: bun test tests/layout
         env:
           BROWSER: firefox
-          # Firefox refuses to start when $HOME is not owned by the user (the container runs as root).
-          HOME: /root
       - run: bun run test:visual
       - if: failure()
         uses: actions/upload-artifact@v7
