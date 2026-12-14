@@ -139,6 +139,8 @@ Each entry names a motion token (e.g. `spring.snappy`). Apps can override a toke
 
 ## A4. Definition of done (G23)
 
+Working copy with the check for each item: [definition-of-done.md](../definition-of-done.md).
+
 - [ ] Tag `glass-*`, one tag per variant (D: P14), folder and names per G1; side-effect-free import
 - [ ] Uses tokens only; iOS and macOS sizes (or "n/a" with reason)
 - [ ] Light and dark; every glass level; Reduce Transparency and Increase Contrast
