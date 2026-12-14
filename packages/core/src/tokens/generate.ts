@@ -80,5 +80,6 @@ export function generateColorModule(): string {
 
 /** Text of the plain CSS file (`dist/tokens.css`), with `:root` as selector. */
 export function generateColorStylesheet(): string {
-  return `/* ${GENERATED_HEADER} */\n${generateColorCss(':root')}\n`;
+  // `:where()` gives the rule zero specificity, so an app's own `html { color-scheme: ... }` wins.
+  return `/* ${GENERATED_HEADER} */\n${generateColorCss(':where(:root)')}\n`;
 }

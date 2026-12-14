@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ACCENT_COLORS, BACKGROUND_COLORS, FILL_COLORS, GRAY_COLORS, LABEL_COLORS } from '../../packages/core/src/tokens/colors';
-import { generateColorCss, generateColorModule } from '../../packages/core/src/tokens/generate';
+import { generateColorCss, generateColorModule, generateColorStylesheet } from '../../packages/core/src/tokens/generate';
 
 const css = generateColorCss(':host');
 const [base = '', contrast = ''] = css.split('@media (prefers-contrast: more)');
@@ -55,6 +55,13 @@ test('accent falls back to blue and color-scheme to light dark', () => {
 test('the selector is used in both blocks', () => {
   expect(generateColorCss(':root').startsWith(':root {')).toBe(true);
   expect(contrast).toContain('  :host {');
+});
+
+test('the plain stylesheet uses :where(:root), so an app html rule wins on specificity', () => {
+  const sheet = generateColorStylesheet();
+  expect(sheet).toContain(':where(:root) {');
+  expect(sheet).toContain('  :where(:root) {');
+  expect(sheet).not.toMatch(/^\s*:root\b/m);
 });
 
 test('the committed generated file equals fresh output', () => {
