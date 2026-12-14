@@ -8,7 +8,7 @@ Provide the navigation stack model and app-state helpers that navigation compone
 
 - Navigation stack model.
 - Push and pop through the Navigation API and View Transitions where present.
-- Router by events only (U: Q20).
+- Router by events only (D: Q20).
 - Selection model.
 - Undo manager with a labelled stack.
 - Restore-state hooks.
@@ -31,13 +31,8 @@ Provide the navigation stack model and app-state helpers that navigation compone
 - P11: touch gestures on by default, with keyboard alternatives.
 - P17: `glass-push` / `glass-pop` only if the Navigation API is missing.
 - Q12: Reduce Motion turns movement into a fade.
+- Q20 (router): events only; the stack reports navigation, the app decides what to show. No built-in router.
 - Q21: browser floor Safari 26.2, Chrome 135, Firefox 147.
-
-## Unconfirmed items it builds on
-
-Stop and report `QUESTION:` instead of deciding these.
-
-- Q20: pointer-driven sheets and swipes in JS; router by events only.
 
 ## Done when
 

@@ -1,0 +1,7 @@
+{
+  "$comment": "Fixture list. The first entry names a class that is not in its file, the second a file that does not exist.",
+  "events": [
+    { "name": "glass-a", "class": "Other", "file": "src/helper/helper.ts", "reason": "The class is not in the file." },
+    { "name": "glass-b", "class": "Helper", "file": "src/helper/nothing.ts", "reason": "The file does not exist." }
+  ]
+}

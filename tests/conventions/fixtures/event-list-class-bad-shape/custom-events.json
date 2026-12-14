@@ -1,0 +1,7 @@
+{
+  "$comment": "Fixture list. Both entries are malformed: tag and class together, and a class without a file.",
+  "events": [
+    { "name": "glass-a", "tag": "glass-x", "class": "Helper", "file": "src/helper.ts", "reason": "Both." },
+    { "name": "glass-b", "class": "Helper", "reason": "No file." }
+  ]
+}

@@ -9,7 +9,7 @@ Sources: decisions.md, open-questions.md, hig/README.md, hig/01 to 13, `prototyp
 | Mark | Meaning |
 |---|---|
 | **D: Qn / D: Pn** | Settled by a decision in decisions.md |
-| **U: Qn** | Planned around a "To be confirmed" proposal (Q17, Q20). Not a decision. |
+| **U: Qn** | Planned around a "To be confirmed" proposal (Q17). Not a decision. |
 | **extra** | Not a HIG component page; shipped as an extra (D: P8, P18). 16 in total. |
 | **blocked** | Waits on a research task |
 | G1, G2 ... | Groundwork task |
@@ -56,9 +56,9 @@ Do these before any component. Order is the proposed order; "depends on" is the 
 | G13 | Form association | Mixin on `ElementInternals`: value, validity, reset, restore, disabled, labels (D: Q19). Pattern for wrapping a native input inside the shadow root and re-dispatching its native `input` / `change` / `invalid` (D: Q18, P6). | G2 | A test control submits, resets, restores and validates inside a plain `<form>` and fires only native events. |
 | G14 | A11y helpers | Live-region announcer, ARIA across shadow roots (internals reflection), label wiring, detection of reduced transparency, more contrast, forced colours, reduced motion. | G2, G3 | Helpers unit-tested; axe clean on test elements. |
 | G15 | Overlay layer | Top layer via native `popover` / `<dialog>` and their events (`beforetoggle`, `toggle`, `close`, `cancel`), CSS anchor positioning (always set `position-anchor`), invokers via `commandfor`, dismissal (Esc, light dismiss, guard via `cancel`), focus trap and return, scroll lock, `inert` background, modal manager (one modal at a time), adaptive presentation (popover becomes sheet in compact width). | G7, G12, G14 | A test popover and a test modal pass focus, dismissal and scroll-lock tests on the browser floor (D: Q21) with native events only. |
-| G16 | Gestures and scrolling | Drag tracker with velocity, thresholds, rubber band, swipe, fling to spring handoff, scroll-linked hooks (edge effect, minimise on scroll). Browser scrolling by default, iOS-style by config (D: Q13). Touch gestures on by default with keyboard alternatives (D: P11); pointer-driven sheets and swipes (**U: Q20**). Drag and drop helper on native DnD events with keyboard alternative. | G7, G3 | Drag test element follows the finger 1:1 and settles with the handed-over velocity. |
+| G16 | Gestures and scrolling | Drag tracker with velocity, thresholds, rubber band, swipe, fling to spring handoff, scroll-linked hooks (edge effect, minimise on scroll). Browser scrolling by default, iOS-style by config (D: Q13). Touch gestures on by default with keyboard alternatives (D: P11); pointer-driven sheets and swipes (**D: Q20**). Drag and drop helper on native DnD events with keyboard alternative. | G7, G3 | Drag test element follows the finger 1:1 and settles with the handed-over velocity. |
 | G17 | Layout and environment | Size class compact/regular from container queries, safe-area insets, logical properties for RTL, window active/inactive state, titlebar insets for Electron/Tauri, fullscreen and visibility hooks. | G3, G4 | A test shell switches size class by container width and reads insets. |
-| G18 | Navigation and app state | Navigation stack model; push/pop via the Navigation API and View Transitions where present, router by events only (**U: Q20**), selection model, undo manager with labelled stack, restore-state hooks. | G7, G16 | Push/pop test with back swipe and keyboard back; undo stack test. |
+| G18 | Navigation and app state | Navigation stack model; push/pop via the Navigation API and View Transitions where present, router by events only (**D: Q20**), selection model, undo manager with labelled stack, restore-state hooks. | G7, G16 | Push/pop test with back swipe and keyboard back; undo stack test. |
 | G19 | Localisation helpers | `Intl` wrappers for dates, numbers, lists, calendars, first weekday; direction from `dir`/`lang`. | G1 | Date and number format tests in 3 locales incl. one RTL. |
 | G20 | Storybook pattern | Story template per component: default, states, sizes. Global toolbar for platform, colour scheme, renderer, glass level, accent, motion, text sizing. Docs page from CEM. | G1, G3 | Template used by a test element; toolbar switches all globals live. |
 | G21 | Test pattern | Playwright per story: visual snapshot matrix (iOS/macOS x light/dark x CSS renderer; SVG in Chromium only; WebGL manual), axe, reduced-motion run, keyboard interaction tests. | G20 | CI runs the matrix on the test element; failures block merge. |
@@ -539,4 +539,4 @@ Owner answers of 2026-12-14 are rows **P1 to P18** in [../decisions.md](../decis
 
 | Item | What is open | Where |
 |---|---|---|
-| Older proposals | Q17, Q20 (marked **U:** in this plan; Q8 and glass over glass are decided, G10-b / G10-c) | open-questions.md "To be confirmed" |
+| Older proposals | Q17 (marked **U:** in this plan; Q8 and glass over glass are decided, G10-b / G10-c) | open-questions.md "To be confirmed" |

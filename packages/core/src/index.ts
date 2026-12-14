@@ -114,6 +114,20 @@ export type { DragState, DragTrackerOptions } from './gestures/drag-tracker';
 export { fling, flingTarget } from './gestures/fling';
 export type { FlingOptions, FlingTargetOptions } from './gestures/fling';
 export { dragKeyDelta, swipeKeyDirection } from './gestures/keyboard';
+export { NavigationStack } from './navigation/navigation-stack';
+export type {
+  NavigationChange,
+  NavigationDirection,
+  NavigationEntry,
+  NavigationStackOptions,
+  NavigationTransition,
+} from './navigation/navigation-stack';
+export { SelectionModel } from './navigation/selection';
+export type { SelectionMode } from './navigation/selection';
+export { UndoManager } from './navigation/undo-manager';
+export type { UndoAction, UndoManagerOptions } from './navigation/undo-manager';
+export { RestoreRegistry } from './navigation/restore-state';
+export type { RestoreHook, RestoreSnapshot } from './navigation/restore-state';
 export type { MotionTokenName } from './tokens/motion';
 export { MOTION_OVERRIDE_VALUES } from './config/settings';
 export type { MotionOverride } from './config/settings';

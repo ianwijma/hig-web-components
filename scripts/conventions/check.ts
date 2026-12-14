@@ -891,29 +891,67 @@ function checkEventList(
   const seen = new Set<string>();
   for (const entry of json.events as unknown[]) {
     const e = entry as Record<string, unknown> | null;
-    if (!e || typeof e !== 'object' || typeof e.name !== 'string' || typeof e.tag !== 'string') {
-      report('event-list/missing', 'Each entry needs string "name" and "tag" (and a "reason").');
+    const isObject = !!e && typeof e === 'object';
+    const hasTag = isObject && typeof e.tag === 'string';
+    const hasClass = isObject && typeof e.class === 'string' && typeof e.file === 'string';
+    // Exactly one of "tag" (a component) or "class" + "file" (a helper class without a tagName).
+    if (!isObject || typeof e.name !== 'string' || hasTag === hasClass || (hasTag && ('class' in e || 'file' in e))) {
+      report(
+        'event-list/missing',
+        'Each entry needs string "name" and exactly one of "tag" or "class" + "file" (and a "reason").',
+      );
       continue;
     }
-    const key = `${e.name}|${e.tag}`;
+    const owner = hasTag ? (e.tag as string) : `class:${e.class as string}`;
+    const key = `${e.name}|${owner}`;
     if (seen.has(key)) {
-      report('event-list/missing', `Duplicate entry for "${e.name}" on "${e.tag}".`);
+      report('event-list/missing', `Duplicate entry for "${e.name}" on "${hasTag ? e.tag : e.class}".`);
       continue;
     }
     seen.add(key);
     names.add(e.name);
-    pairs.add(key);
+    if (hasTag) pairs.add(key);
 
     if (typeof e.reason !== 'string' || !e.reason.trim()) {
       report('event-list/no-reason', `Entry "${e.name}" needs a reason (why no native event fits).`);
     }
 
-    const folder = /^glass-(.+)$/.exec(e.tag)?.[1];
+    if (!hasTag) {
+      // A helper class: the file must exist and hold the class, which has no static tagName and documents the event.
+      const className = e.class as string;
+      const parsed = files.get(join(root, e.file as string));
+      let decl: AnyNode | undefined;
+      let declStmt: AnyNode | undefined;
+      for (const stmt of (parsed?.program.body ?? []) as AnyNode[]) {
+        const d = stmt.type === 'ExportNamedDeclaration' ? (stmt.declaration as AnyNode | null) : stmt;
+        if (d?.type === 'ClassDeclaration' && d.id?.name === className) {
+          decl = d;
+          declStmt = stmt;
+        }
+      }
+      if (!decl || !declStmt) {
+        report('event-list/unknown-class', `Entry "${e.name}": class ${className} not found in "${e.file}".`);
+      } else if (classTag(decl) !== undefined) {
+        report(
+          'event-list/class-has-tag',
+          `Entry "${e.name}": class ${className} has a static tagName. List it with "tag" instead.`,
+        );
+      } else if (!documentedEvents(classComments(decl, declStmt)).has(e.name)) {
+        report(
+          'event-list/no-fires',
+          `Entry "${e.name}": class ${className} has no "@fires ${e.name} - <reason>" in its JSDoc.`,
+        );
+      }
+      continue;
+    }
+
+    const tag = e.tag as string;
+    const folder = /^glass-(.+)$/.exec(tag)?.[1];
     const parsed = folder
       ? files.get(join(root, 'src', 'components', folder, `${folder}.ts`))
       : undefined;
     if (!folder || !parsed) {
-      report('event-list/unknown-tag', `Entry "${e.name}": tag "${e.tag}" is not a component (glass-<folder>).`);
+      report('event-list/unknown-tag', `Entry "${e.name}": tag "${tag}" is not a component (glass-<folder>).`);
       continue;
     }
     const className = `Glass${toPascal(folder)}`;

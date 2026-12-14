@@ -1,0 +1,4 @@
+{
+  "$comment": "Fixture list.",
+  "events": [{ "name": "glass-a", "class": "Helper", "file": "src/helper/helper.ts", "reason": "The class has no @fires." }]
+}

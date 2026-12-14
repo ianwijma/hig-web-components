@@ -20,7 +20,11 @@ export interface ManifestViolation {
 
 export interface CustomEventEntry {
   name: string;
+  /** A component's tag. Exactly one of `tag` or `class` (+ `file`) is set. */
   tag?: string;
+  /** A helper class without a tagName that dispatches the event. */
+  class?: string;
+  file?: string;
 }
 
 /** The parts of a manifest the rules read. The schema check covers the rest. */
@@ -164,19 +168,25 @@ export function checkManifest(
           );
         }
         if (kind !== 'custom') continue;
-        // G1-c: keyed on (name, tag); a class without a tag matches by name only.
+        // G1-c: keyed on (name, tag); a class without a tag matches by name, and by class name when the entry has one.
         const listed = options.customEvents.find(
-          (entry) => entry.name === event.name && (decl.tagName ? entry.tag === decl.tagName : true),
+          (entry) =>
+            entry.name === event.name &&
+            (decl.tagName ? entry.tag === decl.tagName : entry.class ? entry.class === decl.name : true),
         );
-        if (listed) seenEvents.add(`${event.name}|${listed.tag ?? ''}`);
+        if (listed) seenEvents.add(`${event.name}|${listed.tag ?? listed.class ?? ''}`);
         else add('manifest/event-not-listed', at, `custom event "${event.name}" is not in custom-events.json`);
       }
     }
   }
 
   for (const entry of options.customEvents) {
-    if (!seenEvents.has(`${entry.name}|${entry.tag ?? ''}`)) {
-      add('manifest/event-list-stale', 'custom-events.json', `entry "${entry.name}" (${entry.tag}) is not in the manifest`);
+    if (!seenEvents.has(`${entry.name}|${entry.tag ?? entry.class ?? ''}`)) {
+      add(
+        'manifest/event-list-stale',
+        'custom-events.json',
+        `entry "${entry.name}" (${entry.tag ?? entry.class}) is not in the manifest`,
+      );
     }
   }
   return violations;
