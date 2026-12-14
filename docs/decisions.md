@@ -62,3 +62,5 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G4b-a | 2026-12-14 | `textScale` scales both scalable and fixed text. `textSizing: fixed` only means the browser font size is ignored. | packages/core/src/tokens/metrics.ts |
 | G4b-b | 2026-12-14 | The Figma kit has no iOS focus-ring radius. iOS uses the macOS focus-ring radius from the kit. | packages/core/src/tokens/metrics.ts |
 | G4b-c | 2026-12-14 | macOS control heights use the Apple AppKit values: small 20, medium 24, large 32. Small and large are not from the Figma kit (exception to Q27). | packages/core/src/tokens/metrics.ts |
+| G4b-d | 2026-12-14 | Border, separator, stroke and focus-ring width tokens are part of G4b, with values from the Figma kit (hig/10). Components do not hard-code widths. | packages/core/src/tokens/metrics.ts |
+| G4b-e | 2026-12-14 | The macOS focus-ring width is 3.5 plus a 1 inner line (hig/10 lines 341, 682), not the 3 from the summary at line 745. | packages/core/src/tokens/metrics.ts |

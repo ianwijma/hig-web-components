@@ -228,6 +228,20 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
 ]);
 
 /**
+ * Border, separator, stroke and focus-ring widths (`--glass-width-*`), in px (decision G4b-d).
+ * Where the kit has no iOS value, the macOS value is reused. The macOS focus ring is 3.5 plus a
+ * 1 inner line (D10:341, D10:682), not the 3 of D10:745 (decision G4b-e).
+ */
+export const WIDTHS: readonly PlatformLength[] = Object.freeze([
+  { name: 'separator', ios: 1, macos: 1, ref: 'D10:229 / D10:244 iOS; D10:403 menu / D10:322 stepper' },
+  { name: 'field-ring', ios: 1, macos: 1, ref: 'iOS not in kit, macOS value per G4b-d / D10:339 text field outer ring' },
+  { name: 'stroke', ios: 0.5, macos: 0.5, ref: 'D10:65 pressed knob glass stroke / D10:406 popover, D10:351 progress' },
+  { name: 'stroke-tooltip', ios: 0.6, macos: 0.6, ref: 'iOS not in kit, macOS value per G4b-d / D10:412' },
+  { name: 'focus-ring', ios: 3.5, macos: 3.5, ref: 'iOS not in kit, macOS value per G4b-d / D10:341, D10:682 (not 3 of D10:745, G4b-e)' },
+  { name: 'focus-ring-inner', ios: 1, macos: 1, ref: 'iOS not in kit, macOS value per G4b-d / D10:341, D10:682' },
+]);
+
+/**
  * Aliases that follow the control size (`small`, `medium`, `large`). The alias
  * `--glass-<base>` is `var(--glass-<base>-<step>)`. Each base names a group (`size` or `space`).
  */

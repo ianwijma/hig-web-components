@@ -11,7 +11,8 @@ export const styles = css`
     color: var(--glass-color-label);
     margin: 0;
     flex: 1 1 50%;
-    /* glass-allow-value: one device pixel hairline */
-    border: 1px solid var(--glass-color-separator);
+    border: var(--glass-width-separator) solid var(--glass-color-separator);
+    /* glass-allow-value: escape hatch case, no token for this offset */
+    outline-offset: 2px;
   }
 `;

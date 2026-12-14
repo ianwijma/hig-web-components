@@ -110,6 +110,7 @@ describe('checkConventions', () => {
         'no-hard-coded-values/length',
       ],
     ],
+    ['hard-coded-width', ['no-hard-coded-values/length', 'no-hard-coded-values/length']],
     ['hard-coded-colour', ['no-hard-coded-values/colour', 'no-hard-coded-values/colour']],
     ['hard-coded-allow-no-reason', ['no-hard-coded-values/allow-no-reason', 'no-hard-coded-values/length']],
   ];
@@ -123,6 +124,11 @@ describe('checkConventions', () => {
   test('hard-coded values are reported on the right lines', () => {
     const lines = checkConventions(join(fixtures, 'hard-coded-length')).map((v) => v.line);
     expect(lines).toEqual([5, 6, 7, 17]);
+  });
+
+  test('width tokens pass and 1px / 2px widths fail on the right lines', () => {
+    const lines = checkConventions(join(fixtures, 'hard-coded-width')).map((v) => v.line);
+    expect(lines).toEqual([9, 10]);
   });
 
   test('hard-coded bypasses (interpolated units, new units, aliases, unsafeCSS, svg, styleMap) are reported', () => {

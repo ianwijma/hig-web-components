@@ -12,10 +12,11 @@ import {
   SPACING,
   TARGET_GAPS,
   TEXT_STYLES,
+  WIDTHS,
   type MetricPlatform,
 } from './metrics';
 
-type DemoSection = 'type' | 'spacing' | 'radius' | 'size';
+type DemoSection = 'type' | 'spacing' | 'radius' | 'size' | 'width';
 
 const meta: Meta = { title: 'Foundations/Type, spacing and size tokens' };
 export default meta;
@@ -85,6 +86,15 @@ class GlassMetricsDemo extends GlassElement {
       flex: none;
       background: var(--glass-color-accent);
     }
+    .line {
+      flex: none;
+      width: 120px;
+      height: 14px;
+      box-sizing: border-box;
+      border-style: solid;
+      border-color: var(--glass-color-accent);
+      border-width: 0;
+    }
   `;
 
   /** Shows the platform name and the number the data holds for it. */
@@ -111,6 +121,8 @@ class GlassMetricsDemo extends GlassElement {
         return html`${title}${this.#radii(platform)}`;
       case 'size':
         return html`${title}${this.#sizes(platform)}`;
+      case 'width':
+        return html`${title}${this.#widths(platform)}`;
       default:
         return html`${title}${this.#type(platform)}`;
     }
@@ -193,6 +205,19 @@ class GlassMetricsDemo extends GlassElement {
     `;
   }
 
+  #widths(platform: GlassPlatform): TemplateResult {
+    return html`
+      <h3>Widths</h3>
+      ${WIDTHS.map(
+        (t) => html`<div class="row">
+          <span class="name">--glass-width-${t.name}</span>
+          <span class="line" style="border-top-width: var(--glass-width-${t.name})"></span>
+          <span class="value">${this.#value(platform, t[platform])}</span>
+        </div>`,
+      )}
+    `;
+  }
+
   #sizes(platform: GlassPlatform): TemplateResult {
     return html`
       <h3>Sizes</h3>
@@ -253,6 +278,9 @@ export const RadiusTokens: Story = { name: 'Radius tokens', render: () => column
 
 /** Sizes, control size aliases and hit targets, iOS next to macOS. */
 export const SizeTokens: Story = { name: 'Size tokens', render: () => columns('size') };
+
+/** Border, separator, stroke and focus-ring widths, iOS next to macOS. */
+export const WidthTokens: Story = { name: 'Width tokens', render: () => columns('width') };
 
 const SAMPLE = html`<p class="body">Body text, 17 pt on iOS</p>`;
 

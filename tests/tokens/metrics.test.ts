@@ -12,6 +12,7 @@ import {
   SPACING,
   TARGET_GAPS,
   TEXT_STYLES,
+  WIDTHS,
 } from '../../packages/core/src/tokens/metrics';
 import {
   generateMetricCss,
@@ -80,6 +81,7 @@ test('the host sheet declares every token name', () => {
   for (const t of DERIVED_RADII) names.push(`--glass-radius-${t.name}`);
   for (const t of SIZES) names.push(`--glass-size-${t.name}`);
   for (const t of HIT_TARGETS) names.push(`--glass-size-${t.name}`);
+  for (const t of WIDTHS) names.push(`--glass-width-${t.name}`);
   for (const base of CONTROL_ALIASES) names.push(`--glass-${base}`);
   expect(names.length).toBeGreaterThan(90);
   for (const name of names) {
@@ -133,6 +135,35 @@ test('the macOS block differs from the iOS block for platform tokens', () => {
   expect(macos).not.toContain('target-gap');
   // Hit targets follow the pointer, not the platform.
   expect(macos).not.toContain('hit-target');
+});
+
+test('width tokens: every one is in the iOS and macOS blocks and the root sheet (G4b-d, G4b-e)', () => {
+  expect(WIDTHS.map((t) => t.name)).toEqual([
+    'separator',
+    'field-ring',
+    'stroke',
+    'stroke-tooltip',
+    'focus-ring',
+    'focus-ring-inner',
+  ]);
+  const ios = block(host, ':host');
+  const macos = block(host, ':host(:state(platform-macos))');
+  for (const t of WIDTHS) {
+    expect(ios).toContain(`--glass-width-${t.name}: ${t.ios}px;`);
+    expect(macos).toContain(`--glass-width-${t.name}: ${t.macos}px;`);
+    expect(block(root, IOS_HEADER)).toContain(`--glass-width-${t.name}: ${t.ios}px;`);
+    expect(block(root, MACOS_HEADER)).toContain(`--glass-width-${t.name}: ${t.macos}px;`);
+    expect(block(root, ':where(:root)')).toContain(`--glass-width-${t.name}: ${t.macos}px;`);
+  }
+  // G4b-e: macOS focus ring is 3.5 plus a 1 inner line, not 3.
+  expect(macos).toContain('--glass-width-focus-ring: 3.5px;');
+  expect(macos).toContain('--glass-width-focus-ring-inner: 1px;');
+  // iOS is not in the kit: the macOS values are reused (G4b-d).
+  expect(ios).toContain('--glass-width-focus-ring: 3.5px;');
+  expect(ios).toContain('--glass-width-focus-ring-inner: 1px;');
+  expect(ios).toContain('--glass-width-field-ring: 1px;');
+  expect(ios).toContain('--glass-width-stroke-tooltip: 0.6px;');
+  expect(macos).toContain('--glass-width-stroke: 0.5px;');
 });
 
 test('concentricRadius subtracts the padding and never goes below zero', () => {

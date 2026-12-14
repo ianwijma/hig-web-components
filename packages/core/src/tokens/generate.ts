@@ -22,6 +22,7 @@ import {
   SPACING,
   TARGET_GAPS,
   TEXT_STYLES,
+  WIDTHS,
   type MetricPlatform,
 } from './metrics';
 
@@ -136,6 +137,7 @@ function lengthDeclarations(platform: MetricPlatform): string[] {
     ...SPACING.map((t) => `--glass-space-${t.name}: ${t[platform]}px;`),
     ...RADII.map((t) => `--glass-radius-${t.name}: ${t[platform]}px;`),
     ...SIZES.map((t) => `--glass-size-${t.name}: ${t[platform]}px;`),
+    ...WIDTHS.map((t) => `--glass-width-${t.name}: ${t[platform]}px;`),
   ];
 }
 

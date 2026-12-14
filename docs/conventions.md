@@ -151,7 +151,8 @@ Adding a name to the P6 native list needs a decision. Other standard DOM names a
 
 Component styles under `src/components/` (not stories or tests) use tokens only. Scanned: `css` and `unsafeCSS(...)` text (also `unsafeCSS(CONST)` when `CONST` is a `const` string or template literal in the same file), `<style>` blocks inside `html`/`svg` templates, `html` and `svg` attribute values (`style=`, `fill=`, `stroke-width=`, ...; geometry attributes `d`, `points`, `viewBox` and `transform` are skipped), `styleMap({...})` objects (numbers for length properties count as px) and literal values assigned through `el.style.x = '...'`, `style.setProperty(name, '...')` and `style.cssText = '...'`. The lit helpers are found under any import name (`import { css as style }`) or namespace (`lit.css`).
 
-- Colour `--glass-color-*`, type `--glass-font-*`, spacing `--glass-space-*`, radii `--glass-radius-*`, sizes `--glass-size-*`.
+- Colour `--glass-color-*`, type `--glass-font-*`, spacing `--glass-space-*`, radii `--glass-radius-*`, sizes `--glass-size-*`, widths `--glass-width-*`.
+- Widths: write borders, outlines and separators with `--glass-width-*` (`separator`, `field-ring`, `stroke`, `stroke-tooltip`, `focus-ring`, `focus-ring-inner`), for example `border: var(--glass-width-separator) solid var(--glass-color-separator)` and `outline: var(--glass-width-focus-ring) solid ...`. `1px`, `2px` and the like still fail. The macOS focus ring is 3.5 plus a 1 inner line (G4b-e).
 - `GlassElement` sets the custom states `:state(platform-ios)`, `:state(platform-macos)` and `:state(control-size-small|medium|large)`. Tokens already change with them; style on a state only for structure.
 - Concentric radii: use the `concentric(outer, padding)` helper, not a hand-made number.
 - Density by pointer (fine or coarse) comes from `--glass-size-hit-target` (and `-min`), not from the platform.

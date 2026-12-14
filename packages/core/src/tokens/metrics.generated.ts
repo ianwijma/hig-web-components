@@ -95,6 +95,12 @@ export const metricTokenStyles = css`
   --glass-size-menu-item-height: 40px;
   --glass-size-field-height: 44px;
   --glass-size-alert-width: 300px;
+  --glass-width-separator: 1px;
+  --glass-width-field-ring: 1px;
+  --glass-width-stroke: 0.5px;
+  --glass-width-stroke-tooltip: 0.6px;
+  --glass-width-focus-ring: 3.5px;
+  --glass-width-focus-ring-inner: 1px;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
   --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
@@ -191,6 +197,12 @@ export const metricTokenStyles = css`
   --glass-size-menu-item-height: 24px;
   --glass-size-field-height: 24px;
   --glass-size-alert-width: 260px;
+  --glass-width-separator: 1px;
+  --glass-width-field-ring: 1px;
+  --glass-width-stroke: 0.5px;
+  --glass-width-stroke-tooltip: 0.6px;
+  --glass-width-focus-ring: 3.5px;
+  --glass-width-focus-ring-inner: 1px;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
   --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
