@@ -1,0 +1,38 @@
+// An app that does not register the WebGL renderer must not ship its shader or its context code, and importing
+// the renderer runs nothing (D: Q24, G1-b: no module-level side effects).
+import { expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+
+async function bundle(fixture: string): Promise<string> {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL(fixture, import.meta.url)), formats: ['es'], fileName: 'out' },
+      rolldownOptions: { external: [/^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//] },
+    },
+  });
+  const result = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  return result.output
+    .filter((chunk): chunk is Rollup.OutputChunk => chunk.type === 'chunk')
+    .map((chunk) => chunk.code)
+    .join('\n');
+}
+
+const MARKERS = ['#version 300 es', 'webgl2', 'WEBGL_lose_context', 'webglcontextlost', 'IntersectionObserver'];
+
+test('importing the WebGL renderer ships the shader and the context code', async () => {
+  const code = await bundle('./tree-shake-webgl.ts');
+  for (const marker of MARKERS) expect(code).toContain(marker);
+});
+
+test('an app that uses the surface and the backdrop API but not the WebGL renderer ships none of its code', async () => {
+  const code = await bundle('./tree-shake-glass.ts');
+  expect(code).toContain('setGlassBackdrop');
+  for (const marker of MARKERS) expect(code).not.toContain(marker);
+});

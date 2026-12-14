@@ -1,19 +1,26 @@
 // Bundled and loaded in real browsers by glass.test.ts. Test only, never part of the library.
 import { css, html } from 'lit';
 import {
+  GlassBackdrop,
   GlassConfig,
   GlassElement,
   GlassSurface,
   MotionController,
   configure,
   define,
+  getGlassBackdrop,
   resetConfig,
+  setGlassBackdrop,
+  webglRenderer,
   type MotionMap,
 } from '../../packages/core/src/index';
+import { backdropListenerCount, getGlassBackdropElement } from '../../packages/core/src/glass/backdrop';
 import { dprSubscriberCount } from '../../packages/core/src/glass/dpr';
 import { engineDetectedForTest } from '../../packages/core/src/glass/engine';
 import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
 import { setAutoPicker, registerRenderer, rendererListenerCount } from '../../packages/core/src/glass/registry';
+import { getWebglSurfaceCanvas, getWebglSurfaceCount, getWebglSurfaceMode, getWebglTextureCount } from '../../packages/core/src/glass/renderer-webgl';
+import { peekSharedGl } from '../../packages/core/src/glass/webgl-context';
 import {
   createBatchedRenderer,
   createFakeRenderer,
@@ -45,7 +52,17 @@ export class GlassGlassMotionTest extends GlassElement {
 }
 
 const api = {
-  define: () => define(GlassConfig, GlassSurface, GlassGlassMotionTest),
+  define: () => define(GlassConfig, GlassSurface, GlassBackdrop, GlassGlassMotionTest),
+  webglRenderer,
+  setGlassBackdrop,
+  getGlassBackdrop,
+  getGlassBackdropElement,
+  backdropListenerCount,
+  getWebglSurfaceMode,
+  getWebglSurfaceCanvas,
+  getWebglSurfaceCount,
+  getWebglTextureCount,
+  peekSharedGl,
   configure,
   resetConfig,
   registerRenderer,

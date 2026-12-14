@@ -93,7 +93,7 @@ Sources: CSS row [S3][from repo 03:72,121]; SVG row [S20][S19][S21], Chromium-on
 | Electron stable today | **Fails** for live DOM | No html-in-canvas; capture routes untested |
 | Android / iOS browsers | Mixed | Android Chrome has it from 157; context cap 8; battery and throttling matter; iOS has none |
 | No GPU, VM, remote desktop, enterprise | **Fails** | SwiftShader fallback deprecated; CSS still works |
-| Glass over glass (sheet over tab bar) | **Fails** | Prototype falls back from WebGL on overlap and inside the adopted root (09:110); ybouane: direct children only, no nesting (07:157); Apple: avoid glass on glass (03:63) |
+| Glass over glass (sheet over tab bar) | **Fails** | Prototype falls back from WebGL on overlap and inside the adopted root (09:110); ybouane: direct children only, no nesting (07:157); Apple: avoid glass on glass (03:63). Decided: G10-c, our WebGL keeps both surfaces on WebGL |
 | Idle battery | **Fails** unless on-demand | rAF loop vs compositor-only CSS (S26: compositor props avoid layout/paint); no measured power numbers |
 | Reduce Transparency | Neutral | `prefers-reduced-transparency` only in Chromium 118+, not Safari (03:77, S28); fallback to opaque CSS is needed whatever method |
 | Text over refracted content | **Fails more** | WCAG 1.4.3 measures contrast against the background "in normal usage" (4.5:1 / 3:1) [S27]. Refraction makes the background vary per pixel; canvas is aria-hidden, text stays DOM (07:165). No source on how to test refracted contrast: unverified |

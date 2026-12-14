@@ -41,8 +41,7 @@ Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
 - Q7: `transparency` and `contrast` settings.
-- Q8: GPU budget for WebGL surfaces.
-- Glass over glass: WebGL cannot sit between two glass layers.
+- Decided, not open: Q8 cap counts only in-view surfaces (D: G10-b); glass over glass keeps both surfaces on WebGL (D: G10-c).
 
 ## Done when
 

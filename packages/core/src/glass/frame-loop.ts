@@ -52,7 +52,13 @@ function tick(time: number): void {
     }
   }
   // A client may have asked again; the function calls keep the compiler from narrowing `wanted` and `flush` to `undefined`.
-  if (pendingFrameClients() > 0 || pendingFlushes() > 0) handle = requestAnimationFrame(tick);
+  // A client that asked again inside `read`, `write` or `endFrame` already scheduled the next frame. A second request
+  // would double the ticks every frame.
+  if (!scheduled() && (pendingFrameClients() > 0 || pendingFlushes() > 0)) handle = requestAnimationFrame(tick);
+}
+
+function scheduled(): boolean {
+  return handle !== undefined;
 }
 
 /** Asks for one frame. The client's `read` and `write` are called once on the next animation frame. Asking again inside them keeps the loop going. */

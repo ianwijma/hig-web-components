@@ -43,8 +43,6 @@ Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
 - Q7: `transparency` and `contrast` settings.
-- Q8: `webglMaxSurfaces` cap (16).
-- Glass over glass: how nested glass behaves.
 - Q17: icon animation approach.
 
 ## Done when

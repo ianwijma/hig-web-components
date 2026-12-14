@@ -40,7 +40,6 @@ Components used from earlier tasks: `glass-slider` C2-01 (S23), `glass-button` C
 Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
-- Glass over glass: controls sit over video and other glass.
 
 ## Done when
 

@@ -55,14 +55,25 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 });
 
 // The matrix: every story x platform x colour scheme, per renderer. The scheme and platform come from
-// the toolbar globals only. Renderer `css` is the default (P4); SVG snapshots run in Chromium only.
-for (const renderer of ['css', 'svg'] as const) {
+// the toolbar globals only. Renderer `css` is the default (P4); SVG snapshots run in Chromium only. WebGL snapshots
+// run in Chromium only and only for the stories that declare a backdrop (`glass-backdrop`): without one a surface
+// uses CSS, so the snapshot would repeat the CSS one.
+const WEBGL_STORIES = /^components-backdrop--/;
+for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
+    if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
     for (const platform of PLATFORMS) {
       for (const scheme of SCHEMES) {
         test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {
-          test.skip(renderer === 'svg' && browserName !== 'chromium', 'SVG renderer snapshots run in Chromium only');
+          test.skip(renderer !== 'css' && browserName !== 'chromium', `The ${renderer} renderer snapshots run in Chromium only`);
           await openStory(page, story.id, { platform, colorScheme: scheme, renderer });
+          if (renderer === 'webgl') {
+            // Wait until the surfaces draw with WebGL (their layer holds a canvas), then a few frames for the picture to settle.
+            await page.waitForFunction(() =>
+              [...document.querySelectorAll('glass-surface')].some((surface) => surface.shadowRoot?.querySelector('.layer canvas')),
+            );
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          }
           expect(await axeViolations(page), 'axe violations').toEqual([]);
           await expect(page).toHaveScreenshot(`${story.id}--${platform}-${scheme}-${renderer}.png`, { fullPage: true });
         });

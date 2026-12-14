@@ -42,7 +42,6 @@ Components used from earlier tasks: `glass-toast` C6-10 as Message base (S43), `
 Stop and report `QUESTION:` instead of deciding these.
 
 - Glass levels: test against the levels G8b ships; do not add or rename levels.
-- Glass over glass: stacked glass cards overlap.
 
 ## Done when
 
