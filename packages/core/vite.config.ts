@@ -7,9 +7,10 @@ export default defineConfig({
   build: {
     target: 'es2022',
     lib: {
-      entry: 'src/index.ts',
+      // The icon data is its own module, so `index` never includes it (G5-1).
+      entry: { index: 'src/index.ts', 'icons/tabler': 'src/icons/tabler.ts' },
       formats: ['es'],
-      fileName: 'index',
+      fileName: (_format, name) => `${name}.js`,
     },
     // Lit is a dependency of the package; apps share one copy.
     rolldownOptions: { external: [/^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//] },

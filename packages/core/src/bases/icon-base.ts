@@ -1,0 +1,160 @@
+import { css, html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
+import { property } from 'lit/decorators.js';
+import { GlassElement } from '../glass-element';
+
+/** Icon scale step (decision G5-2): small 0.8, medium 1, large 1.25 times the text style's font size. */
+export type GlassIconScale = 'small' | 'medium' | 'large';
+
+/** Name of a text style (`--glass-font-<name>-*`), see `TEXT_STYLES` in `tokens/metrics.ts`. */
+export type GlassTextStyleName =
+  | 'large-title'
+  | 'title-1'
+  | 'title-2'
+  | 'title-3'
+  | 'headline'
+  | 'body'
+  | 'callout'
+  | 'subheadline'
+  | 'footnote'
+  | 'caption-1'
+  | 'caption-2';
+
+/**
+ * Base class of the icon components (B5, D: P14). One wrapper tag per icon set (D: P15)
+ * extends it and draws its icon in {@link renderIcon}.
+ *
+ * It is abstract and has no tag. The icon box is the text style's font size times the scale
+ * (G5-2), set by the `text-style` and `scale` attributes. The box inherits the text colour.
+ * The stroke width default for outline icons follows the text weight (G5-3) and is exposed
+ * as `--glass-icon-stroke-width`.
+ *
+ * In right-to-left text the icon mirrors when it is a direction icon (G5-4): the subclass
+ * says so with `flipsInRtl`, and the `flip-rtl` attribute overrides it. Without a `label`
+ * the icon is decorative and hidden from assistive technology.
+ *
+ * @cssstate flip-rtl - The icon is set to mirror in right-to-left text. It mirrors only where the direction is `rtl`.
+ * @csspart base - The icon box.
+ * @cssprop [--glass-icon-stroke-width] - Stroke width of outline icons, in icon units. Defaults to the text style's `--glass-font-<style>-icon-stroke`.
+ * @cssprop [--glass-icon-size] - Width and height of the icon box (read only: set `text-style` and `scale`).
+ *
+ * @attr {'large-title' | 'title-1' | 'title-2' | 'title-3' | 'headline' | 'body' | 'callout' | 'subheadline' | 'footnote' | 'caption-1' | 'caption-2'} text-style - Text style that sets the icon size and stroke. Default `body`.
+ * @attr {'small' | 'medium' | 'large'} scale - Size relative to the text style. Default `medium`.
+ * @attr {string} flip-rtl - Absent: the icon's own default. `false`: never mirror. Any other value, also empty: mirror in right-to-left text.
+ * @attr {string} label - Accessible name. When set the icon is an image with that name; when empty it is decorative.
+ */
+export abstract class GlassIconBase extends GlassElement {
+  static override styles: CSSResultGroup = css`
+    :host {
+      --glass-icon-text-size: var(--glass-font-body-size);
+      --glass-icon-stroke-width: var(--glass-font-body-icon-stroke);
+      --glass-icon-scale: var(--glass-icon-scale-medium);
+      --glass-icon-size: calc(var(--glass-icon-text-size) * var(--glass-icon-scale));
+      display: inline-block;
+      box-sizing: border-box;
+      inline-size: var(--glass-icon-size);
+      block-size: var(--glass-icon-size);
+      flex: none;
+      vertical-align: middle;
+      color: inherit;
+    }
+    :host([hidden]) {
+      display: none;
+    }
+    :host([text-style='large-title']) {
+      --glass-icon-text-size: var(--glass-font-large-title-size);
+      --glass-icon-stroke-width: var(--glass-font-large-title-icon-stroke);
+    }
+    :host([text-style='title-1']) {
+      --glass-icon-text-size: var(--glass-font-title-1-size);
+      --glass-icon-stroke-width: var(--glass-font-title-1-icon-stroke);
+    }
+    :host([text-style='title-2']) {
+      --glass-icon-text-size: var(--glass-font-title-2-size);
+      --glass-icon-stroke-width: var(--glass-font-title-2-icon-stroke);
+    }
+    :host([text-style='title-3']) {
+      --glass-icon-text-size: var(--glass-font-title-3-size);
+      --glass-icon-stroke-width: var(--glass-font-title-3-icon-stroke);
+    }
+    :host([text-style='headline']) {
+      --glass-icon-text-size: var(--glass-font-headline-size);
+      --glass-icon-stroke-width: var(--glass-font-headline-icon-stroke);
+    }
+    :host([text-style='callout']) {
+      --glass-icon-text-size: var(--glass-font-callout-size);
+      --glass-icon-stroke-width: var(--glass-font-callout-icon-stroke);
+    }
+    :host([text-style='subheadline']) {
+      --glass-icon-text-size: var(--glass-font-subheadline-size);
+      --glass-icon-stroke-width: var(--glass-font-subheadline-icon-stroke);
+    }
+    :host([text-style='footnote']) {
+      --glass-icon-text-size: var(--glass-font-footnote-size);
+      --glass-icon-stroke-width: var(--glass-font-footnote-icon-stroke);
+    }
+    :host([text-style='caption-1']) {
+      --glass-icon-text-size: var(--glass-font-caption-1-size);
+      --glass-icon-stroke-width: var(--glass-font-caption-1-icon-stroke);
+    }
+    :host([text-style='caption-2']) {
+      --glass-icon-text-size: var(--glass-font-caption-2-size);
+      --glass-icon-stroke-width: var(--glass-font-caption-2-icon-stroke);
+    }
+    :host([scale='small']) {
+      --glass-icon-scale: var(--glass-icon-scale-small);
+    }
+    :host([scale='large']) {
+      --glass-icon-scale: var(--glass-icon-scale-large);
+    }
+    .base {
+      display: block;
+      inline-size: 100%;
+      block-size: 100%;
+    }
+    :host(:state(flip-rtl):dir(rtl)) .base {
+      transform: scaleX(-1);
+    }
+  `;
+
+  /** Text style that sets the icon size and the default stroke width. */
+  @property({ attribute: 'text-style', reflect: true })
+  accessor textStyle: GlassTextStyleName = 'body';
+
+  /** Size relative to the text style. */
+  @property({ reflect: true })
+  accessor scale: GlassIconScale = 'medium';
+
+  /** Mirror override: unset follows the icon, `"false"` never mirrors, any other value mirrors in right-to-left text. */
+  @property({ attribute: 'flip-rtl' })
+  // `null` is what Lit sets when the attribute is removed.
+  accessor flipRtl: string | null | undefined;
+
+  /** Accessible name. Empty means a decorative icon. */
+  @property()
+  accessor label = '';
+
+  /** Whether this icon mirrors in right-to-left text when `flip-rtl` is not set. Subclasses override it. */
+  protected get flipsInRtl(): boolean {
+    return false;
+  }
+
+  /** The mirror decision after the `flip-rtl` attribute is applied. */
+  get resolvedFlipRtl(): boolean {
+    if (this.flipRtl === null || this.flipRtl === undefined) return this.flipsInRtl;
+    return this.flipRtl.trim().toLowerCase() !== 'false';
+  }
+
+  /** The icon drawing, placed in the icon box (`part="base"`). */
+  protected abstract renderIcon(): TemplateResult | typeof nothing;
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    this.setCustomState('flip-rtl', this.resolvedFlipRtl);
+    this.internals.role = this.label ? 'img' : null;
+    this.internals.ariaLabel = this.label || null;
+  }
+
+  protected override render(): TemplateResult {
+    return html`<div class="base" part="base" aria-hidden=${this.label ? nothing : 'true'}>${this.renderIcon()}</div>`;
+  }
+}

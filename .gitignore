@@ -7,5 +7,6 @@ playwright-report/
 
 # Generated from the component source
 packages/core/custom-elements.json
+packages/core/src/icons/tabler.generated.ts
 packages/react/src/components.ts
 packages/vue/src/components.ts

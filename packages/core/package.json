@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./icons/tabler": {
+      "types": "./dist/icons/tabler.d.ts",
+      "default": "./dist/icons/tabler.js"
+    },
     "./tokens.css": "./dist/tokens.css",
     "./custom-elements.json": "./custom-elements.json"
   },
@@ -23,7 +27,7 @@
     "lit": "^3.3.3"
   },
   "scripts": {
-    "build": "bun ../../scripts/build-tokens.ts && vite build && bun ../../scripts/build-tokens.ts --css dist/tokens.css && tsc -p tsconfig.build.json && cem analyze",
+    "build": "bun ../../scripts/build-icons.ts && bun ../../scripts/build-tokens.ts && vite build && bun ../../scripts/build-tokens.ts --css dist/tokens.css && tsc -p tsconfig.build.json && cem analyze",
     "typecheck": "tsc --noEmit"
   }
 }

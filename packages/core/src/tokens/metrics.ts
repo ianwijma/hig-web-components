@@ -101,6 +101,37 @@ export const TEXT_STYLES: readonly TextStyle[] = Object.freeze([
   },
 ]);
 
+/** An icon scale step: the icon box is the text style's font size times this factor (decision G5-2). */
+export interface IconScale {
+  /** Name without the `--glass-icon-scale-` prefix. */
+  readonly name: 'small' | 'medium' | 'large';
+  readonly value: number;
+}
+
+/** Icon scales (decision G5-2): small 0.8, medium 1 (default), large 1.25. */
+export const ICON_SCALES: readonly IconScale[] = Object.freeze([
+  { name: 'small', value: 0.8 },
+  { name: 'medium', value: 1 },
+  { name: 'large', value: 1.25 },
+]);
+
+/** Icon stroke width for regular text weights, in icon units (decision G5-3). */
+export const ICON_STROKE_REGULAR = 1.5;
+
+/** Icon stroke width for semibold and bold text weights, in icon units (decision G5-3). */
+export const ICON_STROKE_STRONG = 2;
+
+/** First weight that counts as semibold: iOS 590, macOS 600 (decision G5-3). Lighter is regular. */
+export const ICON_STRONG_WEIGHT = 590;
+
+/**
+ * Default icon stroke width for a text weight (decision G5-3): 1.5 below semibold,
+ * 2 for semibold (590/600) and bold (700) and heavier. Uses the style's regular `weight`.
+ */
+export function iconStrokeWidth(weight: number): number {
+  return weight < ICON_STRONG_WEIGHT ? ICON_STROKE_REGULAR : ICON_STROKE_STRONG;
+}
+
 /** One font family stack. */
 export interface FontFamily {
   /** Name without the `--glass-font-` prefix. */
