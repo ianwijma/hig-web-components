@@ -39,6 +39,9 @@ interface SvgState {
   canvas?: HTMLCanvasElement;
   /** Size and radius of the map that was tried last (also when it failed, so a failure is not retried every frame). */
   mapKey?: string;
+  /** Layout size of the map that was tried last. A map at width or height 0 is never kept while the size settles. */
+  mapWidth?: number;
+  mapHeight?: number;
 }
 
 /**
@@ -294,7 +297,11 @@ export const svgRenderer: GlassRenderer = {
     const radius = Math.round(params.radius * 10) / 10;
     const key = `${width}|${height}|${radius}`;
     if (key === state.mapKey) return;
+    // A map made at no size (mounted hidden) is not worth keeping: it would only stretch to nothing.
+    const hadSize = state.mapWidth !== undefined && state.mapWidth > 0 && state.mapHeight !== undefined && state.mapHeight > 0;
     state.mapKey = key;
+    state.mapWidth = width;
+    state.mapHeight = height;
     // A new key makes every pending timer and load stale.
     cancelPending(state);
     const cached = mapCache?.get(key);
@@ -305,7 +312,7 @@ export const svgRenderer: GlassRenderer = {
       applyMap(surface, state, width, height, cached);
       return;
     }
-    if (state.hasMap) {
+    if (state.hasMap && hadSize) {
       // Resizing: the old map stretches to the new size now, the new map follows when the size has settled.
       setSize(state, width, height);
       const token = state.token;

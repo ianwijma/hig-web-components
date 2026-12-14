@@ -838,6 +838,26 @@ for (const [engine, type] of ENGINES) {
       expect(result).toEqual({ same: true, early: { sameMap: true, size: '284' }, widerChanged: true, sizes: '284', radiusChanged: true });
     });
 
+    test('svg: a surface mounted at size 0 gets a map of its real size at once, not after the settle time', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" style="position:absolute;left:60px;top:60px;width:0;height:0"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const filter = () => el.shadowRoot!.querySelector('filter')!;
+        const href = () => el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        await window.__frames(3);
+        const hidden = href();
+        // A size no other test uses, so the cache cannot answer.
+        el.style.width = '237px';
+        el.style.height = '61px';
+        await window.__frames(3);
+        // Well inside the 150 ms settle time: the map must already be the real one.
+        return { changed: href() !== hidden, hasMap: !!href(), width: filter().getAttribute('width') };
+      });
+      // 237 px plus the overscan on both sides.
+      expect(result).toEqual({ changed: true, hasMap: true, width: '301' });
+    });
+
     test('svg: a pixel ratio change updates the surface but does not redraw the map', async () => {
       if (engine !== 'chromium') return;
       await mount(`<glass-surface id="a" renderer="svg" style="${STAGE}"></glass-surface>`);
