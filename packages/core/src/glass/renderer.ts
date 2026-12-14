@@ -24,6 +24,8 @@ export interface GlassSurfaceParams {
   readonly tint: string | null;
   /** True when the surface is in the dark colour scheme (the `colorScheme` setting, `auto` follows the system). */
   readonly dark: boolean;
+  /** `devicePixelRatio` at update time. */
+  readonly dpr: number;
 }
 
 /** A way to draw glass. */

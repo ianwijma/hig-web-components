@@ -1,5 +1,5 @@
 // Bundled and loaded in real browsers by glass.test.ts. Test only, never part of the library.
-import { html } from 'lit';
+import { css, html } from 'lit';
 import {
   GlassConfig,
   GlassElement,
@@ -10,9 +10,22 @@ import {
   resetConfig,
   type MotionMap,
 } from '../../packages/core/src/index';
+import { dprSubscriberCount } from '../../packages/core/src/glass/dpr';
 import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
 import { setAutoPicker, registerRenderer, rendererListenerCount } from '../../packages/core/src/glass/registry';
-import { createFakeRenderer, createThrowingRenderer } from './fake-renderer';
+import {
+  createBatchedRenderer,
+  createFakeRenderer,
+  createThrowingRenderer,
+  createUpdateThrowingRenderer,
+} from './fake-renderer';
+
+/** A sheet with a distinctive rule, for the fake renderer's `styles`. */
+const fakeStyles = css`
+  .fake-sheet-marker {
+    color: rgb(1, 2, 3);
+  }
+`;
 
 /** Wraps a glass surface. Runs one JS spring (`press`, on x) and one CSS run (`enter`, on opacity). */
 export class GlassGlassMotionTest extends GlassElement {
@@ -38,8 +51,12 @@ const api = {
   setAutoPicker,
   createFakeRenderer,
   createThrowingRenderer,
+  createBatchedRenderer,
+  createUpdateThrowingRenderer,
+  fakeStyles,
   pendingFrameClients,
   rendererListenerCount,
+  dprSubscriberCount,
 };
 
 declare global {

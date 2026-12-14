@@ -3,7 +3,8 @@ import { property } from 'lit/decorators.js';
 import { devWarn } from '../../config/dev';
 import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
-import { cancelFrame, requestFrame, type FrameClient } from '../../glass/frame-loop';
+import { onDprChange } from '../../glass/dpr';
+import { cancelFrame, requestFlush, requestFrame, type FrameClient } from '../../glass/frame-loop';
 import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
 import type {
   GlassRenderer,
@@ -58,7 +59,10 @@ export class GlassSurface extends GlassElement {
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
   #schemeQuery: MediaQueryList | undefined;
-  readonly #client: FrameClient = { frame: () => this.#frame() };
+  #unsubscribeDpr: (() => void) | undefined;
+  /** Set by the read phase when an update is due; used by the write phase of the same frame. */
+  #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
+  readonly #client: FrameClient = { read: () => this.#read(), write: () => this.#write() };
   readonly #onSchemeChange = (): void => this.#requestFrame();
 
   /** The renderer in use, or `null` when the surface is not connected. */
@@ -81,6 +85,7 @@ export class GlassSurface extends GlassElement {
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
+    this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
   }
 
   override disconnectedCallback(): void {
@@ -91,6 +96,8 @@ export class GlassSurface extends GlassElement {
     this.#schemeQuery = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
+    this.#unsubscribeDpr?.();
+    this.#unsubscribeDpr = undefined;
     this.#detachCurrent();
     this.#lastKey = '';
     super.disconnectedCallback();
@@ -166,10 +173,12 @@ export class GlassSurface extends GlassElement {
     return this.#handle;
   }
 
-  #detachCurrent(): void {
+  /** Detaches the current renderer. Its styles go too, unless `next` uses the same sheet. The loop gets one more `endFrame` for it. */
+  #detachCurrent(next?: GlassRenderer): void {
     const handle = this.#handle;
     const old = this.#current;
     this.#current = null;
+    this.#due = null;
     if (!handle || !old) return;
     try {
       old.detach(handle);
@@ -177,6 +186,8 @@ export class GlassSurface extends GlassElement {
       console.error('[glass] A renderer failed to detach.', error);
     }
     handle.state = {};
+    this.#releaseStyles(old, next);
+    requestFlush(old);
   }
 
   #sync(): void {
@@ -185,7 +196,7 @@ export class GlassSurface extends GlassElement {
     if (!handle) return;
     const next = chooseRenderer(resolveSetting(this, 'renderer'), this);
     if (next === this.#current) return;
-    this.#detachCurrent();
+    this.#detachCurrent(next);
     this.#adoptStyles(next);
     this.#current = next;
     try {
@@ -209,24 +220,46 @@ export class GlassSurface extends GlassElement {
     if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
   }
 
-  #frame(): GlassRenderer | null {
+  #releaseStyles(old: GlassRenderer, next?: GlassRenderer): void {
+    const sheet = old.styles?.styleSheet;
+    if (!sheet || sheet === next?.styles?.styleSheet) return;
+    const root = this.renderRoot as ShadowRoot;
+    if (root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((item) => item !== sheet);
+  }
+
+  /** Read phase: layout reads only. Decides whether an update is due and keeps what `#write` needs. */
+  #read(): void {
+    this.#due = null;
     const renderer = this.#current;
-    const handle = this.#handle;
-    if (!renderer || !handle) return null;
+    if (!renderer || !this.#handle) return;
     const rect = this.getBoundingClientRect();
     const half = Math.min(rect.width, rect.height) / 2;
     const radius = Math.min(Math.max(this.#radiusPx ?? half, 0), half);
     const scheme = resolveSetting(this, 'colorScheme');
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
-    const params: GlassSurfaceParams = { radius, tint: this.#tint, dark };
-    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${radius}|${params.tint}|${dark}`;
+    const dpr = globalThis.devicePixelRatio;
+    const params: GlassSurfaceParams = { radius, tint: this.#tint, dark, dpr };
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${radius}|${params.tint}|${dark}|${dpr}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;
       this.#dirty = false;
+      this.#due = { rect, params };
+    }
+  }
+
+  /** Write phase: calls the renderer, no layout reads. A renderer that throws is marked broken and not handed back. */
+  #write(): GlassRenderer | null {
+    const renderer = this.#current;
+    const handle = this.#handle;
+    if (!renderer || !handle) return null;
+    const due = this.#due;
+    this.#due = null;
+    if (due) {
       try {
-        renderer.update(handle, rect, params);
+        renderer.update(handle, due.rect, due.params);
       } catch (error) {
         markBroken(renderer, error);
+        return null;
       }
     }
     // A renderer that animates on its own keeps asking. A still one costs no frames.

@@ -1,59 +1,83 @@
-import { markBroken } from './registry';
+import { isAvailable, markBroken } from './registry';
 import type { GlassRenderer } from './renderer';
 
-/** Something that is updated in a frame it asked for. It returns the renderer it used, or `null`. */
+/**
+ * Something that is updated in a frame it asked for. A frame has two phases: every client reads
+ * first (layout reads only), then every client writes (no layout reads), so reads and writes never mix.
+ */
 export interface FrameClient {
-  frame(time: number): GlassRenderer | null;
+  /** Layout reads only: measure, compute params, decide whether an update is due. */
+  read(time: number): void;
+  /** Calls the renderer's `update`, no layout reads. Returns the renderer it used, or `null` (nothing used, or it failed). */
+  write(time: number): GlassRenderer | null;
 }
 
-// Created on first use. The loop idles: a frame is scheduled only while a client has asked for one.
+// Created on first use. The loop idles: a frame is scheduled only while a client has asked for one or a renderer waits for a flush.
 let wanted: Set<FrameClient> | undefined;
+let flush: Set<GlassRenderer> | undefined;
 let handle: number | undefined;
-let previous: Set<GlassRenderer> | undefined;
 
 function tick(time: number): void {
   handle = undefined;
-  // Swap the set, so a client that asks again inside `frame` lands in the next frame.
+  // Swap the sets, so a client that asks again inside `read` or `write` lands in the next frame.
   const batch = wanted ?? new Set<FrameClient>();
   wanted = undefined;
-  const used = new Set<GlassRenderer>();
+  const flushed = flush;
+  flush = undefined;
+  const readable: FrameClient[] = [];
   for (const client of batch) {
     try {
-      const renderer = client.frame(time);
+      client.read(time);
+      readable.push(client);
+    } catch (error) {
+      console.error('[glass] A frame client failed.', error);
+    }
+  }
+  const used = new Set<GlassRenderer>(flushed);
+  for (const client of readable) {
+    try {
+      const renderer = client.write(time);
       if (renderer) used.add(renderer);
     } catch (error) {
       console.error('[glass] A frame client failed.', error);
     }
   }
-  // A renderer used last frame gets one more `endFrame`, so a batch can flush when its last surface left.
-  if (used.size > 0 || (previous && previous.size > 0)) {
-    for (const renderer of new Set([...used, ...(previous ?? [])])) {
-      try {
-        renderer.endFrame?.();
-      } catch (error) {
-        markBroken(renderer, error);
-      }
+  // A renderer that lost its last surface this frame is in `flushed`, so a batch still gets its last `endFrame`.
+  for (const renderer of used) {
+    if (!isAvailable(renderer)) continue;
+    try {
+      renderer.endFrame?.();
+    } catch (error) {
+      markBroken(renderer, error);
     }
   }
-  previous = used;
-  // `frame` may have asked again; the function call keeps the compiler from narrowing `wanted` to `undefined`.
-  if (pendingFrameClients() > 0) handle = requestAnimationFrame(tick);
+  // A client may have asked again; the function calls keep the compiler from narrowing `wanted` and `flush` to `undefined`.
+  if (pendingFrameClients() > 0 || pendingFlushes() > 0) handle = requestAnimationFrame(tick);
 }
 
-/** Asks for one frame. The client's `frame` is called once on the next animation frame. Asking again inside `frame` keeps the loop going. */
+/** Asks for one frame. The client's `read` and `write` are called once on the next animation frame. Asking again inside them keeps the loop going. */
 export function requestFrame(client: FrameClient): void {
   (wanted ??= new Set()).add(client);
   if (handle === undefined) handle = requestAnimationFrame(tick);
 }
 
-/** Takes back a request. The pending animation frame is cancelled when no client wants one. */
+/** Asks for one more `endFrame` of a renderer a surface just let go of, so a batched renderer can redraw without it. */
+export function requestFlush(renderer: GlassRenderer): void {
+  (flush ??= new Set()).add(renderer);
+  if (handle === undefined) handle = requestAnimationFrame(tick);
+}
+
+/** Takes back a request. The pending animation frame is cancelled when no client wants one and nothing waits for a flush. */
 export function cancelFrame(client: FrameClient): void {
   wanted?.delete(client);
-  if (wanted && wanted.size === 0 && handle !== undefined) {
+  if (pendingFrameClients() === 0 && pendingFlushes() === 0 && handle !== undefined) {
     cancelAnimationFrame(handle);
     handle = undefined;
-    previous = undefined;
   }
+}
+
+function pendingFlushes(): number {
+  return flush?.size ?? 0;
 }
 
 /** Test only (not exported from `index.ts`): how many clients wait for the next frame. */

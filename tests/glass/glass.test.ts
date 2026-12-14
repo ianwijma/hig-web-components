@@ -22,6 +22,14 @@ declare global {
     __fake: FakeRenderer | undefined;
     __off: (() => void) | undefined;
     __frames: (count: number) => Promise<void>;
+    __log: string[];
+    __dpr: { value: number; lists: FakeResolutionList[]; set: (value: number) => void };
+  }
+
+  /** A controllable `(resolution: ...)` media query list, installed by the DPR test. */
+  interface FakeResolutionList {
+    media: string;
+    listeners: Set<() => void>;
   }
 }
 
@@ -166,6 +174,7 @@ for (const [engine, type] of ENGINES) {
           pending: t.pendingFrameClients(),
           renderers: t.rendererListenerCount(),
           scheme: window.__schemeListeners,
+          dpr: t.dprSubscriberCount(),
         });
         const baseline = count();
         const surface = document.createElement('glass-surface') as GlassSurface;
@@ -192,9 +201,9 @@ for (const [engine, type] of ENGINES) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         return { baseline, connected, disconnected, active, removed, rafGrowth: window.__rafCalls - first };
       });
-      expect(result.baseline).toEqual({ pending: 0, renderers: 0, scheme: 0 });
-      for (const state of result.connected) expect(state).toEqual({ pending: 0, renderers: 1, scheme: 1 });
-      for (const state of result.disconnected) expect(state).toEqual({ pending: 0, renderers: 0, scheme: 0 });
+      expect(result.baseline).toEqual({ pending: 0, renderers: 0, scheme: 0, dpr: 0 });
+      for (const state of result.connected) expect(state).toEqual({ pending: 0, renderers: 1, scheme: 1, dpr: 1 });
+      for (const state of result.disconnected) expect(state).toEqual({ pending: 0, renderers: 0, scheme: 0, dpr: 0 });
       expect(result.active).toBe('css');
       expect(result.removed).toEqual(result.baseline);
       expect(result.rafGrowth).toBe(0);
@@ -507,6 +516,179 @@ for (const [engine, type] of ENGINES) {
       });
       expect(result.radii).toEqual({ n: 12, c: 30, big: 30 });
       expect(result.hostRadius.n).toBe('12px');
+    });
+
+    test('a batched renderer gets a last endFrame with count 0 after its last surface is removed or swapped away', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        const batched = t.createBatchedRenderer('svg');
+        t.registerRenderer(batched);
+        t.configure({ renderer: 'svg' });
+        await window.__frames(3);
+        const attached = batched.counts.at(-1);
+        batched.counts.length = 0;
+        document.getElementById('a')!.remove();
+        await window.__frames(2);
+        const removed = [...batched.counts];
+        // A swap away from it, with a new surface.
+        document.body.insertAdjacentHTML('beforeend', '<glass-surface id="b" style="width:200px;height:60px"></glass-surface>');
+        await (document.getElementById('b') as GlassSurface).updateComplete;
+        await window.__frames(3);
+        const attachedAgain = batched.counts.at(-1);
+        batched.counts.length = 0;
+        t.configure({ renderer: 'css' });
+        await window.__frames(2);
+        return { attached, removed, attachedAgain, swapped: [...batched.counts], active: (document.getElementById('b') as GlassSurface).activeRenderer };
+      });
+      expect(result.attached).toBe(1);
+      expect(result.removed.length).toBeGreaterThan(0);
+      expect(result.removed.at(-1)).toBe(0);
+      expect(result.attachedAgain).toBe(1);
+      expect(result.swapped.length).toBeGreaterThan(0);
+      expect(result.swapped.at(-1)).toBe(0);
+      expect(result.active).toBe('css');
+    });
+
+    test('a frame reads every surface first, then writes every surface', async () => {
+      await mount(
+        `<glass-surface id="a" style="${SIZE}"></glass-surface><glass-surface id="b" style="${SIZE}"></glass-surface><glass-surface id="c" style="${SIZE}"></glass-surface>`,
+      );
+      const log = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        t.registerRenderer(t.createFakeRenderer('svg'));
+        t.configure({ renderer: 'svg' });
+        await window.__frames(3);
+        window.__log = [];
+        const original = Element.prototype.getBoundingClientRect;
+        Element.prototype.getBoundingClientRect = function (this: Element) {
+          if (this.localName === 'glass-surface') window.__log.push(`read:${this.id}`);
+          return original.call(this);
+        };
+        // One shared change that makes every surface update in the same frame.
+        t.configure({ colorScheme: 'dark' });
+        await window.__frames(3);
+        return window.__log;
+      });
+      expect(log).toHaveLength(6);
+      const reads = log.slice(0, 3);
+      expect(reads.every((entry) => entry.startsWith('read:'))).toBe(true);
+      expect(new Set(reads).size).toBe(3);
+      expect(log.slice(3)).toEqual(reads.map((entry) => entry.replace('read:', 'write:')));
+    });
+
+    test('a pixel ratio change gives the renderer a new update with the new dpr, and the watcher arms again', async () => {
+      // Stub the ratio and the `resolution` queries before anything watches them.
+      await page.evaluate(() => {
+        const state = { value: 1, lists: [] as FakeResolutionList[], set: (_value: number) => {} };
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => state.value });
+        const original = window.matchMedia.bind(window);
+        window.matchMedia = ((query: string) => {
+          if (!query.startsWith('(resolution:')) return original(query);
+          const list: FakeResolutionList = { media: query, listeners: new Set() };
+          state.lists.push(list);
+          return {
+            media: query,
+            matches: true,
+            addEventListener: (_type: string, listener: () => void) => list.listeners.add(listener),
+            removeEventListener: (_type: string, listener: () => void) => list.listeners.delete(listener),
+          } as unknown as MediaQueryList;
+        }) as typeof window.matchMedia;
+        state.set = (value: number) => {
+          const media = `(resolution: ${state.value}dppx)`;
+          state.value = value;
+          for (const list of state.lists.filter((item) => item.media === media)) for (const listener of [...list.listeners]) listener();
+        };
+        window.__dpr = state;
+      });
+      await mount(`<glass-surface id="a" renderer="svg" style="${SIZE}"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        const fake = t.createFakeRenderer('svg');
+        t.registerRenderer(fake);
+        await window.__frames(3);
+        const armed = () => window.__dpr.lists.filter((list) => list.listeners.size > 0).map((list) => list.media);
+        const first = { dpr: fake.calls.lastParams?.dpr, armed: armed() };
+        const updates = fake.calls.update;
+        window.__dpr.set(2);
+        await window.__frames(3);
+        const second = { dpr: fake.calls.lastParams?.dpr, armed: armed(), updated: fake.calls.update > updates };
+        window.__dpr.set(3);
+        await window.__frames(3);
+        const third = { dpr: fake.calls.lastParams?.dpr, armed: armed() };
+        return { first, second, third };
+      });
+      expect(result.first).toEqual({ dpr: 1, armed: ['(resolution: 1dppx)'] });
+      expect(result.second).toEqual({ dpr: 2, armed: ['(resolution: 2dppx)'], updated: true });
+      expect(result.third).toEqual({ dpr: 3, armed: ['(resolution: 3dppx)'] });
+    });
+
+    if (engine === 'chromium') {
+      test('real device pixel ratio emulation reaches the renderer as dpr', async () => {
+        await mount(`<glass-surface id="a" renderer="svg" style="${SIZE}"></glass-surface>`);
+        await page.evaluate(async () => {
+          const t = window.glassSurfaceTest;
+          window.__fake = t.createFakeRenderer('svg');
+          t.registerRenderer(window.__fake);
+          await window.__frames(3);
+        });
+        const before = await page.evaluate(() => window.__fake!.calls.lastParams?.dpr);
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
+        const after = await page.evaluate(async () => {
+          await window.__frames(4);
+          return { dpr: window.__fake!.calls.lastParams?.dpr, real: window.devicePixelRatio };
+        });
+        expect(before).toBe(1);
+        expect(after).toEqual({ dpr: 2, real: 2 });
+      });
+    }
+
+    test('renderer styles are adopted on attach and removed on swap and disconnect', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        t.registerRenderer(t.createFakeRenderer('svg', false, t.fakeStyles));
+        const a = document.getElementById('a') as GlassSurface;
+        const sheets = () => {
+          const text = [...a.shadowRoot!.adoptedStyleSheets].map((sheet) => [...sheet.cssRules].map((rule) => rule.cssText).join('')).join('');
+          return { css: text.includes('.lens'), fake: text.includes('fake-sheet-marker'), own: text.includes('.content') };
+        };
+        const settle = async () => {
+          await a.updateComplete;
+          await window.__frames(2);
+          return sheets();
+        };
+        const out: Record<string, unknown> = { start: sheets() };
+        t.configure({ renderer: 'svg' });
+        out.toFake = await settle();
+        t.configure({ renderer: 'css' });
+        out.toCss = await settle();
+        t.configure({ renderer: 'svg' });
+        await settle();
+        a.remove();
+        out.removed = sheets();
+        return out;
+      });
+      expect(result.start).toEqual({ css: true, fake: false, own: true });
+      expect(result.toFake).toEqual({ css: false, fake: true, own: true });
+      expect(result.toCss).toEqual({ css: true, fake: false, own: true });
+      expect(result.removed).toEqual({ css: false, fake: false, own: true });
+    });
+
+    test('a renderer whose update throws is not given an endFrame, and the surface steps down to css', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        const broken = t.createUpdateThrowingRenderer('svg');
+        t.registerRenderer(broken);
+        t.configure({ renderer: 'svg' });
+        await window.__frames(6);
+        return { counts: { ...broken.counts }, active: (document.getElementById('a') as GlassSurface).activeRenderer };
+      });
+      expect(result.counts).toEqual({ update: 1, endFrame: 0 });
+      expect(result.active).toBe('css');
+      expect(errors.some((text) => text.includes('[glass]'))).toBe(true);
     });
   });
 }
