@@ -39,7 +39,10 @@ jobs:
       - run: bun run manifest:check
       - run: bun run typecheck
 
-  stories:
+  # The G21 test runner. It fails on any snapshot, axe, reduced-motion or keyboard failure.
+  # Make it a required check in branch protection to block merge.
+  browser:
+    name: Browser tests (Playwright)
     runs-on: ubuntu-latest
     # Must match the installed @playwright/test version exactly.
     container: mcr.microsoft.com/playwright:v1.66.0-noble
