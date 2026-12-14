@@ -223,7 +223,7 @@ Apple does not print radii. Concentric rule is **[A]**; formula is **[D]**.
 - Safe areas: `padding-inline: max(var(--hig-margin), env(safe-area-inset-left))`; likewise right, top, bottom. Requires `viewport-fit=cover` on the page meta (page-level). `env()` works inside shadow DOM (**unverified**, not checked). `env(safe-area-inset-*)` support: Chrome 69, Firefox 65, Safari 11 (**verified**, MDN BCD 8.1.13, https://developer.mozilla.org/en-US/docs/Web/CSS/env).
 - Support (MDN BCD 8.1.13, 2026-12-13): `@container` Chrome 105, Firefox 110, Safari 16; `:dir()` Chrome 120, Firefox 49, Safari 16.4; `:host-context()` Chrome only (Firefox, Safari: no).
 - Logical properties everywhere: `padding-inline`, `margin-block`, `inset-inline-start`, `border-start-start-radius` etc. No `left/right`.
-- Size classes: container queries on the component/page container (`@container (inline-size >= 640px)`), not device. Define named breakpoints as tokens/documented constants: compact < regular boundary is not published by Apple (iPhone portrait compact; iPad full width regular). **[D]** Pick values (open question).
+- Size classes: container queries on the component/page container (`@container (inline-size >= 640px)`), not device. Define named breakpoints as tokens/documented constants: compact < regular boundary is not published by Apple (iPhone portrait compact; iPad full width regular). **[D]** ~~Pick values (open question).~~ Answered by G17-1 (horizontal 640px) and G17-2 (vertical 480px), see open question 7.
 - Concentric corners: `--hig-radius-outer`, `--hig-inset`, `border-radius: max(0px, calc(var(--hig-radius-outer) - var(--hig-inset)))`. Components set `--hig-inset` for children via custom properties.
 - Readable width: cap long text with `max-inline-size: ~65ch`. **[D]**
 - Do not use fixed heights on rows; use `min-block-size` so Dynamic Type growth works.
@@ -368,7 +368,7 @@ Numeric recipes (no Apple numbers published):
 4. **Liquid Glass fidelity**: plain CSS approximation only, or add SVG displacement/lensing for Chromium? What do we do in Safari/Firefox? Is `backdrop-filter` mandatory or optional with an opaque fallback?
 5. **Reduce Transparency**: rely on `prefers-reduced-transparency` (limited support) plus a manual token, or also infer from `prefers-contrast`?
 6. **Corner radii**: measure iOS 26 radii from Apple Design Resources / devices, or choose our own scale? Use `corner-shape: squircle` progressively?
-7. **Size classes**: pick the CSS breakpoints (container query widths) that stand in for compact/regular.
+7. **Size classes**: pick the CSS breakpoints (container query widths) that stand in for compact/regular. **Answered (G17-1, G17-2, 2026-12-14):** horizontal compact below 640px, regular at 640px and wider; vertical compact below 480px, regular at 480px and higher (docs/decisions.md).
 8. **Units**: px or rem as base unit for spacing and radii (rem scales with Dynamic Type; px matches pt 1:1).
 9. **P3 colors**: derive and ship P3 variants, or sRGB only?
 10. **Increased-contrast values** for semantic colors (labels, fills, backgrounds): not printed; measure or define our own?

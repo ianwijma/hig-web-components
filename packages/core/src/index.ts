@@ -88,6 +88,27 @@ export type { SpringDurationBounce, SpringPhysical, SpringState, SpringToken } f
 export type { MotionTokenName } from './tokens/motion';
 export { MOTION_OVERRIDE_VALUES } from './config/settings';
 export type { MotionOverride } from './config/settings';
+export {
+  SIZE_CLASS_BREAKPOINT_HORIZONTAL,
+  SIZE_CLASS_BREAKPOINT_VERTICAL,
+  SIZE_CLASS_CONTAINER,
+  SIZE_CLASS_PROPERTY_HORIZONTAL,
+  SIZE_CLASS_PROPERTY_VERTICAL,
+  SIZE_CLASS_TRANSITION,
+  sizeClassStyles,
+  readSizeClass,
+} from './layout/size-class';
+export type { GlassSizeClass } from './layout/size-class';
+export {
+  insetStyles,
+  readInsets,
+  setTitlebarInsets,
+  clearTitlebarInsets,
+  onTitlebarGeometryChange,
+} from './layout/insets';
+export type { GlassInsets, GlassSafeArea, GlassTitlebarArea } from './layout/insets';
+export { getWindowState, onWindowStateChange } from './layout/window-state';
+export type { GlassWindowState } from './layout/window-state';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';

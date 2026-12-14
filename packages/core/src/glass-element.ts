@@ -5,6 +5,15 @@ import { devWarn } from './config/dev';
 import { resolveSetting } from './config/resolve';
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
 import { onConfigChange } from './config/store';
+import { insetStyles } from './layout/insets';
+import {
+  readSizeClass,
+  SIZE_CLASS_PROPERTY_HORIZONTAL,
+  SIZE_CLASS_PROPERTY_VERTICAL,
+  sizeClassStyles,
+  type GlassSizeClass,
+} from './layout/size-class';
+import { getWindowState, onWindowStateChange } from './layout/window-state';
 import { colorTokenStyles } from './tokens/colors.generated';
 import { metricTokenStyles } from './tokens/metrics.generated';
 import { motionTokenStyles } from './tokens/motion.generated';
@@ -41,6 +50,23 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @cssstate control-size-small - The resolved control size is small. Exactly one `control-size-*` state is set.
  * @cssstate control-size-medium - The resolved control size is medium.
  * @cssstate control-size-large - The resolved control size is large.
+ * @cssstate size-class-horizontal-compact - The horizontal size class is compact (container narrower than 640px). Exactly one `size-class-horizontal-*` state is set (D: G17-1).
+ * @cssstate size-class-horizontal-regular - The horizontal size class is regular (container 640px or wider).
+ * @cssstate size-class-vertical-compact - The vertical size class is compact (container lower than 480px). Exactly one `size-class-vertical-*` state is set (D: G17-2).
+ * @cssstate size-class-vertical-regular - The vertical size class is regular (container 480px or higher).
+ * @cssstate window-inactive - The window is not active (it lost focus). Set whenever it is inactive, whatever the `windowInactiveDim` setting.
+ * @cssstate window-inactive-dim - The window is inactive and the global `windowInactiveDim` setting is on. Components dim with `:host(:state(window-inactive-dim))`.
+ *
+ * @cssprop --glass-size-class-horizontal - `compact` or `regular`. From the nearest `glass-layout` container, else the viewport width (640px).
+ * @cssprop --glass-size-class-vertical - `compact` or `regular`. From the nearest `glass-layout` container with `size` containment, else the viewport height (480px).
+ * @cssprop --glass-space-safe-area-top - Safe-area inset. Set the hook `--glass-env-safe-area-inset-top` on an ancestor, else `env(safe-area-inset-top)`, else 0px. Same for `-right`, `-bottom`, `-left`.
+ * @cssprop --glass-space-safe-area-right - Safe-area inset on the right.
+ * @cssprop --glass-space-safe-area-bottom - Safe-area inset at the bottom.
+ * @cssprop --glass-space-safe-area-left - Safe-area inset on the left.
+ * @cssprop --glass-space-titlebar-x - Titlebar overlay area x. Hook `--glass-env-titlebar-area-x`, else `env(titlebar-area-x)`, else 0px.
+ * @cssprop --glass-space-titlebar-y - Titlebar overlay area y.
+ * @cssprop --glass-space-titlebar-width - Titlebar overlay area width. 0px means no overlay.
+ * @cssprop --glass-space-titlebar-height - Titlebar overlay area height.
  *
  * The shadow root uses `delegatesFocus`, so focusing the host focuses the first
  * focusable part inside it.
@@ -73,7 +99,14 @@ export abstract class GlassElement extends LitElement {
 
   /** Puts the colour tokens before the subclass styles, whatever `static styles` is. */
   protected static override finalizeStyles(styles?: CSSResultGroup): CSSResultOrNative[] {
-    return [colorTokenStyles, metricTokenStyles, motionTokenStyles, ...super.finalizeStyles(styles)];
+    return [
+      colorTokenStyles,
+      metricTokenStyles,
+      motionTokenStyles,
+      sizeClassStyles,
+      insetStyles,
+      ...super.finalizeStyles(styles),
+    ];
   }
 
   /**
@@ -117,8 +150,42 @@ export abstract class GlassElement extends LitElement {
     return resolveSetting(this, 'controlSize');
   }
 
-  /** Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings. A subclass may override it (`<glass-config>` does). */
+  /** The horizontal size class: `compact` below 640px of container (or viewport) width, else `regular` (D: G17-1). Read from the browser, not measured. */
+  get horizontalSizeClass(): GlassSizeClass {
+    return readSizeClass(this).horizontal;
+  }
+
+  /** The vertical size class: `compact` below 480px of container (or viewport) height, else `regular` (D: G17-2). */
+  get verticalSizeClass(): GlassSizeClass {
+    return readSizeClass(this).vertical;
+  }
+
+  #windowActive = true;
+  #unsubscribeWindow: (() => void) | undefined;
+  readonly #onSizeClassTransition = (event: TransitionEvent) => {
+    if (event.target !== this) return;
+    if (event.propertyName === SIZE_CLASS_PROPERTY_HORIZONTAL || event.propertyName === SIZE_CLASS_PROPERTY_VERTICAL) {
+      this.#syncSizeClassStates();
+    }
+  };
+
+  #syncSizeClassStates(): void {
+    const { horizontal, vertical } = readSizeClass(this);
+    this.setCustomState('size-class-horizontal-compact', horizontal === 'compact');
+    this.setCustomState('size-class-horizontal-regular', horizontal === 'regular');
+    this.setCustomState('size-class-vertical-compact', vertical === 'compact');
+    this.setCustomState('size-class-vertical-regular', vertical === 'regular');
+  }
+
+  #syncWindowStates(): void {
+    this.setCustomState('window-inactive', !this.#windowActive);
+    this.setCustomState('window-inactive-dim', !this.#windowActive && resolveSetting(this, 'windowInactiveDim'));
+  }
+
+  /** Sets exactly one `platform-*` and one `control-size-*` custom state from the resolved settings. A subclass may override it (`<glass-config>` does). It also sets the size class and window states. */
   protected syncMetricStates(): void {
+    this.#syncSizeClassStates();
+    this.#syncWindowStates();
     const platform = this.resolvedPlatform;
     this.setCustomState('platform-ios', platform === 'ios');
     this.setCustomState('platform-macos', platform === 'macos');
@@ -198,6 +265,13 @@ export abstract class GlassElement extends LitElement {
     this.#touchQuery = globalThis.matchMedia?.(TOUCH_QUERY);
     this.#touchQuery?.addEventListener('change', this.#onTouchChange);
     this.#unsubscribeConfig = this.subscribeConfig() ?? undefined;
+    this.addEventListener('transitionrun', this.#onSizeClassTransition);
+    this.#unsubscribeWindow = onWindowStateChange((state) => {
+      this.#windowActive = state.active;
+      this.#syncWindowStates();
+    });
+    // Same value as the shared store, so every element agrees with getWindowState().
+    this.#windowActive = getWindowState().active;
     // Set the states now, so the first paint already has the right metrics.
     this.syncMetricStates();
     // The nearest area may have changed while disconnected, so read the settings again.
@@ -209,6 +283,9 @@ export abstract class GlassElement extends LitElement {
     this.#unsubscribeConfig = undefined;
     this.#touchQuery?.removeEventListener('change', this.#onTouchChange);
     this.#touchQuery = undefined;
+    this.removeEventListener('transitionrun', this.#onSizeClassTransition);
+    this.#unsubscribeWindow?.();
+    this.#unsubscribeWindow = undefined;
     super.disconnectedCallback();
   }
 }

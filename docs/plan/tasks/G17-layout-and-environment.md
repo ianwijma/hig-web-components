@@ -32,6 +32,8 @@ Give components one place to read their layout and window environment: size clas
 - Q21: browser floor Safari 26.2, Chrome 135, Firefox 147.
 - Q9: native window helpers are optional for Electron and Tauri.
 - Q22: Linux Tauri is just another browser.
+- G17-1: horizontal size class: a container narrower than 640px is `compact`, 640px and wider is `regular`.
+- G17-2: a vertical size class too: a container lower than 480px is `compact`, 480px and higher is `regular`.
 
 ## Unconfirmed items it builds on
 

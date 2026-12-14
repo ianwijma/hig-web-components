@@ -147,6 +147,17 @@ describe('checkConventions', () => {
     );
   });
 
+  test('physical properties fail, logical ones and escape comments pass', () => {
+    const found = checkConventions(join(fixtures, 'physical-property'));
+    expect(found.map((v) => v.rule)).toEqual(Array(9).fill('css/physical-property'));
+    expect(found.map((v) => v.line)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(found[0]?.message).toContain('margin-inline-start');
+    expect(found[3]?.message).toContain('border-end-start-radius');
+    expect(found[4]?.message).toContain('inset-inline-start');
+    expect(found[5]?.message).toContain('inset-block-start');
+    expect(found[6]?.message).toContain('text-align: start');
+  });
+
   test('percent values and id selectors are not hard-coded values', () => {
     const found = checkConventions(join(fixtures, 'hard-coded-ok')).filter((v) =>
       v.rule.startsWith('no-hard-coded-values/'),
