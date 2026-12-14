@@ -11,8 +11,24 @@ const OVERSCAN = unsafeCSS(`${GLASS_LENS_OVERSCAN}px`);
 /** Counter for filter ids: every surface needs its own filter, because every surface has its own map. */
 let nextFilterId = 0;
 
+/** How long a size must stay the same before its map is drawn (a resize drag keeps stretching the old map). */
+const MAP_SETTLE_MS = 150;
+/** Number of maps kept per document, most recently used. */
+const MAP_CACHE_LIMIT = 16;
+
+/** Map hrefs by `width|height|radius`, shared by all surfaces. Created on first use, only holds maps that loaded. */
+let mapCache: Map<string, string> | undefined;
+/** Set when the document refused a `data:` image (a CSP without `img-src data:`). From then on svg surfaces show the CSS look. */
+let dataMapsBlocked = false;
+
 /** What the renderer keeps in `surface.state`. */
 interface SvgState {
+  /** Bumped when pending work becomes stale (new key, detach). Late timers and image loads compare it. */
+  token?: number;
+  timer?: ReturnType<typeof setTimeout>;
+  loading?: HTMLImageElement;
+  /** True when the filter is applied with a map that loaded. */
+  hasMap?: boolean;
   lens?: HTMLElement;
   rim?: HTMLElement;
   svg?: SVGSVGElement;
@@ -111,10 +127,80 @@ function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radi
   return href.startsWith('data:image/png') ? href : null;
 }
 
+function cancelPending(state: SvgState): void {
+  state.token = (state.token ?? 0) + 1;
+  if (state.timer !== undefined) clearTimeout(state.timer);
+  state.timer = undefined;
+  if (state.loading) {
+    state.loading.onload = null;
+    state.loading.onerror = null;
+    state.loading = undefined;
+  }
+}
+
+function setSize(state: SvgState, width: number, height: number): void {
+  const total = (size: number) => String(size + 2 * GLASS_LENS_OVERSCAN);
+  for (const node of [state.filter, state.image]) {
+    node?.setAttribute('width', total(width));
+    node?.setAttribute('height', total(height));
+  }
+}
+
+function applyMap(surface: GlassSurfaceHandle, state: SvgState, width: number, height: number, href: string): void {
+  setSize(state, width, height);
+  state.image?.setAttribute('href', href);
+  surface.layer.style.setProperty(FILTER_PROPERTY, `url(#${state.filterId})`);
+  state.hasMap = true;
+}
+
+function removeMap(surface: GlassSurfaceHandle, state: SvgState): void {
+  surface.layer.style.removeProperty(FILTER_PROPERTY);
+  state.image?.removeAttribute('href');
+  state.hasMap = false;
+}
+
+/** Draws the map for `key`, checks that the document lets it load, then applies it. */
+function buildMap(surface: GlassSurfaceHandle, state: SvgState, key: string, width: number, height: number, radius: number): void {
+  const canvas = (state.canvas ??= document.createElement('canvas'));
+  const href = drawMap(canvas, width, height, radius);
+  if (href === null) {
+    // No map for this surface: it shows the plain CSS look until the next size change.
+    removeMap(surface, state);
+    return;
+  }
+  const token = state.token;
+  const probe = new Image();
+  state.loading = probe;
+  probe.onload = () => {
+    if (state.token !== token) return;
+    state.loading = undefined;
+    mapCache ??= new Map();
+    mapCache.set(key, href);
+    if (mapCache.size > MAP_CACHE_LIMIT) mapCache.delete(mapCache.keys().next().value as string);
+    applyMap(surface, state, width, height, href);
+  };
+  probe.onerror = () => {
+    if (state.token !== token) return;
+    state.loading = undefined;
+    // `data:` images are refused here (CSP `img-src` without `data:`): the filter would shift the backdrop and draw no lens.
+    if (!dataMapsBlocked) {
+      dataMapsBlocked = true;
+      console.warn('[glass] The svg renderer needs `img-src data:` in the Content-Security-Policy. Showing the css look.');
+    }
+    removeMap(surface, state);
+  };
+  probe.src = href;
+}
+
 /**
  * The built-in SVG renderer (T2, Chromium only): the CSS look, plus a displacement map that bends the
  * backdrop near the edge like a lens. `backdrop-filter: url(#id)` is only supported by Blink, so the
  * probe checks the engine first (hig/12 bug 4: `CSS.supports` says yes in engines that then draw nothing).
+ *
+ * The map is a `data:` PNG, so it needs `img-src data:` when the page sets a CSP. A map is applied only after
+ * it loaded; when the document refuses it, svg surfaces keep the CSS look (and warn once). The map is drawn
+ * at one pixel per CSS px, so a pixel ratio change does not redraw it. The size is the layout size
+ * (`params.width/height`), so press scale and scaled ancestors do not shrink it.
  *
  * Structure in the layer: `.clip > .lens` (the lens is larger than the surface by the overscan on every
  * side and clipped, so the edges and the blur read real backdrop), `.rim`, and a hidden zero size `<svg>`
@@ -152,6 +238,7 @@ export const svgRenderer: GlassRenderer = {
 
   attach(surface: GlassSurfaceHandle): void {
     const state = surface.state as SvgState;
+    state.token = 0;
     const id = `glass-lens-${nextFilterId++}`;
     const clip = document.createElement('div');
     clip.className = 'clip';
@@ -200,32 +287,39 @@ export const svgRenderer: GlassRenderer = {
   update(surface, rect, params): void {
     cssRenderer.update(surface, rect, params);
     const state = surface.state as SvgState;
-    const { filter, image, filterId } = state;
-    if (!filter || !image || !filterId) return;
-    const width = Math.round(rect.width);
-    const height = Math.round(rect.height);
+    if (!state.filter || !state.image || !state.filterId || dataMapsBlocked) return;
+    // The layout size, never the on-screen rect: the filter works in the lens's own unscaled px.
+    const width = Math.round(params.width);
+    const height = Math.round(params.height);
     const radius = Math.round(params.radius * 10) / 10;
     const key = `${width}|${height}|${radius}`;
     if (key === state.mapKey) return;
     state.mapKey = key;
-    const canvas = (state.canvas ??= document.createElement('canvas'));
-    const href = drawMap(canvas, width, height, radius);
-    if (href === null) {
-      // No map for this surface: it shows the plain CSS look until the next size change.
-      surface.layer.style.removeProperty(FILTER_PROPERTY);
-      image.removeAttribute('href');
+    // A new key makes every pending timer and load stale.
+    cancelPending(state);
+    const cached = mapCache?.get(key);
+    if (cached !== undefined) {
+      // Known to load in this document: applied without delay.
+      mapCache!.delete(key);
+      mapCache!.set(key, cached);
+      applyMap(surface, state, width, height, cached);
       return;
     }
-    const total = (size: number) => String(size + 2 * GLASS_LENS_OVERSCAN);
-    filter.setAttribute('width', total(width));
-    filter.setAttribute('height', total(height));
-    image.setAttribute('width', total(width));
-    image.setAttribute('height', total(height));
-    image.setAttribute('href', href);
-    surface.layer.style.setProperty(FILTER_PROPERTY, `url(#${filterId})`);
+    if (state.hasMap) {
+      // Resizing: the old map stretches to the new size now, the new map follows when the size has settled.
+      setSize(state, width, height);
+      const token = state.token;
+      state.timer = setTimeout(() => {
+        state.timer = undefined;
+        if (state.token === token) buildMap(surface, state, key, width, height, radius);
+      }, MAP_SETTLE_MS);
+      return;
+    }
+    buildMap(surface, state, key, width, height, radius);
   },
 
   detach(surface: GlassSurfaceHandle): void {
+    cancelPending(surface.state as SvgState);
     cssRenderer.detach(surface);
     surface.layer.style.removeProperty(FILTER_PROPERTY);
   },

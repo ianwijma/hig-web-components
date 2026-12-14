@@ -233,13 +233,16 @@ export class GlassSurface extends GlassElement {
     const renderer = this.#current;
     if (!renderer || !this.#handle) return;
     const rect = this.getBoundingClientRect();
-    const half = Math.min(rect.width, rect.height) / 2;
+    // The layout box is not scaled by transforms (press scale, scaled ancestors); the rect is.
+    const width = this.offsetWidth;
+    const height = this.offsetHeight;
+    const half = Math.min(width, height) / 2;
     const radius = Math.min(Math.max(this.#radiusPx ?? half, 0), half);
     const scheme = resolveSetting(this, 'colorScheme');
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
     const dpr = globalThis.devicePixelRatio;
-    const params: GlassSurfaceParams = { radius, tint: this.#tint, dark, dpr };
-    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${radius}|${params.tint}|${dark}|${dpr}`;
+    const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr };
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;
       this.#dirty = false;
