@@ -22,7 +22,13 @@ function readFullscreen(): boolean {
   return document.fullscreenElement != null || (globalThis.matchMedia?.(FULLSCREEN_QUERY).matches ?? false);
 }
 
-/** Current window state. Reads the browser, and tracks `focus` and `blur` while someone is subscribed. */
+/**
+ * Current window state. Reads the browser, and tracks `focus`, `blur` and `visibilitychange` while someone is subscribed.
+ *
+ * Known limit: while focus is inside an iframe, `active` stays `true` when the user switches to another
+ * app, if the iframe is cross-origin (its `blur` cannot be seen) and the page does not become hidden
+ * (no `visibilitychange`). A same-origin iframe is watched and does not have this limit.
+ */
 export function getWindowState(): GlassWindowState {
   return {
     active: active ?? document.hasFocus(),
@@ -31,12 +37,59 @@ export function getWindowState(): GlassWindowState {
   };
 }
 
+/** The iframe that holds focus, looking through shadow roots (`activeElement` chain). */
+function findFocusedFrame(): HTMLIFrameElement | undefined {
+  let el: Element | null = document.activeElement;
+  while (el) {
+    if (el instanceof HTMLIFrameElement) return el;
+    el = el.shadowRoot?.activeElement ?? null;
+  }
+  return undefined;
+}
+
+// Windows of focused same-origin iframes that are watched for their `blur`.
+let frameWindows: Window[] = [];
+
+function unwatchFrames(): void {
+  for (const win of frameWindows) win.removeEventListener('blur', onFrameBlur);
+  frameWindows = [];
+}
+
+/** The window of an iframe that holds focus, or nothing for a cross-origin frame (its window is not readable). */
+function watchFocusedFrame(): void {
+  unwatchFrames();
+  const frame = findFocusedFrame();
+  if (!frame) return;
+  try {
+    const win = frame.contentWindow;
+    // Reading `document` throws for a cross-origin frame (a null there is a detached frame).
+    if (!win || !win.document) return;
+    win.addEventListener('blur', onFrameBlur, { once: true });
+    frameWindows.push(win);
+  } catch {
+    // Cross-origin: no blur can be seen. This is the documented known limit.
+  }
+}
+
+/** The window of a watched iframe lost focus: ask the document again (the app may have been switched). */
+function onFrameBlur(event: Event): void {
+  frameWindows = frameWindows.filter((win) => win !== event.currentTarget);
+  refresh(event);
+}
+
 function onEvent(event: Event): void {
-  if (event.type === 'focus' || event.type === 'blur') {
-    // Focus events of inner elements do not bubble, but ignore anything not aimed at the window.
-    if (event.target !== window) return;
+  // Focus events of inner elements do not bubble, but ignore anything not aimed at the window.
+  if ((event.type === 'focus' || event.type === 'blur') && event.target !== window) return;
+  refresh(event);
+}
+
+function refresh(event: Event): void {
+  if (event.type === 'focus' || event.type === 'blur' || event.type === 'visibilitychange') {
     // Focus moving into an iframe fires a window `blur`, but the page still has focus: ask the document.
     active = document.hasFocus();
+    // Then the top window gets no event when the user leaves the app, so watch the focused iframe.
+    if (active && event.type !== 'focus') watchFocusedFrame();
+    else unwatchFrames();
   }
   const next = getWindowState();
   if (last && last.active === next.active && last.visible === next.visible && last.fullscreen === next.fullscreen) return;
@@ -57,6 +110,7 @@ function attach(): void {
 }
 
 function detach(): void {
+  unwatchFrames();
   window.removeEventListener('focus', onEvent);
   window.removeEventListener('blur', onEvent);
   document.removeEventListener('visibilitychange', onEvent);
@@ -72,6 +126,14 @@ function detach(): void {
  * Returns the function that unsubscribes. It uses native events only: window `focus` and
  * `blur`, `visibilitychange`, `fullscreenchange` and the `display-mode: fullscreen` media query.
  * The listeners are shared and attached on the first subscriber, removed with the last one.
+ *
+ * When focus moves into an iframe, `active` stays `true` (the page still has focus). A same-origin
+ * iframe is then watched for its own `blur`, so leaving the app is seen; those listeners are removed on
+ * unsubscribe.
+ *
+ * Known limit: if the focused iframe is cross-origin and the user switches to another app without the
+ * page becoming hidden (no `visibilitychange`), no event reaches the page and `active` stays `true`.
+ * This cannot be detected with native events.
  */
 export function onWindowStateChange(cb: Listener): () => void {
   if (listeners.length === 0) attach();

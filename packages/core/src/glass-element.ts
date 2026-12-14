@@ -8,6 +8,7 @@ import { onConfigChange } from './config/store';
 import { insetStyles } from './layout/insets';
 import {
   readSizeClass,
+  SIZE_CLASS_ANIMATION,
   SIZE_CLASS_PROPERTY_HORIZONTAL,
   SIZE_CLASS_PROPERTY_VERTICAL,
   SIZE_CLASS_SENTINEL_ATTRIBUTE,
@@ -171,8 +172,13 @@ export abstract class GlassElement extends LitElement {
     }
   };
 
+  // No transition starts for an element that was not rendered, so the sentinel animation tells when it is rendered again.
+  readonly #onSizeClassRender = (event: AnimationEvent) => {
+    if (event.animationName === SIZE_CLASS_ANIMATION) this.#syncSizeClassStates();
+  };
+
   /**
-   * Adds the sentinel that signals size class changes (`transitionrun`) as first child of the shadow root.
+   * Adds the sentinel that signals size class changes (`transitionrun`, `animationstart`) as first child of the shadow root.
    * Page CSS cannot reach it, so a `transition` on the tag does not stop the states. Lit renders after it.
    */
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
@@ -181,6 +187,8 @@ export abstract class GlassElement extends LitElement {
     sentinel.setAttribute(SIZE_CLASS_SENTINEL_ATTRIBUTE, '');
     sentinel.setAttribute('aria-hidden', 'true');
     sentinel.addEventListener('transitionrun', this.#onSizeClassTransition);
+    // The sentinel starts its animation whenever it starts being rendered (shown, dialog opened).
+    sentinel.addEventListener('animationstart', this.#onSizeClassRender);
     root.prepend(sentinel);
     return root;
   }

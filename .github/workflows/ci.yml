@@ -57,6 +57,13 @@ jobs:
           restore-keys: bun-playwright-
       - run: bun install --frozen-lockfile
       - run: bun run test:browser
+      # The layout tests also run in the WebKit and Firefox builds of the Playwright image.
+      - run: bun test tests/layout
+        env:
+          BROWSER: webkit
+      - run: bun test tests/layout
+        env:
+          BROWSER: firefox
       - run: bun run test:visual
       - if: failure()
         uses: actions/upload-artifact@v7

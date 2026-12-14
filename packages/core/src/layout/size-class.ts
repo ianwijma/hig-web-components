@@ -28,6 +28,14 @@ export const SIZE_CLASS_SENTINEL_ATTRIBUTE = 'data-glass-size-class';
  */
 const SIZE_CLASS_TRANSITION = `${SIZE_CLASS_PROPERTY_HORIZONTAL} 1ms step-start allow-discrete, ${SIZE_CLASS_PROPERTY_VERTICAL} 1ms step-start allow-discrete`;
 
+/**
+ * Name of the animation on the sentinel. A transition does not start on an element that was not rendered
+ * (`display: none`, a closed `<dialog>`: no before-change style), but an animation starts whenever the
+ * element starts being rendered. Its `animationstart` event is the signal to read the size class again.
+ * It animates an unused custom property, so nothing changes visually.
+ */
+export const SIZE_CLASS_ANIMATION = 'glass-size-class-render';
+
 const H = unsafeCSS(SIZE_CLASS_PROPERTY_HORIZONTAL);
 const V = unsafeCSS(SIZE_CLASS_PROPERTY_VERTICAL);
 const W = unsafeCSS(SIZE_CLASS_BREAKPOINT_HORIZONTAL);
@@ -47,7 +55,9 @@ const NAME = unsafeCSS(SIZE_CLASS_CONTAINER);
  *
  * The change signal (`transitionrun`) comes from a sentinel element inside the shadow root, not
  * from `:host`, so page CSS (a `transition` on the tag) cannot switch it off. The sentinel
- * inherits the two custom properties, has no box and is not visible.
+ * inherits the two custom properties, has no box and is not visible. A second signal,
+ * `animationstart` of a 1ms animation on the sentinel, fires when the element starts being rendered
+ * again (shown after `display: none`, a dialog opened), where no transition can start.
  */
 export const sizeClassStyles = css`
   :host {
@@ -57,6 +67,15 @@ export const sizeClassStyles = css`
   [${unsafeCSS(SIZE_CLASS_SENTINEL_ATTRIBUTE)}] {
     display: contents;
     transition: ${unsafeCSS(SIZE_CLASS_TRANSITION)};
+    animation: ${unsafeCSS(SIZE_CLASS_ANIMATION)} 1ms step-start 1;
+  }
+  @keyframes ${unsafeCSS(SIZE_CLASS_ANIMATION)} {
+    from {
+      --glass-size-class-render: 0;
+    }
+    to {
+      --glass-size-class-render: 1;
+    }
   }
   @media (width >= ${W}px) {
     :host {

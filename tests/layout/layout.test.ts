@@ -187,6 +187,44 @@ describe('size class', () => {
     expect(info.rects).toBe(0);
   });
 
+  test('a probe in a closed dialog gets the container size class when the dialog opens', async () => {
+    await mount(
+      `<div id="c" style="container: glass-layout / inline-size; width: 900px"><dialog id="d" style="position: static"><glass-layout-probe></glass-layout-probe></dialog></div>`,
+    );
+    // Closed: nothing is rendered, and the container is narrowed while the dialog is closed.
+    expect((await states()).filter((s) => s.startsWith('size-class-horizontal'))).toEqual(['size-class-horizontal-regular']);
+    await page.evaluate(() => {
+      document.getElementById('c')!.style.width = '300px';
+    });
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).show());
+    await waitForStates('compact', 'regular');
+    expect((await sizeClass()).horizontal).toBe('compact');
+    await page.evaluate(() => {
+      (document.getElementById('d') as HTMLDialogElement).close();
+      (document.getElementById('d') as HTMLDialogElement).showModal();
+    });
+    await waitForStates('compact', 'regular');
+  });
+
+  test('a host shown after display:none follows the container width that changed while hidden', async () => {
+    await mount(`<div id="c" style="container: glass-layout / inline-size; width: 300px"><glass-layout-probe></glass-layout-probe></div>`);
+    expect((await states()).filter((s) => s.startsWith('size-class-horizontal'))).toEqual(['size-class-horizontal-compact']);
+    await page.evaluate(() => {
+      const c = document.getElementById('c')!;
+      c.style.display = 'none';
+    });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => {
+      const c = document.getElementById('c')!;
+      c.style.width = '900px';
+    });
+    await page.evaluate(() => {
+      document.getElementById('c')!.style.display = 'block';
+    });
+    await waitForStates('regular', 'regular');
+    expect((await sizeClass()).horizontal).toBe('regular');
+  });
+
   test('an author transition on the tag does not stop the size class states', async () => {
     await page.addStyleTag({ content: 'glass-layout-probe { transition: opacity 1s !important; }' });
     await mount(`<div id="c" style="container: glass-layout / inline-size; width: 639px"><glass-layout-probe></glass-layout-probe></div>`);
@@ -337,6 +375,74 @@ describe('window state', () => {
     // Only the blur with no focus left changes the state.
     expect(result.calls).toEqual([['blur', false]]);
     expect(result.afterActive).toBe(false);
+  });
+
+  test('a same-origin iframe that was focused and then blurs makes the window inactive', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe id="f" srcdoc="<button id=b>b</button>"></iframe>';
+    });
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b'));
+    const result = await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      let hasFocus = true;
+      Object.defineProperty(document, 'hasFocus', { value: () => hasFocus, configurable: true });
+      const rec = window.layoutApi.recordWindowState();
+      frame.contentDocument!.getElementById('b')!.focus();
+      // Focus entered the iframe: the top window blurs, the page still has focus.
+      window.dispatchEvent(new Event('blur'));
+      const whileInFrame = window.layoutApi.getWindowState().active;
+      // The user switches apps: only the iframe window blurs.
+      hasFocus = false;
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      const after = window.layoutApi.getWindowState().active;
+      // One-shot: a second iframe blur does nothing more.
+      const callsAfter = rec.calls.length;
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      const extra = rec.calls.length - callsAfter;
+      rec.off();
+      return { whileInFrame, after, calls: rec.calls.map((c) => [c.type, c.active]), extra };
+    });
+    expect(result.whileInFrame).toBe(true);
+    expect(result.after).toBe(false);
+    expect(result.calls).toEqual([['blur', false]]);
+    expect(result.extra).toBe(0);
+  });
+
+  test('unsubscribing removes the blur listener of the watched iframe', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<iframe id="f" srcdoc="<button id=b>b</button>"></iframe>';
+    });
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLIFrameElement).contentDocument?.getElementById('b'));
+    const calls = await page.evaluate(() => {
+      const frame = document.getElementById('f') as HTMLIFrameElement;
+      Object.defineProperty(document, 'hasFocus', { value: () => true, configurable: true });
+      const rec = window.layoutApi.recordWindowState();
+      frame.contentDocument!.getElementById('b')!.focus();
+      window.dispatchEvent(new Event('blur'));
+      rec.off();
+      Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      return rec.calls.length;
+    });
+    expect(calls).toBe(0);
+  });
+
+  test('visibilitychange re-checks active from the document', async () => {
+    const calls = await page.evaluate(() => {
+      let hasFocus = true;
+      Object.defineProperty(document, 'hasFocus', { value: () => hasFocus, configurable: true });
+      const rec = window.layoutApi.recordWindowState();
+      hasFocus = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      hasFocus = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      rec.off();
+      return rec.calls.map((c) => [c.type, c.active]);
+    });
+    expect(calls).toEqual([
+      ['visibilitychange', false],
+      ['visibilitychange', true],
+    ]);
   });
 
   test('visibilitychange reports visible', async () => {

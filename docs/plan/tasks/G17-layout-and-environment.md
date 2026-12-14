@@ -48,6 +48,11 @@ None.
 - [ ] Side-effect-free import (D: Q24).
 - [ ] Public API documented in the CEM (G22 rules if merged, else JSDoc).
 
+## Known gaps
+
+- The tests run in the Playwright Chromium, WebKit and Firefox builds (CI `stories` job), not in the Safari 26.2 and Firefox 147 releases.
+- Verify there in G21/G23: the `transitionrun` signal on a custom property, the first-render signal of the sentinel (`animationstart`), and `env()` substitution inside custom properties (`insets.ts`).
+
 ## Suggested names
 
 - Branch: `feat/g17-layout-environment`
