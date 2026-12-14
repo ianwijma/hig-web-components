@@ -281,7 +281,7 @@ test('touch: a tap clicks once', async () => {
   expect(await clicks()).toBe(1);
 });
 
-test('touch: dragging out un-presses and sends no click', async () => {
+test('touch: a long drag out un-presses and sends no click', async () => {
   await context.close();
   await open({ hasTouch: true });
   await mount();
@@ -296,6 +296,196 @@ test('touch: dragging out un-presses and sends no click', async () => {
   await page.waitForTimeout(50);
   expect(await state('pressed')).toBe(false);
   expect(await clicks()).toBe(0);
+});
+
+/** A point just inside the right edge of the element, and one a few pixels outside it (within the tap slop). */
+async function edge(): Promise<{ inside: { x: number; y: number }; out: { x: number; y: number } }> {
+  const box = (await page.locator('#el').boundingBox())!;
+  const y = box.y + box.height / 2;
+  return { inside: { x: box.x + box.width - 3, y }, out: { x: box.x + box.width + 4, y } };
+}
+
+test('touch: released a few pixels outside, where Chromium still sends a click, the click is swallowed', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const { inside, out } = await edge();
+  await touch('touchStart', inside);
+  expect(await state('pressed')).toBe(true);
+  await touch('touchMove', out);
+  expect(await state('pressed')).toBe(false);
+  await touch('touchEnd');
+  await page.waitForTimeout(100);
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(0);
+});
+
+test('touch: out and back in does not press again and sends no click', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const { inside, out } = await edge();
+  const at = await center();
+  await touch('touchStart', inside);
+  expect(await state('pressed')).toBe(true);
+  await touch('touchMove', out);
+  expect(await state('pressed')).toBe(false);
+  await touch('touchMove', at);
+  expect(await state('pressed')).toBe(false);
+  await touch('touchEnd');
+  await page.waitForTimeout(100);
+  expect(await state('pressed')).toBe(false);
+  expect(await clicks()).toBe(0);
+});
+
+test('a swallow does not linger: a later real tap clicks', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount();
+  const { inside, out } = await edge();
+  await touch('touchStart', inside);
+  await touch('touchMove', out);
+  await touch('touchEnd');
+  await page.waitForTimeout(100);
+  expect(await clicks()).toBe(0);
+  const at = await center();
+  await page.touchscreen.tap(at.x, at.y);
+  expect(await clicks()).toBe(1);
+});
+
+test('a swallow expires after its window', async () => {
+  await mount();
+  const at = await center();
+  const away = await outside();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(away.x, away.y, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  // A synthetic click with a detail would have been swallowed while the window was open.
+  await page.evaluate(() => {
+    const button = (document.getElementById('el') as GlassPressTest).shadowRoot!.querySelector('button')!;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+  });
+  expect(await clicks()).toBe(1);
+});
+
+test('disabled in its own click handler: hover and pressed end while the mouse stays over it', async () => {
+  await mount('<glass-press-test id="el">Press</glass-press-test>');
+  await page.evaluate(() => ((document.getElementById('el') as GlassPressTest).disableOnClick = true));
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(true);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await clicks()).toBe(1);
+  await until(() => state('hover'), false);
+  expect(await state('pressed')).toBe(false);
+});
+
+test('disabled in its own click handler: a held Enter key drops pressed', async () => {
+  await mount();
+  await page.evaluate(() => ((document.getElementById('el') as GlassPressTest).disableOnClick = true));
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Enter');
+  expect(await clicks()).toBe(1);
+  await until(() => state('pressed'), false);
+  await page.keyboard.up('Enter');
+  expect(await state('pressed')).toBe(false);
+});
+
+test('becoming disabled while the mouse is held ends the press and does not press again', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.evaluate(() => ((document.getElementById('el') as GlassPressTest).disabled = true));
+  await until(() => state('pressed'), false);
+  await page.mouse.move(at.x + 2, at.y + 2);
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.up();
+  expect(await state('pressed')).toBe(false);
+});
+
+test('removed from the DOM while pressed by mouse: not pressed, no click later, no errors', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    (window as unknown as { held: GlassPressTest }).held = el;
+    el.remove();
+  });
+  expect(await page.evaluate(() => (window as unknown as { held: GlassPressTest }).held.matches(':state(pressed)'))).toBe(false);
+  await page.mouse.up();
+  await page.mouse.move(at.x + 5, at.y + 5);
+  expect(await page.evaluate(() => (window as unknown as { held: GlassPressTest }).held.clicks)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('removed from the DOM while pressed by key: not pressed, no click later, no errors', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Space');
+  expect(await state('pressed')).toBe(true);
+  await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    (window as unknown as { held: GlassPressTest }).held = el;
+    el.remove();
+  });
+  expect(await page.evaluate(() => (window as unknown as { held: GlassPressTest }).held.matches(':state(pressed)'))).toBe(false);
+  await page.keyboard.up('Space');
+  expect(await page.evaluate(() => (window as unknown as { held: GlassPressTest }).held.clicks)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('after removal, events change no state and no document listeners are left', async () => {
+  await page.evaluate(() => {
+    const docs: Record<string, number> = {};
+    const add = document.addEventListener.bind(document);
+    const remove = document.removeEventListener.bind(document);
+    document.addEventListener = ((type: string, ...rest: unknown[]) => {
+      docs[type] = (docs[type] ?? 0) + 1;
+      return (add as (...a: unknown[]) => void)(type, ...rest);
+    }) as typeof document.addEventListener;
+    document.removeEventListener = ((type: string, ...rest: unknown[]) => {
+      docs[type] = (docs[type] ?? 0) - 1;
+      return (remove as (...a: unknown[]) => void)(type, ...rest);
+    }) as typeof document.removeEventListener;
+    (window as unknown as { docs: Record<string, number> }).docs = docs;
+  });
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    (window as unknown as { held: GlassPressTest }).held = el;
+    el.remove();
+  });
+  const left = await page.evaluate(() => {
+    const docs = (window as unknown as { docs: Record<string, number> }).docs;
+    return ['pointermove', 'pointerup', 'pointercancel'].map((type) => docs[type] ?? 0);
+  });
+  expect(left).toEqual([0, 0, 0]);
+  await page.mouse.up();
+  // The detached element ignores pointer and key events.
+  const after = await page.evaluate(() => {
+    const el = (window as unknown as { held: GlassPressTest }).held;
+    el.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true, button: 0, pointerId: 9 }));
+    el.dispatchEvent(new PointerEvent('pointerenter', { pointerId: 9, pointerType: 'mouse' }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    return { pressed: el.matches(':state(pressed)'), hover: el.matches(':state(hover)') };
+  });
+  expect(after).toEqual({ pressed: false, hover: false });
 });
 
 test('touch: a cancelled touch un-presses and sends no click', async () => {
@@ -351,6 +541,25 @@ test('hover: a disabled element is never hovered', async () => {
   await mount('<glass-press-test id="el" disabled>Press</glass-press-test>');
   const at = await center();
   await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(false);
+});
+
+test('hover: a touch tap does not clear a mouse hover', async () => {
+  await mount();
+  const at = await center();
+  await page.mouse.move(at.x, at.y);
+  expect(await state('hover')).toBe(true);
+  // A finger tap on the same element enters and leaves with its own pointer id.
+  await page.evaluate(() => {
+    const el = document.getElementById('el')!;
+    const send = (type: string): void => {
+      el.dispatchEvent(new PointerEvent(type, { pointerId: 77, pointerType: 'touch', isPrimary: true }));
+    };
+    send('pointerenter');
+    send('pointerleave');
+  });
+  expect(await state('hover')).toBe(true);
+  await page.mouse.move(at.x + 400, at.y + 400);
   expect(await state('hover')).toBe(false);
 });
 

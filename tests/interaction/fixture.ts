@@ -59,11 +59,15 @@ export class GlassPressTest extends GlassElement {
   /** Native clicks that reached the host. */
   clicks = 0;
 
+  /** When true, a click disables the element, like a button that submits once. */
+  disableOnClick = false;
+
   constructor() {
     super();
     this.disabled = false;
     this.addEventListener('click', () => {
       this.clicks++;
+      if (this.disableOnClick) this.disabled = true;
     });
   }
 

@@ -7,10 +7,10 @@
  *
  * Pointer: a primary-button `pointerdown` on the host presses. The gesture is followed on the document
  * (no pointer capture, because capture would retarget `click` away from the native control). Leaving the
- * host bounds un-presses, coming back presses again. Releasing outside swallows the click that the browser
- * may still send (touch pointers are captured implicitly). The controller then stays armed until the next
- * `pointerdown` or `keydown` on the host (or disconnect), because on touch devices that click can arrive in a
- * later task. Only pointer-generated clicks (`detail > 0`) are swallowed: keyboard and programmatic
+ * host bounds un-presses, coming back presses again (mouse and pen). A touch that leaves the bounds ends the
+ * press for good. Releasing outside swallows the click that the browser may still send (touch pointers are
+ * captured implicitly). The swallow lasts until the click, the next `pointerdown` or `keydown` on the host,
+ * disconnect, or a short timer, because on touch devices that click can arrive in a later task. Only pointer-generated clicks (`detail > 0`) are swallowed: keyboard and programmatic
  * `.click()` (`detail` 0) always count. `pointercancel` (for example a scroll starting) un-presses without a click.
  *
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
@@ -20,6 +20,9 @@ import type { MotionController } from '../motion/motion-controller';
 
 /** Scale of a pressed control (registry A3). */
 export const PRESS_SCALE = 0.96;
+
+/** How long a release outside keeps swallowing the click. A touch tap click can arrive in a later task. */
+const SWALLOW_WINDOW_MS = 500;
 
 /** Options of {@link PressController}. */
 export interface PressControllerOptions {
@@ -45,6 +48,7 @@ export class PressController implements ReactiveController {
   #inside = false;
   #key: string | undefined;
   #swallow = false;
+  #swallowTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: PressControllerOptions = {}) {
     this.#host = host;
@@ -77,8 +81,16 @@ export class PressController implements ReactiveController {
     host.removeEventListener('click', this.#onClick, true);
     this.#endPointer();
     this.#key = undefined;
-    this.#swallow = false;
+    this.#clearSwallow();
     this.#sync(false);
+  }
+
+  /** Lit lifecycle: a control that became disabled (for example in its own click handler) is no longer pressed. */
+  hostUpdate(): void {
+    if (!this.#disabled) return;
+    this.#endPointer();
+    this.#key = undefined;
+    this.#sync();
   }
 
   get #disabled(): boolean {
@@ -114,7 +126,7 @@ export class PressController implements ReactiveController {
   }
 
   readonly #onPointerDown = (event: PointerEvent): void => {
-    this.#swallow = false;
+    this.#clearSwallow();
     if (!event.isPrimary || event.button !== 0 || this.#disabled || this.#pointerId !== undefined) return;
     this.#pointerId = event.pointerId;
     this.#inside = true;
@@ -127,7 +139,20 @@ export class PressController implements ReactiveController {
 
   readonly #onPointerMove = (event: PointerEvent): void => {
     if (event.pointerId !== this.#pointerId) return;
-    this.#inside = !this.#disabled && this.#within(event);
+    if (this.#disabled) {
+      this.#endPointer();
+      this.#sync();
+      return;
+    }
+    const inside = this.#within(event);
+    if (!inside && event.pointerType === 'touch') {
+      // A finger that leaves the control is done: like a cancel, and moving back in does not press again.
+      this.#endPointer();
+      this.#sync();
+      this.#armSwallow();
+      return;
+    }
+    this.#inside = inside;
     this.#sync();
   };
 
@@ -136,8 +161,23 @@ export class PressController implements ReactiveController {
     const outside = !this.#within(event);
     this.#endPointer();
     this.#sync();
-    if (outside) this.#swallow = true;
+    if (outside) this.#armSwallow();
   };
+
+  #armSwallow(): void {
+    this.#clearSwallow();
+    this.#swallow = true;
+    this.#swallowTimer = setTimeout(() => {
+      this.#swallow = false;
+      this.#swallowTimer = undefined;
+    }, SWALLOW_WINDOW_MS);
+  }
+
+  #clearSwallow(): void {
+    this.#swallow = false;
+    if (this.#swallowTimer !== undefined) clearTimeout(this.#swallowTimer);
+    this.#swallowTimer = undefined;
+  }
 
   readonly #onPointerCancel = (event: PointerEvent): void => {
     if (event.pointerId !== this.#pointerId) return;
@@ -149,13 +189,13 @@ export class PressController implements ReactiveController {
   readonly #onClick = (event: MouseEvent): void => {
     // Keyboard and programmatic clicks have detail 0 and always count.
     if (!this.#swallow || event.detail === 0) return;
-    this.#swallow = false;
+    this.#clearSwallow();
     event.stopImmediatePropagation();
     event.preventDefault();
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    this.#swallow = false;
+    this.#clearSwallow();
     if (event.key !== ' ' && event.key !== 'Enter') return;
     if (event.repeat || this.#disabled || this.#key !== undefined) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;

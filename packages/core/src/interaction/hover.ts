@@ -39,7 +39,8 @@ export class HoverController implements ReactiveController {
   readonly #host: ReactiveControllerHost & HTMLElement;
   readonly #options: HoverControllerOptions;
   #query: MediaQueryList | undefined;
-  #over = false;
+  /** Ids of the hovering (non-touch) pointers over the host. */
+  readonly #pointers = new Set<number>();
   #hovered = false;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: HoverControllerOptions = {}) {
@@ -59,6 +60,7 @@ export class HoverController implements ReactiveController {
     this.#query?.addEventListener('change', this.#onQuery);
     this.#host.addEventListener('pointerenter', this.#onEnter);
     this.#host.addEventListener('pointerleave', this.#onLeave);
+    this.#host.addEventListener('pointercancel', this.#onLeave);
   }
 
   /** Lit lifecycle: removes every listener and clears the hover state. */
@@ -67,12 +69,18 @@ export class HoverController implements ReactiveController {
     this.#query = undefined;
     this.#host.removeEventListener('pointerenter', this.#onEnter);
     this.#host.removeEventListener('pointerleave', this.#onLeave);
-    this.#over = false;
+    this.#host.removeEventListener('pointercancel', this.#onLeave);
+    this.#pointers.clear();
+    this.#sync();
+  }
+
+  /** Lit lifecycle: a control that became disabled (for example in its own click handler) is no longer hovered. */
+  hostUpdate(): void {
     this.#sync();
   }
 
   #sync(): void {
-    const hovered = this.#over && !(this.#options.disabled?.() ?? false) && (this.#query?.matches ?? true);
+    const hovered = this.#pointers.size > 0 && !(this.#options.disabled?.() ?? false) && (this.#query?.matches ?? true);
     if (hovered === this.#hovered) return;
     this.#hovered = hovered;
     this.#options.onChange?.(hovered);
@@ -80,17 +88,17 @@ export class HoverController implements ReactiveController {
   }
 
   readonly #onQuery = (): void => {
-    if (!this.#query?.matches) this.#over = false;
+    if (!this.#query?.matches) this.#pointers.clear();
     this.#sync();
   };
 
   readonly #onEnter = (event: PointerEvent): void => {
-    this.#over = event.pointerType !== 'touch';
+    if (event.pointerType !== 'touch') this.#pointers.add(event.pointerId);
     this.#sync();
   };
 
-  readonly #onLeave = (): void => {
-    this.#over = false;
+  readonly #onLeave = (event: PointerEvent): void => {
+    this.#pointers.delete(event.pointerId);
     this.#sync();
   };
 }
