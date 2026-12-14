@@ -80,6 +80,15 @@ test('the form-associated mixin is checked and its native events are in the mani
   expect(checkManifest(m, { customEvents: [] })).toEqual([]);
 });
 
+test('a typed mixin @fires keeps its name and kind, and needs a list entry', () => {
+  const m = analyze(['tests/manifest/register-fixtures/mixin-typed-fires.ts', 'packages/core/src/glass-element.ts']);
+  const mixin = m.modules.flatMap((x) => x.declarations ?? []).find((d) => d.name === 'BarMixin')!;
+  expect(mixin.events?.map((e) => `${e.name}:${e.glassKind}`)).toEqual(['glass-bar:custom']);
+  expect(checkManifest(m, { customEvents: [] }).map((v) => v.rule)).toEqual(['manifest/event-not-listed']);
+  const listed = [{ name: 'glass-bar' }];
+  expect(checkManifest(m, { customEvents: listed })).toEqual([]);
+});
+
 const names = (items?: Item[]) => (items ?? []).map((i) => i.name).sort();
 
 describe('manifest of the test element', () => {
@@ -215,6 +224,12 @@ describe('checkManifest rules', () => {
       ],
     } as Manifest['modules'][number]);
     expect(rulesOf(folder)).toEqual(['manifest/tag-mismatch']);
+  });
+
+  test('an event name with braces or spaces fails', () => {
+    const m = clone();
+    el(m).events!.push({ name: '{CustomEvent}', description: 'x', glassKind: 'native' });
+    expect(rulesOf(m)).toEqual(['manifest/event-name']);
   });
 
   test('an internal member (leading _) in the manifest fails', () => {

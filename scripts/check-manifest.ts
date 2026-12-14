@@ -148,6 +148,10 @@ export function checkManifest(
       for (const event of decl.events ?? []) {
         if (event.inheritedFrom) continue; // Checked on the class or mixin that declares it.
         if (!event.name) continue; // Reported above as manifest/event-no-name.
+        // A parse slip (`{Type}`, spaces) must never pass as a native event.
+        if (!/^[A-Za-z][A-Za-z0-9_:.-]*$/.test(event.name)) {
+          add('manifest/event-name', at, `"${event.name}" is not a valid event name`);
+        }
         const kind = eventKind(event.name);
         if (event.glassKind !== kind) {
           add('manifest/event-kind', at, `event "${event.name}" must have glassKind "${kind}", has "${event.glassKind}"`);

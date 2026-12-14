@@ -63,12 +63,14 @@ export function glassEventsPlugin() {
         const tagName = tag.tagName.text;
         if (tagName !== 'fires' && tagName !== 'event') continue;
         const text = typeof tag.comment === 'string' ? tag.comment : (tag.comment ?? []).map((c) => c.text).join('');
-        const match = /^(\S+)\s*(?:-\s*)?([\s\S]*)$/.exec(text.trim());
+        // `@fires {Type} name - description`: the `{Type}` is optional and goes into the event's type.
+        const match = /^(?:\{([^}]*)\}\s*)?(\S+)\s*(?:-\s*)?([\s\S]*)$/.exec(text.trim());
         if (!match) continue;
-        const [, name, description] = match;
+        const [, type, name, description] = match;
         mixin.events ??= [];
         if (mixin.events.some((e) => e.name === name)) continue;
-        const event = { name, type: { text: eventKind(name) === 'custom' ? 'CustomEvent' : 'Event' } };
+        const defaultType = eventKind(name) === 'custom' ? 'CustomEvent' : 'Event';
+        const event = { name, type: { text: type?.trim() || defaultType } };
         if (description) event.description = description.trim();
         mixin.events.push(event);
       }

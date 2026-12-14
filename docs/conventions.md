@@ -261,6 +261,7 @@ The check (`bun run manifest:check`, CI job `check`, after the build) runs the a
 | `manifest/tag-missing` | A class that has a `static tagName` (or sits in `src/components/<name>/`) has no `@tagname`. |
 | `manifest/tag-mismatch` | `@tagname`, `static tagName` and the folder name do not agree. |
 | `manifest/event-no-name` | An event has no literal name (a dynamic name). |
+| `manifest/event-name` | An event name is not a valid name (for example it contains `{`, `}` or a space). |
 | `manifest/internal-member` | A member starting with `_` is in the manifest. |
 | `manifest/event-kind` | An event's `glassKind` is missing or does not match its name. |
 | `manifest/event-no-reason` | A custom event has no reason. |
