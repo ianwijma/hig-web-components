@@ -1,0 +1,508 @@
+// Runs the roving focus, listbox, typeahead and invoker code in real Chromium. Needs the Playwright browser (see test:browser).
+// Every test gets a fresh page, so each one runs on its own.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import type { GlassCommandTest, GlassListboxTest } from './listbox-fixture';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./listbox-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** Opens a fresh page that counts the calls a side-effect-free import must not make, and the events the code dispatches. */
+async function open(options: { hasTouch?: boolean } = {}): Promise<void> {
+  context = await browser.newContext(options);
+  page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__defineCalls = 0;
+    window.__matchMediaCalls = 0;
+    window.__listenerCalls = [];
+    window.__dispatched = [];
+    const define = customElements.define.bind(customElements);
+    customElements.define = (...args: Parameters<typeof customElements.define>) => {
+      window.__defineCalls++;
+      define(...args);
+    };
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      window.__matchMediaCalls++;
+      return matchMedia(query);
+    };
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof add>) {
+      // Every listener added while the bundle loads counts. The test tool's own listeners come from other tasks.
+      if (window.__importing) window.__listenerCalls.push(String(args[0]));
+      return add.apply(this, args);
+    };
+    const dispatch = EventTarget.prototype.dispatchEvent;
+    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) {
+      window.__dispatched.push(`${event.type}${event instanceof CustomEvent ? ':custom' : ''}`);
+      return dispatch.call(this, event);
+    };
+  });
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: `window.__importing = true;\ntry {\n${code}\n} finally { window.__importing = false; }` });
+}
+
+beforeEach(async () => {
+  await open();
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+const FRUIT = ['Apple', 'Banana', 'Blueberry', 'Cherry', 'Chestnut', 'Date'];
+
+/** Markup of a listbox with slotted options. `disabled` lists the labels that are disabled, `selected` the preselected ones. */
+function listbox(
+  labels: string[] = FRUIT,
+  attrs = '',
+  { disabled = [], selected = [] }: { disabled?: string[]; selected?: string[] } = {},
+): string {
+  const options = labels
+    .map(
+      (label) =>
+        `<div role="option"${disabled.includes(label) ? ' aria-disabled="true"' : ''}${selected.includes(label) ? ' aria-selected="true"' : ''}>${label}</div>`,
+    )
+    .join('');
+  return `<glass-listbox-test id="lb" ${attrs}>${options}</glass-listbox-test>`;
+}
+
+/** Defines the fixture elements and puts markup on the page. */
+async function mount(markup: string): Promise<void> {
+  await page.evaluate((html) => {
+    window.glassListbox.define();
+    document.body.innerHTML = `<div style="padding:60px">${html}</div>`;
+  }, markup);
+  await page.evaluate(() => (document.getElementById('lb') as GlassListboxTest | null)?.updateComplete);
+}
+
+/** Mounts a listbox whose options live in its shadow root. */
+async function mountShadow(labels: string[], attrs = ''): Promise<void> {
+  await mount(`<glass-listbox-test id="lb" ${attrs}></glass-listbox-test>`);
+  await page.evaluate(async (list) => {
+    const el = document.getElementById('lb') as GlassListboxTest;
+    el.shadowItems = list;
+    await el.updateComplete;
+  }, labels);
+}
+
+/** The selected labels, the focused label, the labels with tabindex 0 and the native events seen on the host. */
+async function read(): Promise<{ selected: string[]; focused: string | undefined; tabbable: string[]; events: string[] }> {
+  return page.evaluate(() => {
+    const el = document.getElementById('lb') as GlassListboxTest;
+    const options = [...(el.shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]') ?? []), ...el.querySelectorAll<HTMLElement>('[role="option"]')];
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return {
+      selected: options.filter((o) => o.getAttribute('aria-selected') === 'true').map((o) => o.textContent!),
+      focused: active && options.includes(active as HTMLElement) ? active.textContent! : undefined,
+      tabbable: options.filter((o) => o.getAttribute('tabindex') === '0').map((o) => o.textContent!),
+      events: el.events,
+    };
+  });
+}
+
+const option = (label: string) => page.locator('#lb [role="option"]', { hasText: new RegExp(`^${label}$`) });
+
+test('importing the listbox module registers, listens and queries nothing', async () => {
+  const counts = await page.evaluate(() => ({
+    define: window.__defineCalls,
+    matchMedia: window.__matchMediaCalls,
+    listeners: window.__listenerCalls,
+    dispatched: window.__dispatched,
+  }));
+  expect(counts).toEqual({ define: 0, matchMedia: 0, listeners: [], dispatched: [] });
+});
+
+// Keyboard, single
+
+test('keyboard single: Tab lands on the first option, arrows move focus and select, only one option is tabbable', async () => {
+  await mount(listbox(FRUIT, '', { disabled: ['Blueberry'] }));
+  await page.keyboard.press('Tab');
+  expect(await read()).toEqual({ selected: [], focused: 'Apple', tabbable: ['Apple'], events: [] });
+  await page.keyboard.press('ArrowDown');
+  let now = await read();
+  expect(now.focused).toBe('Banana');
+  expect(now.selected).toEqual(['Banana']);
+  expect(now.tabbable).toEqual(['Banana']);
+  // The disabled option is skipped.
+  await page.keyboard.press('ArrowDown');
+  expect((await read()).focused).toBe('Cherry');
+  await page.keyboard.press('ArrowUp');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('End');
+  expect((await read()).focused).toBe('Date');
+  await page.keyboard.press('Home');
+  now = await read();
+  expect(now.focused).toBe('Apple');
+  expect(now.selected).toEqual(['Apple']);
+  // Five moves that changed the selection, each sends input then change.
+  expect(now.events).toEqual(Array(5).fill(['input', 'change']).flat());
+});
+
+test('keyboard single: Tab lands on the selected option', async () => {
+  await mount(listbox(FRUIT, '', { selected: ['Cherry'] }));
+  expect((await read()).tabbable).toEqual(['Cherry']);
+  await page.keyboard.press('Tab');
+  expect((await read()).focused).toBe('Cherry');
+});
+
+test('keyboard single: Space and Enter select the focused option, once', async () => {
+  await mount(listbox(FRUIT));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  let now = await read();
+  expect(now.selected).toEqual(['Apple']);
+  expect(now.events).toEqual(['input', 'change']);
+  await page.keyboard.press('Enter');
+  now = await read();
+  expect(now.selected).toEqual(['Apple']);
+  expect(now.events).toEqual(['input', 'change']);
+});
+
+test('keyboard single: wrap off stops at the ends, wrap on goes around', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry']));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowUp');
+  // Focus stays and the focused option is selected, because selection follows focus. One change only.
+  expect((await read()).focused).toBe('Apple');
+  expect((await read()).events).toEqual(['input', 'change']);
+  await page.keyboard.press('ArrowUp');
+  expect((await read()).events).toEqual(['input', 'change']);
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowDown');
+  expect((await read()).focused).toBe('Cherry');
+  await page.evaluate(() => ((document.getElementById('lb') as GlassListboxTest).wrap = true));
+  await page.keyboard.press('ArrowDown');
+  expect((await read()).focused).toBe('Apple');
+  await page.keyboard.press('ArrowUp');
+  expect((await read()).focused).toBe('Cherry');
+});
+
+// Keyboard, multiple
+
+test('keyboard multiple: Space toggles, arrows only move, Shift+Arrow toggles the new option', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date', 'Elder'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  expect((await read()).selected).toEqual(['Apple']);
+  await page.keyboard.press('ArrowDown');
+  let now = await read();
+  expect(now.focused).toBe('Banana');
+  expect(now.selected).toEqual(['Apple']);
+  await page.keyboard.press('Shift+ArrowDown');
+  now = await read();
+  expect(now.focused).toBe('Cherry');
+  expect(now.selected).toEqual(['Apple', 'Cherry']);
+  await page.keyboard.press('Space');
+  expect((await read()).selected).toEqual(['Apple']);
+  // Three changes, input then change each time.
+  expect((await read()).events).toEqual(Array(3).fill(['input', 'change']).flat());
+});
+
+test('keyboard multiple: Shift+Space selects the range from the anchor', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date', 'Elder'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Shift+Space');
+  const now = await read();
+  expect(now.selected).toEqual(['Banana', 'Cherry', 'Date']);
+  expect(now.focused).toBe('Date');
+});
+
+test('keyboard multiple: Control+A selects all, again deselects all', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Control+a');
+  expect((await read()).selected).toEqual(['Apple', 'Banana', 'Cherry']);
+  await page.keyboard.press('Control+a');
+  const now = await read();
+  expect(now.selected).toEqual([]);
+  expect(now.events).toEqual(Array(2).fill(['input', 'change']).flat());
+});
+
+test('keyboard multiple: Control+Shift+End selects to the last, Control+Arrow moves without selecting', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date'], 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Control+Shift+End');
+  let now = await read();
+  expect(now.selected).toEqual(['Banana', 'Cherry', 'Date']);
+  expect(now.focused).toBe('Date');
+  const events = now.events.length;
+  await page.keyboard.press('Control+ArrowUp');
+  now = await read();
+  expect(now.focused).toBe('Cherry');
+  expect(now.selected).toEqual(['Banana', 'Cherry', 'Date']);
+  expect(now.events.length).toBe(events);
+  await page.keyboard.press('Control+Shift+Home');
+  expect((await read()).selected).toEqual(['Apple', 'Banana', 'Cherry', 'Date']);
+});
+
+// Direction
+
+test('orientation: horizontal uses left and right, vertical arrows do nothing', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'orientation="horizontal"'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  expect((await read()).focused).toBe('Apple');
+  await page.keyboard.press('ArrowRight');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('ArrowLeft');
+  expect((await read()).focused).toBe('Apple');
+});
+
+test('orientation: in a right-to-left ancestor ArrowLeft is next', async () => {
+  await mount(`<div dir="rtl">${listbox(['Apple', 'Banana', 'Cherry'], 'orientation="horizontal"')}</div>`);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowLeft');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('ArrowRight');
+  expect((await read()).focused).toBe('Apple');
+});
+
+test('orientation: both accepts all four arrows', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date'], 'orientation="both"'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('ArrowRight');
+  expect((await read()).focused).toBe('Cherry');
+  await page.keyboard.press('ArrowUp');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('ArrowLeft');
+  expect((await read()).focused).toBe('Apple');
+});
+
+// Shadow DOM options
+
+test('shadow options: arrows, selection and click work like slotted options', async () => {
+  await mountShadow(['Apple', 'Banana', 'Cherry']);
+  await page.keyboard.press('Tab');
+  expect((await read()).focused).toBe('Apple');
+  await page.keyboard.press('ArrowDown');
+  let now = await read();
+  expect(now.focused).toBe('Banana');
+  expect(now.selected).toEqual(['Banana']);
+  expect(now.tabbable).toEqual(['Banana']);
+  await option('Cherry').click();
+  now = await read();
+  expect(now.selected).toEqual(['Cherry']);
+  expect(now.focused).toBe('Cherry');
+  expect(now.events).toEqual(['input', 'change', 'input', 'change']);
+});
+
+// Pointer
+
+test('pointer single: a click selects and sends one input and one change', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry']));
+  await option('Banana').click();
+  let now = await read();
+  expect(now.selected).toEqual(['Banana']);
+  expect(now.focused).toBe('Banana');
+  expect(now.tabbable).toEqual(['Banana']);
+  expect(now.events).toEqual(['input', 'change']);
+  // Clicking the selected option again changes nothing.
+  await option('Banana').click();
+  now = await read();
+  expect(now.events).toEqual(['input', 'change']);
+});
+
+test('pointer multiple: click replaces, Control+click toggles, Shift+click selects the range', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry', 'Date', 'Elder'], 'multiple'));
+  await option('Banana').click();
+  expect((await read()).selected).toEqual(['Banana']);
+  await option('Date').click({ modifiers: ['Control'] });
+  expect((await read()).selected).toEqual(['Banana', 'Date']);
+  await option('Banana').click({ modifiers: ['Control'] });
+  expect((await read()).selected).toEqual(['Date']);
+  await option('Apple').click();
+  expect((await read()).selected).toEqual(['Apple']);
+  await option('Cherry').click({ modifiers: ['Shift'] });
+  expect((await read()).selected).toEqual(['Apple', 'Banana', 'Cherry']);
+  expect((await read()).events).toEqual(Array(5).fill(['input', 'change']).flat());
+});
+
+test('pointer multiple: a touch tap toggles', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple'));
+  for (const label of ['Apple', 'Cherry']) {
+    const box = (await option(label).boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  expect((await read()).selected).toEqual(['Apple', 'Cherry']);
+  const box = (await option('Apple').boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  expect((await read()).selected).toEqual(['Cherry']);
+});
+
+test('pointer: a click on a disabled option does nothing', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], '', { disabled: ['Banana'] }));
+  // Playwright waits for an enabled target, and aria-disabled counts as disabled, so the click is forced.
+  await option('Banana').click({ force: true });
+  const now = await read();
+  expect(now.selected).toEqual([]);
+  expect(now.events).toEqual([]);
+  expect(now.tabbable).toEqual(['Apple']);
+});
+
+// Typeahead
+
+test('typeahead: a letter jumps to the first match, more letters narrow the search', async () => {
+  await mount(listbox());
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('c');
+  let now = await read();
+  expect(now.focused).toBe('Cherry');
+  expect(now.selected).toEqual(['Cherry']);
+  await page.keyboard.type('hes');
+  now = await read();
+  expect(now.focused).toBe('Chestnut');
+  expect(now.selected).toEqual(['Chestnut']);
+});
+
+test('typeahead: the same letter again cycles through the matches', async () => {
+  await mount(listbox());
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('b');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('b');
+  expect((await read()).focused).toBe('Blueberry');
+  await page.keyboard.press('b');
+  expect((await read()).focused).toBe('Banana');
+});
+
+test('typeahead: after the timeout a new search starts', async () => {
+  await mount(listbox());
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('c');
+  expect((await read()).focused).toBe('Cherry');
+  await page.waitForTimeout(1150);
+  // A search that kept "c" would look for "cd" and find nothing.
+  await page.keyboard.press('d');
+  expect((await read()).focused).toBe('Date');
+});
+
+test('typeahead: Space during a search does not toggle, after the pause it does', async () => {
+  await mount(listbox(FRUIT, 'multiple'));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('b');
+  expect((await read()).focused).toBe('Banana');
+  await page.keyboard.press('Space');
+  expect((await read()).selected).toEqual([]);
+  await page.waitForTimeout(1150);
+  await page.keyboard.press('Space');
+  expect((await read()).selected).toEqual(['Banana']);
+});
+
+// Programmatic
+
+test('select() sets the selection and fires no input or change', async () => {
+  await mount(listbox(['Apple', 'Banana', 'Cherry'], 'multiple'));
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('lb') as GlassListboxTest;
+    const items = [...el.children] as HTMLElement[];
+    el.listbox.select([items[1]!, items[2]!]);
+    return { selected: el.listbox.selected.map((i) => i.textContent), events: el.events, dispatched: window.__dispatched };
+  });
+  expect(result).toEqual({ selected: ['Banana', 'Cherry'], events: [], dispatched: [] });
+  expect((await read()).tabbable).toEqual(['Banana']);
+});
+
+// Invokers
+
+const KNOWN = ['input', 'change'];
+
+test('invoker: a button with commandfor and a custom command opens the target by click and by keyboard', async () => {
+  await mount(
+    `<button id="open" commandfor="t" command="--open">Open</button>
+     <button id="close" commandfor="t" command="--close">Close</button>
+     <glass-command-test id="t">Target</glass-command-test>`,
+  );
+  const target = () => page.evaluate(() => (document.getElementById('t') as GlassCommandTest).open);
+  await page.click('#open');
+  expect(await target()).toBe(true);
+  expect(await page.evaluate(() => document.getElementById('t')!.matches(':state(open)'))).toBe(true);
+  await page.focus('#close');
+  await page.keyboard.press('Enter');
+  expect(await target()).toBe(false);
+  await page.focus('#open');
+  await page.keyboard.press('Space');
+  expect(await target()).toBe(true);
+  expect(await page.evaluate(() => (document.getElementById('t') as GlassCommandTest).received)).toEqual(['--open', '--close', '--open']);
+  const dispatched = await page.evaluate(() => window.__dispatched);
+  expect(dispatched.filter((type) => type.endsWith(':custom'))).toEqual([]);
+  expect(dispatched.filter((type) => !KNOWN.includes(type))).toEqual([]);
+});
+
+test('invoker: show-popover opens a native popover with no library code', async () => {
+  await mount(`<button id="b" commandfor="p" command="show-popover">Show</button><div id="p" popover>Hello</div>`);
+  await page.click('#b');
+  expect(await page.evaluate(() => document.getElementById('p')!.matches(':popover-open'))).toBe(true);
+  expect(await page.evaluate(() => window.__dispatched)).toEqual([]);
+});
+
+test('invoker: setInvoker reaches a target across a shadow boundary', async () => {
+  await mount(`<glass-command-test id="t">Target</glass-command-test><div id="host"></div>`);
+  await page.evaluate(() => {
+    const host = document.getElementById('host')!;
+    const button = document.createElement('button');
+    button.id = 'inner';
+    button.textContent = 'Open';
+    host.attachShadow({ mode: 'open' }).append(button);
+    window.glassListbox.setInvoker(button, document.getElementById('t'), '--open');
+  });
+  await page.click('#inner');
+  expect(await page.evaluate(() => (document.getElementById('t') as GlassCommandTest).open)).toBe(true);
+  expect(await page.evaluate(() => window.__dispatched.filter((type) => type.endsWith(':custom')))).toEqual([]);
+});
+
+// Axe
+
+test('axe is clean on single, multiple and horizontal listboxes', async () => {
+  await mount(
+    `<main>
+       <h1>Test page</h1>
+       <glass-listbox-test id="lb">${'<div role="option">One</div><div role="option" aria-selected="true">Two</div>'}</glass-listbox-test>
+       <glass-listbox-test multiple>${'<div role="option" aria-selected="true">Three</div><div role="option" aria-disabled="true">Four</div>'}</glass-listbox-test>
+       <glass-listbox-test orientation="horizontal">${'<div role="option">Five</div><div role="option">Six</div>'}</glass-listbox-test>
+     </main>`,
+  );
+  await page.evaluate(() => {
+    // The page rules are not the subject of this test.
+    document.documentElement.lang = 'en';
+    document.title = 'listbox test';
+  });
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+});
