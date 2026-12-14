@@ -129,3 +129,26 @@ Why not the others: classic libraries cannot take our motion tokens (canvas or n
 Q28 (own library, no adopted UI kits) was about UI kits; the hybrid is closest to its spirit.
 
 **Open for the owner:** the pick is unconfirmed. Confirm the hybrid, TanStack Charts after a spike, or a full own build; the lead then records it in [../decisions.md](../decisions.md) and C3-17 is unblocked.
+
+## 7. Spike results
+
+Spike in [`prototypes/chart-spike/`](../../prototypes/chart-spike/) (run: `npm install && npm run dev`, port 5190). The same 7 bars and 30 points in four Lit elements with a shadow root; our spring solver and motion tokens are imported from `packages/core/src`. Evidence in `prototypes/chart-spike/evidence/`: `light-dark.png`, `enter-frames.png` (frames at 40, 120, 220, 350, 550 ms, fake clock), `motion.webm`. Measured 2026-12-14, Chromium only. Section 6 is unchanged; this section is facts, not a decision.
+
+| | D3 hybrid | TanStack Charts | Chart.js | ECharts (tree-shaken) |
+|---|---|---|---|---|
+| Works in shadow DOM | yes | yes, through its own host (`mountChartRenderer`) into our container. The `<tanstack-chart>` element itself (light DOM) was not tried inside a shadow root | yes | yes (SVG renderer) |
+| Uses our spring tokens | yes (`Spring` class + `spring.snappy`/`smooth`/`fade`) | yes: `motion()` takes our stiffness, damping, mass (from `toPhysical`). Not possible through the `@tanstack/lit-charts` element, see below | partly: our curve sampled as a named easing, duration = settle time, no velocity carry-over | partly: our curve passed as an easing function (zrender accepts it, the option types do not list it), same limits |
+| Reduce Motion | fade (our `fade` token drives opacity, values snap) | fade: `motionLite` with the `fade` settle time and `ease-out` (not our spring); we remount on data change, else it would tween positions. `motion()` alone snaps | snap, then a fade of the canvas element by our code | snap, then a fade of the container by our code |
+| Accent + dark live via CSS vars | yes | yes (`var()` accepted in fill, stroke, theme, gradient stops) | re-render needed (canvas; `update()` after reading the variables again) | yes for solid colours (`var()` survives in the SVG renderer); gradient stops cannot use `var()` |
+| Built size, min / min+gzip, Lit excluded | 69.4 kB / 19.4 kB | 244.6 kB / 67.4 kB (with `motion()`); 149.5 kB / 43.7 kB with the Lit element and no `motion()` | 227.7 kB / 67.9 kB | 698.9 kB / 200.6 kB |
+| Our own code (lines, panel file) | 173 | 143 | 149 | 120 |
+
+Size notes: each approach built as its own entry with Vite (minified), `lit` excluded. Every entry includes our shared shell (base class, store, spring, tokens, colour tokens): 11.1 kB / 3.5 kB. Shared shell code is 145 lines (`base.ts`) and 97 lines (`store.ts`). With Lit bundled in, add about 19 kB / 6.1 kB. Method: `npm run sizes`.
+
+**TanStack and the Lit adapter.** `@tanstack/lit-charts` 1.5.0 is marked as a compatibility package; the newer adapter is `@tanstack/charts/lit`. Its `Chart` element renders in light DOM and builds its options in `toHostOptions()`, which sets `renderer` to the plain SVG renderer after spreading the caller's options. There is no way to pass `motion()`. What it offers: `renderSvg` and the definition's `svgAnimation` (duration plus a named easing or an easing function of progress; I did not try feeding it our spring). So `motion()` works in a Lit host only by mounting the framework-neutral host ourselves.
+
+What could not be made Apple-like:
+- D3 hybrid: nothing blocked; there is no selection rule mark or focus ring yet (not built in the spike).
+- TanStack: grid and tick labels came out too faint until `strokeOpacity: 1` and tick label `opacity: 1` were set (defaults multiply the colour's own alpha); axis margins are automatic, so the plot area differs by a few pixels from the others.
+- Chart.js: canvas text and 1 px lines are fine, but the accent and theme are JS values, so no live CSS variables; the bar update with `update('none')` kept old colours, so a normal update is used.
+- ECharts: the area under the line is a flat fill at 16% opacity, not the fading gradient, because gradient stops need colours zrender can parse; its `smooth` curve is its own bezier, not monotone; labels need `fontSize` set on every axis.
