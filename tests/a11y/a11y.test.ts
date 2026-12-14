@@ -420,6 +420,14 @@ test('wireLabel: an aria-labelledby that resolves to nothing falls through to ar
   expect(await buttonNames()).toEqual(['Fallback']);
 });
 
+test('wireLabel: an empty or whitespace-only aria-label counts as missing and falls through to the label', async () => {
+  await mount(`<label for="el">Name</label><glass-a11y-test-element id="el" aria-label=""></glass-a11y-test-element>`);
+  expect(await buttonNames()).toEqual(['Name']);
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('aria-label', '   '));
+  await settle();
+  expect(await buttonNames()).toEqual(['Name']);
+});
+
 test('wireLabel: own ARIA on the control warns in dev, the host name applies, unwire clears all three', async () => {
   await mount(`<span id="n">Host name</span><div id="h1" aria-label="Host"></div><div id="h2" aria-label="Host"></div><div id="h3" aria-describedby="n"></div>`);
   const result = await page.evaluate(() => {

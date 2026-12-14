@@ -197,7 +197,9 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
     let nameElements: Element[] = byIds(current, host.getAttribute('aria-labelledby'));
     let nameText: string | null = null;
     if (nameElements.length === 0) {
+      // An empty or whitespace-only aria-label counts as missing, like natively.
       nameText = host.getAttribute('aria-label');
+      if (nameText !== null && nameText.trim() === '') nameText = null;
       if (nameText === null && !(host.constructor as { formAssociated?: boolean }).formAssociated) {
         if (host.id) {
           const labels = shared?.root === current ? shared.labels : indexLabels(current);
