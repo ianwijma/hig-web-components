@@ -85,10 +85,13 @@ export interface TauriWindowLike {
 export type NativeWindowLike = ElectronWindowLike | TauriWindowLike;
 
 /**
- * The outcome of `setWindowMaterial`. `applied: true` means a native method was called and did not throw;
- * it is not proof that the OS shows a material (see the fallback note of `setWindowMaterial`).
+ * The outcome of `setWindowMaterial`. `applied: true` means a native method was called and did not throw,
+ * on a platform that is not known to lack the material; it is not proof that the OS shows one (Tauri on
+ * Windows 10 cannot be told apart, see the fallback note of `setWindowMaterial`).
  * `reason` is one of:
  * - `'no-material'`: `material` has no value for any platform the helper can send (for example `{}`).
+ * - `'unsupported-platform'`: the detected platform has no material (Linux, Electron on Windows before
+ *   11 22H2) or `material` has no value for it (`{ macos }` on Windows). Nothing was called.
  * - `'method-missing'`: Electron window without the method for the given platform keys.
  * - `'failed'`: the native call threw or rejected; the error is in `error`.
  *
@@ -97,7 +100,55 @@ export type NativeWindowLike = ElectronWindowLike | TauriWindowLike;
  */
 export type WindowMaterialResult =
   | { applied: true }
-  | { applied: false; reason: 'no-material' | 'method-missing' | 'failed'; error?: unknown };
+  | { applied: false; reason: 'no-material' | 'unsupported-platform' | 'method-missing' | 'failed'; error?: unknown };
+
+type DetectedPlatform = 'macos' | 'windows' | 'linux' | 'unknown';
+
+/** The oldest Windows build with `setBackgroundMaterial` (Windows 11 22H2), per the Electron docs. */
+const MIN_WINDOWS_BUILD = 22621;
+
+interface PlatformGlobals {
+  process?: { platform?: unknown; getSystemVersion?: unknown };
+  navigator?: { userAgent?: unknown };
+}
+
+/**
+ * Best-effort platform, read when called (never at load). Each read is guarded, so a missing global gives
+ * `'unknown'`. With `electron` it reads `process.platform` first, and on Windows the build number, where a
+ * build before 22621 gives `'windows-old'`. Otherwise (and as a fallback) it reads the user agent.
+ */
+function detectPlatform(electron: boolean): DetectedPlatform | 'windows-old' {
+  try {
+    const g = globalThis as PlatformGlobals;
+    if (electron) {
+      const proc = g.process;
+      const platform = proc?.platform;
+      if (platform === 'linux') return 'linux';
+      if (platform === 'darwin') return 'macos';
+      if (platform === 'win32') {
+        const version = typeof proc?.getSystemVersion === 'function' ? String((proc.getSystemVersion as () => unknown)()) : '';
+        const build = Number(version.split('.')[2]);
+        return Number.isFinite(build) && build < MIN_WINDOWS_BUILD ? 'windows-old' : 'windows';
+      }
+    }
+    const ua = g.navigator?.userAgent;
+    if (typeof ua !== 'string') return 'unknown';
+    if (/Windows/.test(ua)) return 'windows';
+    if (/Macintosh|Mac OS X/.test(ua)) return 'macos';
+    if (/Linux|X11/.test(ua)) return 'linux';
+  } catch {
+    // A global that throws on access counts as not detected.
+  }
+  return 'unknown';
+}
+
+/** Whether a call can show a material: false only when the platform is known and has none for `material`. */
+function platformHasMaterial(platform: DetectedPlatform | 'windows-old', material: WindowMaterial): boolean {
+  if (platform === 'linux' || platform === 'windows-old') return false;
+  if (platform === 'macos') return material.macos !== undefined;
+  if (platform === 'windows') return material.windows !== undefined;
+  return true;
+}
 
 /** Tauri `Effect` value for each macOS material. */
 const MAC_TO_TAURI: Record<MacWindowMaterial, string> = {
@@ -140,14 +191,22 @@ function unsupported(): TypeError {
  * whole effect list, so the effects given in one call are the complete list; Tauri picks the effect that the
  * current OS supports. The page needs a transparent background to show the material.
  *
- * Fallback: `applied: true` only means the helper called the native method and it did not throw. The helper
- * cannot see the operating system, so it cannot know that the OS ignored the call (Mica on Windows 10, any
- * Linux window: Electron's `setVibrancy` and `setBackgroundMaterial` do nothing there, and Tauri skips an
- * effect the OS lacks). On those the result is still `applied: true` and the page stays transparent with
- * nothing behind it. When the app needs an opaque page there, it must decide that itself (for example from
- * the OS it already knows about) and also when the result is `applied: false`. Pattern: give the page an
- * opaque background first, and make it transparent only when `applied` is true on a platform the app knows
- * has the material.
+ * Fallback: the helper detects the platform best-effort, at call time only (never when the module loads),
+ * and every read of a global is guarded, so a missing global never throws:
+ * - Electron main: `process.platform`, and on Windows `process.getSystemVersion()` (the build number, the
+ *   third part of `10.0.22631`). Electron supports `setBackgroundMaterial` only on Windows 11 22H2 (build
+ *   22621) and up, so an older build gives `'unsupported-platform'`.
+ * - Tauri webview: `navigator.userAgent`. It tells Linux, macOS and Windows apart, but not Windows 10 from
+ *   Windows 11 (both say `NT 10.0`). On Tauri the result on Windows 10 is still `applied: true` and the page
+ *   stays transparent with nothing behind it; an app that must support Windows 10 has to check the Windows
+ *   build itself, for example in its Rust code.
+ * - On a detected Linux window, or when `material` has no value for the detected platform (`{ macos }` on
+ *   Windows, `{ windows }` on macOS), nothing is called and the result is `'unsupported-platform'`.
+ * - When the platform cannot be detected, the helper calls the native methods and returns `applied: true`.
+ *
+ * `applied: true` therefore means a native method ran without error, on a platform that is not known to lack
+ * the material. Pattern: give the page an opaque background first, and make it transparent only when
+ * `applied` is true.
  *
  * @param win - An Electron window (main process), a bridge with the same methods, or a Tauri 2 window.
  * @param material - The material for each platform.
@@ -165,11 +224,13 @@ export async function setWindowMaterial(win: NativeWindowLike, material: WindowM
         (effect): effect is string => Boolean(effect),
       );
       if (effects.length === 0) return { applied: false, reason: 'no-material' };
+      if (!platformHasMaterial(detectPlatform(false), material)) return { applied: false, reason: 'unsupported-platform' };
       await win.setEffects({ effects });
       return { applied: true };
     }
     if (isElectron(win)) {
       if (material.macos === undefined && material.windows === undefined) return { applied: false, reason: 'no-material' };
+      if (!platformHasMaterial(detectPlatform(true), material)) return { applied: false, reason: 'unsupported-platform' };
       let called = false;
       if (material.macos !== undefined && win.setVibrancy) {
         await win.setVibrancy(material.macos);

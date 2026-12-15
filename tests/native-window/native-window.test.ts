@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { BrowserWindow } from 'electron';
 import type { Effect, Window } from '@tauri-apps/api/window';
 import {
@@ -13,6 +13,32 @@ import { createSampleWindow } from '../../samples/electron/src/window';
 import { applySampleMaterial } from '../../samples/tauri/src/material';
 
 type Call = [string, ...unknown[]];
+
+// The helper reads process.platform, process.getSystemVersion and navigator.userAgent when called. Each
+// test starts with an undetectable platform (the helper then always calls the native method); `stub`
+// sets a platform. The originals are put back after each test.
+const processKeys = ['platform', 'getSystemVersion'] as const;
+const originals = new Map<string, PropertyDescriptor | undefined>();
+function define(target: object, key: string, value: unknown, tag: string) {
+  if (!originals.has(tag)) originals.set(tag, Object.getOwnPropertyDescriptor(target, key));
+  Object.defineProperty(target, key, { value, configurable: true, writable: true });
+}
+function stub(opts: { platform?: string; build?: string; userAgent?: string | null }) {
+  define(process, 'platform', opts.platform ?? 'aix', 'process.platform');
+  define(process, 'getSystemVersion', opts.build === undefined ? undefined : () => `10.0.${opts.build}`, 'process.getSystemVersion');
+  define(globalThis, 'navigator', opts.userAgent === null ? undefined : { userAgent: opts.userAgent ?? 'Unknown' }, 'navigator');
+}
+beforeEach(() => stub({}));
+afterEach(() => {
+  for (const key of processKeys) restore(process, key, `process.${key}`);
+  restore(globalThis, 'navigator', 'navigator');
+  originals.clear();
+});
+function restore(target: object, key: string, tag: string) {
+  const original = originals.get(tag);
+  if (original) Object.defineProperty(target, key, original);
+  else delete (target as Record<string, unknown>)[key];
+}
 
 function electronMock(calls: Call[], async = false) {
   const wrap = (name: string) => (...args: unknown[]) => {
@@ -163,6 +189,74 @@ describe('result', () => {
   });
 });
 
+describe('platform detection', () => {
+  const both = { macos: 'sidebar', windows: 'mica' } as const;
+  const unsupported = { applied: false, reason: 'unsupported-platform' } as const;
+
+  test('Electron on Linux: not applied, nothing called', async () => {
+    stub({ platform: 'linux' });
+    const calls: Call[] = [];
+    expect(await setWindowMaterial(electronMock(calls), both)).toEqual(unsupported);
+    expect(calls).toEqual([]);
+  });
+
+  test('Electron on macOS and on Windows 11: applied', async () => {
+    stub({ platform: 'darwin' });
+    expect(await setWindowMaterial(electronMock([]), both)).toEqual({ applied: true });
+    stub({ platform: 'win32', build: '22621' });
+    expect(await setWindowMaterial(electronMock([]), both)).toEqual({ applied: true });
+    stub({ platform: 'win32', build: '26100' });
+    expect(await setWindowMaterial(electronMock([]), { windows: 'acrylic' })).toEqual({ applied: true });
+  });
+
+  test('Electron on Windows 10 or before 11 22H2: not applied', async () => {
+    const calls: Call[] = [];
+    stub({ platform: 'win32', build: '19045' });
+    expect(await setWindowMaterial(electronMock(calls), both)).toEqual(unsupported);
+    stub({ platform: 'win32', build: '22000' });
+    expect(await setWindowMaterial(electronMock(calls), both)).toEqual(unsupported);
+    expect(calls).toEqual([]);
+  });
+
+  test('Electron on Windows without getSystemVersion: applied (build unknown)', async () => {
+    stub({ platform: 'win32' });
+    expect(await setWindowMaterial(electronMock([]), both)).toEqual({ applied: true });
+  });
+
+  test('a key for the other platform only: not applied', async () => {
+    stub({ platform: 'win32', build: '22631' });
+    expect(await setWindowMaterial(electronMock([]), { macos: 'sidebar' })).toEqual(unsupported);
+    stub({ platform: 'darwin' });
+    expect(await setWindowMaterial(electronMock([]), { windows: 'mica' })).toEqual(unsupported);
+    stub({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64)' });
+    expect(await setWindowMaterial(tauriMock([]), { macos: 'sidebar' })).toEqual(unsupported);
+  });
+
+  test('Tauri reads the user agent', async () => {
+    const calls: Call[] = [];
+    stub({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
+    expect(await setWindowMaterial(tauriMock(calls), both)).toEqual(unsupported);
+    expect(calls).toEqual([]);
+    stub({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' });
+    expect(await setWindowMaterial(tauriMock(calls), both)).toEqual({ applied: true });
+    // Windows 10 and 11 both say NT 10.0: the helper cannot tell, so it reports applied.
+    stub({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
+    expect(await setWindowMaterial(tauriMock(calls), both)).toEqual({ applied: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  test('no detectable platform keeps calling the native method', async () => {
+    stub({ userAgent: null });
+    expect(await setWindowMaterial(tauriMock([]), both)).toEqual({ applied: true });
+    expect(await setWindowMaterial(electronMock([]), both)).toEqual({ applied: true });
+  });
+
+  test('a global that throws on access never throws out of the helper', async () => {
+    define(globalThis, 'navigator', new Proxy({}, { get: () => { throw new Error('no'); } }), 'navigator');
+    expect(await setWindowMaterial(tauriMock([]), both)).toEqual({ applied: true });
+  });
+});
+
 describe('samples', () => {
   class MockWindow {
     static calls: Call[] = [];
@@ -178,20 +272,26 @@ describe('samples', () => {
   }
 
   test('the Electron sample sets both materials, then makes the page transparent', async () => {
-    await createSampleWindow(MockWindow as unknown as typeof BrowserWindow, 'win32');
+    stub({ platform: 'win32', build: '22631' });
+    await createSampleWindow(MockWindow as unknown as typeof BrowserWindow);
     expect(MockWindow.calls).toEqual([['setVibrancy', 'sidebar'], ['setBackgroundMaterial', 'mica'], ['loadFile', true], ['insertCSS', true]]);
     expect(MockWindow.options?.backgroundColor).toBe('#00000000');
   });
 
-  test('the Electron sample keeps the opaque page on Linux and calls no native method', async () => {
-    await createSampleWindow(MockWindow as unknown as typeof BrowserWindow, 'linux');
+  test('the Electron sample keeps the opaque page on Linux and on Windows 10', async () => {
+    stub({ platform: 'linux' });
+    await createSampleWindow(MockWindow as unknown as typeof BrowserWindow);
+    expect(MockWindow.calls).toEqual([['loadFile', true]]);
+    stub({ platform: 'win32', build: '19045' });
+    await createSampleWindow(MockWindow as unknown as typeof BrowserWindow);
     expect(MockWindow.calls).toEqual([['loadFile', true]]);
   });
 
   test('the Tauri sample sets sidebar and mica and makes the page transparent', async () => {
+    stub({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
     const calls: Call[] = [];
     const root = { style: { background: '' } };
-    const result = await applySampleMaterial(tauriMock(calls) as unknown as Window, root, 'Mozilla/5.0 (Windows NT 10.0)');
+    const result = await applySampleMaterial(tauriMock(calls) as unknown as Window, root);
     expect(calls).toEqual([['setEffects', { effects: ['sidebar', 'mica'] }]]);
     expect(result).toEqual({ applied: true });
     expect(root.style.background).toBe('transparent');
@@ -200,12 +300,14 @@ describe('samples', () => {
   test('the Tauri sample keeps the opaque page when no material is applied', async () => {
     const calls: Call[] = [];
     const root = { style: { background: '' } };
-    const linux = await applySampleMaterial(tauriMock(calls) as unknown as Window, root, 'Mozilla/5.0 (X11; Linux x86_64)');
-    expect(linux).toEqual({ applied: false, reason: 'no-material' });
+    stub({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
+    const linux = await applySampleMaterial(tauriMock(calls) as unknown as Window, root);
+    expect(linux).toEqual({ applied: false, reason: 'unsupported-platform' });
     expect(calls).toEqual([]);
     expect(root.style.background).toBe('Canvas');
+    stub({ userAgent: 'Macintosh' });
     const failing = { setEffects: () => Promise.reject(new Error('x')), clearEffects: async () => undefined };
-    const result = await applySampleMaterial(failing as unknown as Window, root, 'Macintosh');
+    const result = await applySampleMaterial(failing as unknown as Window, root);
     expect(result.applied).toBe(false);
     expect(root.style.background).toBe('Canvas');
   });

@@ -12,17 +12,16 @@ export interface BackgroundTarget {
 /**
  * Applies the sample material to a Tauri window. The window config needs `transparent: true`.
  *
- * The page is opaque (`Canvas`) until a material is on. The helper cannot see the OS, so the app checks
- * it too: only macOS and Windows have a material here, Linux stays opaque. On Windows 10 Mica does not
- * show, and the helper cannot tell: an app that must support it should check the Windows build itself.
+ * The page is opaque (`Canvas`) until a material is on. The helper detects Linux from the user agent and
+ * reports `unsupported-platform`, so the page stays opaque there. It cannot tell Windows 10 from Windows 11
+ * in a webview, so Mica on Windows 10 still reports `applied: true`: an app that must support Windows 10
+ * should check the Windows build itself.
  */
 export async function applySampleMaterial(
   win: Window,
   root: BackgroundTarget = document.documentElement,
-  userAgent: string = navigator.userAgent,
 ): Promise<WindowMaterialResult> {
   root.style.background = 'Canvas';
-  if (!/Mac|Windows/.test(userAgent)) return { applied: false, reason: 'no-material' };
   const result = await setWindowMaterial(win, SAMPLE_MATERIAL);
   if (result.applied) root.style.background = 'transparent';
   return result;

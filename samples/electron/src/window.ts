@@ -14,19 +14,13 @@ const TRANSPARENT_PAGE = 'html, body { background: transparent; }';
 /**
  * Creates the sample window and loads the page.
  *
- * The page stays opaque (the fallback) unless a material was applied. The helper cannot see the OS, so
- * the app checks it too: only macOS and Windows have a material here, Linux keeps the opaque page. On
- * Windows 10 Mica does not show, and the helper cannot tell: an app that must support it should check the
- * Windows build itself.
+ * The page stays opaque (the fallback) unless a material was applied. In the Electron main process the
+ * helper detects Linux and Windows before 11 22H2 and reports `unsupported-platform` for them.
  */
-export async function createSampleWindow(
-  Ctor: typeof BrowserWindow,
-  platform: string = process.platform,
-): Promise<BrowserWindow> {
+export async function createSampleWindow(Ctor: typeof BrowserWindow): Promise<BrowserWindow> {
   const options: BrowserWindowConstructorOptions = { width: 800, height: 600, backgroundColor: '#00000000' };
   const win = new Ctor(options);
-  const hasMaterial = platform === 'darwin' || platform === 'win32';
-  const result = hasMaterial ? await setWindowMaterial(win, SAMPLE_MATERIAL) : { applied: false };
+  const result = await setWindowMaterial(win, SAMPLE_MATERIAL);
   await win.loadFile(INDEX_HTML);
   if (result.applied) await win.webContents.insertCSS(TRANSPARENT_PAGE);
   return win;
