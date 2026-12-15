@@ -1,3 +1,4 @@
+import { syncAutoPick } from '../glass/auto-pick-loader';
 import { devWarn } from './dev';
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName, type GlassSettings } from './settings';
 
@@ -51,7 +52,10 @@ export function configure(values: Partial<{ [K in GlassSettingName]: GlassSettin
     writeCss(definition, value);
     changed = true;
   }
-  if (changed) notifyConfigChange();
+  if (changed) {
+    notifyConfigChange();
+    syncAutoPick();
+  }
 }
 
 /** The global values that are set, as a frozen copy. */
@@ -81,4 +85,5 @@ export function resetConfig(): void {
   }
   state.values = {};
   notifyConfigChange();
+  syncAutoPick();
 }

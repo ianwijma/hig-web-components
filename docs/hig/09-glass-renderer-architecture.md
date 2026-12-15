@@ -55,6 +55,22 @@ Glass.register({ name, probe(), attach(s), update(s, rect, p), detach(s),
 | 6 | frame-time bench, ~30 frames each, p90 ≤ 20 ms | first that passes wins |
 | 7 | watchdog: p90 > 28 ms for 2 s → one tier down | never steps up by itself |
 
+## Auto-pick (G11)
+
+`configure({ autoPick: true })` is all an app does (D: G11-a). Core then loads the helper with a dynamic `import()`: a separate chunk, downloaded only when the setting is on. `autoPick: false` or `resetConfig()` stops it and `auto` is CSS again.
+
+| part | rule |
+|---|---|
+| scope | Only surfaces set to `renderer: auto`. A surface set to `webgl` or `svg` by hand is never changed, not by the bench and not by the watchdog (D: G11-b, Q30). |
+| accessibility | A surface with reduced transparency or more contrast gets CSS and is left out of the bench (ladder step 2). |
+| bench | Starts one frame after the first `auto` surface connects, on a visible page. Each candidate (webgl, svg; CSS is the floor) draws the page's own surfaces: 5 warm-up frames, then 30 measured. Every measured frame redraws each surface, so a still page still pays the cost. p90 ≤ 20 ms passes; none passes → CSS (D: G11-c). |
+| aborted bench | The page turns hidden or a frame takes over 1 s: back to CSS, nothing cached, tried again when the page is visible. |
+| coverage | WebGL is a candidate only if it can draw every `auto` surface in view (the viewport plus a 25% margin): each has a declared backdrop and the WebGL surfaces in view fit `webglMaxSurfaces`. The result reports `covered` and `total` (D: G11-d). |
+| cache | `localStorage` key `glass-auto-pick`: `{ v: library version, ua: user agent, method }`. A different version or user agent, junk or no storage is a miss and never throws. A hit skips the bench. Written only after a complete bench on a visible page, and not when WebGL was left out for a page reason (not registered, or coverage failed): a lower result there says nothing about the device. |
+| cached WebGL, no coverage | The page uses the next method down. The cache is not rewritten: coverage is a fact about the page, not about the device. |
+| watchdog | Samples frames only inside an activity window (2.5 s after scroll, wheel, pointer, touch, key or resize), so an idle page keeps no frames alive. Ring of 60 frame times, at least 30 needed, idle gaps of 1 s or more are ignored. p90 > 28 ms for 2 s → one method down. The step-down is written to the cache, so the next load does not start higher. It never steps up. |
+| coverage lost | An `auto` surface that connects without a backdrop (or over the cap) while WebGL is picked steps the page down once. No cache write, never back up. |
+
 ## Owner hypothesis: "always WebGL, SVG when no GPU, CSS last"
 
 | part | facts say |
@@ -117,5 +133,5 @@ Chromium 156 had no html-in-canvas. We tested Chromium 159 with the feature swit
 
 - QUESTION: Ship WebGL at all in v1, or CSS + SVG first and WebGL later? Suggested: CSS + SVG first.
 - QUESTION: May the library move app DOM into a canvas (html-in-canvas), or only use declared backdrops? Suggested: declared backdrops only, html-in-canvas opt-in.
-- QUESTION: Should Auto run a visible startup benchmark, or use capability rules plus the watchdog only? Suggested: rules + watchdog.
+- QUESTION: Should Auto run a visible startup benchmark, or use capability rules plus the watchdog only? **Decided: G11-c**, a benchmark on the page's own `auto` surfaces (about 30 frames per method, a flash of about 1 second on the first visit), plus the watchdog. It runs only when the app sets `autoPick`.
 - QUESTION: Is glass on glass (sheet over tab bar) required in WebGL, or is falling back acceptable? **Decided: G10-c**, both surfaces stay on WebGL. Related, **decided: G10-b**: the 16-surface cap counts only surfaces in view; extras silently use CSS.

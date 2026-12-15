@@ -36,3 +36,24 @@ test('an app that uses the surface and the backdrop API but not the WebGL render
   expect(code).toContain('setGlassBackdrop');
   for (const marker of MARKERS) expect(code).not.toContain(marker);
 });
+
+// The auto-pick helper (D: G11-a) is reached only from `configure` and `resetConfig`.
+const HELPER_MARKERS = ['glass-auto-pick', 'watchdog stepped down'];
+
+test('an app that never calls configure ships none of the auto-pick helper', async () => {
+  const code = await bundle('./tree-shake-glass.ts');
+  for (const marker of HELPER_MARKERS) expect(code).not.toContain(marker);
+});
+
+test('an app that imports only the WebGL renderer ships none of the auto-pick helper', async () => {
+  const code = await bundle('./tree-shake-webgl.ts');
+  for (const marker of HELPER_MARKERS) expect(code).not.toContain(marker);
+});
+
+test('an app that calls configure gets the auto-pick helper as a chunk of its own', async () => {
+  const code = await bundle('./tree-shake-configure.ts');
+  for (const marker of HELPER_MARKERS) expect(code).toContain(marker);
+  // The chunk is only loaded with `import()`; the WebGL code stays out of it.
+  expect(code).toContain('import(');
+  for (const marker of MARKERS) expect(code).not.toContain(marker);
+});

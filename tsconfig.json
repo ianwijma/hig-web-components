@@ -14,6 +14,7 @@
     ".storybook/*.ts",
     "stories",
     "playwright.config.ts",
+    "packages/core/src/**/*.d.ts",
     "packages/core/src/**/*.stories.ts"
   ]
 }
