@@ -19,6 +19,8 @@
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
+import { REDUCED_MOTION_QUERY } from '../a11y/preferences';
+import { onConfigChange } from '../config/store';
 import { MotionController } from '../motion/motion-controller';
 
 /** The lift scale used when the options give none. */
@@ -71,6 +73,8 @@ export class FocusLiftController implements ReactiveController {
   readonly #motion: MotionController;
   #lifted: HTMLElement | null = null;
   #lastLeave: Event | null = null;
+  #query: MediaQueryList | undefined;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: FocusLiftControllerOptions) {
     this.#host = host;
@@ -99,11 +103,24 @@ export class FocusLiftController implements ReactiveController {
     // The shadow root listens too: a pointer that moves from a tile to the host itself is not sent past the root.
     host.shadowRoot?.addEventListener('pointerleave', this.#onPointerLeave as EventListener, true);
     host.addEventListener('pointerleave', this.#onPointerLeave, true);
+    // Reduce Motion may turn on while a tile is tilted (the OS setting or the `motion` setting): the tilt goes at once.
+    this.#query = globalThis.matchMedia?.(REDUCED_MOTION_QUERY);
+    this.#query?.addEventListener('change', this.#onModeChange);
+    this.#unsubscribe = onConfigChange(this.#onModeChange);
+  }
+
+  /** Lit lifecycle: the `motion` property or attribute of the host may have changed. */
+  hostUpdated(): void {
+    this.#onModeChange();
   }
 
   /** Lit lifecycle: removes every listener and ends the lift. */
   hostDisconnected(): void {
     const host = this.#host;
+    this.#query?.removeEventListener('change', this.#onModeChange);
+    this.#query = undefined;
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
     for (const root of [host, host.shadowRoot]) {
       root?.removeEventListener('focusin', this.#onFocusIn as EventListener);
       root?.removeEventListener('focusout', this.#onFocusOut as EventListener);
@@ -184,7 +201,15 @@ export class FocusLiftController implements ReactiveController {
     this.#lower(item);
   };
 
-  readonly #onPointerMove = (event: PointerEvent): void => {
+  /** Reduce Motion (D: Q12): a tilted tile goes back to flat as soon as the mode becomes reduced, not on the next pointer move. */
+  readonly #onModeChange = (): void => {
+    const item = this.#lifted;
+    if (!item || (this.#motion.modeFor('drag') !== 'reduced' && this.#motion.modeFor('state') !== 'reduced')) return;
+    if (this.#motion.current(TILT_X, item) === 0 && this.#motion.current(TILT_Y, item) === 0) return;
+    void this.#motion.release({ [TILT_X]: 0, [TILT_Y]: 0 }, undefined, { target: item });
+  };
+
+  readonly #onPointerMove =(event: PointerEvent): void => {
     const item = this.#itemFromEvent(event);
     if (!item || item !== this.#lifted) return;
     // Q12: under Reduce Motion a tile never tilts.

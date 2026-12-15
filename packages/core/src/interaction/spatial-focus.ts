@@ -123,6 +123,10 @@ function isEditable(element: EventTarget | undefined): boolean {
  * The rectangle a tile occupies in the layout, in viewport coordinates. While a tile is lifted, its
  * bounding rectangle also holds the scale and tilt, which would make a neighbour look overlapped. Scale and tilt
  * turn around the centre, so the centre is kept and the size is the layout size (which no transform changes).
+ *
+ * Limit: this assumes a centred transform-origin on the tile and no scaled ancestor. A TV app that scales a
+ * 1080p root with `transform: scale()` makes the layout size (unscaled) differ from the centre (scaled), so
+ * such an app should lift tiles with a scale on the tile only, or measure in its own scaled space.
  */
 function layoutRect(item: HTMLElement): DOMRect {
   const rect = item.getBoundingClientRect();

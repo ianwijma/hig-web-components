@@ -283,6 +283,33 @@ test(
   { reducedMotion: 'reduce' },
 );
 
+/** Tilts the focused tile a with the pointer and waits until the tilt shows. */
+async function tiltA(): Promise<void> {
+  await page.keyboard.press('Tab');
+  await settled('a', 1);
+  const box = (await page.locator('glass-tv-focus-test button', { hasText: /^a$/ }).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.95, box.y + box.height / 2);
+  await page.waitForFunction(() => Number.parseFloat(document.getElementById('tv')!.shadowRoot!.querySelector<HTMLElement>('button')!.style.getPropertyValue('--glass-tilt-y') || '0') > 1);
+}
+
+const tiltGone = () =>
+  page.waitForFunction(() => Math.abs(Number.parseFloat(document.getElementById('tv')!.shadowRoot!.querySelector<HTMLElement>('button')!.style.getPropertyValue('--glass-tilt-y') || '0')) < 0.05, undefined, { timeout: 3000 });
+
+test('turning on Reduce Motion (OS setting) while the pointer is over a tilted tile releases the tilt at once', async () => {
+  await mount();
+  await tiltA();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // No pointer move: the tilt must go by itself (Q12: no movement).
+  await tiltGone();
+});
+
+test('turning on Reduce Motion (motion setting) while the pointer is over a tilted tile releases the tilt at once', async () => {
+  await mount();
+  await tiltA();
+  await page.evaluate(() => window.glassTvFocus.configure({ motion: 'reduced' }));
+  await tiltGone();
+});
+
 test('Reduce Motion toggled live: a tile that was lowered under Reduce Motion lifts again with full motion', async () => {
   await mount();
   await page.keyboard.press('Tab');
@@ -358,6 +385,19 @@ test('keys that do not come from one of the tiles are not reported', async () =>
   await page.keyboard.press('Enter');
   await page.evaluate(() => document.getElementById('light')!.focus());
   await page.keyboard.press('Escape');
+  // A focusable div that is not a field and not a tile: only the "from a tile" check can stop it.
+  await page.evaluate(() => {
+    const tv = document.getElementById('tv') as GlassTvFocusTest;
+    const div = document.createElement('div');
+    div.id = 'plain';
+    div.tabIndex = -1;
+    tv.shadowRoot!.append(div);
+    div.focus();
+  });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => document.getElementById('tv')!.shadowRoot!.activeElement?.id)).toBe('plain');
   expect(await page.evaluate(() => (document.getElementById('tv') as GlassTvFocusTest).actions)).toEqual([]);
   // From a tile it is still reported.
   await page.evaluate(() => (document.getElementById('tv')!.shadowRoot!.querySelector('button') as HTMLElement).focus());

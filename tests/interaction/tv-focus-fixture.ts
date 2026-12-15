@@ -1,6 +1,7 @@
 // Bundled and loaded in a real browser by tv-focus.test.ts. Test only, never part of the library.
 import { css, html } from 'lit';
 import {
+  configure,
   define,
   FocusLiftController,
   GlassConfig,
@@ -79,6 +80,7 @@ export class GlassTvFocusTest extends GlassElement {
 
 const api = {
   define: () => define(GlassConfig, GlassTvFocusTest),
+  configure,
 };
 
 declare global {
