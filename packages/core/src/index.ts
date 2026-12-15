@@ -128,6 +128,18 @@ export { UndoManager } from './navigation/undo-manager';
 export type { UndoAction, UndoManagerOptions } from './navigation/undo-manager';
 export { RestoreRegistry } from './navigation/restore-state';
 export type { RestoreHook, RestoreSnapshot } from './navigation/restore-state';
+export { ScrollController } from './gestures/scroll';
+export type { ScrollControllerOptions } from './gestures/scroll';
+export { scrollEdges, observeScrollEdges, nextMinimised, observeScrollMinimise } from './gestures/scroll-hooks';
+export type { ScrollEdges, ScrollMinimiseOptions } from './gestures/scroll-hooks';
+export { DragAndDrop } from './gestures/drag-drop';
+export type {
+  DragAndDropMessages,
+  DragAndDropOptions,
+  DragSourceOptions,
+  DropData,
+  DropTargetOptions,
+} from './gestures/drag-drop';
 export type { MotionTokenName } from './tokens/motion';
 export { MOTION_OVERRIDE_VALUES } from './config/settings';
 export type { MotionOverride } from './config/settings';

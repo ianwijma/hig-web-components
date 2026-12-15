@@ -411,3 +411,12 @@ Record the result in the PR.
 - Back swipe starts only inside the leading edge and honours the `gestures` setting (P11). Keyboard back is `Alt+ArrowLeft` and `Meta+[`, and is not gated by `gestures` (P11).
 - Transition is `slide` for full motion, `fade` for reduced and `none` for none, from the `motion-enter` / `motion` setting (Q12). Reduced motion keeps the drag following the finger.
 - During a view transition `<html>` carries `data-glass-nav="<direction>-<transition>"` (for example `push-slide`) so app CSS can style `::view-transition-*`. Components ship no such CSS.
+
+## 21. Scrolling and drag and drop (G16b)
+
+- The helpers live in `packages/core/src/gestures/`: `ScrollController` (`scroll.ts`), `scrollEdges`, `observeScrollEdges`, `nextMinimised`, `observeScrollMinimise` (`scroll-hooks.ts`) and `DragAndDrop` (`drag-drop.ts`). None of them runs at load (D: Q24).
+- Scrolling is the browser's by default (D: Q13). A scroll view creates `readonly scroll = new ScrollController(this, { scroller, content, motion })`. The `scrolling` setting (P1, three levels) switches it to `ios`: `overscroll-behavior: none` on the scroller and a rubber band at the edges (also on the sides, `axis` default `both`) that springs back with the `drag` motion key. The browser still does the scrolling itself.
+- Reduce Motion (D: Q12): the wheel bounce is skipped; a touch bounce follows the finger and springs back without bounce. The `gestures` setting off turns the touch bounce off.
+- Scroll-linked hooks read native `scroll` and `scrollend` (D: P6) and only report state through a callback: `observeScrollEdges` for an edge effect, `observeScrollMinimise` for minimise on scroll. The component animates with its `scroll` motion key. Each observer returns a cleanup; call it in `disconnectedCallback`.
+- Drag and drop uses the native DnD events. One `DragAndDrop` per group; `source()` and `target()` return cleanups, `disconnect()` removes all. A target only prevents `dragover` for types it accepts.
+- Keyboard alternative (D: P11): Space or Enter on a source picks it up, Tab to a target, Space or Enter drops, Escape cancels. Sources and targets must be focusable; the helper adds no `tabindex`. Each step is announced through `announce()` (G14) with the `messages` the caller passes; the helper ships no UI text.

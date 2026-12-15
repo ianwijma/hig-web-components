@@ -34,10 +34,10 @@ None.
 
 ## Done when
 
-- [ ] A scroll hook test passes.
-- [ ] A drag and drop test passes with a keyboard alternative.
-- [ ] iOS-style scrolling switches on by config.
-- [ ] Side-effect-free import (D: Q24).
+- [x] A scroll hook test passes.
+- [x] A drag and drop test passes with a keyboard alternative.
+- [x] iOS-style scrolling switches on by config.
+- [x] Side-effect-free import (D: Q24).
 
 ## Suggested names
 
