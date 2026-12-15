@@ -17,6 +17,8 @@ env:
   # close in test:browser); 1.4.5 does not.
   BUN_VERSION: 1.4.5
   BUN_INSTALL_CACHE_DIR: ${{ github.workspace }}/.bun-cache
+  # `electron` is a root devDependency for its types only. Never download the ~100 MB binary.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1
 
 jobs:
   check:

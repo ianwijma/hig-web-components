@@ -21,7 +21,12 @@ export default defineConfig({
     target: 'es2022',
     lib: {
       // The icon data is its own module, so `index` never includes it (G5-1).
-      entry: { index: 'src/index.ts', 'icons/tabler': 'src/icons/tabler.ts' },
+      // The native window helper is its own entry, so an Electron main process can import it without Lit.
+      entry: {
+        index: 'src/index.ts',
+        'icons/tabler': 'src/icons/tabler.ts',
+        'native-window': 'src/native-window/native-window.ts',
+      },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,
     },

@@ -5,6 +5,11 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 
+# Tauri sample build output and generated icons
+samples/tauri/src-tauri/target/
+samples/tauri/src-tauri/gen/
+samples/tauri/src-tauri/icons/
+
 # Generated from the component source
 packages/core/custom-elements.json
 .storybook/generated/

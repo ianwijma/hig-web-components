@@ -1,0 +1,19 @@
+{
+  "name": "sample-tauri",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "icons": "tauri icon src-tauri/app-icon.svg",
+    "dev": "bun run icons && tauri dev",
+    "build": "bun run icons && tauri build"
+  },
+  "dependencies": {
+    "@hig-web-components/core": "file:../../packages/core",
+    "@tauri-apps/api": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

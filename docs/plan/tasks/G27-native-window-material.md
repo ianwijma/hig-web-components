@@ -33,11 +33,11 @@ None.
 
 ## Done when
 
-- [ ] Helper sets a window material in one Electron sample.
-- [ ] Helper sets a window material in one Tauri sample.
-- [ ] Importing the library without the helper adds no native code.
-- [ ] Side-effect-free import (D: Q24).
-- [ ] Public API documented in the CEM (G22 rules if merged, else JSDoc).
+- [x] Helper sets a window material in one Electron sample.
+- [x] Helper sets a window material in one Tauri sample.
+- [x] Importing the library without the helper adds no native code.
+- [x] Side-effect-free import (D: Q24).
+- [x] Public API documented in the CEM (G22 rules if merged, else JSDoc).
 
 ## Suggested names
 
