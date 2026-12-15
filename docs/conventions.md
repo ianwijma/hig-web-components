@@ -429,5 +429,8 @@ Record the result in the PR.
 - `WindowMaterial` is `{ macos?, windows? }`. macOS names are the Electron `setVibrancy` names (`sidebar`, `header`, `under-window`, ...), mapped to the Tauri `Effect` values. Windows names are `mica`, `acrylic` and `tabbed`. A platform left out gets no material.
 - Linux does nothing, and has no special case (D: Q22).
 - The page must have a transparent background: Electron `backgroundColor: '#00000000'`; Tauri `transparent: true`, plus `macOSPrivateApi` on macOS.
+- Result: `setWindowMaterial` resolves to `WindowMaterialResult`: `{ applied: true }` or `{ applied: false, reason: 'no-material' | 'method-missing' | 'failed', error? }`. It is async for both Electron and Tauri. A native call that throws or rejects gives `'failed'` (it does not reject); a window that is neither Electron nor Tauri still throws `TypeError`.
+- `applied: true` only means a native method ran without error. The helper cannot see the OS, so it cannot tell that Mica is ignored on Windows 10, or that a Linux window got nothing: both still say `applied: true`, and the page stays transparent with nothing behind it.
+- Fallback pattern: keep the page opaque by default and make it transparent only when `applied` is true on a platform the app knows has the material (the app checks the OS or Windows build itself). Both samples do this.
 - Out of scope: titlebar insets and window controls (section 15).
 - Samples are in `samples/` (Electron and Tauri). CI only type-checks them and unit-tests them with mock windows.

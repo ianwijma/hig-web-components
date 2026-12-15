@@ -186,6 +186,7 @@ export type {
   NativeWindowLike,
   TauriWindowLike,
   WindowMaterial,
+  WindowMaterialResult,
   WindowsWindowMaterial,
 } from './native-window/native-window';
 export { concentric } from './tokens/concentric';

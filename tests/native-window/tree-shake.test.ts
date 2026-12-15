@@ -42,6 +42,25 @@ test('an app with the helper ships it, runs nothing at load and imports nothing 
   expect(code).not.toMatch(/require\(\s*['"](electron|@tauri-apps)/);
 });
 
+test('evaluating the built helper touches no global', async () => {
+  const code = await bundle('../../packages/core/src/native-window/native-window.ts');
+  expect(code).not.toMatch(/^\s*import\s/m);
+  const body = code.replace(/^export\s*\{[^}]*\};?\s*$/m, '');
+  expect(body).not.toMatch(/^\s*export\s/m);
+  const names = ['process', 'window', 'document', 'navigator', 'require', 'globalThis', 'self', 'customElements', 'Bun'];
+  const trap = (name: string) =>
+    new Proxy(function () {}, {
+      get: () => {
+        throw new Error(`module load touched ${name}`);
+      },
+      apply: () => {
+        throw new Error(`module load called ${name}`);
+      },
+    });
+  // Each name is shadowed by a parameter that throws on any use, so a global read at load fails here.
+  expect(() => new Function(...names, body)(...names.map(trap))).not.toThrow();
+});
+
 test('the helper source has no import, and the package depends on no native package', () => {
   const source = readFileSync(new URL('../../packages/core/src/native-window/native-window.ts', import.meta.url), 'utf8');
   expect(source).not.toMatch(/^\s*import\s/m);

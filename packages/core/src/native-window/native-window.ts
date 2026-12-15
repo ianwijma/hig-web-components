@@ -84,6 +84,21 @@ export interface TauriWindowLike {
  */
 export type NativeWindowLike = ElectronWindowLike | TauriWindowLike;
 
+/**
+ * The outcome of `setWindowMaterial`. `applied: true` means a native method was called and did not throw;
+ * it is not proof that the OS shows a material (see the fallback note of `setWindowMaterial`).
+ * `reason` is one of:
+ * - `'no-material'`: `material` has no value for any platform the helper can send (for example `{}`).
+ * - `'method-missing'`: Electron window without the method for the given platform keys.
+ * - `'failed'`: the native call threw or rejected; the error is in `error`.
+ *
+ * @example
+ * const result: WindowMaterialResult = await setWindowMaterial(win, { windows: 'mica' });
+ */
+export type WindowMaterialResult =
+  | { applied: true }
+  | { applied: false; reason: 'no-material' | 'method-missing' | 'failed'; error?: unknown };
+
 /** Tauri `Effect` value for each macOS material. */
 const MAC_TO_TAURI: Record<MacWindowMaterial, string> = {
   titlebar: 'titlebar',
@@ -125,25 +140,49 @@ function unsupported(): TypeError {
  * whole effect list, so the effects given in one call are the complete list; Tauri picks the effect that the
  * current OS supports. The page needs a transparent background to show the material.
  *
+ * Fallback: `applied: true` only means the helper called the native method and it did not throw. The helper
+ * cannot see the operating system, so it cannot know that the OS ignored the call (Mica on Windows 10, any
+ * Linux window: Electron's `setVibrancy` and `setBackgroundMaterial` do nothing there, and Tauri skips an
+ * effect the OS lacks). On those the result is still `applied: true` and the page stays transparent with
+ * nothing behind it. When the app needs an opaque page there, it must decide that itself (for example from
+ * the OS it already knows about) and also when the result is `applied: false`. Pattern: give the page an
+ * opaque background first, and make it transparent only when `applied` is true on a platform the app knows
+ * has the material.
+ *
  * @param win - An Electron window (main process), a bridge with the same methods, or a Tauri 2 window.
  * @param material - The material for each platform.
- * @returns A promise that resolves when the window has applied the material.
+ * @returns A promise of a {@link WindowMaterialResult}. It does not reject when the native call fails: that is
+ *   `{ applied: false, reason: 'failed' }`.
  * @throws {TypeError} When `win` is neither an Electron nor a Tauri window.
  * @example
- * await setWindowMaterial(win, { macos: 'sidebar', windows: 'mica' });
+ * const result = await setWindowMaterial(win, { macos: 'sidebar', windows: 'mica' });
+ * if (!result.applied) document.documentElement.style.background = 'Canvas'; // opaque fallback
  */
-export async function setWindowMaterial(win: NativeWindowLike, material: WindowMaterial): Promise<void> {
-  if (isTauri(win)) {
-    const effects = [material.macos ? MAC_TO_TAURI[material.macos] : undefined, material.windows].filter(
-      (effect): effect is string => Boolean(effect),
-    );
-    if (effects.length > 0) await win.setEffects({ effects });
-    return;
-  }
-  if (isElectron(win)) {
-    if (material.macos !== undefined) await win.setVibrancy?.(material.macos);
-    if (material.windows !== undefined) await win.setBackgroundMaterial?.(material.windows);
-    return;
+export async function setWindowMaterial(win: NativeWindowLike, material: WindowMaterial): Promise<WindowMaterialResult> {
+  try {
+    if (isTauri(win)) {
+      const effects = [material.macos ? MAC_TO_TAURI[material.macos] : undefined, material.windows].filter(
+        (effect): effect is string => Boolean(effect),
+      );
+      if (effects.length === 0) return { applied: false, reason: 'no-material' };
+      await win.setEffects({ effects });
+      return { applied: true };
+    }
+    if (isElectron(win)) {
+      if (material.macos === undefined && material.windows === undefined) return { applied: false, reason: 'no-material' };
+      let called = false;
+      if (material.macos !== undefined && win.setVibrancy) {
+        await win.setVibrancy(material.macos);
+        called = true;
+      }
+      if (material.windows !== undefined && win.setBackgroundMaterial) {
+        await win.setBackgroundMaterial(material.windows);
+        called = true;
+      }
+      return called ? { applied: true } : { applied: false, reason: 'method-missing' };
+    }
+  } catch (error) {
+    return { applied: false, reason: 'failed', error };
   }
   throw unsupported();
 }
