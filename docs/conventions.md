@@ -420,3 +420,14 @@ Record the result in the PR.
 - Scroll-linked hooks read native `scroll` and `scrollend` (D: P6) and only report state through a callback: `observeScrollEdges` for an edge effect, `observeScrollMinimise` for minimise on scroll. The component animates with its `scroll` motion key. Each observer returns a cleanup; call it in `disconnectedCallback`.
 - Drag and drop uses the native DnD events. One `DragAndDrop` per group; `source()` and `target()` return cleanups, `disconnect()` removes all. A target only prevents `dragover` for types it accepts.
 - Keyboard alternative (D: P11): Space or Enter on a source picks it up, Tab to a target, Space or Enter drops, Escape cancels. Sources and targets must be focusable; the helper adds no `tabindex`. Each step is announced through `announce()` (G14) with the `messages` the caller passes; the helper ships no UI text.
+
+## 22. Native window material (G27)
+
+- The helper is `packages/core/src/native-window/native-window.ts`: `setWindowMaterial(win, material)` and `clearWindowMaterial(win)`. It is optional (D: Q9) and runs nothing at load (D: Q24).
+- Import it from the root, or from `@hig-web-components/core/native-window` in an Electron main process, which loads neither Lit nor the components.
+- Duck typing (D: Q9, Q24): the library never imports `electron` or `@tauri-apps/*`. The app passes its own window. A window with `setEffects` is Tauri; one with `setVibrancy` or `setBackgroundMaterial` is Electron (a bridge that returns promises works); anything else is a `TypeError`.
+- `WindowMaterial` is `{ macos?, windows? }`. macOS names are the Electron `setVibrancy` names (`sidebar`, `header`, `under-window`, ...), mapped to the Tauri `Effect` values. Windows names are `mica`, `acrylic` and `tabbed`. A platform left out gets no material.
+- Linux does nothing, and has no special case (D: Q22).
+- The page must have a transparent background: Electron `backgroundColor: '#00000000'`; Tauri `transparent: true`, plus `macOSPrivateApi` on macOS.
+- Out of scope: titlebar insets and window controls (section 15).
+- Samples are in `samples/` (Electron and Tauri). CI only type-checks them and unit-tests them with mock windows.

@@ -2,7 +2,10 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node", "bun", "vite/client"]
+    "types": ["node", "bun", "vite/client"],
+    "paths": {
+      "@hig-web-components/core/native-window": ["./packages/core/src/native-window/native-window.ts"]
+    }
   },
   "exclude": ["tests/conventions/fixtures"],
   "include": [

@@ -1,0 +1,17 @@
+{
+  "name": "sample-electron",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "tsc -p tsconfig.build.json && electron ."
+  },
+  "dependencies": {
+    "@hig-web-components/core": "file:../../packages/core"
+  },
+  "devDependencies": {
+    "electron": "^45",
+    "typescript": "^7.0.2"
+  }
+}

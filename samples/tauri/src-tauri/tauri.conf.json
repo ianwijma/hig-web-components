@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "sample-tauri",
+  "version": "0.0.0",
+  "identifier": "dev.hig-web-components.sample-tauri",
+  "build": {
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist",
+    "beforeDevCommand": "vite",
+    "beforeBuildCommand": "vite build"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [{ "title": "Window material", "width": 800, "height": 600, "transparent": true }]
+  },
+  "bundle": { "active": false }
+}
