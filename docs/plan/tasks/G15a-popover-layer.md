@@ -37,12 +37,12 @@ None.
 
 ## Done when
 
-- [ ] A test popover passes focus tests on the browser floor (Q21).
-- [ ] It passes dismissal tests (light dismiss, Esc).
-- [ ] Anchor positioning works with `position-anchor` set.
-- [ ] It becomes a sheet in compact width.
-- [ ] Only native events fire.
-- [ ] Side-effect-free import (D: Q24).
+- [x] A test popover passes focus tests on the browser floor (Q21).
+- [x] It passes dismissal tests (light dismiss, Esc).
+- [x] Anchor positioning works with `position-anchor` set.
+- [x] It becomes a sheet in compact width.
+- [x] Only native events fire.
+- [x] Side-effect-free import (D: Q24).
 
 ## Suggested names
 

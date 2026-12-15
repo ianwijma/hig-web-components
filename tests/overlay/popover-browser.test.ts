@@ -1,0 +1,713 @@
+// Runs the popover layer (G15a) in a real browser: focus, dismissal, anchor positioning, the sheet and the events.
+// Needs the Playwright browser (see test:browser). BROWSER=webkit or BROWSER=firefox runs the same tests in that engine
+// (browser floor, D: Q21). Every test gets a fresh page and context, so each one runs on its own.
+import { expect, test as bunTest } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, type BrowserContextOptions, type BrowserType, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import type { GlassPopoverTest } from './popover-fixture';
+
+const BROWSER_TYPES: Record<string, BrowserType> = { chromium, firefox, webkit };
+const ENGINE_NAME = process.env.BROWSER ?? 'chromium';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let code: string;
+
+let ready: Promise<void> | undefined;
+const setup = (): Promise<void> => (ready ??= launch());
+
+async function launch(): Promise<void> {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./popover-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  const engine = BROWSER_TYPES[ENGINE_NAME];
+  if (!engine) throw new Error(`Unknown BROWSER "${ENGINE_NAME}". Use chromium, firefox or webkit.`);
+  browser = await engine.launch();
+}
+
+/** Opens a fresh page that counts the calls a side-effect-free import must not make, and the events the code dispatches. */
+async function open(options: BrowserContextOptions = {}): Promise<void> {
+  await setup();
+  await context?.close();
+  context = await browser.newContext({ viewport: { width: 1024, height: 768 }, ...options });
+  page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__defineCalls = 0;
+    window.__matchMediaCalls = 0;
+    window.__listenerCalls = [];
+    window.__dispatched = [];
+    const define = customElements.define.bind(customElements);
+    customElements.define = (...args: Parameters<typeof customElements.define>) => {
+      window.__defineCalls++;
+      define(...args);
+    };
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      window.__matchMediaCalls++;
+      return matchMedia(query);
+    };
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof add>) {
+      if (window.__importing) window.__listenerCalls.push(String(args[0]));
+      return add.apply(this, args);
+    };
+    const dispatch = EventTarget.prototype.dispatchEvent;
+    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) {
+      window.__dispatched.push(`${event.type}${event instanceof CustomEvent ? ':custom' : ''}`);
+      return dispatch.call(this, event);
+    };
+  });
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: `window.__importing = true;\ntry {\n${code}\n} finally { window.__importing = false; }` });
+}
+
+const TEST_TIMEOUT_MS = 30_000;
+
+/** Runs a test on a fresh page, opened and closed inside the test so a slow setup counts against its own timeout. */
+const test = (name: string, run: () => Promise<void>, options: BrowserContextOptions = {}): void => {
+  bunTest(
+    name,
+    async () => {
+      await open(options);
+      try {
+        await run();
+      } finally {
+        await context.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+};
+
+// No afterAll that closes `browser`: Bun runs several test files in one process (see listbox.test.ts).
+
+/** Defines the fixture elements and puts markup on the page. */
+async function mount(markup: string): Promise<void> {
+  await page.evaluate((html) => {
+    window.glassPopover.define();
+    document.body.innerHTML = html;
+  }, markup);
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest | null)?.updateComplete);
+}
+
+/** An invoker, a popover with one button, and something outside and after. */
+function basic(attrs = '', inner = '<button id="in">Inside</button>'): string {
+  return `<div style="padding:60px 60px 200px">
+    <button id="inv" commandfor="p" command="toggle-popover">Open</button>
+    <glass-popover-test id="p" ${attrs}><span>Content</span> ${inner}</glass-popover-test>
+    <div id="outside" style="margin-top:300px;width:200px;height:50px">Outside</div>
+    <button id="after">After</button>
+  </div>`;
+}
+
+const isOpen = (): Promise<boolean> => page.evaluate(() => document.getElementById('p')!.matches(':popover-open'));
+const activeId = (): Promise<string | null> => page.evaluate(() => document.activeElement?.id ?? null);
+
+/** Waits until the popover has no running transition, so its box is final. */
+const settled = (): Promise<unknown> =>
+  page.waitForFunction(() => document.getElementById('p')!.getAnimations().length === 0 && document.getElementById('p')!.getBoundingClientRect().width > 0);
+
+/** Focuses the invoker and clicks it. The click opens the popover and the invoker keeps focus. */
+async function openByClick(): Promise<void> {
+  await page.focus('#inv');
+  await page.click('#inv');
+  await page.waitForFunction(() => document.getElementById('p')!.matches(':popover-open'));
+}
+
+// Q24
+
+test('importing the popover module registers, listens, queries and dispatches nothing', async () => {
+  const counts = await page.evaluate(() => ({
+    define: window.__defineCalls,
+    matchMedia: window.__matchMediaCalls,
+    listeners: window.__listenerCalls,
+    dispatched: window.__dispatched,
+  }));
+  expect(counts).toEqual({ define: 0, matchMedia: 0, listeners: [], dispatched: [] });
+  expect(await page.evaluate(() => customElements.get('glass-popover-test') === undefined)).toBe(true);
+});
+
+// Focus
+
+test('focus: click opens, Tab goes into the popover, Shift+Tab goes back, Esc closes and returns focus to the invoker', async () => {
+  await mount(basic());
+  await openByClick();
+  expect(await activeId()).toBe('inv');
+  await page.keyboard.press('Tab');
+  expect(await activeId()).toBe('in');
+  await page.keyboard.press('Shift+Tab');
+  expect(await activeId()).toBe('inv');
+  await page.keyboard.press('Tab');
+  expect(await activeId()).toBe('in');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  expect(await activeId()).toBe('inv');
+});
+
+test('focus: an autofocus child gets focus on open and Esc returns focus to the invoker', async () => {
+  await mount(basic('', '<button id="first">First</button><button id="af" autofocus>Auto</button>'));
+  await openByClick();
+  expect(await activeId()).toBe('af');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  expect(await activeId()).toBe('inv');
+});
+
+// Dismissal
+
+test('dismissal: Esc and a click outside close, a click inside does not', async () => {
+  await mount(basic());
+  await openByClick();
+  await settled();
+  await page.click('#in');
+  expect(await isOpen()).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await openByClick();
+  await settled();
+  await page.click('#outside');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  expect(await isOpen()).toBe(false);
+});
+
+test('dismissal: a manual popover is not light dismissed', async () => {
+  await mount(basic('popover-mode="manual"'));
+  expect(await page.evaluate(() => document.getElementById('p')!.getAttribute('popover'))).toBe('manual');
+  await openByClick();
+  await settled();
+  await page.click('#outside');
+  await page.keyboard.press('Escape');
+  expect(await isOpen()).toBe(true);
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.hide());
+  expect(await isOpen()).toBe(false);
+});
+
+test('dismissal: an app-set popover attribute wins over the mode', async () => {
+  await mount(basic('popover="manual"'));
+  expect(await page.evaluate(() => document.getElementById('p')!.getAttribute('popover'))).toBe('manual');
+});
+
+// Anchor
+
+/** The `anchor-name` list of an element and the `position-anchor` of the popover. */
+const names = (): Promise<{ anchorName: string; positionAnchor: string }> =>
+  page.evaluate(() => ({
+    anchorName: getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name'),
+    positionAnchor: getComputedStyle(document.getElementById('p')!).getPropertyValue('position-anchor'),
+  }));
+
+test('anchor: position-anchor is the name on the invoker, the popover sits below it and the name goes on close', async () => {
+  await mount(basic());
+  expect(await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.presentation)).toBe('popover');
+  await openByClick();
+  await settled();
+  const now = await names();
+  expect(now.positionAnchor).toMatch(/^--glass-popover-anchor-\d+$/);
+  expect(now.anchorName).toBe(now.positionAnchor);
+  const state = await page.evaluate(() => {
+    const popover = document.getElementById('p') as GlassPopoverTest;
+    const anchor = document.getElementById('inv')!.getBoundingClientRect();
+    const box = popover.getBoundingClientRect();
+    return {
+      isInvoker: popover.layer.anchor === document.getElementById('inv'),
+      open: popover.layer.open,
+      below: box.top >= anchor.bottom - 0.5,
+      centred: Math.abs(box.left + box.width / 2 - (anchor.left + anchor.width / 2)) < 2,
+    };
+  });
+  expect(state).toEqual({ isInvoker: true, open: true, below: true, centred: true });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  // The `toggle` event that releases the name comes a task after the popover closed.
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name') === 'none');
+  expect((await names()).anchorName).toBe('none');
+  expect((await names()).positionAnchor).toMatch(/^--glass-popover-anchor-\d+$/);
+});
+
+test('anchor: placement top puts the popover above the anchor', async () => {
+  await mount(
+    `<div style="padding:400px 60px 60px"><button id="inv" commandfor="p" command="toggle-popover">Open</button>
+     <glass-popover-test id="p" placement="top"><span>Content</span></glass-popover-test></div>`,
+  );
+  await openByClick();
+  await settled();
+  expect(
+    await page.evaluate(() => document.getElementById('p')!.getBoundingClientRect().bottom <= document.getElementById('inv')!.getBoundingClientRect().top + 0.5),
+  ).toBe(true);
+});
+
+test('anchor: the name is added to an existing anchor-name list and the list comes back after close', async () => {
+  await mount(basic());
+  await page.evaluate(() => {
+    document.getElementById('inv')!.style.setProperty('anchor-name', '--mine');
+  });
+  await openByClick();
+  expect((await names()).anchorName).toMatch(/^--mine, --glass-popover-anchor-\d+$/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name') === '--mine');
+  expect((await names()).anchorName).toBe('--mine');
+});
+
+test('anchor: the anchor option and show(anchor) pick the anchor', async () => {
+  await mount(
+    `<div style="padding:60px">
+       <button id="inv" commandfor="p" command="toggle-popover">Invoker</button>
+       <div id="explicit" style="margin-top:20px">Explicit</div>
+       <div id="other" style="margin-top:20px">Other</div>
+       <glass-popover-explicit id="p"><span>Content</span></glass-popover-explicit>
+       <glass-popover-test id="q"><span>Content</span></glass-popover-test>
+     </div>`,
+  );
+  const result = await page.evaluate(async () => {
+    const explicit = document.getElementById('p') as unknown as GlassPopoverTest;
+    const shown = document.getElementById('q') as GlassPopoverTest;
+    await Promise.all([explicit.updateComplete, shown.updateComplete]);
+    // The option wins over the invoker and over show().
+    explicit.layer.show(document.getElementById('other')!);
+    const explicitAnchor = explicit.layer.anchor === document.getElementById('explicit');
+    const explicitName = getComputedStyle(document.getElementById('explicit')!).getPropertyValue('anchor-name');
+    explicit.layer.hide();
+    // The `toggle` event that releases the anchor comes a task later.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // show(anchor) is used once.
+    shown.layer.show(document.getElementById('other')!);
+    const shownAnchor = shown.layer.anchor === document.getElementById('other');
+    const shownName = getComputedStyle(document.getElementById('other')!).getPropertyValue('anchor-name');
+    const position = getComputedStyle(shown).getPropertyValue('position-anchor');
+    shown.layer.hide();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { explicitAnchor, explicitName: explicitName.startsWith('--glass-popover-anchor-'), shownAnchor, shownName, position, shownAfter: shown.layer.anchor };
+  });
+  expect(result.explicitAnchor).toBe(true);
+  expect(result.explicitName).toBe(true);
+  expect(result.shownAnchor).toBe(true);
+  expect(result.shownName).toBe(result.position);
+  expect(result.shownAfter).toBe(null);
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('other')!).getPropertyValue('anchor-name'))).toBe('none');
+});
+
+test('anchor: without an anchor position-anchor is still set and the popover is centred', async () => {
+  await mount(`<glass-popover-test id="p"><span>Content</span></glass-popover-test>`);
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.show());
+  await settled();
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('p')!;
+    const box = el.getBoundingClientRect();
+    return {
+      position: getComputedStyle(el).getPropertyValue('position-anchor'),
+      centred: Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2 && Math.abs(box.top + box.height / 2 - innerHeight / 2) < 2,
+    };
+  });
+  expect(result.position).toMatch(/^--glass-popover-anchor-\d+$/);
+  expect(result.centred).toBe(true);
+});
+
+test('anchor: two popovers on one anchor keep their names when they close in the order they opened', async () => {
+  await mount(
+    `<div style="padding:60px"><button id="inv">Anchor</button>
+     <glass-popover-test id="p" popover-mode="manual"><span>One</span></glass-popover-test>
+     <glass-popover-test id="q" popover-mode="manual"><span>Two</span></glass-popover-test></div>`,
+  );
+  await page.evaluate(async () => {
+    const q = document.getElementById('q') as GlassPopoverTest;
+    await q.updateComplete;
+    (document.getElementById('inv')!.style as CSSStyleDeclaration).setProperty('anchor-name', '--mine');
+  });
+  const read = (): Promise<{ list: string[]; p: string; q: string }> =>
+    page.evaluate(() => ({
+      list: getComputedStyle(document.getElementById('inv')!)
+        .getPropertyValue('anchor-name')
+        .split(',')
+        .map((name) => name.trim()),
+      p: getComputedStyle(document.getElementById('p')!).getPropertyValue('position-anchor'),
+      q: getComputedStyle(document.getElementById('q')!).getPropertyValue('position-anchor'),
+    }));
+  await page.evaluate(() => {
+    const inv = document.getElementById('inv')!;
+    (document.getElementById('p') as GlassPopoverTest).layer.show(inv);
+    (document.getElementById('q') as GlassPopoverTest).layer.show(inv);
+  });
+  const both = await read();
+  expect(both.list).toEqual(['--mine', both.p, both.q]);
+  // The first one closes first. Its `toggle` event comes a task later; the second keeps its name.
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => !getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name').includes(getComputedStyle(document.getElementById('p')!).getPropertyValue('position-anchor')));
+  const afterFirst = await read();
+  expect(afterFirst.list).toEqual(['--mine', afterFirst.q]);
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name') === '--mine');
+  // Closing in the opposite order works the same.
+  await page.evaluate(() => {
+    const inv = document.getElementById('inv')!;
+    (document.getElementById('p') as GlassPopoverTest).layer.show(inv);
+    (document.getElementById('q') as GlassPopoverTest).layer.show(inv);
+    (document.getElementById('q') as GlassPopoverTest).layer.hide();
+  });
+  await page.waitForFunction(() => {
+    const list = getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name').split(',');
+    return list.length === 2;
+  });
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name') === '--mine');
+});
+
+test('anchor: a cancelled open or a custom command does not leave the old invoker for the next show()', async () => {
+  await mount(`<div style="padding:60px">
+    <button id="inv" commandfor="p" command="toggle-popover">Open</button>
+    <button id="custom" commandfor="p" command="--custom">Custom</button>
+    <glass-popover-test id="p"><span>Content</span></glass-popover-test></div>`);
+  const plainShow = (): Promise<{ anchor: boolean; invName: string; customName: string; open: boolean }> =>
+    page.evaluate(async () => {
+      const popover = document.getElementById('p') as GlassPopoverTest;
+      popover.layer.show();
+      const state = {
+        anchor: popover.layer.anchor !== null,
+        invName: getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name'),
+        customName: getComputedStyle(document.getElementById('custom')!).getPropertyValue('anchor-name'),
+        open: popover.layer.open,
+      };
+      popover.layer.hide();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return state;
+    });
+  // A `beforetoggle` listener of the app cancels the open that the button asked for.
+  await page.evaluate(() => {
+    const popover = document.getElementById('p')!;
+    (window as unknown as { __cancel: boolean }).__cancel = true;
+    popover.addEventListener('beforetoggle', (event) => {
+      if ((window as unknown as { __cancel: boolean }).__cancel && (event as ToggleEvent).newState === 'open') event.preventDefault();
+    });
+  });
+  await page.click('#inv');
+  expect(await isOpen()).toBe(false);
+  await page.evaluate(() => ((window as unknown as { __cancel: boolean }).__cancel = false));
+  expect(await plainShow()).toEqual({ anchor: false, invName: 'none', customName: 'none', open: true });
+  // A custom command that targets the host does not open it, and the button is not an anchor later.
+  await page.click('#custom');
+  expect(await isOpen()).toBe(false);
+  expect(await plainShow()).toEqual({ anchor: false, invName: 'none', customName: 'none', open: true });
+  // show(anchor) is for one open: a cancelled one does not keep it either.
+  await page.evaluate(() => ((window as unknown as { __cancel: boolean }).__cancel = true));
+  await page.evaluate(() => {
+    try {
+      (document.getElementById('p') as GlassPopoverTest).layer.show(document.getElementById('inv')!);
+    } catch {}
+  });
+  await page.evaluate(() => ((window as unknown as { __cancel: boolean }).__cancel = false));
+  expect(await isOpen()).toBe(false);
+  expect(await plainShow()).toEqual({ anchor: false, invName: 'none', customName: 'none', open: true });
+});
+
+test('anchor: names copied from a stylesheet leave the inline list when the last popover on the anchor closes', async () => {
+  await mount(
+    `<style>#inv { anchor-name: --sheet; }</style>
+     <div style="padding:60px"><button id="inv">Anchor</button>
+     <glass-popover-test id="p" popover-mode="manual"><span>One</span></glass-popover-test>
+     <glass-popover-test id="q" popover-mode="manual"><span>Two</span></glass-popover-test></div>`,
+  );
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).updateComplete);
+  const state = (): Promise<{ inline: string; computed: string }> =>
+    page.evaluate(() => {
+      const inv = document.getElementById('inv')!;
+      return { inline: inv.style.getPropertyValue('anchor-name'), computed: getComputedStyle(inv).getPropertyValue('anchor-name') };
+    });
+  for (const order of [['p', 'q'], ['q', 'p']] as const) {
+    await page.evaluate(() => {
+      const inv = document.getElementById('inv')!;
+      (document.getElementById('p') as GlassPopoverTest).layer.show(inv);
+      (document.getElementById('q') as GlassPopoverTest).layer.show(inv);
+    });
+    expect((await state()).computed.split(',').length).toBe(3);
+    await page.evaluate((id) => (document.getElementById(id) as GlassPopoverTest).layer.hide(), order[0]);
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name').split(',').length === 2);
+    // One popover is left: the stylesheet name is still on the anchor.
+    expect((await state()).computed).toContain('--sheet');
+    await page.evaluate((id) => (document.getElementById(id) as GlassPopoverTest).layer.hide(), order[1]);
+    await page.waitForFunction(() => document.getElementById('inv')!.style.getPropertyValue('anchor-name') === '');
+    expect(await state()).toEqual({ inline: '', computed: '--sheet' });
+  }
+});
+
+test('anchor: a cancelled command event does not leave the button for the next show()', async () => {
+  await mount(basic());
+  await page.evaluate(() => {
+    document.getElementById('p')!.addEventListener('command', (event) => event.preventDefault());
+  });
+  await page.click('#inv');
+  expect(await isOpen()).toBe(false);
+  const result = await page.evaluate(() => {
+    const popover = document.getElementById('p') as GlassPopoverTest;
+    popover.layer.show();
+    return { anchor: popover.layer.anchor, name: getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name'), open: popover.layer.open };
+  });
+  expect(result).toEqual({ anchor: null, name: 'none', open: true });
+});
+
+const CONTAINER = 'container: glass-layout / inline-size';
+
+/** A popover in a container of the given width, with the attributes on the popover. */
+const inContainer = (width: number, attrs = ''): string =>
+  `<div style="${CONTAINER}; width:${width}px"><button id="inv" commandfor="p" command="toggle-popover">Open</button>
+   <glass-popover-test id="p" ${attrs}><span>Content</span></glass-popover-test></div>`;
+
+const presentation = (): Promise<{ live: string; attribute: string | null }> =>
+  page.evaluate(() => {
+    const popover = document.getElementById('p') as GlassPopoverTest;
+    return { live: popover.layer.presentation, attribute: popover.getAttribute('data-glass-presentation') };
+  });
+
+test('sheetBy: a wide window with a narrow container is a popover by default and a sheet with container', async () => {
+  await mount(inContainer(300));
+  expect((await presentation()).live).toBe('popover');
+  await openByClick();
+  expect((await presentation()).attribute).toBe('popover');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  // The attribute.
+  await mount(inContainer(300, 'sheet-by="container"'));
+  expect((await presentation()).live).toBe('sheet');
+  await openByClick();
+  expect((await presentation()).attribute).toBe('sheet');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  // configure(), on every level but the component.
+  await mount(inContainer(300));
+  await page.evaluate(() => window.glassPopover.configure({ sheetBy: 'container' }));
+  expect((await presentation()).live).toBe('sheet');
+  await page.evaluate(() => document.getElementById('p')!.setAttribute('sheet-by', 'window'));
+  expect((await presentation()).live).toBe('popover');
+});
+
+test(
+  'sheetBy: a narrow window is a sheet by default, also in a wide container; container follows the container',
+  async () => {
+    await mount(inContainer(900));
+    expect((await presentation()).live).toBe('sheet');
+    await openByClick();
+    expect((await presentation()).attribute).toBe('sheet');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+    await mount(inContainer(900, 'sheet-by="container"'));
+    expect((await presentation()).live).toBe('popover');
+  },
+  { viewport: { width: 400, height: 700 } },
+);
+
+test('lifecycle: a popover that is removed gives its anchor name back and works again when it is added again', async () => {
+  await mount(basic());
+  await openByClick();
+  await settled();
+  expect((await names()).anchorName).toBe((await names()).positionAnchor);
+  await page.evaluate(() => {
+    const popover = document.getElementById('p')!;
+    (window as unknown as { __popover: Element }).__popover = popover;
+    popover.remove();
+  });
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name'))).toBe('none');
+  await page.evaluate(() => document.body.firstElementChild!.append((window as unknown as { __popover: Element }).__popover));
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).updateComplete);
+  expect(await isOpen()).toBe(false);
+  await openByClick();
+  await settled();
+  const now = await names();
+  expect(now.anchorName).toBe(now.positionAnchor);
+  // One listener set: a second click closes it and the name goes.
+  await page.click('#inv');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name') === 'none');
+});
+
+test('nested: a popover opened from inside another one has its own anchor, and Esc closes the inner one first', async () => {
+  await mount(`<div style="padding:60px">
+    <button id="inv" commandfor="p" command="toggle-popover">Open</button>
+    <glass-popover-test id="p"><button id="inner" commandfor="q" command="toggle-popover">More</button>
+      <glass-popover-test id="q"><button id="deep">Deep</button></glass-popover-test>
+    </glass-popover-test></div>`);
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).updateComplete);
+  await openByClick();
+  await settled();
+  await page.click('#inner');
+  await page.waitForFunction(() => document.getElementById('q')!.matches(':popover-open'));
+  const state = await page.evaluate(() => {
+    const name = (id: string) => getComputedStyle(document.getElementById(id)!).getPropertyValue('anchor-name');
+    const position = (id: string) => getComputedStyle(document.getElementById(id)!).getPropertyValue('position-anchor');
+    return {
+      outerOpen: document.getElementById('p')!.matches(':popover-open'),
+      invName: name('inv') === position('p'),
+      innerName: name('inner') === position('q'),
+      distinct: position('p') !== position('q'),
+      anchors: [(document.getElementById('p') as GlassPopoverTest).layer.anchor?.id, (document.getElementById('q') as GlassPopoverTest).layer.anchor?.id],
+    };
+  });
+  expect(state).toEqual({ outerOpen: true, invName: true, innerName: true, distinct: true, anchors: ['inv', 'inner'] });
+  await settled();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('q')!.matches(':popover-open'));
+  expect(await isOpen()).toBe(true);
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inner')!).getPropertyValue('anchor-name') === 'none');
+  expect((await names()).anchorName).toBe((await names()).positionAnchor);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name') === 'none');
+});
+
+test('anchor: an invoker inside a shadow root anchors a popover in the same shadow root', async () => {
+  await mount('<div id="host" style="padding:60px"></div>');
+  await page.evaluate(async () => {
+    const root = document.getElementById('host')!.attachShadow({ mode: 'open' });
+    root.innerHTML = `<button id="inv" commandfor="p" command="toggle-popover">Open</button>
+      <glass-popover-test id="p"><span>Content</span></glass-popover-test>`;
+    await (root.getElementById('p') as unknown as GlassPopoverTest).updateComplete;
+  });
+  await page.click('#host >> #inv');
+  await page.waitForFunction(() => document.getElementById('host')!.shadowRoot!.getElementById('p')!.matches(':popover-open'));
+  const result = await page.evaluate(() => {
+    const root = document.getElementById('host')!.shadowRoot!;
+    const popover = root.getElementById('p') as unknown as GlassPopoverTest;
+    const inv = root.getElementById('inv')!;
+    const anchor = getComputedStyle(inv).getPropertyValue('anchor-name');
+    const position = getComputedStyle(popover).getPropertyValue('position-anchor');
+    return {
+      isInvoker: popover.layer.anchor === inv,
+      named: anchor === position && position.startsWith('--glass-popover-anchor-'),
+      below: popover.getBoundingClientRect().top >= inv.getBoundingClientRect().bottom - 0.5,
+    };
+  });
+  expect(result).toEqual({ isInvoker: true, named: true, below: true });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('host')!.shadowRoot!.getElementById('inv')!).getPropertyValue('anchor-name') === 'none');
+});
+
+// Sheet
+
+test(
+  'sheet: at compact width the popover is a full-width sheet at the bottom and position-anchor stays set',
+  async () => {
+    await mount(basic());
+    expect(await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.presentation)).toBe('sheet');
+    await openByClick();
+    await settled();
+    const sheet = await page.evaluate(() => {
+      const el = document.getElementById('p') as GlassPopoverTest;
+      const box = el.getBoundingClientRect();
+      return {
+        width: box.width,
+        left: box.left,
+        bottom: box.bottom,
+        innerWidth,
+        innerHeight,
+        presentation: el.layer.presentation,
+        positionAnchor: getComputedStyle(el).getPropertyValue('position-anchor'),
+      };
+    });
+    expect(sheet.width).toBe(sheet.innerWidth);
+    expect(sheet.left).toBe(0);
+    expect(sheet.bottom).toBe(sheet.innerHeight);
+    expect(sheet.presentation).toBe('sheet');
+    expect(sheet.positionAnchor).toMatch(/^--glass-popover-anchor-\d+$/);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => (document.getElementById('p') as GlassPopoverTest).layer.presentation === 'popover');
+    await openByClick();
+    await settled();
+    const regular = await page.evaluate(() => {
+      const box = document.getElementById('p')!.getBoundingClientRect();
+      return { fullWidth: box.width === innerWidth, bottomEdge: box.bottom === innerHeight };
+    });
+    expect(regular).toEqual({ fullWidth: false, bottomEdge: false });
+  },
+  { viewport: { width: 400, height: 700 } },
+);
+
+// Native events only
+
+test('events: opening and closing dispatch nothing from script and no custom event', async () => {
+  await mount(basic());
+  await page.evaluate(() => {
+    window.__dispatched = [];
+    const seen: string[] = [];
+    for (const type of ['beforetoggle', 'toggle', 'command']) document.getElementById('p')!.addEventListener(type, () => seen.push(type));
+    (window as unknown as { __seen: string[] }).__seen = seen;
+  });
+  await openByClick();
+  await settled();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.toggle());
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  const result = await page.evaluate(() => ({ dispatched: window.__dispatched, seen: (window as unknown as { __seen: string[] }).__seen }));
+  expect(result.dispatched).toEqual([]);
+  // The browser fired its own events: command, beforetoggle and toggle.
+  expect(result.seen).toContain('command');
+  expect(result.seen).toContain('beforetoggle');
+  expect(result.seen).toContain('toggle');
+});
+
+// Reduce Motion
+
+/** The properties the popover transitions, while open. */
+const transitioned = (): Promise<string> => page.evaluate(() => getComputedStyle(document.getElementById('p')!).transitionProperty);
+
+test('motion: full motion transitions scale and translate', async () => {
+  await mount(basic());
+  await openByClick();
+  const list = await transitioned();
+  expect(list).toContain('scale');
+  expect(list).toContain('opacity');
+});
+
+test(
+  'motion: Reduce Motion keeps the fade and drops the movement',
+  async () => {
+    await mount(basic());
+    await openByClick();
+    const list = await transitioned();
+    expect(list).toContain('opacity');
+    expect(list).not.toContain('scale');
+    expect(list).not.toContain('translate');
+    expect(list).not.toContain('transform');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  },
+  { reducedMotion: 'reduce' },
+);
+
+test('motion: motion="reduced" on the host drops the movement', async () => {
+  await mount(basic('motion="reduced"'));
+  await openByClick();
+  expect(await transitioned()).not.toContain('scale');
+  expect(await transitioned()).toContain('opacity');
+});
+
+test('motion: motion="none" drops the transition', async () => {
+  await mount(basic('motion="none"'));
+  await openByClick();
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('p')!).transitionDuration)).toBe('0s');
+});
+
+test('motion: the global motion setting reaches the layer, and motion="full" wins over the OS preference', async () => {
+  await mount(basic());
+  await page.evaluate(() => window.glassPopover.configure({ motion: 'reduced' }));
+  await openByClick();
+  expect(await transitioned()).not.toContain('scale');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.evaluate(() => document.getElementById('p')!.setAttribute('motion', 'full'));
+  await openByClick();
+  expect(await transitioned()).toContain('scale');
+}, { reducedMotion: 'reduce' });

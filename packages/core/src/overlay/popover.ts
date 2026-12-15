@@ -1,0 +1,404 @@
+/**
+ * Popover layer on the native `popover` attribute with CSS anchor positioning (G15a, D: P6, G17-1).
+ *
+ * The platform does the work: the top layer, light dismiss and Esc (`popover="auto"`), focus (the invoker keeps
+ * focus, Tab goes into the popover, hiding returns focus to the invoker, `autofocus` inside is honoured) and the
+ * invoker (`<button commandfor="id" command="toggle-popover">`). This file adds three things: it always sets
+ * `position-anchor`, it tells the style which placement and presentation applies, and it reports the presentation
+ * (`popover`, or `sheet` in compact width). It listens to native events only (`beforetoggle`, `toggle`, `command`)
+ * and dispatches nothing.
+ *
+ * Known limit: anchor names are tree-scoped. The anchor and the popover must be in the same tree scope (both in
+ * the document, or both in the same shadow root). An anchor in another scope is not found by `position-anchor`,
+ * and the popover is centred as if it had no anchor.
+ *
+ * Nothing here runs at load (D: Q24): listeners are added when the host connects.
+ */
+import type { ReactiveController, ReactiveControllerHost } from 'lit';
+import { css } from 'lit';
+import { resolveSetting } from '../config/resolve';
+import { SIZE_CLASS_BREAKPOINT_HORIZONTAL, SIZE_CLASS_PROPERTY_HORIZONTAL } from '../layout/size-class';
+
+/** The `popover` mode. `auto` has light dismiss and Esc, `manual` has neither. */
+export type GlassPopoverMode = 'auto' | 'manual';
+
+/**
+ * Side of the anchor where the popover opens. `start` and `end` are inline sides, so they follow the writing
+ * direction (RTL flips them). The browser flips a placement that does not fit.
+ */
+export type GlassPopoverPlacement = 'top' | 'bottom' | 'start' | 'end';
+
+/** How the layer is shown: a `popover` next to its anchor, or a `sheet` at the bottom in compact width. */
+export type GlassPopoverPresentation = 'popover' | 'sheet';
+
+/** Options of {@link PopoverController}. */
+export interface PopoverControllerOptions {
+  /** Popover mode, set on the host when it connects and has no `popover` attribute of its own. Default `auto`. */
+  mode?: GlassPopoverMode;
+  /** Side of the anchor. Default `bottom`. Written to `data-glass-placement` on the host. */
+  placement?: GlassPopoverPlacement;
+  /** Explicit anchor. Wins over the anchor given to `show()` or `setAnchor()` and over the invoker. */
+  anchor?: () => Element | null;
+}
+
+/** The native `command` event. The TypeScript DOM lib does not have it yet. */
+interface CommandEventLike extends Event {
+  readonly command: string;
+  readonly source: Element | null;
+}
+
+/** The native `toggle` and `beforetoggle` events. `source` is newer than the DOM lib. */
+interface ToggleEventLike extends Event {
+  readonly newState: string;
+  readonly source?: Element | null;
+}
+
+/** Attribute that carries the placement to the style. */
+const PLACEMENT_ATTRIBUTE = 'data-glass-placement';
+
+/** Attribute that is set while the popover has an anchor, so the style positions it against it. */
+const ANCHORED_ATTRIBUTE = 'data-glass-anchored';
+
+/** Attribute that carries the presentation (`popover` or `sheet`) to the style. It is set on each open. */
+const PRESENTATION_ATTRIBUTE = 'data-glass-presentation';
+
+/** Attribute that carries the resolved `motion` setting (`auto`, `full`, `reduced` or `none`) to the style. It is set on each open. */
+const MOTION_ATTRIBUTE = 'data-glass-motion';
+
+/** Counter of the anchor names. A module-level `let` runs nothing at load. */
+let anchorCount = 0;
+
+/**
+ * Popover behaviour for a custom element. Create it in the component constructor:
+ * `readonly layer = new PopoverController(this, { placement: 'bottom' })` (not `popover`: that is the native IDL
+ * attribute of every element), and add {@link popoverStyles}
+ * to the component styles.
+ *
+ * On open it finds the anchor (the `anchor` option, then the element given to `show()` or `setAnchor()`, then the
+ * invoker of the native `command` event), gives it a unique `anchor-name` and sets `position-anchor` on the host.
+ * On close the name is taken off the anchor again. Without an anchor the popover is centred.
+ */
+export class PopoverController implements ReactiveController {
+  readonly #host: ReactiveControllerHost & HTMLElement;
+  readonly #options: PopoverControllerOptions;
+  readonly #name = `--glass-popover-anchor-${++anchorCount}`;
+  /** Anchor from `setAnchor()`. Stays until it is set to something else. */
+  #set: Element | null = null;
+  /** Anchor from `show(anchor)` or `toggle(anchor)`. Used once. */
+  #once: Element | null = null;
+  /** Button of the last `command` event. Used once. */
+  #invoker: Element | null = null;
+  /** Anchor that carries the name now. */
+  #active: Element | null = null;
+
+  constructor(host: ReactiveControllerHost & HTMLElement, options: PopoverControllerOptions = {}) {
+    this.#host = host;
+    this.#options = options;
+    host.addController(this);
+  }
+
+  /** Lit lifecycle: sets the `popover` attribute and the placement, and starts listening on the host. */
+  hostConnected(): void {
+    const host = this.#host;
+    if (!host.hasAttribute('popover')) host.setAttribute('popover', this.#options.mode ?? 'auto');
+    host.setAttribute(PLACEMENT_ATTRIBUTE, this.#options.placement ?? 'bottom');
+    host.addEventListener('command', this.#onCommand);
+    host.addEventListener('beforetoggle', this.#onBeforeToggle);
+    host.addEventListener('toggle', this.#onToggle);
+  }
+
+  /** Lit lifecycle: removes the listeners and takes the anchor name off the anchor. */
+  hostDisconnected(): void {
+    const host = this.#host;
+    host.removeEventListener('command', this.#onCommand);
+    host.removeEventListener('beforetoggle', this.#onBeforeToggle);
+    host.removeEventListener('toggle', this.#onToggle);
+    this.#release();
+    this.#once = null;
+    this.#invoker = null;
+  }
+
+  /** Whether the popover is open (`:popover-open`). */
+  get open(): boolean {
+    return this.#host.matches(':popover-open');
+  }
+
+  /** The anchor that is used now (while open) or would be used on the next open. `null` when there is none. */
+  get anchor(): Element | null {
+    return this.#active ?? this.#resolve();
+  }
+
+  /**
+   * `sheet` or `popover` (D: G17-1). The `sheetBy` setting (D: G15a-a; component, area, global, default `window`)
+   * decides which width counts: `window` is a sheet when the window is narrower than
+   * `SIZE_CLASS_BREAKPOINT_HORIZONTAL`, `container` is a sheet when the horizontal size class of the host is
+   * `compact`. Read from the window and the computed style, so it is right while the popover is closed too.
+   */
+  get presentation(): GlassPopoverPresentation {
+    if (resolveSetting(this.#host, 'sheetBy') === 'window') {
+      return window.innerWidth < SIZE_CLASS_BREAKPOINT_HORIZONTAL ? 'sheet' : 'popover';
+    }
+    // A host that has no size class property (it does not carry `sizeClassStyles`) is a `popover`, not a sheet.
+    const horizontal = getComputedStyle(this.#host).getPropertyValue(SIZE_CLASS_PROPERTY_HORIZONTAL).trim();
+    return horizontal === 'compact' ? 'sheet' : 'popover';
+  }
+
+  /** Sets the anchor for every open from now on, until it is set again. `null` goes back to the invoker. */
+  setAnchor(anchor: Element | null): void {
+    this.#set = anchor;
+  }
+
+  /** Opens the popover. `anchor` is used for this open only. */
+  show(anchor?: Element): void {
+    this.#opening(anchor, () => this.#host.showPopover());
+  }
+
+  /** Closes the popover. Focus returns to the invoker (native). */
+  hide(): void {
+    this.#host.hidePopover();
+  }
+
+  /** Opens a closed popover and closes an open one. `anchor` is used for this open only. */
+  toggle(anchor?: Element): void {
+    this.#opening(anchor, () => this.#host.togglePopover());
+  }
+
+  /**
+   * Runs an open or toggle call. `beforetoggle` runs inside it and uses the one-off anchor. Whatever the outcome (the
+   * popover was already open, `beforetoggle` was cancelled, the call threw), the anchor does not stay for a later open.
+   */
+  #opening(anchor: Element | undefined, run: () => void): void {
+    const wasOpen = this.open;
+    // A script call has no invoker: one left by a `command` event that did not open must not become the anchor.
+    this.#invoker = null;
+    this.#once = anchor && !wasOpen ? anchor : null;
+    try {
+      run();
+    } finally {
+      this.#once = null;
+      // A cancelled open leaves the name on the anchor: take it off. A close in `toggle` keeps it until `toggle` fires.
+      if (!wasOpen && !this.open) this.#release();
+    }
+  }
+
+  readonly #onCommand = (event: Event): void => {
+    const command = event as CommandEventLike;
+    // The command event fires before the popover opens, so the next `beforetoggle` finds the button here. Only the
+    // native commands that open a closed popover count: a custom `--command`, `hide-popover`, or a command for a
+    // popover that is open does not open anything, and would leave a stale invoker behind.
+    const opens = (command.command === 'toggle-popover' || command.command === 'show-popover') && !this.open;
+    this.#invoker = opens ? command.source : null;
+  };
+
+  readonly #onBeforeToggle = (event: Event): void => {
+    const toggle = event as ToggleEventLike;
+    if (toggle.newState !== 'open') return;
+    this.#invoker = toggle.source ?? this.#invoker;
+    const anchor = this.#resolve();
+    // Both are for this open only: a cancelled open (another `beforetoggle` listener) must not leave them behind.
+    this.#once = null;
+    this.#invoker = null;
+    this.#release();
+    if (anchor) this.#claim(anchor);
+    this.#host.style.setProperty('position-anchor', this.#name);
+    this.#host.toggleAttribute(ANCHORED_ATTRIBUTE, anchor !== null);
+    // Read from the computed size class at each open, so it is right on the first frame, also after the host
+    // was hidden while the size class changed (the `size-class-*` states of GlassElement lag behind then).
+    this.#host.setAttribute(PRESENTATION_ATTRIBUTE, this.presentation);
+    // The resolved `motion` setting (component, area, global, default; D: P1) reaches CSS the same way.
+    this.#host.setAttribute(MOTION_ATTRIBUTE, resolveSetting(this.#host, 'motion'));
+  };
+
+  readonly #onToggle = (event: Event): void => {
+    if ((event as ToggleEventLike).newState !== 'closed') return;
+    this.#release();
+    this.#once = null;
+    this.#invoker = null;
+  };
+
+  #resolve(): Element | null {
+    const anchor = this.#options.anchor?.() ?? this.#once ?? this.#set ?? this.#invoker;
+    return anchor === this.#host ? null : anchor;
+  }
+
+  /** Adds the name to the `anchor-name` list of the anchor, keeping the names it already has. */
+  #claim(anchor: Element): void {
+    const style = (anchor as HTMLElement).style;
+    this.#active = anchor;
+    const current = getComputedStyle(anchor).getPropertyValue('anchor-name').trim();
+    // The inline value replaces the stylesheet value, so the names from the stylesheet are copied into it. Note
+    // which ones, so the last popover on this anchor can drop them again. While another popover holds the anchor,
+    // the computed list is already the inline list and nothing new is copied.
+    const inline = splitNames(style.getPropertyValue('anchor-name'));
+    if (!inline.some(isPopoverName)) {
+      copiedNames().set(anchor, new Set(splitNames(current).filter((name) => !inline.includes(name))));
+    }
+    style.setProperty('anchor-name', current === '' || current === 'none' ? this.#name : `${current}, ${this.#name}`);
+  }
+
+  /**
+   * Takes this controller's own name off the anchor. Other names stay, also those another popover added in the
+   * meantime, so popovers that share an anchor can close in any order.
+   */
+  #release(): void {
+    const anchor = this.#active;
+    if (!anchor) return;
+    this.#active = null;
+    const style = (anchor as HTMLElement).style;
+    let rest = splitNames(style.getPropertyValue('anchor-name')).filter((name) => name !== this.#name);
+    // When no popover has its name on the anchor any more, the names copied from the stylesheet go too.
+    if (!rest.some(isPopoverName)) {
+      const copied = copiedNames().get(anchor);
+      if (copied) rest = rest.filter((name) => !copied.has(name));
+      copiedNames().delete(anchor);
+    }
+    if (rest.length === 0) style.removeProperty('anchor-name');
+    else style.setProperty('anchor-name', rest.join(', '));
+  }
+}
+
+/** Names that {@link PopoverController} copied from a stylesheet into the inline `anchor-name` of an anchor. */
+let copiedNamesMap: WeakMap<Element, Set<string>> | undefined;
+
+/** The map of {@link copiedNamesMap}, made on first use (D: Q24: nothing runs at load). */
+function copiedNames(): WeakMap<Element, Set<string>> {
+  return (copiedNamesMap ??= new WeakMap());
+}
+
+/** The names of an `anchor-name` list. */
+function splitNames(list: string): string[] {
+  return list
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '' && name !== 'none');
+}
+
+/** Whether a name is the anchor name of a popover controller. */
+function isPopoverName(name: string): boolean {
+  return name.startsWith('--glass-popover-anchor-');
+}
+
+/**
+ * Styles of a popover layer host. Add them to the component `static styles`.
+ *
+ * - Popover (window at least `SIZE_CLASS_BREAKPOINT_HORIZONTAL` wide, or with `sheetBy` `container` the horizontal
+ *   size class `regular`): placed next to the anchor with `position-area` from the
+ *   placement, the browser flips it when it does not fit, a small gap from the tokens.
+ * - Sheet (narrow window, or with `sheetBy` `container` the size class `compact`): full width at the bottom, rounded at the top, no anchor placement. `position-anchor` stays set.
+ *   The presentation is read from the size class when the popover opens (`data-glass-presentation` on the host),
+ *   not from the `size-class-*` custom states: those do not update in Firefox for a host that was hidden while the
+ *   size class changed. A size class change while the popover is open applies at the next open.
+ * - Motion: a scale and fade from the anchor side for the popover, a slide up for the sheet, with the G7
+ *   easing tokens. Reduce Motion (D: Q12) removes the movement and keeps the fade. `motion="none"` has no
+ *   transition. The controller writes the resolved `motion` setting (G3: component, area, global) to
+ *   `data-glass-motion` on each open; `auto` follows `prefers-reduced-motion`.
+ *
+ * The layer has no surface of its own: the material belongs to the component that uses it.
+ */
+export const popoverStyles = css`
+  :host {
+    --glass-popover-from-scale: 0.9;
+    --glass-popover-from-translate: 0 0;
+    box-sizing: border-box;
+    opacity: 0;
+    scale: var(--glass-popover-from-scale);
+    translate: var(--glass-popover-from-translate);
+    transition:
+      opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing),
+      scale var(--glass-motion-snappy-duration) var(--glass-motion-snappy-easing),
+      translate var(--glass-motion-smooth-duration) var(--glass-motion-smooth-easing),
+      overlay var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) allow-discrete,
+      display var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) allow-discrete;
+  }
+  :host(:popover-open) {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+  @starting-style {
+    :host(:popover-open) {
+      opacity: 0;
+      scale: var(--glass-popover-from-scale);
+      translate: var(--glass-popover-from-translate);
+    }
+  }
+
+  /* Popover presentation. Without an anchor the native centring (inset 0, margin auto) stays. */
+  :host([data-glass-presentation='popover'][data-glass-anchored]) {
+    margin: var(--glass-space-bar-gap);
+    border-radius: var(--glass-radius-popover);
+  }
+  :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='bottom']) {
+    position-area: block-end center;
+    position-try-fallbacks: flip-block;
+    transform-origin: 50% 0;
+  }
+  :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='top']) {
+    position-area: block-start center;
+    position-try-fallbacks: flip-block;
+    transform-origin: 50% 100%;
+  }
+  :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='start']) {
+    position-area: inline-start center;
+    position-try-fallbacks: flip-inline;
+  }
+  :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='end']) {
+    position-area: inline-end center;
+    position-try-fallbacks: flip-inline;
+  }
+  :host([data-glass-presentation='popover']:dir(ltr)[data-glass-anchored][data-glass-placement='start']),
+  :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='end']) {
+    transform-origin: 100% 50%;
+  }
+  :host([data-glass-presentation='popover']:dir(ltr)[data-glass-anchored][data-glass-placement='end']),
+  :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='start']) {
+    transform-origin: 0 50%;
+  }
+
+  /* Sheet presentation: ignores the anchor placement. */
+  :host([data-glass-presentation='sheet']) {
+    --glass-popover-from-scale: 1;
+    --glass-popover-from-translate: 0 100%;
+    position-area: none;
+    inset: auto 0 0 0;
+    inline-size: 100%;
+    max-inline-size: none;
+    margin: 0;
+    border-radius: var(--glass-radius-sheet) var(--glass-radius-sheet) 0 0;
+    transition:
+      opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing),
+      translate var(--glass-motion-smooth-duration) var(--glass-motion-smooth-easing),
+      overlay var(--glass-motion-smooth-duration) var(--glass-motion-smooth-easing) allow-discrete,
+      display var(--glass-motion-smooth-duration) var(--glass-motion-smooth-easing) allow-discrete;
+  }
+
+  /* Reduce Motion (D: Q12): the movement goes, the fade stays. */
+  :host([data-glass-motion='reduced']),
+  :host([data-glass-motion='reduced'][data-glass-presentation='sheet']) {
+    --glass-popover-from-scale: 1;
+    --glass-popover-from-translate: 0 0;
+    transition:
+      opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing),
+      overlay var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) allow-discrete,
+      display var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) allow-discrete;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :host(:not([data-glass-motion])),
+    :host(:not([data-glass-motion])[data-glass-presentation='sheet']),
+    :host([data-glass-motion='auto']),
+    :host([data-glass-motion='auto'][data-glass-presentation='sheet']) {
+      --glass-popover-from-scale: 1;
+      --glass-popover-from-translate: 0 0;
+      transition:
+        opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing),
+        overlay var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) allow-discrete,
+        display var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) allow-discrete;
+    }
+  }
+  :host([data-glass-motion='none']),
+  :host([data-glass-motion='none'][data-glass-presentation='sheet']) {
+    --glass-popover-from-scale: 1;
+    --glass-popover-from-translate: 0 0;
+    transition: none;
+  }
+`;
