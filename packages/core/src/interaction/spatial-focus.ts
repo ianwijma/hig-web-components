@@ -8,8 +8,11 @@
  * Rules: directions are physical (a D-pad is geometric, also in a right-to-left page), there is no wrap, and at
  * an edge the controller does nothing and leaves the key alone, so an outer container or the browser can use it.
  * Items that cannot take focus are skipped: disabled, `hidden`, `inert` (on the item or an ancestor inside the
- * host) and not rendered (an empty rectangle). Enter on a button or link stays native. The controller fires no
- * events of its own (D: P6).
+ * host) and not rendered (an empty rectangle, unless the whole grid is not rendered). A MutationObserver keeps
+ * the one Tab stop when tiles come, go or change those attributes. Only keys from one of the grid's tiles count;
+ * keys from a field inside a tile (input, textarea, select, contenteditable) and arrows with Shift are left alone.
+ * A lifted tile is measured by its layout size around its centre, so lift scale and tilt do not skip a
+ * neighbour. Enter on a button or link stays native. The controller fires no events of its own (D: P6).
  *
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
  */
@@ -105,6 +108,30 @@ export interface SpatialFocusControllerOptions {
 
 const DIRECTIONS: readonly GlassRemoteAction[] = ['up', 'down', 'left', 'right'];
 
+const OBSERVED = ['aria-disabled', 'disabled', 'hidden', 'inert'];
+
+/** Key events that a controller already handed to its `onAction`, so a nested grid does not fire it twice. */
+let handledActions: WeakSet<Event> | undefined;
+
+/** True for an element where the arrow keys and Enter belong to the user's typing. */
+function isEditable(element: EventTarget | undefined): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable;
+}
+
+/**
+ * The rectangle a tile occupies in the layout, in viewport coordinates. While a tile is lifted, its
+ * bounding rectangle also holds the scale and tilt, which would make a neighbour look overlapped. Scale and tilt
+ * turn around the centre, so the centre is kept and the size is the layout size (which no transform changes).
+ */
+function layoutRect(item: HTMLElement): DOMRect {
+  const rect = item.getBoundingClientRect();
+  if (!item.hasAttribute('data-glass-lifted') || item.offsetWidth === 0 || item.offsetHeight === 0) return rect;
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  return new DOMRect(x - item.offsetWidth / 2, y - item.offsetHeight / 2, item.offsetWidth, item.offsetHeight);
+}
+
 /**
  * D-pad focus for a grid of tiles.
  * Create it in the component constructor: `readonly spatial = new SpatialFocusController(this, { items })`.
@@ -114,6 +141,8 @@ export class SpatialFocusController implements ReactiveController {
   readonly #host: ReactiveControllerHost & HTMLElement;
   readonly #options: SpatialFocusControllerOptions;
   #active: HTMLElement | null = null;
+  #root: ShadowRoot | null = null;
+  #observer: MutationObserver | null = null;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: SpatialFocusControllerOptions) {
     this.#host = host;
@@ -132,6 +161,9 @@ export class SpatialFocusController implements ReactiveController {
     // Focus that moves between two items inside one shadow root is not sent past it, so the shadow root listens too.
     this.#host.shadowRoot?.addEventListener('focusin', this.#onFocusIn as EventListener);
     this.#host.addEventListener('focusin', this.#onFocusIn);
+    // Tiles that are removed, disabled or hidden outside a render must not leave the grid without a Tab stop.
+    this.#observer ??= new MutationObserver(() => this.sync());
+    this.#observer.observe(this.#host, { childList: true, subtree: true, attributes: true, attributeFilter: OBSERVED });
     this.sync();
   }
 
@@ -140,10 +172,20 @@ export class SpatialFocusController implements ReactiveController {
     this.#host.removeEventListener('keydown', this.#onKeyDown);
     this.#host.shadowRoot?.removeEventListener('focusin', this.#onFocusIn as EventListener);
     this.#host.removeEventListener('focusin', this.#onFocusIn);
+    this.#root?.removeEventListener('slotchange', this.#onSlotChange);
+    this.#root = null;
+    this.#observer?.disconnect();
   }
 
   /** Lit lifecycle: the items may have changed, so the tabindex is applied again. */
   hostUpdated(): void {
+    const root = this.#host.shadowRoot;
+    if (root !== this.#root) {
+      this.#root?.removeEventListener('slotchange', this.#onSlotChange);
+      this.#root = root;
+      root?.addEventListener('slotchange', this.#onSlotChange);
+      if (root) this.#observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: OBSERVED });
+    }
     this.sync();
   }
 
@@ -155,8 +197,12 @@ export class SpatialFocusController implements ReactiveController {
       if (node instanceof HTMLElement && (node.hidden || node.inert)) return false;
       node = node.parentNode instanceof ShadowRoot ? node.parentNode.host : node.parentNode;
     }
+    // Slotted items are not rendered until the host has rendered once, so the first sync cannot tell.
+    if (!(this.#host as { hasUpdated?: boolean }).hasUpdated) return true;
     const rect = item.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+    if (rect.width > 0 && rect.height > 0) return true;
+    // Not rendered counts only when the grid itself is rendered: a grid that starts hidden keeps its Tab stop.
+    return typeof this.#host.checkVisibility === 'function' && !this.#host.checkVisibility();
   }
 
   /** Applies roving tabindex: the active item (or the first usable one) gets 0, every other item -1. */
@@ -184,21 +230,34 @@ export class SpatialFocusController implements ReactiveController {
     this.sync();
   };
 
+  readonly #onSlotChange = (): void => {
+    this.sync();
+  };
+
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented) return;
     const action = remoteAction(event);
     if (!action) return;
+    // Typing in a field inside a tile is not the remote.
+    if (isEditable(event.composedPath()[0])) return;
+    // Only keys that come from one of this grid's tiles count.
+    const from = this.#itemFromEvent(event);
+    if (!from) return;
     if (!DIRECTIONS.includes(action)) {
+      // A nested grid handled this key first (events bubble inside out): it is not reported twice.
+      handledActions ??= new WeakSet();
+      if (handledActions.has(event)) return;
+      handledActions.add(event);
       this.#options.onAction?.(action, event);
       return;
     }
-    const from = this.#itemFromEvent(event);
-    if (!from) return;
+    // A direction with a modifier belongs to the page or the browser.
+    if (event.shiftKey) return;
     const candidates = this.#options
       .items()
       .filter((item) => item !== from && this.isUsable(item))
-      .map((item) => ({ item, rect: item.getBoundingClientRect() }));
-    const target = pickSpatial(from.getBoundingClientRect(), candidates, action as SpatialDirection);
+      .map((item) => ({ item, rect: layoutRect(item) }));
+    const target = pickSpatial(layoutRect(from), candidates, action as SpatialDirection);
     // At an edge nothing happens and the key is not consumed: an outer container may use it.
     if (!target) return;
     event.preventDefault();

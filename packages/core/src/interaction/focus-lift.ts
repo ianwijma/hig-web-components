@@ -111,9 +111,15 @@ export class FocusLiftController implements ReactiveController {
     host.removeEventListener('pointermove', this.#onPointerMove);
     host.shadowRoot?.removeEventListener('pointerleave', this.#onPointerLeave as EventListener, true);
     host.removeEventListener('pointerleave', this.#onPointerLeave, true);
-    const item = this.#lifted;
     this.#lifted = null;
-    item?.removeAttribute('data-glass-lifted');
+    // The motion controller has already stopped every run (it is the first controller of the host). Every tile
+    // that is marked, also one that was still settling, goes back to rest, runner state included, so a
+    // reconnected tile is not still lifted.
+    for (const item of this.#options.items()) {
+      if (!item.hasAttribute('data-glass-lifted')) continue;
+      item.removeAttribute('data-glass-lifted');
+      this.#motion.track({ [LIFT]: 0, [SCALE]: 1, [TILT_X]: 0, [TILT_Y]: 0 }, { target: item });
+    }
   }
 
   /** The item an event came from, found through the composed path. */
@@ -140,7 +146,8 @@ export class FocusLiftController implements ReactiveController {
     const scale = this.#options.scale ?? FOCUS_LIFT_SCALE;
     if (mode === 'reduced') {
       // Q12: no movement. Only the progress runs, as a fade.
-      item.style.setProperty(SCALE, '1');
+      // `track` writes the value and tells the runner, so a later full-motion lift starts from 1, not from a stale 1.1.
+      this.#motion.track({ [SCALE]: 1 }, { target: item });
       void this.#motion.run('state', { [LIFT]: 1 }, { target: item });
     } else {
       void this.#motion.run('state', { [LIFT]: 1, [SCALE]: scale }, { target: item });
@@ -151,7 +158,7 @@ export class FocusLiftController implements ReactiveController {
     this.#prepare(item);
     const mode = this.#motion.modeFor('state');
     const values = mode === 'reduced' ? { [LIFT]: 0 } : { [LIFT]: 0, [SCALE]: 1 };
-    if (mode === 'reduced') item.style.setProperty(SCALE, '1');
+    if (mode === 'reduced') this.#motion.track({ [SCALE]: 1 }, { target: item });
     void this.#motion.run('state', values, { target: item }).then((done) => {
       // Take the mark away once the tile has settled, unless it was lifted again meanwhile.
       if (done && this.#lifted !== item) item.removeAttribute('data-glass-lifted');

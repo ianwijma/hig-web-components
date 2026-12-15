@@ -132,12 +132,16 @@ const lifted = (label: string) =>
     };
   }, label);
 
-/** Waits until the lift of a tile has settled at the given value. */
+/**
+ * Waits until the lift of a tile has settled at the given value. The inline value is written at the end value at
+ * once, so it proves nothing: the computed value (which follows the animation) must be there and no animation may run.
+ */
 const settled = (label: string, lift: number) =>
   page.waitForFunction(
     ([text, value]) => {
       const tile = [...document.getElementById('tv')!.shadowRoot!.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === text)!;
-      return Math.abs(Number.parseFloat(tile.style.getPropertyValue('--glass-lift') || '0') - (value as number)) < 0.01;
+      const computed = Number.parseFloat(getComputedStyle(tile).getPropertyValue('--glass-lift') || '0');
+      return Math.abs(computed - (value as number)) < 0.01 && tile.getAnimations().length === 0;
     },
     [label, lift] as const,
   );
@@ -278,3 +282,166 @@ test(
   },
   { reducedMotion: 'reduce' },
 );
+
+test('Reduce Motion toggled live: a tile that was lowered under Reduce Motion lifts again with full motion', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await settled('a', 1);
+  expect((await lifted('a')).scale).toBeGreaterThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // a is lowered under Reduce Motion: its scale is written straight to 1.
+  await page.keyboard.press('ArrowRight');
+  await settled('b', 1);
+  await settled('a', 0);
+  expect((await lifted('a')).scale).toBe(1);
+  expect((await lifted('b')).scale).toBe(1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // The runner must not still believe a is at 1.1: coming back lifts it.
+  await page.keyboard.press('ArrowLeft');
+  await settled('a', 1);
+  expect((await lifted('a')).scale).toBeGreaterThan(1);
+});
+
+test('Reduce Motion toggled live: from reduced to full and back to reduced', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount();
+  await page.keyboard.press('Tab');
+  await settled('a', 1);
+  expect((await lifted('a')).scale).toBe(1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.keyboard.press('ArrowRight');
+  await settled('b', 1);
+  await settled('a', 0);
+  expect((await lifted('b')).scale).toBeGreaterThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('ArrowRight');
+  await settled('c', 1);
+  await settled('b', 0);
+  expect((await lifted('b')).scale).toBe(1);
+  expect((await lifted('c')).scale).toBe(1);
+});
+
+/** Makes the tiles 300 wide with a 10px gap, so the lift scale (1.1, 15px each side) is wider than the gap. */
+async function bigTiles(): Promise<void> {
+  await page.evaluate(() => {
+    const root = document.getElementById('tv')!.shadowRoot!;
+    for (const row of root.querySelectorAll<HTMLElement>('.row')) row.style.gap = '10px';
+    for (const tile of root.querySelectorAll<HTMLElement>('button')) tile.style.inlineSize = '300px';
+  });
+}
+
+test('big tiles with a small gap: a lifted tile does not make ArrowRight skip or stick', async () => {
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await mount();
+  await bigTiles();
+  await page.keyboard.press('Tab');
+  await settled('a', 1);
+  // Right away, while the tile before is still settling down.
+  expect(await walk(['ArrowRight', 'ArrowRight', 'ArrowRight'])).toEqual(['b', 'c', 'd']);
+  expect(await walk(['ArrowLeft', 'ArrowLeft'])).toEqual(['c', 'b']);
+});
+
+test('keys that do not come from one of the tiles are not reported', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => {
+    const tv = document.getElementById('tv') as GlassTvFocusTest;
+    const outside = document.createElement('input');
+    outside.id = 'outside';
+    tv.shadowRoot!.append(outside);
+    const light = document.createElement('input');
+    light.id = 'light';
+    tv.append(light);
+    outside.focus();
+  });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => document.getElementById('light')!.focus());
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (document.getElementById('tv') as GlassTvFocusTest).actions)).toEqual([]);
+  // From a tile it is still reported.
+  await page.evaluate(() => (document.getElementById('tv')!.shadowRoot!.querySelector('button') as HTMLElement).focus());
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (document.getElementById('tv') as GlassTvFocusTest).actions)).toEqual(['back']);
+});
+
+test('a nested grid reports an action once, not again from the outer grid', async () => {
+  await mount();
+  await page.evaluate(() => {
+    const outer = document.getElementById('tv') as GlassTvFocusTest;
+    const inner = document.createElement('glass-tv-focus-test') as GlassTvFocusTest;
+    inner.id = 'inner';
+    outer.shadowRoot!.querySelector('button')!.append(inner);
+  });
+  const inner = (): string => "document.getElementById('tv').shadowRoot.querySelector('#inner')";
+  await page.evaluate(`${inner()}.updateComplete`);
+  await page.evaluate(`${inner()}.shadowRoot.querySelector('button').focus()`);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(`${inner()}.actions`)).toEqual(['back']);
+  expect(await page.evaluate(() => (document.getElementById('tv') as GlassTvFocusTest).actions)).toEqual([]);
+});
+
+test('the grid keeps one Tab stop when the active tile is removed, disabled or hidden', async () => {
+  const oneStop = () => page.waitForFunction(() => [...document.getElementById('tv')!.shadowRoot!.querySelectorAll('button')].filter((b) => b.getAttribute('tabindex') === '0').length === 1);
+  for (const change of ['remove', 'disabled', 'hidden']) {
+    await mount();
+    expect(await tabbable()).toEqual(['a']);
+    // Outside a render, so only an observer can notice it.
+    await page.evaluate((how) => {
+      const tile = document.getElementById('tv')!.shadowRoot!.querySelector('button')!;
+      if (how === 'remove') tile.remove();
+      else tile.setAttribute(how, '');
+    }, change);
+    await oneStop();
+    expect(await tabbable()).toEqual(['b']);
+  }
+});
+
+test('a grid that starts hidden still has one Tab stop, also after it is shown', async () => {
+  await page.evaluate(() => window.glassTvFocus.define());
+  await page.evaluate(async () => {
+    document.body.innerHTML = '<glass-tv-focus-test id="tv" style="display:none"></glass-tv-focus-test><button id="after">after</button>';
+    await (document.getElementById('tv') as GlassTvFocusTest).updateComplete;
+  });
+  expect(await tabbable()).toEqual(['a']);
+  await page.evaluate(() => document.getElementById('tv')!.style.removeProperty('display'));
+  expect(await tabbable()).toEqual(['a']);
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe('a');
+});
+
+test('Shift with an arrow, and arrows in a field inside a tile, do not move focus', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await focused()).toBe('a');
+  await page.evaluate(() => {
+    const field = document.createElement('input');
+    field.id = 'field';
+    document.getElementById('tv')!.shadowRoot!.querySelector('button')!.append(field);
+    field.focus();
+  });
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.getElementById('tv')!.shadowRoot!.activeElement?.id)).toBe('field');
+  expect(await page.evaluate(() => (document.getElementById('tv') as GlassTvFocusTest).actions)).toEqual([]);
+});
+
+test('disconnecting resets the lift, so a reconnected tile is not still lifted', async () => {
+  await mount();
+  await page.keyboard.press('Tab');
+  await settled('a', 1);
+  expect((await lifted('a')).scale).toBeGreaterThan(1);
+  await page.evaluate(() => {
+    const tv = document.getElementById('tv')!;
+    tv.remove();
+    document.body.append(tv);
+  });
+  await page.evaluate(() => (document.getElementById('tv') as GlassTvFocusTest).updateComplete);
+  const now = await lifted('a');
+  expect(now).toEqual({ lifted: false, lift: 0, scale: 1, tiltX: 0, tiltY: 0 });
+  // And it lifts again when focused.
+  await page.evaluate(() => document.getElementById('tv')!.shadowRoot!.querySelector('button')!.focus());
+  await settled('a', 1);
+  expect((await lifted('a')).scale).toBeGreaterThan(1);
+});
