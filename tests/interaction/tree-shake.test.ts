@@ -44,6 +44,16 @@ test('importing ListboxController ships the listbox code and no press, hover or 
   expect(code).not.toContain('commandForElement');
 });
 
+test('importing remoteAction ships the key map and none of the TV focus controllers', async () => {
+  const code = await bundle('./tree-shake-remote.ts');
+  expect(code).toContain('MediaPlayPause');
+  expect(code).not.toContain('focusin');
+  expect(code).not.toContain('pointermove');
+  expect(code).not.toContain('data-glass-lifted');
+  expect(code).not.toContain('scrollIntoView');
+  expect(code).not.toContain('aria-selected');
+});
+
 test('importing nothing glass ships no SVG lens renderer code', async () => {
   const code = await bundle('./tree-shake-none.ts');
   for (const marker of ['feDisplacementMap', 'glass-lens-', 'xChannelSelector']) expect(code).not.toContain(marker);

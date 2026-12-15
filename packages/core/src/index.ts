@@ -189,6 +189,12 @@ export type {
   WindowMaterialResult,
   WindowsWindowMaterial,
 } from './native-window/native-window';
+export { remoteAction, REMOTE_KEYS, REMOTE_KEY_CODES } from './interaction/remote-keys';
+export type { GlassRemoteAction } from './interaction/remote-keys';
+export { pickSpatial, SpatialFocusController } from './interaction/spatial-focus';
+export type { SpatialDirection, SpatialRect, SpatialFocusControllerOptions } from './interaction/spatial-focus';
+export { FocusLiftController } from './interaction/focus-lift';
+export type { FocusLiftControllerOptions } from './interaction/focus-lift';
 export { concentric } from './tokens/concentric';
 export { concentricRadius } from './tokens/metrics';
 export type { GlassControlSize, GlassPlatform, GlassPlatformSetting } from './glass-element';

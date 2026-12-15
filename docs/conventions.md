@@ -436,3 +436,17 @@ Record the result in the PR.
 - Fallback pattern: keep the page opaque by default and make it transparent only when `applied` is true. Both samples do this.
 - Out of scope: titlebar insets and window controls (section 15).
 - Samples are in `samples/` (Electron and Tauri). CI only type-checks them and unit-tests them with mock windows.
+
+## 23. TV focus (G28)
+
+- Files in `packages/core/src/interaction/`: `remote-keys.ts` (`remoteAction`, `REMOTE_KEYS`, `REMOTE_KEY_CODES`), `spatial-focus.ts` (`pickSpatial`, `SpatialFocusController`) and `focus-lift.ts` (`FocusLiftController`). Never hand-write a key switch for a remote in a component.
+- Spatial rules: directions are physical (a D-pad is geometric), so there is no RTL flip. `pickSpatial` takes the nearest tile in that direction; a tile that overlaps the start on the other axis wins over one that is only closer in a straight line, so uneven rows work. There is no wrap. At an edge nothing moves and the key is not consumed (no `preventDefault`), so an outer container or the browser keeps it.
+- The grid is one Tab stop (roving `tabindex`). Call `sync()` after the tiles change. Skipped tiles: disabled (`disabled`, `aria-disabled="true"`), `hidden`, `inert` and not rendered.
+- Remote keys: `remoteAction(event)` reads `event.key` first, then falls back to `keyCode` when the key is `Unidentified` or unknown. Vendor codes: 461 webOS Back, 10009 Tizen Return, 10252 Tizen play/pause, 415 play, 19 pause, 413 stop, 417 fast forward, 412 rewind. Alt, Control, Meta and IME composition give no action. Every non-direction action goes to `onAction`; the controller never prevents it, and Enter on a native button or link stays native.
+- No custom event (D: P6). Actions reach the component through `onAction`; the component reports through native events.
+- Lift and tilt: `FocusLiftController` writes only `data-glass-lifted` and the custom properties `--glass-lift` (0 to 1, for shadow and highlight), `--glass-lift-scale` (1 up to `scale`, default 1.1) and `--glass-tilt-x` and `--glass-tilt-y` (plain degrees, up to `maxTilt`, default 8) on the focused tile. The component CSS uses them: `calc(var(--glass-tilt-x, 0) * 1deg)`. It never sets `transform`.
+- Motion keys: the host lists `state` (lift) and `drag` (tilt) in `static motion`. The mode is read at each focus change, so a live `motion` setting change applies at once.
+- Reduce Motion (D: Q12): the scale stays 1, the tile never tilts, and `--glass-lift` still goes 0 to 1 as a fade with no bounce. With motion `none` every value jumps to its end.
+- Shadow roots: a focus move between two tiles inside one shadow root is not sent past that root, so the controllers also listen on the host's shadow root.
+- The controller registers `--glass-lift-scale` with the rest value 1 on connect (a registered property ignores the `var()` fallback, and the motion runner registers its properties with 0).
+- Nothing runs at import (D: Q24): listeners start on connect. A story-only host defines its own element, like the listbox story.
