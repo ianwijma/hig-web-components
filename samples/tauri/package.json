@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tauri dev",
-    "build": "tauri build"
+    "icons": "tauri icon src-tauri/app-icon.svg",
+    "dev": "bun run icons && tauri dev",
+    "build": "bun run icons && tauri build"
   },
   "dependencies": {
     "@hig-web-components/core": "file:../../packages/core",

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions of the main window",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-set-effects", "core:window:allow-clear-effects"]
+  "permissions": ["core:default", "core:window:allow-set-effects"]
 }

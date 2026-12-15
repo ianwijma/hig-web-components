@@ -36,7 +36,7 @@ export type MacWindowMaterial =
 export type WindowsWindowMaterial = 'mica' | 'acrylic' | 'tabbed';
 
 /**
- * The material to use on each platform. A platform that is left out gets no material.
+ * The material to use on each platform. A platform that is left out is left untouched.
  * Linux has no field: nothing happens there (D: Q22).
  *
  * @example
@@ -119,8 +119,11 @@ function unsupported(): TypeError {
 
 /**
  * Sets the native material of a window. On Electron it calls `setVibrancy` and `setBackgroundMaterial`,
- * on Tauri it calls `setEffects`. A platform missing from `material` gets no material. Tauri picks the
- * effect that the current OS supports. The page needs a transparent background to show the material.
+ * on Tauri it calls `setEffects`. A platform key that is absent from `material` is left untouched: on
+ * Electron, `{ macos }` does not change the Windows material and `{ windows }` does not change the vibrancy,
+ * and `{}` does nothing. Use `clearWindowMaterial` to remove a material. On Tauri, `setEffects` replaces the
+ * whole effect list, so the effects given in one call are the complete list; Tauri picks the effect that the
+ * current OS supports. The page needs a transparent background to show the material.
  *
  * @param win - An Electron window (main process), a bridge with the same methods, or a Tauri 2 window.
  * @param material - The material for each platform.
@@ -134,20 +137,22 @@ export async function setWindowMaterial(win: NativeWindowLike, material: WindowM
     const effects = [material.macos ? MAC_TO_TAURI[material.macos] : undefined, material.windows].filter(
       (effect): effect is string => Boolean(effect),
     );
-    if (effects.length === 0) await win.clearEffects();
-    else await win.setEffects({ effects });
+    if (effects.length > 0) await win.setEffects({ effects });
     return;
   }
   if (isElectron(win)) {
-    await win.setVibrancy?.(material.macos ?? null);
-    await win.setBackgroundMaterial?.(material.windows ?? 'none');
+    if (material.macos !== undefined) await win.setVibrancy?.(material.macos);
+    if (material.windows !== undefined) await win.setBackgroundMaterial?.(material.windows);
     return;
   }
   throw unsupported();
 }
 
 /**
- * Removes the native material of a window.
+ * Removes the native material of a window. What it sets per platform:
+ * - Electron: `setVibrancy(null)` and `setBackgroundMaterial('none')`. Electron's own default for a new
+ *   window is `'auto'`, so clearing is not the same as a window that was never given a material.
+ * - Tauri: `clearEffects()`, which removes every effect.
  *
  * @param win - An Electron window (main process), a bridge with the same methods, or a Tauri 2 window.
  * @returns A promise that resolves when the material is removed.

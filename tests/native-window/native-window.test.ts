@@ -36,10 +36,17 @@ describe('Electron window', () => {
     expect(calls).toEqual([['setVibrancy', 'sidebar'], ['setBackgroundMaterial', 'mica']]);
   });
 
-  test('set with nothing removes both', async () => {
+  test('set with nothing changes nothing', async () => {
     const calls: Call[] = [];
     await setWindowMaterial(electronMock(calls), {});
-    expect(calls).toEqual([['setVibrancy', null], ['setBackgroundMaterial', 'none']]);
+    expect(calls).toEqual([]);
+  });
+
+  test('an absent platform key is left untouched', async () => {
+    const calls: Call[] = [];
+    await setWindowMaterial(electronMock(calls), { macos: 'sidebar' });
+    await setWindowMaterial(electronMock(calls), { windows: 'mica' });
+    expect(calls).toEqual([['setVibrancy', 'sidebar'], ['setBackgroundMaterial', 'mica']]);
   });
 
   test('clear removes both', async () => {
@@ -110,11 +117,12 @@ describe('Tauri window', () => {
     }
   });
 
-  test('set with nothing and clear both clear the effects', async () => {
+  test('set with nothing changes nothing, clear clears the effects', async () => {
     const calls: Call[] = [];
     await setWindowMaterial(tauriMock(calls), {});
+    expect(calls).toEqual([]);
     await clearWindowMaterial(tauriMock(calls));
-    expect(calls).toEqual([['clearEffects'], ['clearEffects']]);
+    expect(calls).toEqual([['clearEffects']]);
   });
 });
 
