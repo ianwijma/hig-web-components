@@ -1,7 +1,7 @@
 import { css, unsafeCSS } from 'lit';
-import { GLASS_LENS_BEZEL, GLASS_LENS_MAP_MAX, GLASS_LENS_OVERSCAN, GLASS_LENS_STRENGTH } from '../tokens/material';
+import { GLASS_LENS_MAP_MAX, GLASS_LENS_OVERSCAN } from '../tokens/material';
 import { detectEngine } from './engine';
-import { cssRenderer } from './renderer-css';
+import { createDimAndGlow, cssRenderer, readRefraction } from './renderer-css';
 import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -16,7 +16,7 @@ const MAP_SETTLE_MS = 150;
 /** Number of maps kept per document, most recently used. */
 const MAP_CACHE_LIMIT = 16;
 
-/** Map hrefs by `width|height|radius`, shared by all surfaces. Created on first use, only holds maps that loaded. */
+/** Map hrefs by `width|height|radius|depth`, shared by all surfaces. Created on first use, only holds maps that loaded. */
 let mapCache: Map<string, string> | undefined;
 /** Set when the document refused a `data:` image (a CSP without `img-src data:`). From then on svg surfaces show the CSS look. */
 let dataMapsBlocked = false;
@@ -37,7 +37,12 @@ interface SvgState {
   image?: SVGFEImageElement;
   displacement?: SVGFEDisplacementMapElement;
   canvas?: HTMLCanvasElement;
-  /** Size and radius of the map that was tried last (also when it failed, so a failure is not retried every frame). */
+  /** The level whose refraction was read last, and its depth in px (the map bezel). */
+  level?: string;
+  depth?: number;
+  /** The depth of the map that was tried last: a change of it is a level change, which does not wait for the settle time. */
+  mapDepth?: number;
+  /** Size, radius and depth of the map that was tried last (also when it failed, so a failure is not retried every frame). */
   mapKey?: string;
   /** Layout size of the map that was tried last. A map at width or height 0 is never kept while the size settles. */
   mapWidth?: number;
@@ -52,15 +57,15 @@ interface SvgState {
  * side. Sizes are in CSS px; the canvas has one pixel per CSS px, and at most `GLASS_LENS_MAP_MAX` pixels
  * per side (a bigger surface gets a downscaled map that the filter stretches).
  */
-function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number): string | null {
+function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number, depth: number): string | null {
   try {
-    return paintMap(canvas, width, height, radius);
+    return paintMap(canvas, width, height, radius, depth);
   } catch {
     return null;
   }
 }
 
-function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number): string | null {
+function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number, depth: number): string | null {
   const totalX = width + 2 * GLASS_LENS_OVERSCAN;
   const totalY = height + 2 * GLASS_LENS_OVERSCAN;
   const fit = Math.min(1, GLASS_LENS_MAP_MAX / Math.max(totalX, totalY));
@@ -75,7 +80,8 @@ function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radi
   if (!context) return null;
   const image = context.createImageData(pixelsX, pixelsY);
   const data = image.data;
-  const bezel = Math.max(1, Math.min(GLASS_LENS_BEZEL, Math.min(width, height) / 2));
+  // The bezel is the level's refraction depth, capped to half the shorter side.
+  const bezel = Math.max(1, Math.min(depth, Math.min(width, height) / 2));
   const halfX = width / 2;
   const halfY = height / 2;
   const centreX = halfX + GLASS_LENS_OVERSCAN;
@@ -163,9 +169,17 @@ function removeMap(surface: GlassSurfaceHandle, state: SvgState): void {
 }
 
 /** Draws the map for `key`, checks that the document lets it load, then applies it. */
-function buildMap(surface: GlassSurfaceHandle, state: SvgState, key: string, width: number, height: number, radius: number): void {
+function buildMap(
+  surface: GlassSurfaceHandle,
+  state: SvgState,
+  key: string,
+  width: number,
+  height: number,
+  radius: number,
+  depth: number,
+): void {
   const canvas = (state.canvas ??= document.createElement('canvas'));
-  const href = drawMap(canvas, width, height, radius);
+  const href = drawMap(canvas, width, height, radius, depth);
   if (href === null) {
     // No map for this surface: it shows the plain CSS look until the next size change.
     removeMap(surface, state);
@@ -206,7 +220,7 @@ function buildMap(surface: GlassSurfaceHandle, state: SvgState, key: string, wid
  * (`params.width/height`), so press scale and scaled ancestors do not shrink it.
  *
  * Structure in the layer: `.clip > .lens` (the lens is larger than the surface by the overscan on every
- * side and clipped, so the edges and the blur read real backdrop), `.rim`, and a hidden zero size `<svg>`
+ * side and clipped, so the edges and the blur read real backdrop), the `.dim` and `.glow` of the css renderer, `.rim`, and a hidden zero size `<svg>`
  * with the filter. The filter lives in the surface's own shadow root, so a surface needs no global node.
  */
 export const svgRenderer: GlassRenderer = {
@@ -222,11 +236,7 @@ export const svgRenderer: GlassRenderer = {
     .glass .clip .lens {
       inset: calc(${OVERSCAN} * -1);
       border-radius: 0;
-      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--glass-material-blur))
-        saturate(var(--glass-material-saturate)) brightness(var(--_glass-brightness, 1));
-    }
-    .glass.large .clip .lens {
-      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--glass-material-blur-large))
+      backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--_glass-blur))
         saturate(var(--glass-material-saturate)) brightness(var(--_glass-brightness, 1));
     }
     .glass svg {
@@ -271,13 +281,13 @@ export const svgRenderer: GlassRenderer = {
     displacement.setAttribute('in2', 'map');
     displacement.setAttribute('xChannelSelector', 'R');
     displacement.setAttribute('yChannelSelector', 'G');
-    // The map byte range is 0..255 around 128: a full range maps to `scale` px, so the largest shift is half of it.
-    displacement.setAttribute('scale', String(GLASS_LENS_STRENGTH * 2));
+    // The `scale` (twice the level's refraction shift) is set in `update`, where the level is known.
     filter.append(image, displacement);
     svg.append(filter);
 
     surface.layer.classList.add('glass');
-    surface.layer.append(clip, rim, svg);
+    const [dim, glow] = createDimAndGlow();
+    surface.layer.append(clip, dim, glow, rim, svg);
     state.filterId = id;
     state.lens = lens;
     state.rim = rim;
@@ -295,11 +305,23 @@ export const svgRenderer: GlassRenderer = {
     const width = Math.round(params.width);
     const height = Math.round(params.height);
     const radius = Math.round(params.radius * 10) / 10;
-    const key = `${width}|${height}|${radius}`;
+    // The level's refraction (D: G24a-b), read from the tokens the css renderer put on the layer. Read again only when the level changes.
+    if (state.level !== params.level || state.depth === undefined) {
+      const refraction = readRefraction(surface.layer);
+      state.level = params.level;
+      state.depth = refraction.depth;
+      // The map byte range is 0..255 around 128: a full range maps to `scale` px, so the largest shift is half of it.
+      state.displacement?.setAttribute('scale', String(refraction.shift * 2));
+    }
+    const depth = state.depth;
+    const key = `${width}|${height}|${radius}|${depth}`;
     if (key === state.mapKey) return;
     // A map made at no size (mounted hidden) is not worth keeping: it would only stretch to nothing.
     const hadSize = state.mapWidth !== undefined && state.mapWidth > 0 && state.mapHeight !== undefined && state.mapHeight > 0;
     state.mapKey = key;
+    // A level change rebuilds at once (the edge width must match the level); only a size change waits for the resize to settle.
+    const depthChanged = state.mapDepth !== undefined && state.mapDepth !== depth;
+    state.mapDepth = depth;
     state.mapWidth = width;
     state.mapHeight = height;
     // A new key makes every pending timer and load stale.
@@ -312,17 +334,17 @@ export const svgRenderer: GlassRenderer = {
       applyMap(surface, state, width, height, cached);
       return;
     }
-    if (state.hasMap && hadSize) {
+    if (state.hasMap && hadSize && !depthChanged) {
       // Resizing: the old map stretches to the new size now, the new map follows when the size has settled.
       setSize(state, width, height);
       const token = state.token;
       state.timer = setTimeout(() => {
         state.timer = undefined;
-        if (state.token === token) buildMap(surface, state, key, width, height, radius);
+        if (state.token === token) buildMap(surface, state, key, width, height, radius, depth);
       }, MAP_SETTLE_MS);
       return;
     }
-    buildMap(surface, state, key, width, height, radius);
+    buildMap(surface, state, key, width, height, radius, depth);
   },
 
   detach(surface: GlassSurfaceHandle): void {

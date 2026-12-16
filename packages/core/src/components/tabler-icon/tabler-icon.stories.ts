@@ -13,17 +13,41 @@ import {
   tablerStar,
   tablerStarFilled,
 } from '../../icons/tabler.generated';
+import { defaultStory, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import { TEXT_STYLES, type MetricPlatform } from '../../tokens/metrics';
 import { GlassTablerIcon } from './tabler-icon';
 
-const meta: Meta = { title: 'Components/Tabler icon' };
+const meta: Meta = {
+  title: 'Components/Tabler icon',
+  component: 'glass-tabler-icon',
+  tags: ['autodocs'],
+};
 export default meta;
 
 type Story = StoryObj;
 
+const stories: ComponentStories = {
+  tag: 'glass-tabler-icon',
+  register: () => define(GlassConfig, GlassTablerIcon),
+  args: { icon: tablerHome, label: 'Home' },
+  states: [
+    { name: 'outline', attributes: {}, properties: { icon: tablerStar } },
+    { name: 'filled', attributes: {}, properties: { icon: tablerStarFilled } },
+    { name: 'labelled', attributes: { label: 'Favourite' }, properties: { icon: tablerStarFilled } },
+    { name: 'flip-rtl', attributes: { 'flip-rtl': true }, properties: { icon: tablerHeart } },
+    { name: 'headline', attributes: { 'text-style': 'headline' }, properties: { icon: tablerBell } },
+    { name: 'caption-1', attributes: { 'text-style': 'caption-1' }, properties: { icon: tablerBell } },
+  ],
+  sizes: { attribute: 'scale', values: ['small', 'medium', 'large'] },
+};
+
+export const Default = defaultStory(stories);
+export const States = statesStory(stories);
+export const Sizes = sizesStory(stories);
+
 const STYLES = html`<style>
   .panel {
-    padding: 12px;
+    padding: var(--glass-space-content);
     background: var(--glass-color-background);
     color: var(--glass-color-label);
     font-family: var(--glass-font-sans);
@@ -33,22 +57,22 @@ const STYLES = html`<style>
     flex-wrap: wrap;
   }
   .columns > * {
-    flex: 1 1 420px;
+    flex: 1 1 30em;
   }
   .line {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 2px 0;
+    gap: 0.5em;
+    margin-block: 0.15em;
   }
   .line .name {
     flex: none;
-    width: 110px;
-    font: 12px/1.4 var(--glass-font-sans);
+    inline-size: 8em;
+    font: var(--glass-font-caption-1-weight) var(--glass-font-caption-1-size) / var(--glass-font-caption-1-line-height) var(--glass-font-sans);
   }
   h3 {
-    margin: 8px 0 4px;
-    font: 12px/1.4 var(--glass-font-sans);
+    margin-block: 0.5em 0.25em;
+    font: var(--glass-font-caption-1-weight) var(--glass-font-caption-1-size) / var(--glass-font-caption-1-line-height) var(--glass-font-sans);
   }
 </style>`;
 

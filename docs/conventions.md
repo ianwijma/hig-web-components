@@ -1,6 +1,6 @@
 # Conventions
 
-Rules for `packages/core`. Sections 1, 2, 3 and 6 are checked by a script (section 7). Section 11 is checked on the generated manifest. Sections 4 and 5 are guidance only.
+Rules for `packages/core`. Sections 1, 2, 3 and 6 are checked by a script (section 7). Section 11 is checked on the generated manifest. Sections 4 and 5 are guidance only, except the setting-name rule in section 4, which the script checks.
 Decision IDs are written as (D: Q23).
 The per-component checklist, with the check for each item, is in [definition-of-done.md](definition-of-done.md).
 
@@ -61,6 +61,7 @@ Each component has one folder in `src/components/` (D: G1-a).
 - Objects, arrays and functions are properties only (`attribute: false`).
 - Reflect only state that styling or accessibility needs.
 - Prefer `:state()` custom states for internal state.
+- A public member (field, accessor, method) never has the name of a setting in `config/settings.ts` (`motion`, `focusRing`, `renderer`, ...), unless it is that setting's own reactive property. React 19 and Vue 3 set a property when the element has one, so the member would shadow the setting and the app's value would overwrite it (`el.motion = 'none'` once replaced the motion controller). Keep controllers and helpers private (`#motion`). Without a property of that name, `el.motion = 'none'` is only a plain own property that nothing reads: the setting stays the `motion` attribute, `configure()` and the area level. The `member/setting-name` check (section 7) enforces it.
 
 ## 5. Slots and parts (guidance)
 
@@ -153,6 +154,7 @@ bun run test:unit          # tests the checker with fixtures
 | `no-hard-coded-values/declaration` | `font-size`, `line-height`, `font-weight`, `letter-spacing`, `border-radius` (and its corner forms), `font-family` or `font` whose value has no `var(--*)` (or interpolation, a unitless `line-height`, `0`, percentages such as `50%`, `inherit`, `initial`, `unset`, `revert`). |
 | `no-hard-coded-values/allow-no-reason` | A `glass-allow-value:` comment with no reason. |
 | `css/physical-property` | Physical box CSS in a scanned source: `margin`/`padding`/`border` (and `-width`/`-style`/`-color`) with `-left`/`-right`/`-top`/`-bottom`, corner radii such as `border-top-left-radius`, `left`/`right`/`top`/`bottom`, `text-align`, `float` or `clear` set to `left`/`right`, `background-position(-x)` with `left`/`right`, and a four-value `margin`/`padding`/`scroll-*`/`border-width|style|color`/`inset`/`border-radius` whose left and right differ (inline `style=` text is scanned too). Known limit: symmetric four-value forms pass, and `border-radius` with `/` is skipped. The message names the logical form (`margin-inline-start`, `inset-block-start`, `border-start-start-radius`, `text-align: start`). Same scan and `glass-allow-value:` escape as section 8. |
+| `member/setting-name` | A class that extends another declares a public instance field, accessor or method named like a key of `SETTINGS` (`motion`, `focusRing`, `platform`, ...) without `@property`. Stories count too. Make it private (`#motion`) or rename it. See section 4. |
 | `parse-error` | The checker could not parse a source file. |
 
 Adding a name to the P6 native list needs a decision. Other standard DOM names are added in `dom-events.ts` with a link to their spec or MDN page.
@@ -297,7 +299,7 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 
 ## 14. Motion
 
-- Declare every animation once, as `static motion: MotionMap` (keys `enter`, `exit`, `press`, `state`, `drag`, `scroll`, `morph`, `loop`). Each entry names a token (`spring.smooth`, `spring.snappy`, `spring.bouncy`, `fade`) and may set `interruptible: true`. Create `readonly motion = new MotionController(this)` in the component and call `this.motion.run(key, { x, y, scale, opacity, '--custom': n })`.
+- Declare every animation once, as `static motion: MotionMap` (keys `enter`, `exit`, `press`, `state`, `drag`, `scroll`, `morph`, `loop`). Each entry names a token (`spring.smooth`, `spring.snappy`, `spring.bouncy`, `fade`) and may set `interruptible: true`. Create `readonly #motion = new MotionController(this)` in the component (private: a public `motion` field would shadow the `motion` setting, section 4) and call `this.#motion.run(key, { x, y, scale, opacity, '--custom': n })`.
 - Driver rule (doc 02): `drag` and `interruptible` entries run as a JS spring (velocity carries over on interruption, `track()` follows the finger 1:1, `release()` hands the velocity to the spring). Every other entry plays the token's CSS `linear()` easing with `element.animate`. Never write a duration or a curve in a component: tokens only (`--glass-motion-<name>-easing` and `-duration` exist for plain CSS transitions).
 - `run()` and `release()` return `Promise<boolean>` and never reject: `true` means the run reached its end, `false` means it was interrupted (a newer run on the same channel, `stop()`, an outside `cancel()`, or the host disconnecting). Work that belongs after a finished run checks it: `if (await this.motion.run('exit', ...)) this.remove()`. Without the check, a reopen during the exit would remove the element while it is entering.
 - Reduce Motion (D: Q12) is applied by the controller, not the component: `x`, `y` and `scale` jump, other channels fade with the `fade` token, `enter` and `exit` get an opacity fade, a drag release has no overshoot. `motion="reduced"`, `motion="none"` and `auto` (media query, live) come from G3.

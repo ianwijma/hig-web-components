@@ -109,9 +109,9 @@ async function snapshot(): Promise<Snapshot> {
   return page.evaluate(() => {
     const el = document.getElementById('el') as El;
     return {
-      x: el.motion.current('x', el.knob),
-      running: el.motion.isRunning(),
-      dragRunning: el.motion.isRunning('drag'),
+      x: el.motionController.current('x', el.knob),
+      running: el.motionController.isRunning(),
+      dragRunning: el.motionController.isRunning('drag'),
       events: [...el.events],
       page: el.page,
       lastRelease: el.lastRelease,
@@ -127,7 +127,7 @@ async function settle(): Promise<number | undefined> {
     () =>
       new Promise<number | undefined>((resolve) => {
         const el = document.getElementById('el') as El;
-        const tick = () => (el.motion.isRunning() ? requestAnimationFrame(tick) : resolve(el.motion.current('x', el.knob)));
+        const tick = () => (el.motionController.isRunning() ? requestAnimationFrame(tick) : resolve(el.motionController.current('x', el.knob)));
         tick();
       }),
   );
@@ -234,7 +234,7 @@ test('the release spring starts with the velocity of the finger and settles on t
   await page.evaluate(() => {
     const el = document.getElementById('el') as El;
     document.addEventListener('pointerup', () => {
-      (window as unknown as Record<string, number>).__v = el.motion.velocity('x', el.knob);
+      (window as unknown as Record<string, number>).__v = el.motionController.velocity('x', el.knob);
     });
   });
   await page.mouse.up();
@@ -259,8 +259,8 @@ test('Reduce Motion: the drag still follows 1:1 and the release never crosses it
         const el = document.getElementById('el') as El;
         let max = 0;
         const tick = () => {
-          max = Math.max(max, el.motion.current('x', el.knob) ?? 0);
-          if (el.motion.isRunning()) requestAnimationFrame(tick);
+          max = Math.max(max, el.motionController.current('x', el.knob) ?? 0);
+          if (el.motionController.isRunning()) requestAnimationFrame(tick);
           else resolve(max);
         };
         tick();
@@ -445,7 +445,7 @@ test('disconnecting during a drag removes the listeners and restores touch-actio
     const kept = window as unknown as { __el: El; __knob: HTMLElement };
     const el = kept.__el;
     const knob = kept.__knob;
-    return { events: [...el.events], x: el.motion.current('x', knob), touchAction: knob.style.touchAction, dragging: el.drag.dragging };
+    return { events: [...el.events], x: el.motionController.current('x', knob), touchAction: knob.style.touchAction, dragging: el.drag.dragging };
   });
   expect(after.events).toEqual(['start']);
   expect(after.x).toBeCloseTo(60, 6);

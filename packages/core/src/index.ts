@@ -15,6 +15,7 @@ export type { GlassIconScale, GlassTextStyleName } from './bases/icon-base';
 export { GlassTablerIcon } from './components/tabler-icon/tabler-icon';
 export { GlassSvgIcon } from './components/svg-icon/svg-icon';
 export { GlassSurface } from './components/surface/surface';
+export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
 export { GlassBackdrop } from './components/backdrop/backdrop';
 export { webglRenderer } from './glass/renderer-webgl';
 export { registerRenderer } from './glass/registry';

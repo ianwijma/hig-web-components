@@ -16,6 +16,8 @@ declare global {
     __off: (() => void) | undefined;
     __frames: (count: number) => Promise<void>;
     __log: string[];
+    /** The first svg filter node a test read, to check that a level change keeps it. */
+    __filterNode?: Element;
     __matchMediaCalls: number;
     __mutationObserverCalls: number;
     /** Reduce Transparency stub state, installed by `stubReducedTransparency`. */
@@ -551,6 +553,115 @@ for (const [engine, type] of ENGINES) {
       expect(result.hostRadius.n).toBe('12px');
     });
 
+    test('parser-created markup with every setting attribute upgrades without an error', async () => {
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        // Attributes first, define after: the upgrade runs attributeChangedCallback before the element connects.
+        const attributes = t.settingAttributes().map((name) => `${name}="auto"`).join(' ');
+        document.body.innerHTML = `<glass-surface id="a" ${attributes}>Hi</glass-surface>`;
+        const thrown: string[] = [];
+        window.addEventListener('error', (event) => thrown.push(event.message));
+        try {
+          t.define();
+        } catch (error) {
+          thrown.push(String(error));
+        }
+        const el = document.getElementById('a') as GlassSurface;
+        await el.updateComplete;
+        await window.__frames(3);
+        return { thrown, active: el.activeRenderer, rendered: !!el.shadowRoot!.querySelector('.layer') };
+      });
+      expect(result.thrown).toEqual([]);
+      expect(result.rendered).toBe(true);
+      expect(result.active).not.toBeNull();
+    });
+
+    test('press glow: a surface inside a pressed surface does not glow and starts its own press from 0', async () => {
+      await mount(
+        `<glass-surface id="outer" style="${SIZE}"><glass-surface id="inner" style="${SIZE}">Hi</glass-surface></glass-surface>`,
+      );
+      const result = await page.evaluate(async () => {
+        const outer = document.getElementById('outer') as GlassSurface;
+        const inner = document.getElementById('inner') as GlassSurface;
+        const glow = (el: GlassSurface) => Number(getComputedStyle(el.shadowRoot!.querySelector('.glow')!).opacity);
+        outer.pressed = true;
+        await outer.updateComplete;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const innerWhileOuterPressed = glow(inner);
+        inner.pressed = true;
+        await inner.updateComplete;
+        return { outer: glow(outer), innerWhileOuterPressed, innerStart: glow(inner) };
+      });
+      expect(result.outer).toBe(1);
+      expect(result.innerWhileOuterPressed).toBe(0);
+      // The inner run starts at 0 and has not reached 1 yet (it fades).
+      expect(result.innerStart).toBeLessThan(1);
+    });
+
+    /** Host radius as CSS resolves it and as the renderer received it (D: G24a-d). Needs a fake `svg` renderer registered in the page. */
+    const radiusOf = (id: string) =>
+      page.evaluate(async (target) => {
+        const el = document.getElementById(target) as GlassSurface;
+        await el.updateComplete;
+        await window.__frames(3);
+        return { css: getComputedStyle(el).borderTopLeftRadius, renderer: window.__fake!.calls.byHost[target]?.radius };
+      }, id);
+
+    const mountNamed = async (markup: string) => {
+      await mount(markup);
+      await page.evaluate(() => {
+        window.__fake = window.glassSurfaceTest.createFakeRenderer('svg');
+        window.glassSurfaceTest.registerRenderer(window.__fake);
+      });
+    };
+
+    test('radius names: every name is its token per platform, in the host and in the renderer (clamped to half the short side)', async () => {
+      // SIZE is 200x60: half the short side is 30, so only names below 30px are not clamped.
+      await mountNamed(
+        `<div style="width:300px;height:200px"><glass-surface id="s" radius="small" renderer="svg" platform="ios" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="m" radius="small" renderer="svg" platform="macos" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="f" radius="field" renderer="svg" platform="ios" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="l" radius="large" renderer="svg" platform="ios" style="${SIZE}"></glass-surface></div>`,
+      );
+      expect(await radiusOf('s')).toEqual({ css: '12px', renderer: 12 });
+      expect(await radiusOf('m')).toEqual({ css: '6px', renderer: 6 });
+      expect(await radiusOf('f')).toEqual({ css: '26px', renderer: 26 });
+      // 38px is above half of 60: the renderer clamps, the host keeps the token.
+      expect(await radiusOf('l')).toEqual({ css: '38px', renderer: 30 });
+    });
+
+    test('radius names: a platform switch moves the host and the renderer; a CSS token override reaches the renderer only at the next surface update', async () => {
+      await page.evaluate(() => window.glassSurfaceTest.configure({ platform: 'ios' }));
+      await mountNamed(`<glass-surface id="a" radius="small" renderer="svg" style="${SIZE}"></glass-surface>`);
+      expect(await radiusOf('a')).toEqual({ css: '12px', renderer: 12 });
+      await page.evaluate(() => window.glassSurfaceTest.configure({ platform: 'macos' }));
+      expect(await radiusOf('a')).toEqual({ css: '6px', renderer: 6 });
+      await page.evaluate(() => document.getElementById('a')!.style.setProperty('--glass-radius-small', '20px'));
+      // The host follows the override at once, the renderer keeps the old px: the surface does not poll.
+      expect(await radiusOf('a')).toEqual({ css: '20px', renderer: 6 });
+      // Any surface update (here: the radius set again) reads the token again.
+      await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.setAttribute('radius', 'medium');
+        el.setAttribute('radius', 'small');
+      });
+      expect(await radiusOf('a')).toEqual({ css: '20px', renderer: 20 });
+    });
+
+    test('radius: a px number and capsule still work, an invalid value or a non-radius token name warns and uses capsule', async () => {
+      await mountNamed(
+        `<glass-surface id="n" radius="14" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="c" radius="capsule" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="bad" radius="huge" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="ring" radius="focus-ring" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="inner" radius="menu-inner" renderer="svg" style="${SIZE}"></glass-surface>`,
+      );
+      expect((await radiusOf('n')).renderer).toBe(14);
+      expect((await radiusOf('c')).renderer).toBe(30);
+      for (const id of ['bad', 'ring', 'inner']) expect((await radiusOf(id)).renderer).toBe(30);
+      expect(warnings.filter((text) => text.includes('Invalid radius')).length).toBe(3);
+    });
+
     test('a batched renderer gets a last endFrame with count 0 after its last surface is removed or swapped away', async () => {
       await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
       const result = await page.evaluate(async () => {
@@ -814,10 +925,11 @@ for (const [engine, type] of ENGINES) {
       expect(backShot.equals(cssShot)).toBe(true);
       if (engine === 'chromium') {
         // A filter in the surface's own shadow root, with a displacement map, and the lens reads it.
-        expect(asSvg).toMatchObject({ active: 'svg', filter: true, map: 'data:image/png;base64,', scale: '28' });
+        expect(asSvg).toMatchObject({ active: 'svg', filter: true, map: 'data:image/png;base64,', scale: '24' });
         expect(asSvg.nodes).toBe(4);
         expect(asSvg.backdrop).toContain('url(');
-        expect(asSvg.backdrop).toContain('blur(8px)');
+        // The default level is regular: blur 20px, refraction shift 12px (scale is twice the shift).
+        expect(asSvg.backdrop).toContain('blur(20px)');
         expect(await page.evaluate(() => window.glassSurfaceTest.engineDetected())).toBe(true);
         // `backdrop-filter: url(#id)` from a shadow root DOES displace pixels in Chromium: the stripes bend near the edge.
         expect(svgShot.equals(cssShot)).toBe(false);
@@ -829,6 +941,113 @@ for (const [engine, type] of ENGINES) {
         expect(asSvg).toEqual(asCss);
         expect(svgShot.equals(cssShot)).toBe(true);
       }
+    });
+
+    // D: G24a-b. Blur and refraction per level: [blur px, refraction depth px, refraction shift px].
+    const SVG_LEVELS = {
+      frosted: [40, 10, 6],
+      thick: [30, 13, 9],
+      regular: [20, 16, 12],
+      thin: [10, 22, 16],
+      clear: [1, 30, 22],
+    } as const;
+
+    /** What the svg lens of surface `a` is drawn with: its blur, the displacement scale and the filter node. */
+    const svgLensState = () =>
+      page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        const lens = el.shadowRoot!.querySelector<HTMLElement>('.clip .lens')!;
+        const filter = el.shadowRoot!.querySelector('filter')!;
+        const backdrop = getComputedStyle(lens).backdropFilter;
+        return {
+          blur: /blur\(([\d.]+)px\)/.exec(backdrop)?.[1] ?? null,
+          scale: filter.querySelector('feDisplacementMap')!.getAttribute('scale'),
+          href: filter.querySelector('feImage')!.getAttribute('href'),
+          node: (window.__filterNode ??= filter) === filter,
+        };
+      });
+
+    test('svg: the lens blur is the level blur and the displacement scale is twice the level shift, at every level', async () => {
+      if (engine !== 'chromium') return;
+      for (const [level, [blur, , shift]] of Object.entries(SVG_LEVELS)) {
+        await mount(`<glass-surface id="a" renderer="svg" glass-level="${level}" style="${STAGE}"></glass-surface>`);
+        await page.waitForTimeout(100);
+        expect(await svgLensState()).toMatchObject({ blur: String(blur), scale: String(shift * 2) });
+      }
+    });
+
+    test('svg: under Reduce Transparency the lens blur is the reduced level blur (30px at least)', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'reduced' }));
+      for (const [level, [blur]] of Object.entries(SVG_LEVELS)) {
+        await mount(`<glass-surface id="a" renderer="svg" glass-level="${level}" style="${STAGE}"></glass-surface>`);
+        await page.waitForTimeout(100);
+        expect((await svgLensState()).blur).toBe(String(Math.max(blur, 30)));
+      }
+    });
+
+    test('svg: the blurred backdrop does not leak outside the rounded corners', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => {
+        document.body.setAttribute('style', style);
+      }, STRIPES);
+      await mount(`<glass-surface id="a" renderer="svg" radius="40" style="${BIG_STAGE}"></glass-surface>`);
+      await page.waitForTimeout(300);
+      // The four 6px squares at the outer corners are outside the arc (radius 40) for every pixel in them.
+      const corners = [
+        { x: 60, y: 60 },
+        { x: 294, y: 60 },
+        { x: 60, y: 174 },
+        { x: 294, y: 174 },
+      ].map((origin) => ({ ...origin, width: 6, height: 6 }));
+      const shoot = () => Promise.all(corners.map((clip) => page.screenshot({ clip })));
+      const withLens = await shoot();
+      // The same page without the lens: whatever differs at the corners is the lens drawing outside the shape.
+      await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.shadowRoot!.querySelector<HTMLElement>('.clip')!.style.display = 'none';
+      });
+      const withoutLens = await shoot();
+      withLens.forEach((shot, index) => expect(shot.equals(withoutLens[index]!)).toBe(true));
+    });
+
+    test('svg: a level change in place updates blur, scale and map without a new filter node', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" glass-level="regular" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(100);
+      const before = await svgLensState();
+      expect(before.node).toBe(true);
+      expect(before).toMatchObject({ blur: '20', scale: '24' });
+      for (const [level, [blur, , shift]] of [['clear', SVG_LEVELS.clear], ['frosted', SVG_LEVELS.frosted]] as const) {
+        await page.evaluate(async (next) => {
+          document.getElementById('a')!.setAttribute('glass-level', next);
+          await (document.getElementById('a') as GlassSurface).updateComplete;
+          await window.__frames(3);
+        }, level);
+        await page.waitForTimeout(300);
+        const after = await svgLensState();
+        // The same filter node (no re-attach), the new blur and shift, and a map drawn with the new depth.
+        expect(after.node).toBe(true);
+        expect(after).toMatchObject({ blur: String(blur), scale: String(shift * 2) });
+        expect(after.href).not.toBe(before.href);
+      }
+    });
+
+    test('svg: a level change redraws the map at once, not after the resize settle time', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" glass-level="regular" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(400);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const href = () => el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        const before = href();
+        el.setAttribute('glass-level', 'clear');
+        await el.updateComplete;
+        // Well under the 150 ms settle time of a size change.
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return { changed: href() !== before };
+      });
+      expect(result.changed).toBe(true);
     });
 
     test('svg: the map is drawn again only when the size or radius changes (after the resize settles)', async () => {
@@ -1083,7 +1302,8 @@ for (const [engine, type] of ENGINES) {
       });
       expect(result.failing.active).toBe('svg');
       expect(result.failing.backdrop).not.toContain('url(');
-      expect(result.failing.backdrop).toContain('blur(8px)');
+      // The default level (regular) blur, not the old fixed 8px.
+      expect(result.failing.backdrop).toContain('blur(20px)');
       expect(result.retried).toContain('url(');
       expect(result.fresh).toMatchObject({ active: 'svg' });
       expect(result.fresh.backdrop).toContain('url(');
@@ -1372,6 +1592,259 @@ for (const [engine, type] of ENGINES) {
         (document.getElementById('a') as GlassSurface).pressed = false;
       });
       expect((await glow()).opacity).toBe('0');
+    });
+
+    // The dim and the press glow in the svg renderer: the same nodes, tokens and pixels as css (D: G8b-d, Q30).
+    const DARK_BACKDROP = 'margin:0;background:#303030';
+
+    /** The mean colour of a screenshot, as `[r, g, b]`. */
+    const meanColour = (shot: Buffer) =>
+      page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        const sum = [0, 0, 0];
+        for (let index = 0; index < data.length; index += 4) for (let channel = 0; channel < 3; channel++) sum[channel]! += data[index + channel]!;
+        return sum.map((value) => value / (data.length / 4));
+      }, shot.toString('base64'));
+
+    /** Sets the renderer of surface `a` and waits until it is drawn. */
+    const useRenderer = (renderer: string) =>
+      page.evaluate(async (value) => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.setAttribute('renderer', value);
+        await el.updateComplete;
+        await window.__frames(4);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }, renderer);
+
+    /** Presses surface `a` (origin in px, or the centre) and waits until the glow fade is over. */
+    const pressSurface = (origin: { x: number; y: number } | null, pressed = true) =>
+      page.evaluate(
+        async ({ at, on }) => {
+          const el = document.getElementById('a') as GlassSurface;
+          el.pressOrigin = at;
+          el.pressed = on;
+          await el.updateComplete;
+          await window.__frames(3);
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        },
+        { at: origin, on: pressed },
+      );
+
+    /** What the layer of surface `a` holds: its children by class, and what the dim and the glow draw. */
+    const layerParts = () =>
+      page.evaluate(() => {
+        const layer = (document.getElementById('a') as GlassSurface).shadowRoot!.querySelector<HTMLElement>('.layer')!;
+        const dim = layer.querySelector('.dim');
+        const glow = layer.querySelector('.glow');
+        const children = [...layer.children].map((child) => child.getAttribute('class') ?? child.tagName.toLowerCase());
+        return {
+          children,
+          dim: dim ? getComputedStyle(dim).backgroundColor : null,
+          glowOpacity: glow ? Number(getComputedStyle(glow).opacity) : null,
+          glowImage: glow ? getComputedStyle(glow).backgroundImage.slice(0, 15) : null,
+          glowRadius: glow ? getComputedStyle(glow).borderTopLeftRadius : null,
+          layerRadius: getComputedStyle(layer).borderTopLeftRadius,
+        };
+      });
+
+    test('svg: the clear level draws the 35% dim above the backdrop and below the content, like css', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" glass-level="clear" style="${BIG_STAGE}">Hi</glass-surface>`);
+      await useRenderer('css');
+      const css = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+      await useRenderer('svg');
+      const svg = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+      expect(svg.parts.children).toEqual(['clip', 'dim', 'glow', 'rim', 'svg']);
+      expect(svg.parts.dim).toBe('rgba(0, 0, 0, 0.35)');
+      expect(svg.parts.dim).toBe(css.parts.dim);
+      // The dim sits in the layer, which is behind the content.
+      expect(await page.evaluate(() => (document.getElementById('a') as GlassSurface).shadowRoot!.querySelector('.layer + .content') !== null)).toBe(true);
+      // Pixels: 0x30 backdrop plus 3% white is about 54, then 35% black makes about 35. Without the dim it would stay near 54.
+      const [red] = await meanColour(svg.shot);
+      expect(red).toBeGreaterThan(30);
+      expect(red).toBeLessThan(42);
+      expect(svg.shot.equals(css.shot)).toBe(true);
+      // The other levels have no dim.
+      await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'regular'));
+      await page.evaluate(() => window.__frames(4));
+      expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0)');
+    });
+
+    test('svg: pressed shows the glow at the press origin, clipped to the rounded corners, like css', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" radius="40" style="${BIG_STAGE}">Hi</glass-surface>`);
+      const left = { x: 80, y: 90, width: 20, height: 20 };
+      const right = { x: 260, y: 90, width: 20, height: 20 };
+      const shots = async () => ({
+        left: await meanColour(await page.screenshot({ clip: left })),
+        right: await meanColour(await page.screenshot({ clip: right })),
+        centre: await page.screenshot({ clip: BIG_CENTRE }),
+        all: await page.screenshot({ clip: BIG_SHOT }),
+      });
+      await pressSurface({ x: 20, y: 60 });
+      await useRenderer('css');
+      const css = { parts: await layerParts(), ...(await shots()) };
+      await useRenderer('svg');
+      const svg = { parts: await layerParts(), ...(await shots()) };
+      expect(css.parts.glowOpacity).toBe(1);
+      expect(svg.parts.glowOpacity).toBe(1);
+      expect(svg.parts.glowImage).toBe(css.parts.glowImage);
+      expect(svg.parts.glowRadius).toBe(svg.parts.layerRadius);
+      // The glow is centred near the left, so the left probe is lighter than the right one, and both are lighter than the bare backdrop.
+      expect(svg.left[0]!).toBeGreaterThan(svg.right[0]! + 4);
+      expect(svg.right[0]!).toBeGreaterThan(0x30);
+      expect(svg.centre.equals(css.centre)).toBe(true);
+      // Released: the glow is gone.
+      await pressSurface(null, false);
+      const released = await layerParts();
+      expect(released.glowOpacity).toBe(0);
+      expect((await meanColour(await page.screenshot({ clip: left })))[0]!).toBeLessThan(svg.left[0]! - 4);
+    });
+
+    test('svg: the glow and the dim follow a live renderer switch, also while pressed, and leave no extra nodes', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" glass-level="clear" style="${BIG_STAGE}">Hi</glass-surface>`);
+      await pressSurface({ x: 30, y: 30 });
+      const seen: Awaited<ReturnType<typeof layerParts>>[] = [];
+      for (const renderer of ['svg', 'css', 'svg', 'css']) {
+        await useRenderer(renderer);
+        seen.push(await layerParts());
+      }
+      for (const parts of seen) {
+        expect(parts.children.filter((name) => name === 'dim')).toHaveLength(1);
+        expect(parts.children.filter((name) => name === 'glow')).toHaveLength(1);
+        expect(parts.dim).toBe('rgba(0, 0, 0, 0.35)');
+        expect(parts.glowOpacity).toBe(1);
+      }
+      expect(seen[1]!.children).toEqual(['lens', 'dim', 'glow', 'rim']);
+      // A level change on a live svg surface changes the dim in place.
+      await useRenderer('svg');
+      await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'thin'));
+      await page.evaluate(() => window.__frames(4));
+      expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0)');
+      await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'clear'));
+      await page.evaluate(() => window.__frames(4));
+      expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0.35)');
+    });
+
+    test('svg: Reduce Transparency and Increase Contrast have no dim and keep the glow, like css', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" glass-level="clear" style="${BIG_STAGE}">Hi</glass-surface>`);
+      await pressSurface({ x: 30, y: 30 });
+      for (const config of [{ transparency: 'reduced' }, { contrast: 'more' }, { transparency: 'reduced', contrast: 'more' }] as const) {
+        await page.evaluate(async (value) => {
+          window.glassSurfaceTest.resetConfig();
+          window.glassSurfaceTest.configure(value);
+          await window.__frames(4);
+        }, config);
+        await useRenderer('css');
+        const css = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+        await useRenderer('svg');
+        const svg = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+        expect(svg.parts.dim).toBe('rgba(0, 0, 0, 0)');
+        expect(svg.parts.glowOpacity).toBe(css.parts.glowOpacity);
+        expect(svg.parts.glowOpacity).toBe(1);
+        expect(svg.shot.equals(css.shot)).toBe(true);
+      }
+    });
+
+    test('a property named like a setting does not break the surface: `el.motion = "none"` then pressing works', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface & Record<string, unknown>;
+        const errors: string[] = [];
+        window.addEventListener('error', (event) => errors.push(event.message));
+        window.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)));
+        el.motion = 'none';
+        el.pressed = true;
+        await el.updateComplete;
+        await window.__frames(3);
+        // The expando is not the setting, so the glow still fades in (it does not jump) and reaches full.
+        const early = Number(getComputedStyle(el.shadowRoot!.querySelector('.glow')!).opacity);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const glow = Number(getComputedStyle(el.shadowRoot!.querySelector('.glow')!).opacity);
+        return { errors, early, glow, attribute: el.getAttribute('motion'), own: Object.getOwnPropertyDescriptor(el, 'motion')?.value };
+      });
+      expect(result.errors).toEqual([]);
+      expect(result.early).toBeLessThan(1);
+      expect(result.glow).toBe(1);
+      // Without a property of its own the name is a plain expando: the `motion` setting is still the attribute.
+      expect(result.own).toBe('none');
+      expect(result.attribute).toBeNull();
+    });
+
+    test('no public member of the surface or the backdrop shares a name with a setting, unless it is that setting', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface><glass-backdrop id="b"></glass-backdrop>`);
+      const clashes = await page.evaluate(() => {
+        const settings = window.glassSurfaceTest.settingNames();
+        const found: string[] = [];
+        for (const id of ['a', 'b']) {
+          const el = document.getElementById(id)!;
+          // Reactive properties that are the setting itself (`renderer`, `glassLevel`, `platform`) are fine.
+          const reactive = new Set<string>((el.constructor as unknown as { elementProperties: Map<string, unknown> }).elementProperties.keys());
+          const names = new Set<string>(Object.getOwnPropertyNames(el));
+          for (let proto = Object.getPrototypeOf(el); proto && proto !== HTMLElement.prototype; proto = Object.getPrototypeOf(proto)) {
+            for (const name of Object.getOwnPropertyNames(proto)) names.add(name);
+          }
+          for (const name of names) if (settings.includes(name) && !reactive.has(name)) found.push(`${el.localName}.${name}`);
+        }
+        return found;
+      });
+      expect(clashes).toEqual([]);
+    });
+
+    /** Presses surface `a` and reports, right after the update, whether the glow still runs and where it is. */
+    const pressNow = () =>
+      page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.pressed = true;
+        await el.updateComplete;
+        const glow = getComputedStyle(el.shadowRoot!.querySelector('.glow')!);
+        // The controller is private. A run is a Web Animation on the host, so it shows as an animation there.
+        return { running: el.getAnimations().length > 0, opacity: Number(glow.opacity) };
+      });
+
+    test('press glow: `motion="none"` and `motion-press="none"` make it jump, the default fades', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const fading = await pressNow();
+      expect(fading.running).toBe(true);
+      expect(fading.opacity).toBeLessThan(1);
+      await mount(`<glass-surface id="a" motion="none" style="${SIZE}">Hi</glass-surface>`);
+      expect(await pressNow()).toEqual({ running: false, opacity: 1 });
+      await mount(`<glass-surface id="a" motion-press="none" style="${SIZE}">Hi</glass-surface>`);
+      expect(await pressNow()).toEqual({ running: false, opacity: 1 });
+    });
+
+    test('press glow: Reduce Motion still fades it (a fade is allowed) and ends at full glow', async () => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      expect((await pressNow()).running).toBe(true);
+      await page.waitForTimeout(700);
+      expect(await page.evaluate(() => getComputedStyle(document.getElementById('a')!.shadowRoot!.querySelector('.glow')!).opacity)).toBe('1');
+    });
+
+    test('Increase Contrast sets the more-contrast custom state on the surface and clears it again', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const state = () =>
+        page.evaluate(async () => {
+          await window.__frames(3);
+          const el = document.getElementById('a')!;
+          return { on: el.matches(':state(more-contrast)'), weight: getComputedStyle(el.shadowRoot!.querySelector('.content')!).fontWeight };
+        });
+      expect(await state()).toEqual({ on: false, weight: '400' });
+      await page.evaluate(() => window.glassSurfaceTest.configure({ contrast: 'more' }));
+      expect(await state()).toEqual({ on: true, weight: '700' });
+      await page.evaluate(() => window.glassSurfaceTest.resetConfig());
+      expect((await state()).on).toBe(false);
     });
 
     /** What each mode must draw for every level (light scheme). */

@@ -11,6 +11,7 @@ import {
   getGlassBackdrop,
   resetConfig,
   setGlassBackdrop,
+  SETTINGS,
   webglRenderer,
   type MotionMap,
 } from '../../packages/core/src/index';
@@ -19,7 +20,13 @@ import { dprSubscriberCount } from '../../packages/core/src/glass/dpr';
 import { engineDetectedForTest } from '../../packages/core/src/glass/engine';
 import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
 import { setAutoPicker, registerRenderer, rendererListenerCount } from '../../packages/core/src/glass/registry';
-import { getWebglSurfaceCanvas, getWebglSurfaceCount, getWebglSurfaceMode, getWebglTextureCount } from '../../packages/core/src/glass/renderer-webgl';
+import {
+  getWebglSurfaceCanvas,
+  getWebglSurfaceCount,
+  getWebglSurfaceMaterial,
+  getWebglSurfaceMode,
+  getWebglTextureCount,
+} from '../../packages/core/src/glass/renderer-webgl';
 import { peekSharedGl } from '../../packages/core/src/glass/webgl-context';
 import {
   createBatchedRenderer,
@@ -52,6 +59,9 @@ export class GlassGlassMotionTest extends GlassElement {
 }
 
 const api = {
+  /** The attribute of every setting that is not global only. */
+  settingNames: () => Object.keys(SETTINGS),
+  settingAttributes: () => Object.values(SETTINGS).filter((definition) => definition.scope !== 'global').map((definition) => definition.attribute),
   define: () => define(GlassConfig, GlassSurface, GlassBackdrop, GlassGlassMotionTest),
   webglRenderer,
   setGlassBackdrop,
@@ -61,6 +71,7 @@ const api = {
   getWebglSurfaceMode,
   getWebglSurfaceCanvas,
   getWebglSurfaceCount,
+  getWebglSurfaceMaterial,
   getWebglTextureCount,
   peekSharedGl,
   configure,

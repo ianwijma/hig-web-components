@@ -8,7 +8,18 @@ const DIM_PROPERTY = '--_glass-dim';
 const BRIGHTNESS_PROPERTY = '--_glass-brightness';
 const PRESS_X_PROPERTY = '--_glass-press-x';
 const PRESS_Y_PROPERTY = '--_glass-press-y';
-const PROPERTIES = [TINT_PROPERTY, BLUR_PROPERTY, DIM_PROPERTY, BRIGHTNESS_PROPERTY, PRESS_X_PROPERTY, PRESS_Y_PROPERTY];
+const REFRACT_DEPTH_PROPERTY = '--_glass-refract-depth';
+const REFRACT_SHIFT_PROPERTY = '--_glass-refract-shift';
+const PROPERTIES = [
+  TINT_PROPERTY,
+  BLUR_PROPERTY,
+  DIM_PROPERTY,
+  BRIGHTNESS_PROPERTY,
+  PRESS_X_PROPERTY,
+  PRESS_Y_PROPERTY,
+  REFRACT_DEPTH_PROPERTY,
+  REFRACT_SHIFT_PROPERTY,
+];
 const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed'];
 
 /**
@@ -28,6 +39,32 @@ function modeTokens(params: ResolvedGlassSurfaceParams): { blur: string; tint: s
     // Reduce Transparency and Increase Contrast have no dim (the confirmed mock-up).
     dim: reducedTransparency || moreContrast ? '' : `--glass-material-${level}-dim`,
   };
+}
+
+/**
+ * The refraction of the layer's level in px, read from the level tokens the css renderer put on the layer
+ * (D: G24a-b). The svg and webgl renderers bend the backdrop by this much; a value that is missing reads as 0.
+ */
+export function readRefraction(layer: HTMLElement): { depth: number; shift: number } {
+  const style = getComputedStyle(layer);
+  const read = (name: string): number => {
+    const value = Number.parseFloat(style.getPropertyValue(name));
+    return Number.isNaN(value) ? 0 : value;
+  };
+  return { depth: read(REFRACT_DEPTH_PROPERTY), shift: read(REFRACT_SHIFT_PROPERTY) };
+}
+
+/**
+ * The dim and the press glow, the two layers every renderer draws above its backdrop pixels and below the content
+ * (D: G8b-d, Q30). The svg and webgl renderers append these same nodes, so a level and a press look the same in all three.
+ * Their rules live in `cssRenderer.styles`, and `cssRenderer.update` sets the properties they read on the layer.
+ */
+export function createDimAndGlow(): [dim: HTMLElement, glow: HTMLElement] {
+  const dim = document.createElement('div');
+  dim.className = 'dim';
+  const glow = document.createElement('div');
+  glow.className = 'glow';
+  return [dim, glow];
 }
 
 /**
@@ -64,16 +101,8 @@ export const cssRenderer: GlassRenderer = {
         color-mix(in srgb, var(--glass-material-rim) 70%, transparent) 0%,
         transparent 70%
       );
-      opacity: 0;
-      transition: opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
-    }
-    .glass.pressed .glow {
-      opacity: 1;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .glass .glow {
-        transition: none;
-      }
+      /* Driven by the surface's motion controller (press), so motion, motion-press and Reduce Motion apply. */
+      opacity: var(--glass-press-glow, 0);
     }
     .glass .rim {
       box-shadow:
@@ -127,10 +156,7 @@ export const cssRenderer: GlassRenderer = {
   attach(surface: GlassSurfaceHandle): void {
     const lens = document.createElement('div');
     lens.className = 'lens';
-    const dim = document.createElement('div');
-    dim.className = 'dim';
-    const glow = document.createElement('div');
-    glow.className = 'glow';
+    const [dim, glow] = createDimAndGlow();
     const rim = document.createElement('div');
     rim.className = 'rim';
     surface.layer.classList.add('glass');
@@ -144,6 +170,8 @@ export const cssRenderer: GlassRenderer = {
     const params = resolveSurfaceParams(input);
     const tokens = modeTokens(params);
     layer.style.setProperty(BLUR_PROPERTY, `var(${tokens.blur})`);
+    layer.style.setProperty(REFRACT_DEPTH_PROPERTY, `var(--glass-material-${params.level}-refract-depth)`);
+    layer.style.setProperty(REFRACT_SHIFT_PROPERTY, `var(--glass-material-${params.level}-refract-shift)`);
     if (tokens.dim) layer.style.setProperty(DIM_PROPERTY, `var(${tokens.dim})`);
     else layer.style.removeProperty(DIM_PROPERTY);
     // A custom tint replaces the level tint. Under Reduce Transparency or Increase Contrast it is drawn over the mode tint, so the surface stays near-solid.

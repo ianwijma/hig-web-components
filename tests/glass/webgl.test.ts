@@ -171,6 +171,58 @@ describe('chromium', () => {
     expect(errors).toEqual([]);
   });
 
+  // D: G24a-b. Per level: [blur px, refraction depth px, refraction shift px].
+  const GL_LEVELS = {
+    frosted: [40, 10, 6],
+    thick: [30, 13, 9],
+    regular: [20, 16, 12],
+    thin: [10, 22, 16],
+    clear: [1, 30, 22],
+  } as const;
+
+  /** Waits until surface `a` is drawn by GL with the given blur, and returns what it was drawn with. */
+  const materialOf = (blur: number) =>
+    page.evaluate(async (wanted) => {
+      const t = window.glassSurfaceTest;
+      const a = document.getElementById('a')!;
+      await window.__until(() => t.getWebglSurfaceMode(a) === 'gl' && t.getWebglSurfaceMaterial(a)?.blur === wanted);
+      return { mode: t.getWebglSurfaceMode(a), material: t.getWebglSurfaceMaterial(a) };
+    }, blur);
+
+  test('the blur, refraction depth and shift of a GL surface are the level tokens, at every level', async () => {
+    for (const [level, [blur, depth, shift]] of Object.entries(GL_LEVELS)) {
+      await mount(`<glass-surface id="a" glass-level="${level}" style="${SIZE}"></glass-surface>`, BACKDROP);
+      expect(await materialOf(blur)).toEqual({ mode: 'gl', material: { blur, depth, shift } });
+    }
+  });
+
+  test('under Reduce Transparency the GL blur is the reduced level blur (30px at least)', async () => {
+    for (const [level, [blur, depth, shift]] of Object.entries(GL_LEVELS)) {
+      await mount(`<glass-surface id="a" glass-level="${level}" style="${SIZE}"></glass-surface>`, {
+        ...BACKDROP,
+        config: { transparency: 'reduced' },
+      });
+      const reduced = Math.max(blur, 30);
+      expect(await materialOf(reduced)).toEqual({ mode: 'gl', material: { blur: reduced, depth, shift } });
+    }
+  });
+
+  test('a level change in place redraws with the new blur and refraction, on the same canvas', async () => {
+    await mount(`<glass-surface id="a" glass-level="regular" style="${SIZE}"></glass-surface>`, BACKDROP);
+    expect(await materialOf(20)).toEqual({ mode: 'gl', material: { blur: 20, depth: 16, shift: 12 } });
+    const result = await page.evaluate(async () => {
+      const t = window.glassSurfaceTest;
+      const a = document.getElementById('a') as GlassSurface;
+      const canvas = t.getWebglSurfaceCanvas(a);
+      a.setAttribute('glass-level', 'clear');
+      await a.updateComplete;
+      await window.__until(() => t.getWebglSurfaceMaterial(a)?.blur === 1);
+      await window.__frames(2);
+      return { material: t.getWebglSurfaceMaterial(a), sameCanvas: t.getWebglSurfaceCanvas(a) === canvas, mode: t.getWebglSurfaceMode(a) };
+    });
+    expect(result).toEqual({ material: { blur: 1, depth: 30, shift: 22 }, sameCanvas: true, mode: 'gl' });
+  });
+
   test('a gradient backdrop works and a missing backdrop uses CSS', async () => {
     await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
     expect(await modes(['a'])).toEqual(['css']);
@@ -864,5 +916,209 @@ describe('chromium', () => {
       return { shown, away, back: t.getWebglTextureCount(), mode: t.getWebglSurfaceMode(a) };
     }, SOLID);
     expect(result).toEqual({ shown: 1, away: 0, back: 1, mode: 'gl' });
+  });
+
+  // The dim and the press glow (D: G8b-d, Q30): drawn as DOM layers over the canvas, the same nodes and tokens as css.
+  const GL_STAGE = `position:fixed;left:40px;top:100px;width:200px;height:100px`;
+  /** A probe box inside the surface, 10px square, `dx` px from its left edge. */
+  const probe = (dx: number) => ({ x: 40 + dx, y: 145, width: 10, height: 10 });
+
+  /** The mean colour of a screenshot, as `[r, g, b]`. */
+  const meanColour = (shot: Buffer) =>
+    page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const sum = [0, 0, 0];
+      for (let index = 0; index < data.length; index += 4) for (let channel = 0; channel < 3; channel++) sum[channel]! += data[index + channel]!;
+      return sum.map((value) => value / (data.length / 4));
+    }, shot.toString('base64'));
+
+  /** The children of the layer of surface `a` by class, what the dim and the glow draw, and the mode. */
+  const layerParts = () =>
+    page.evaluate(() => {
+      const el = document.getElementById('a') as GlassSurface;
+      const layer = el.shadowRoot!.querySelector<HTMLElement>('.layer')!;
+      const dim = layer.querySelector('.dim');
+      const glow = layer.querySelector('.glow');
+      return {
+        mode: window.glassSurfaceTest.getWebglSurfaceMode(el),
+        children: [...layer.children].map((child) => child.getAttribute('class') ?? child.tagName.toLowerCase()),
+        dim: dim ? getComputedStyle(dim).backgroundColor : null,
+        glowOpacity: glow ? Number(getComputedStyle(glow).opacity) : null,
+        glowRadius: glow ? getComputedStyle(glow).borderTopLeftRadius : null,
+        layerRadius: getComputedStyle(layer).borderTopLeftRadius,
+      };
+    });
+
+  const settleGl = () =>
+    page.evaluate(async () => {
+      const t = window.glassSurfaceTest;
+      const a = document.getElementById('a') as GlassSurface;
+      await window.__until(() => t.getWebglSurfaceMode(a) === 'gl');
+      await window.__frames(3);
+    });
+
+  const press = (x: number, y: number, on = true) =>
+    page.evaluate(
+      async ({ at, pressed }) => {
+        const a = document.getElementById('a') as GlassSurface;
+        a.pressOrigin = at;
+        a.pressed = pressed;
+        await a.updateComplete;
+        await window.__frames(3);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      },
+      { at: { x, y }, pressed: on },
+    );
+
+  // The GL blur has the strength of the css blur (it used a flat disk, whose sigma is half of css, and left stripes much sharper).
+  test('GL: the blur leaves about as much stripe contrast as the css renderer, at thick and regular', async () => {
+    /** Max minus min luminance along the centre line of a surface drawn by `renderer` over black and white stripes. */
+    const spread = async (renderer: string, level: string, period: number): Promise<number> => {
+      await mount(`<glass-surface id="a" renderer="${renderer}" glass-level="${level}" radius="20" style="position:fixed;left:100px;top:100px;width:500px;height:180px"></glass-surface>`);
+      await page.evaluate(async (size) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 600;
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, 800, 600);
+        context.fillStyle = '#fff';
+        for (let x = 0; x < 800; x += size) context.fillRect(x, 0, size / 2, 600);
+        document.body.style.cssText = `margin:0;background:url(${canvas.toDataURL()}) 0 0/800px 600px no-repeat`;
+        window.glassSurfaceTest.setGlassBackdrop(canvas);
+        const a = document.getElementById('a') as GlassSurface;
+        await window.__until(() => a.activeRenderer !== 'webgl' || window.glassSurfaceTest.getWebglSurfaceMode(a) === 'gl');
+        await window.__frames(4);
+      }, period);
+      const shot = await page.screenshot({ clip: { x: 160, y: 190, width: 380, height: 1 } });
+      return page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        const data = context.getImageData(0, 0, bitmap.width, 1).data;
+        let min = 255;
+        let max = 0;
+        for (let index = 0; index < data.length; index += 4) {
+          const luminance = 0.2126 * data[index]! + 0.7152 * data[index + 1]! + 0.0722 * data[index + 2]!;
+          min = Math.min(min, luminance);
+          max = Math.max(max, luminance);
+        }
+        return max - min;
+      }, shot.toString('base64'));
+    };
+    // Measured in Chromium: css 20 and 64 (60px stripes), 51 (120px); the old disk gave 28, 102 and 75.
+    for (const [level, period] of [['thick', 120], ['regular', 60]] as const) {
+      const css = await spread('css', level, period);
+      const gl = await spread('webgl', level, period);
+      expect(Math.abs(gl - css)).toBeLessThan(14);
+    }
+  });
+
+  test('GL: the clear level dims the drawn canvas by 35%, above the canvas and below the content', async () => {
+    await mount(`<glass-surface id="a" glass-level="clear" style="${GL_STAGE}">Hi</glass-surface>`, BACKDROP);
+    await settleGl();
+    const parts = await layerParts();
+    expect(parts.children).toEqual(['canvas', 'dim', 'glow', 'rim']);
+    expect(parts.dim).toBe('rgba(0, 0, 0, 0.35)');
+    // The canvas has the backdrop (red); the screen shows that colour with 35% black over it.
+    const canvasRed = await page.evaluate(() => {
+      const canvas = window.glassSurfaceTest.getWebglSurfaceCanvas(document.getElementById('a')!)!;
+      return canvas.getContext('2d')!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[0]!;
+    });
+    const [shown] = await meanColour(await page.screenshot({ clip: probe(95) }));
+    expect(canvasRed).toBeGreaterThan(150);
+    expect(Math.abs(shown! - canvasRed * 0.65)).toBeLessThan(8);
+    // The other levels have no dim.
+    await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'regular'));
+    await settleGl();
+    expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0)');
+    expect(errors).toEqual([]);
+  });
+
+  test('GL: pressed draws the glow at the press origin over the canvas, clipped to the rounded corners', async () => {
+    await mount(`<glass-surface id="a" radius="40" style="${GL_STAGE}">Hi</glass-surface>`, BACKDROP);
+    await settleGl();
+    const bare = await meanColour(await page.screenshot({ clip: probe(20) }));
+    await press(20, 50);
+    await settleGl();
+    const parts = await layerParts();
+    expect(parts.mode).toBe('gl');
+    expect(parts.glowOpacity).toBe(1);
+    expect(parts.glowRadius).toBe(parts.layerRadius);
+    const near = await meanColour(await page.screenshot({ clip: probe(20) }));
+    const far = await meanColour(await page.screenshot({ clip: probe(170) }));
+    // Lighter at the origin than before and than far from it (the blue channel carries the glow on the red backdrop).
+    expect(near[2]!).toBeGreaterThan(bare[2]! + 8);
+    expect(near[2]!).toBeGreaterThan(far[2]! + 4);
+    await press(20, 50, false);
+    expect((await layerParts()).glowOpacity).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('GL: a live switch between css, GL and the css fallback keeps one dim and one glow, also while pressed', async () => {
+    await mount(`<glass-surface id="a" glass-level="clear" renderer="css" style="${GL_STAGE}">Hi</glass-surface>`, BACKDROP);
+    await press(20, 50);
+    const names = ['dim', 'glow'];
+    const count = (parts: Awaited<ReturnType<typeof layerParts>>) => names.map((name) => parts.children.filter((child) => child === name).length);
+    const seen: Awaited<ReturnType<typeof layerParts>>[] = [];
+    const set = (renderer: string) =>
+      page.evaluate(async (value) => {
+        const a = document.getElementById('a') as GlassSurface;
+        a.setAttribute('renderer', value);
+        await a.updateComplete;
+        await window.__frames(4);
+      }, renderer);
+    for (const round of [1, 2]) {
+      void round;
+      await set('webgl');
+      await settleGl();
+      seen.push(await layerParts());
+      await set('css');
+      seen.push(await layerParts());
+    }
+    expect(seen.map((parts) => parts.children)).toEqual([
+      ['canvas', 'dim', 'glow', 'rim'],
+      ['lens', 'dim', 'glow', 'rim'],
+      ['canvas', 'dim', 'glow', 'rim'],
+      ['lens', 'dim', 'glow', 'rim'],
+    ]);
+    for (const parts of seen) {
+      expect(count(parts)).toEqual([1, 1]);
+      expect(parts.dim).toBe('rgba(0, 0, 0, 0.35)');
+      expect(parts.glowOpacity).toBe(1);
+    }
+    // The css fallback of the webgl renderer (no usable backdrop) draws them once too.
+    await page.evaluate(() => {
+      window.glassSurfaceTest.configure({ renderer: 'webgl', webglBackdrop: 'none' });
+      (document.getElementById('a') as GlassSurface).removeAttribute('renderer');
+    });
+    await page.evaluate(() => window.__frames(6));
+    const fallback = await layerParts();
+    expect(fallback.mode).toBe('css');
+    expect(fallback.children).toEqual(['lens', 'dim', 'glow', 'rim']);
+    expect(fallback.dim).toBe('rgba(0, 0, 0, 0.35)');
+    expect(fallback.glowOpacity).toBe(1);
+    // Leaving the renderer leaves nothing of GL behind.
+    await set('css');
+    expect((await layerParts()).children).toEqual(['lens', 'dim', 'glow', 'rim']);
+  });
+
+  test('GL: Reduce Transparency and Increase Contrast have no dim and keep the glow', async () => {
+    for (const config of [{ transparency: 'reduced' }, { contrast: 'more' }]) {
+      await mount(`<glass-surface id="a" glass-level="clear" style="${GL_STAGE}">Hi</glass-surface>`, { ...BACKDROP, config });
+      await press(20, 50);
+      await settleGl();
+      const parts = await layerParts();
+      expect(parts.dim).toBe('rgba(0, 0, 0, 0)');
+      expect(parts.glowOpacity).toBe(1);
+      expect(parts.children.filter((child) => child === 'dim')).toHaveLength(1);
+      expect(parts.children.filter((child) => child === 'glow')).toHaveLength(1);
+    }
   });
 });

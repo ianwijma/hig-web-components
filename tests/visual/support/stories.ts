@@ -18,11 +18,16 @@ export const stories = Object.values(index.entries).filter((entry) => entry.type
 export const PLATFORMS = ['ios', 'macos'] as const;
 export const SCHEMES = ['light', 'dark'] as const;
 
-/** The story iframe URL with the given toolbar globals, for example `{ platform: 'ios' }`. */
+/**
+ * The story iframe URL with the given toolbar globals, for example `{ platform: 'ios' }`.
+ *
+ * `a11y.manual:!true` stops the a11y addon from running axe by itself after each story render. Its run
+ * overlaps the test's own axe run (`axeViolations`) and axe throws "Axe is already running". The tests
+ * still run axe themselves, and the addon is unchanged for people using Storybook.
+ */
 export function storyUrl(id: string, globals: Record<string, string> = {}): string {
-  const pairs = Object.entries(globals).map(([name, value]) => `${name}:${value}`);
-  const query = pairs.length > 0 ? `&globals=${pairs.join(';')}` : '';
-  return `/iframe.html?id=${id}&viewMode=story${query}`;
+  const pairs = [...Object.entries(globals).map(([name, value]) => `${name}:${value}`), 'a11y.manual:!true'];
+  return `/iframe.html?id=${id}&viewMode=story&globals=${pairs.join(';')}`;
 }
 
 /** Opens a story, waits for the network to settle and for the story to render. */

@@ -1,6 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { type GlassPreferences, getPreferences, observePreferences } from '../../a11y/preferences';
+import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import type { GlassLevel } from '../../config/settings';
 import { resolveSetting } from '../../config/resolve';
@@ -8,6 +8,8 @@ import { GlassElement } from '../../glass-element';
 import { onDprChange } from '../../glass/dpr';
 import { cancelFrame, requestFlush, requestFrame, type FrameClient } from '../../glass/frame-loop';
 import { onSurfaceRedraw } from '../../glass/redraw';
+import { MotionController } from '../../motion/motion-controller';
+import type { MotionMap } from '../../motion/motion-map';
 import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
 import type {
   GlassRenderer,
@@ -19,6 +21,15 @@ import type {
 import { surfaceStyles } from './surface.styles';
 
 const RADIUS_PROPERTY = '--_glass-surface-radius';
+
+/** The radius names besides `capsule`: by use (`control` ... `alert`) and by size (`small`, `medium`, `large`), D: G24a-d. Each is `--glass-radius-<name>`. */
+const RADIUS_NAMES = ['control', 'field', 'menu', 'popover', 'sheet', 'alert', 'small', 'medium', 'large'] as const;
+
+/** A named corner radius of `glass-surface`. */
+export type GlassSurfaceRadiusName = 'capsule' | (typeof RADIUS_NAMES)[number];
+
+/** The `radius` of `glass-surface`: a name, or a number in px (as a number or a numeric string). */
+export type GlassSurfaceRadius = GlassSurfaceRadiusName | number | `${number}`;
 
 /**
  * A piece of glass: a rounded surface that draws the glass material behind its content.
@@ -38,9 +49,27 @@ export class GlassSurface extends GlassElement {
 
   static override styles = surfaceStyles;
 
-  /** Corner radius: `capsule` (the default when unset) or a number in px. A radius above half the shorter side is clamped. */
+  /** Only the press glow animates (D: G24a-a). Morph and enter/exit belong to the component that shows the surface. */
+  static motion: MotionMap = { press: { token: 'fade' } };
+
+  /**
+   * Runs the press glow. It honours `motion`, `motion-press` and Reduce Motion. Private (`#`), because a public
+   * field named `motion` would shadow the `motion` setting for frameworks that set properties (React 19, Vue 3).
+   */
+  readonly #motion = new MotionController(this);
+
+  /**
+   * Corner radius: `capsule` (the default when unset), a name by use (`control`, `field`, `menu`, `popover`,
+   * `sheet`, `alert`), a size name (`small`, `medium`, `large`), or a number in px. A name is the token
+   * `--glass-radius-<name>`, so it follows the platform (iOS or macOS) and a token overridden in CSS.
+   * A radius above half the shorter side is clamped. An invalid value warns and uses `capsule`.
+   *
+   * The host's own corners follow the token at once. The `svg` and `webgl` renderers need the resolved px
+   * and read it again only when the surface updates: after a change of an attribute, property or setting
+   * (such as `platform`). A token overridden in CSS later is not noticed until then. The surface does not poll.
+   */
   @property()
-  accessor radius: string | null = null;
+  accessor radius: GlassSurfaceRadius | null = null;
 
   /** Tint colour laid over the backdrop: any CSS colour. An invalid colour is ignored. Unset uses the material tint. */
   @property()
@@ -81,13 +110,19 @@ export class GlassSurface extends GlassElement {
   #current: GlassRenderer | null = null;
   #dirty = true;
   #lastKey = '';
+  /** A radius in px from the attribute, or `null`. */
   #radiusPx: number | null = null;
+  /** A radius name (not `capsule`) whose token the host uses, or `null`. */
+  #radiusName: string | null = null;
+  /** The px of the named radius as the host resolves it. Read from computed style when `#radiusStale`, never per frame. */
+  #namedPx: number | null = null;
+  #radiusStale = true;
   #tint: string | null = null;
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
   #schemeQuery: MediaQueryList | undefined;
-  #unsubscribePreferences: (() => void) | undefined;
-  #preferences: GlassPreferences | undefined;
+  /** Reduce Transparency and Increase Contrast. Cached, kept current by the controller, and a change updates the surface. */
+  readonly #preferences = new GlassPreferencesController(this);
   #unsubscribeDpr: (() => void) | undefined;
   #unsubscribeRedraw: (() => void) | undefined;
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
@@ -115,18 +150,11 @@ export class GlassSurface extends GlassElement {
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
-    // Media queries, config and the root `transparency` / `contrast` attributes (D: Q7).
-    this.#preferences = getPreferences(this);
-    this.#unsubscribePreferences = observePreferences(this, (prefs) => {
-      this.#preferences = prefs;
-      // The auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it must be asked again, on and off.
-      this.#sync();
-      this.#requestFrame();
-    });
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
     // Lets the auto-pick bench draw a still page: one forced `update` in the next frame.
     this.#unsubscribeRedraw = onSurfaceRedraw(this, () => {
       this.#dirty = true;
+      this.#radiusStale = true;
       this.#requestFrame();
     });
   }
@@ -137,9 +165,6 @@ export class GlassSurface extends GlassElement {
     this.#resizeObserver = undefined;
     this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
     this.#schemeQuery = undefined;
-    this.#unsubscribePreferences?.();
-    this.#unsubscribePreferences = undefined;
-    this.#preferences = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
     this.#unsubscribeDpr?.();
@@ -153,13 +178,16 @@ export class GlassSurface extends GlassElement {
 
   protected override configChanged(): void {
     super.configChanged();
+    // The platform can change here, and with it a named radius.
+    this.#radiusStale = true;
     this.#sync();
     this.#requestFrame();
   }
 
   protected override settingAttributeChanged(): void {
     super.settingAttributeChanged();
-    // The colour scheme attribute is a CSS setting: it does not go through `configChanged`.
+    // The colour scheme attribute is a CSS setting: it does not go through `configChanged`. A `platform` attribute moves a named radius.
+    this.#radiusStale = true;
     this.#requestFrame();
   }
 
@@ -175,27 +203,40 @@ export class GlassSurface extends GlassElement {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    // The press glow fades in and out through the motion controller (`motion`, `motion-press`, Reduce Motion).
+    // The first update with `pressed` still false has nothing to run.
+    if (changed.has('pressed') && (this.pressed || changed.get('pressed') === true)) {
+      void this.#motion.run('press', { '--glass-press-glow': this.pressed ? 1 : 0 });
+    }
+    // A preference change also lands here: the auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it is asked again.
     this.#sync();
     this.#dirty = true;
+    this.#radiusStale = true;
     this.#requestFrame();
   }
 
   #parseRadius(): void {
-    const raw = this.radius?.trim();
-    if (raw === undefined || raw === '' || raw === 'capsule') {
-      this.#radiusPx = null;
-      this.style.removeProperty(RADIUS_PROPERTY);
+    this.#radiusStale = true;
+    this.#radiusPx = null;
+    this.#radiusName = null;
+    this.style.removeProperty(RADIUS_PROPERTY);
+    const raw = this.radius === null || this.radius === undefined ? undefined : String(this.radius).trim();
+    if (raw === undefined || raw === '' || raw === 'capsule') return;
+    if ((RADIUS_NAMES as readonly string[]).includes(raw)) {
+      // The host's own `border-radius` follows the token, so a platform switch or a CSS override applies live.
+      this.#radiusName = raw;
+      this.style.setProperty(RADIUS_PROPERTY, `var(--glass-radius-${raw})`);
       return;
     }
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0) {
-      devWarn(`Invalid radius "${raw}" on <glass-surface>. Use "capsule" or a number in px. Using capsule.`);
-      this.#radiusPx = null;
-      this.style.removeProperty(RADIUS_PROPERTY);
+      devWarn(
+        `Invalid radius "${raw}" on <glass-surface>. Use "capsule", ${RADIUS_NAMES.map((name) => `"${name}"`).join(', ')} or a number in px. Using capsule.`,
+      );
       return;
     }
     this.#radiusPx = value;
-    // glass-allow-value: radius attribute is a px number (prototype API)
+    // glass-allow-value: a px number is part of the public radius API; there is no token for an arbitrary number
     this.style.setProperty(RADIUS_PROPERTY, `${value}px`);
   }
 
@@ -285,13 +326,19 @@ export class GlassSurface extends GlassElement {
     const width = this.offsetWidth;
     const height = this.offsetHeight;
     const half = Math.min(width, height) / 2;
-    const radius = Math.min(Math.max(this.#radiusPx ?? half, 0), half);
+    if (this.#radiusName !== null && this.#radiusStale) {
+      // The token as the host resolves it now (platform, CSS override). Read again only after a change that can move it, not every frame.
+      const resolved = Number.parseFloat(getComputedStyle(this).borderTopLeftRadius);
+      this.#namedPx = Number.isFinite(resolved) ? resolved : null;
+    }
+    this.#radiusStale = false;
+    const radius = Math.min(Math.max(this.#radiusPx ?? (this.#radiusName !== null ? this.#namedPx : null) ?? half, 0), half);
     const scheme = resolveSetting(this, 'colorScheme');
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
     const dpr = globalThis.devicePixelRatio;
     const level = resolveSetting(this, 'glassLevel');
-    // Cached: `getPreferences` calls `matchMedia`, and a call per frame stalls Firefox. `observePreferences` keeps it current.
-    const { reducedTransparency, moreContrast } = this.#preferences ?? (this.#preferences = getPreferences(this));
+    // Cached by the controller: reading preferences calls `matchMedia`, and a call per frame stalls Firefox.
+    const { reducedTransparency, moreContrast } = this.#preferences.value;
     const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
     const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr, level, press, reducedTransparency, moreContrast };
     const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
@@ -313,7 +360,7 @@ export class GlassSurface extends GlassElement {
       try {
         renderer.update(handle, due.rect, due.params);
         // Increase Contrast makes the slotted text bold and label-coloured (styled in surface.styles.ts).
-        this.renderRoot.querySelector('.content')?.classList.toggle('more-contrast', due.params.moreContrast === true);
+        this.setCustomState('more-contrast', due.params.moreContrast === true);
       } catch (error) {
         markBroken(renderer, error);
         return null;

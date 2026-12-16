@@ -30,6 +30,10 @@ const stories: ComponentStories = {
   states: [
     { name: 'default (capsule)', attributes: { style: BACKDROP } },
     { name: 'radius 12', attributes: { style: BACKDROP, radius: '12' } },
+    { name: 'radius small', attributes: { style: BACKDROP, radius: 'small' } },
+    { name: 'radius medium', attributes: { style: BACKDROP, radius: 'medium' } },
+    { name: 'radius large', attributes: { style: BACKDROP, radius: 'large' } },
+    { name: 'radius popover', attributes: { style: BACKDROP, radius: 'popover' } },
     { name: 'tint', attributes: { style: BACKDROP, tint: 'rgb(0 136 255 / 0.35)' } },
     { name: 'renderer svg', attributes: { style: BACKDROP, renderer: 'svg' } },
     { name: 'renderer webgl', attributes: { style: BACKDROP, renderer: 'webgl' } },

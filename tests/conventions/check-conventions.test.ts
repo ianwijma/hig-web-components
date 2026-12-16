@@ -95,6 +95,9 @@ describe('checkConventions', () => {
         'event/unresolved',
       ],
     ],
+    // `readonly motion = new MotionController(this)` is the case that broke `glass-surface`; private, static, reactive and other names pass.
+    // `@state() accessor motion` is not the setting either, so it fails too.
+    ['member-setting-name', Array(4).fill('member/setting-name')],
     ['side-effects-class-decorator', ['side-effects/decorator']],
     ['side-effects-globals', Array(5).fill('side-effects/top-level')],
     ['side-effects-load-time', Array(14).fill('side-effects/top-level')],

@@ -53,12 +53,12 @@ export class GlassScrollTest extends GlassElement {
     }
   `;
 
-  readonly motion = new MotionController(this);
+  readonly #motion = new MotionController(this);
 
   readonly bounce = new ScrollController(this, {
     scroller: () => this.renderRoot?.querySelector<HTMLElement>('.scroller'),
     content: () => this.renderRoot?.querySelector<HTMLElement>('.content'),
-    motion: this.motion,
+    motion: this.#motion,
   });
 
   /** Test aid: every state the edge hook reported, in order. */

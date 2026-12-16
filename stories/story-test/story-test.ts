@@ -83,7 +83,7 @@ export class GlassStoryTest extends GlassElement {
 
   static motion: MotionMap = { press: { token: 'spring.snappy' } };
 
-  readonly motion = new MotionController(this);
+  readonly #motion = new MotionController(this);
 
   /** Text of the chip. */
   @property()
@@ -112,7 +112,7 @@ export class GlassStoryTest extends GlassElement {
     const focus = (event: Event) => {
       const chip = event.currentTarget as HTMLElement;
       const on = event.type === 'focus';
-      void this.motion.run('press', { scale: on ? 1.08 : 1, opacity: on ? 0.85 : 1 }, { target: chip });
+      void this.#motion.run('press', { scale: on ? 1.08 : 1, opacity: on ? 0.85 : 1 }, { target: chip });
     };
     return html`<span class="chip" part="chip" tabindex=${this.disabled ? nothing : 0} @focus=${focus} @blur=${focus}>${this.label}</span>
       <dl part="settings">

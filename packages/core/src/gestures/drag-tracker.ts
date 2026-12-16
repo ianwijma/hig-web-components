@@ -6,11 +6,11 @@
  * ```ts
  * class GlassThing extends GlassElement {
  *   static motion: MotionMap = { drag: { token: 'spring.bouncy' } };
- *   readonly motion = new MotionController(this);
+ *   readonly #motion = new MotionController(this); // private: a public `motion` would shadow the setting
  *   readonly drag = new DragTracker(this, {
  *     axis: 'x',
- *     onMove: (state) => this.motion.track({ x: state.dx }),
- *     onEnd: (state) => fling(this.motion, { channel: 'x', velocity: state.vx }),
+ *     onMove: (state) => this.#motion.track({ x: state.dx }),
+ *     onEnd: (state) => fling(this.#motion, { channel: 'x', velocity: state.vx }),
  *   });
  * }
  * ```
