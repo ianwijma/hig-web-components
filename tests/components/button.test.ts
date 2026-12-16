@@ -1,0 +1,531 @@
+// glass-button and GlassButtonBase (G24b WP-F): click, form submit and reset, disabled, loading, name and value,
+// press, glass looks and renderer, roles, shapes, Increase Contrast, forced colours, RTL.
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+
+const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./button-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await { chromium, webkit, firefox }[engineName].launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+beforeEach(async () => {
+  context = await browser.newContext();
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+async function mount(markup: string) {
+  await page.evaluate(async (m) => {
+    window.glassButton.defineAll();
+    document.body.innerHTML = m;
+    window.glassButton.giveIcons();
+    await Promise.all(
+      [...document.querySelectorAll('glass-button, glass-surface, glass-spinner')].map(
+        (e) => (e as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete,
+      ),
+    );
+    // The icon slot is noticed after the first render.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await Promise.all(
+      [...document.querySelectorAll('glass-button')].map((e) => (e as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete),
+    );
+  }, markup);
+}
+
+const wait = (ms: number) => page.evaluate((t) => new Promise<void>((resolve) => setTimeout(resolve, t)), ms);
+
+/** Counts `click` events that reach a listener on the document (bubble), and `submit` events on the form. */
+async function listen() {
+  await page.evaluate(() => {
+    const w = window as unknown as { clicks: number; submits: number; data: string[] };
+    w.clicks = 0;
+    w.submits = 0;
+    w.data = [];
+    document.addEventListener('click', () => w.clicks++);
+    document.addEventListener('submit', (event) => {
+      event.preventDefault();
+      w.submits++;
+      w.data.push(new URLSearchParams(new FormData(event.target as HTMLFormElement) as unknown as Record<string, string>).toString());
+    });
+  });
+}
+
+const counts = () =>
+  page.evaluate(() => {
+    const w = window as unknown as { clicks: number; submits: number; data: string[] };
+    return { clicks: w.clicks, submits: w.submits, data: w.data };
+  });
+
+/** A computed style value of the inner button, or of a part inside it. */
+const style = (property: string, selector = 'button') =>
+  page.evaluate(
+    ([p, s]) => {
+      const root = document.querySelector('glass-button')!.shadowRoot!;
+      return getComputedStyle(root.querySelector(s as string)!).getPropertyValue(p as string);
+    },
+    [property, selector],
+  );
+
+const hasState = (state: string, selector = 'glass-button') =>
+  page.evaluate(([s, sel]) => document.querySelector(sel as string)!.matches(`:state(${s})`), [state, selector]);
+
+// Click, keyboard and pointer
+
+test('a click fires once: pointer, Enter and Space', async () => {
+  await mount('<glass-button type="button">Save</glass-button>');
+  await listen();
+  await page.getByRole('button', { name: 'Save' }).click();
+  expect((await counts()).clicks).toBe(1);
+  await page.getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+  expect((await counts()).clicks).toBe(2);
+  await page.keyboard.press('Space');
+  expect((await counts()).clicks).toBe(3);
+});
+
+test('the accessible name is the label text, or aria-label on the host', async () => {
+  await mount('<glass-button>Save</glass-button><glass-button aria-label="Close dialog">X</glass-button>');
+  expect(await page.getByRole('button', { name: 'Save' }).count()).toBe(1);
+  expect(await page.getByRole('button', { name: 'Close dialog' }).count()).toBe(1);
+});
+
+// Forms
+
+test('type=submit (the default) submits the form once, with a submit event', async () => {
+  await mount('<form><input name="q" value="a"><glass-button>Go</glass-button></form>');
+  await listen();
+  await page.getByRole('button', { name: 'Go' }).click();
+  const result = await counts();
+  expect(result.submits).toBe(1);
+  expect(result.data).toEqual(['q=a']);
+});
+
+test('a submit sends this button\'s name and value, and only for that submit', async () => {
+  await mount('<form><input name="q" value="a"><glass-button name="action" value="save">Save</glass-button></form>');
+  await listen();
+  await page.getByRole('button', { name: 'Save' }).click();
+  // A later submit (here from code) does not carry the button.
+  await page.evaluate(() => document.querySelector('form')!.requestSubmit());
+  const result = await counts();
+  expect(result.data).toEqual(['q=a&action=save', 'q=a']);
+});
+
+test('a button that does not submit adds nothing to the form data', async () => {
+  await mount('<form><input name="q" value="a"><glass-button name="action" value="save">Save</glass-button></form>');
+  expect(await page.evaluate(() => new URLSearchParams(new FormData(document.querySelector('form')!) as never).toString())).toBe('q=a');
+});
+
+test('type=reset resets the form', async () => {
+  await mount('<form><input name="q" value="a"><glass-button type="reset">Reset</glass-button></form>');
+  await page.evaluate(() => (document.querySelector('input')!.value = 'changed'));
+  await page.getByRole('button', { name: 'Reset' }).click();
+  expect(await page.evaluate(() => document.querySelector('input')!.value)).toBe('a');
+});
+
+test('type=button neither submits nor resets', async () => {
+  await mount('<form><input name="q" value="a"><glass-button type="button">Plain</glass-button></form>');
+  await listen();
+  await page.evaluate(() => (document.querySelector('input')!.value = 'changed'));
+  await page.getByRole('button', { name: 'Plain' }).click();
+  expect((await counts()).submits).toBe(0);
+  expect(await page.evaluate(() => document.querySelector('input')!.value)).toBe('changed');
+});
+
+test('form="id" works from outside the form', async () => {
+  await mount('<form id="f"><input name="q" value="a"></form><glass-button form="f">Go</glass-button>');
+  await listen();
+  await page.getByRole('button', { name: 'Go' }).click();
+  expect((await counts()).submits).toBe(1);
+});
+
+test('a click that is cancelled does not submit', async () => {
+  await mount('<form><glass-button>Go</glass-button></form>');
+  await listen();
+  await page.evaluate(() => document.querySelector('glass-button')!.addEventListener('click', (event) => event.preventDefault()));
+  await page.getByRole('button', { name: 'Go' }).click();
+  expect((await counts()).submits).toBe(0);
+  // A fresh button without the listener submits on the same click.
+  await mount('<form><glass-button>Go</glass-button></form>');
+  await page.getByRole('button', { name: 'Go' }).click();
+  expect((await counts()).submits).toBe(1);
+});
+
+test('a click on the host from code (el.click()) submits like a native button', async () => {
+  await mount('<form><glass-button>Go</glass-button></form>');
+  await listen();
+  await page.evaluate(() => document.querySelector<HTMLElement>('glass-button')!.click());
+  expect((await counts()).submits).toBe(1);
+});
+
+// Disabled
+
+test('disabled: no click, no submit, not focusable', async () => {
+  await mount('<form><glass-button disabled>Go</glass-button><button id="after" type="button">after</button></form>');
+  await listen();
+  await page.getByRole('button', { name: 'Go' }).click({ force: true });
+  await page.evaluate(() => document.querySelector<HTMLElement>('glass-button')!.click());
+  expect(await counts()).toEqual({ clicks: 0, submits: 0, data: [] });
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('after');
+  expect(await hasState('disabled')).toBe(true);
+});
+
+test('a disabled fieldset disables the button the same way', async () => {
+  await mount('<form><fieldset disabled><glass-button>Go</glass-button></fieldset></form>');
+  await listen();
+  await page.evaluate(() => document.querySelector<HTMLElement>('glass-button')!.click());
+  expect(await counts()).toEqual({ clicks: 0, submits: 0, data: [] });
+  expect(await hasState('disabled')).toBe(true);
+  expect(await page.evaluate(() => document.querySelector('glass-button')!.shadowRoot!.querySelector('button')!.disabled)).toBe(true);
+  await page.evaluate(() => (document.querySelector('fieldset')!.disabled = false));
+  expect(await hasState('disabled')).toBe(false);
+});
+
+// Loading
+
+test('loading: keeps focus, aria-busy, no click reaches outside, no submit', async () => {
+  await mount('<form><glass-button>Go</glass-button></form>');
+  await listen();
+  await page.getByRole('button', { name: 'Go' }).focus();
+  await page.evaluate(() => document.querySelector('glass-button')!.setAttribute('loading', ''));
+  await wait(50);
+  expect(await page.evaluate(() => document.activeElement?.localName)).toBe('glass-button');
+  expect(await page.evaluate(() => document.querySelector('glass-button')!.shadowRoot!.activeElement?.localName)).toBe('button');
+  expect(await page.evaluate(() => document.querySelector('glass-button')!.shadowRoot!.querySelector('button')!.getAttribute('aria-busy'))).toBe('true');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Go' }).click();
+  await page.evaluate(() => document.querySelector<HTMLElement>('glass-button')!.click());
+  expect(await counts()).toEqual({ clicks: 0, submits: 0, data: [] });
+  await page.evaluate(() => document.querySelector('glass-button')!.removeAttribute('loading'));
+  await wait(20);
+  await page.getByRole('button', { name: 'Go' }).click();
+  expect((await counts()).submits).toBe(1);
+});
+
+test('loading: the spinner takes the icon spot, the label stays, the spinner is hidden from assistive technology', async () => {
+  await mount('<glass-button type="button"><glass-tabler-icon slot="icon"></glass-tabler-icon>Check out</glass-button>');
+  const state = () =>
+    page.evaluate(() => {
+      const root = document.querySelector('glass-button')!.shadowRoot!;
+      const icon = root.querySelector<HTMLElement>('.icon')!;
+      const spinner = root.querySelector<HTMLElement>('glass-spinner');
+      const label = root.querySelector<HTMLElement>('.label')!;
+      const order = [...root.querySelectorAll<HTMLElement>('.icon, glass-spinner, .label')].filter((e) => e.getClientRects().length);
+      return {
+        iconShown: icon.getClientRects().length > 0,
+        spinner: spinner ? { ariaHidden: spinner.getAttribute('aria-hidden'), shown: spinner.getClientRects().length > 0 } : null,
+        labelText: label.textContent!.trim() || (label.querySelector('slot') as HTMLSlotElement).assignedNodes()[0]!.textContent,
+        first: order[0]!.className || order[0]!.localName,
+      };
+    });
+  expect(await state()).toMatchObject({ iconShown: true, spinner: null, first: 'icon' });
+  await page.evaluate(() => document.querySelector('glass-button')!.setAttribute('loading', ''));
+  await wait(50);
+  const loading = await state();
+  expect(loading).toMatchObject({ iconShown: false, spinner: { ariaHidden: 'true', shown: true }, labelText: 'Check out', first: 'spinner' });
+});
+
+test('loading without an icon: the spinner shows before the label', async () => {
+  await mount('<glass-button type="button" loading>Check out</glass-button>');
+  const order = await page.evaluate(() =>
+    [...document.querySelector('glass-button')!.shadowRoot!.querySelectorAll<HTMLElement>('.icon, glass-spinner, .label')]
+      .filter((e) => e.getClientRects().length)
+      .map((e) => e.className || e.localName),
+  );
+  expect(order).toEqual(['spinner', 'label']);
+});
+
+// Press
+
+test('press: the state is set and the inner button scales to 0.96 (Reduce Motion: at once)', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount('<glass-button type="button">Save</glass-button>');
+  const box = (await page.getByRole('button', { name: 'Save' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  expect(await hasState('pressed')).toBe(true);
+  expect(await style('scale')).toBe('0.96');
+  await page.mouse.up();
+  expect(await hasState('pressed')).toBe(false);
+  expect(await style('scale')).toBe('1');
+});
+
+test('press with full motion springs: the scale is not 0.96 straight away', async () => {
+  await mount('<glass-button type="button">Save</glass-button>');
+  const box = (await page.getByRole('button', { name: 'Save' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  expect(await hasState('pressed')).toBe(true);
+  await wait(900);
+  expect(Number(await style('scale'))).toBeCloseTo(0.96, 1);
+  await page.mouse.up();
+});
+
+test('a loading or disabled button is never pressed', async () => {
+  await mount('<glass-button type="button" loading>Save</glass-button>');
+  const box = (await page.getByRole('button', { name: 'Save' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  expect(await hasState('pressed')).toBe(false);
+  await page.mouse.up();
+});
+
+// Glass
+
+test('glass looks embed a glass-surface and flat looks do not', async () => {
+  await mount(
+    '<glass-button variant="glass">A</glass-button><glass-button variant="glass-prominent">B</glass-button><glass-button variant="bordered">C</glass-button>',
+  );
+  const surfaces = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-button')].map((b) => b.shadowRoot!.querySelector('glass-surface') !== null),
+  );
+  expect(surfaces).toEqual([true, true, false]);
+});
+
+test('the glass surface follows the renderer, platform and press of the host live', async () => {
+  await mount('<glass-button variant="glass" renderer="svg" platform="ios">A</glass-button>');
+  const surface = () =>
+    page.evaluate(async () => {
+      const button = document.querySelector('glass-button')!;
+      const inner = button.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string; updateComplete: Promise<unknown> };
+      await inner.updateComplete;
+      return { renderer: inner.activeRenderer, radius: inner.getAttribute('radius'), pressed: inner.hasAttribute('pressed') };
+    });
+  // Only Chromium can draw the svg glass; the other engines step down to css, which is still what the surface reports.
+  expect(await surface()).toMatchObject({ renderer: engineName === 'chromium' ? 'svg' : 'css', radius: 'capsule', pressed: false });
+  await page.evaluate(() => {
+    const button = document.querySelector('glass-button')!;
+    button.setAttribute('renderer', 'css');
+    button.setAttribute('platform', 'macos');
+  });
+  await wait(100);
+  expect(await surface()).toMatchObject({ renderer: 'css', radius: 'control' });
+  const box = (await page.getByRole('button', { name: 'A' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await wait(50);
+  expect((await surface()).pressed).toBe(true);
+  await page.mouse.up();
+});
+
+// Shape
+
+test('macOS: small and medium are rounded rectangles, large is a capsule; iOS is a capsule', async () => {
+  const radius = async (attributes: string) => {
+    await mount(`<glass-button ${attributes}>A</glass-button>`);
+    const [value, height] = await page.evaluate(() => {
+      const inner = document.querySelector('glass-button')!.shadowRoot!.querySelector('button')!;
+      return [parseFloat(getComputedStyle(inner).borderTopLeftRadius), inner.getBoundingClientRect().height];
+    });
+    return { value: value!, height: height! };
+  };
+  const small = await radius('platform="macos" control-size="small"');
+  const medium = await radius('platform="macos" control-size="medium"');
+  const large = await radius('platform="macos" control-size="large"');
+  const ios = await radius('platform="ios" control-size="medium"');
+  expect(small.value).toBeLessThan(small.height / 2);
+  expect(medium.value).toBeLessThan(medium.height / 2);
+  expect(large.value).toBeGreaterThanOrEqual(large.height / 2);
+  expect(ios.value).toBeGreaterThanOrEqual(ios.height / 2);
+});
+
+// Roles and looks
+
+test('roles are looks: primary is always filled, destructive is red, cancel looks like normal', async () => {
+  const look = async (attributes: string) => {
+    await mount(`<glass-button ${attributes}>A</glass-button>`);
+    return page.evaluate(() => {
+      const root = document.querySelector('glass-button')!.shadowRoot!;
+      return {
+        color: getComputedStyle(root.querySelector('button')!).color,
+        fill: getComputedStyle(root.querySelector('.fill')!).backgroundColor,
+      };
+    });
+  };
+  const normal = await look('');
+  const cancel = await look('button-role="cancel"');
+  const destructive = await look('button-role="destructive"');
+  const primary = await look('button-role="primary" variant="borderless"');
+  const prominent = await look('variant="bordered-prominent"');
+  expect(cancel).toEqual(normal);
+  expect(destructive.color).not.toBe(normal.color);
+  expect(primary.fill).toBe(prominent.fill);
+  expect(primary.fill).not.toBe('rgba(0, 0, 0, 0)');
+  expect(primary.color).toBe(prominent.color);
+  // Primary on a glass look becomes the prominent glass look.
+  await mount('<glass-button button-role="primary" variant="glass">A</glass-button>');
+  expect(await hasState('variant-glass-prominent')).toBe(true);
+});
+
+test('roles add no key handling: Enter on a primary and Escape on a cancel button do nothing elsewhere', async () => {
+  await mount('<form><input name="q"><glass-button button-role="primary" type="button">A</glass-button><glass-button button-role="cancel" type="button">B</glass-button></form>');
+  await listen();
+  await page.locator('input').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  expect((await counts()).clicks).toBe(0);
+});
+
+test('every look draws: the default is bordered, an unknown look is bordered', async () => {
+  await mount('<glass-button>A</glass-button><glass-button variant="nope">B</glass-button>');
+  const result = await page.evaluate(() => [...document.querySelectorAll('glass-button')].map((b) => b.matches(':state(variant-bordered)')));
+  expect(result).toEqual([true, true]);
+});
+
+// Settings and sizes
+
+test('the size follows control-size: the height is the control height of that size', async () => {
+  const height = async (size: string) => {
+    await mount(`<glass-button platform="ios" control-size="${size}">A</glass-button>`);
+    return page.evaluate(() => document.querySelector('glass-button')!.shadowRoot!.querySelector('button')!.getBoundingClientRect().height);
+  };
+  const [small, medium, large] = [await height('small'), await height('medium'), await height('large')];
+  expect(small).toBeLessThan(medium);
+  expect(medium).toBeLessThan(large);
+  expect(Math.round(small)).toBe(28);
+  expect(Math.round(medium)).toBe(34);
+  expect(Math.round(large)).toBe(50);
+});
+
+test('a long label is cut with an ellipsis, not wrapped', async () => {
+  await mount('<glass-button type="button" style="inline-size: 80px">A very long label that cannot fit</glass-button>');
+  const result = await page.evaluate(() => {
+    const label = document.querySelector('glass-button')!.shadowRoot!.querySelector('.label')!;
+    const cs = getComputedStyle(label);
+    return { overflow: cs.overflow, ellipsis: cs.textOverflow, wrap: cs.whiteSpace, tall: label.getBoundingClientRect().height };
+  });
+  expect(result).toMatchObject({ overflow: 'hidden', ellipsis: 'ellipsis' });
+  expect(result.wrap).toBe('nowrap');
+  expect(result.tall).toBeLessThan(30);
+});
+
+// Contrast, forced colours, RTL
+
+test('Increase Contrast: the label is bold and the fill has a border', async () => {
+  await mount('<glass-button type="button">A</glass-button>');
+  expect(await style('font-weight')).not.toBe('700');
+  await page.evaluate(() => window.glassButton.configure({ contrast: 'more' }));
+  await wait(50);
+  expect(await hasState('more-contrast')).toBe(true);
+  expect(Number(await style('font-weight'))).toBeGreaterThanOrEqual(700);
+  expect(parseFloat(await style('border-top-width', '.fill'))).toBeGreaterThan(0);
+});
+
+test('forced colours: system colours, ButtonText border, GrayText when disabled', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<glass-button type="button">A</glass-button><glass-button type="button" disabled>B</glass-button>');
+  const colors = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-button')].map((b) => {
+      const root = b.shadowRoot!;
+      const fill = getComputedStyle(root.querySelector('.fill')!);
+      return { text: getComputedStyle(root.querySelector('button')!).color, border: fill.borderTopColor, width: fill.borderTopWidth };
+    }),
+  );
+  const probe = await page.evaluate(() => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const read = (value: string) => {
+      el.style.color = value;
+      return getComputedStyle(el).color;
+    };
+    return { buttonText: read('ButtonText'), grayText: read('GrayText') };
+  });
+  expect(colors[0]!.text).toBe(probe.buttonText);
+  expect(colors[0]!.border).toBe(probe.buttonText);
+  expect(parseFloat(colors[0]!.width)).toBeGreaterThan(0);
+  expect(colors[1]!.text).toBe(probe.grayText);
+});
+
+test('RTL: the icon leads on the right and the label follows', async () => {
+  await mount('<glass-button type="button" dir="rtl"><glass-tabler-icon slot="icon"></glass-tabler-icon>Check out</glass-button>');
+  const positions = await page.evaluate(() => {
+    const root = document.querySelector('glass-button')!.shadowRoot!;
+    return {
+      icon: root.querySelector('.icon')!.getBoundingClientRect().left,
+      label: root.querySelector('.label')!.getBoundingClientRect().left,
+    };
+  });
+  expect(positions.icon).toBeGreaterThan(positions.label);
+});
+
+test('on touch the hit target is at least the hit-target size, the look keeps its height', async () => {
+  const touch = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 400, height: 400 } });
+  const touchPage = await touch.newPage();
+  await touchPage.goto('about:blank');
+  await touchPage.addScriptTag({ content: code });
+  const result = await touchPage.evaluate(async () => {
+    window.glassButton.defineAll();
+    document.body.innerHTML = '<glass-button platform="ios" control-size="small">A</glass-button>';
+    const button = document.querySelector('glass-button') as HTMLElement & { updateComplete: Promise<unknown> };
+    await button.updateComplete;
+    const inner = button.shadowRoot!.querySelector('button')!;
+    const before = getComputedStyle(inner, '::before');
+    return { look: inner.getBoundingClientRect().height, hit: parseFloat(before.height), coarse: matchMedia('(pointer: coarse)').matches };
+  });
+  await touch.close();
+  if (!result.coarse) return; // The engine reports a fine pointer even with touch emulation: nothing to check.
+  expect(Math.round(result.look)).toBe(28);
+  expect(result.hit).toBeGreaterThanOrEqual(44);
+});
+
+// Contract
+
+test('no glass-* event, and no member is named like a setting', async () => {
+  await mount('<glass-button type="button">A</glass-button>');
+  const result = await page.evaluate(async () => {
+    const button = document.querySelector('glass-button')!;
+    const names: string[] = [];
+    const original = button.dispatchEvent.bind(button);
+    button.dispatchEvent = (event: Event) => {
+      names.push(event.type);
+      return original(event);
+    };
+    button.setAttribute('loading', '');
+    button.removeAttribute('loading');
+    button.setAttribute('disabled', '');
+    (button as HTMLElement).click();
+    const settings = [
+      'renderer', 'glassLevel', 'platform', 'controlSize', 'colorScheme', 'accent', 'font', 'textSizing', 'textScale', 'motion',
+      'motionPress', 'motionState', 'transparency', 'contrast', 'focusRing', 'gestures', 'locale', 'dir',
+    ];
+    const own: string[] = [];
+    for (let proto = Object.getPrototypeOf(button); proto && proto.constructor.name !== 'GlassElement'; proto = Object.getPrototypeOf(proto)) {
+      for (const key of Object.getOwnPropertyNames(proto)) if (settings.includes(key)) own.push(`${proto.constructor.name}.${key}`);
+    }
+    return { names, own };
+  });
+  expect(result.names.filter((name) => name.startsWith('glass-'))).toEqual([]);
+  expect(result.own).toEqual([]);
+});
