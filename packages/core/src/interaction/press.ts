@@ -24,10 +24,20 @@ export const PRESS_SCALE = 0.96;
 /** How long a release outside keeps swallowing the click. A touch tap click can arrive in a later task. */
 const SWALLOW_WINDOW_MS = 500;
 
+/** A point in px from the host's top-left corner. */
+export interface PressOrigin {
+  x: number;
+  y: number;
+}
+
 /** Options of {@link PressController}. */
 export interface PressControllerOptions {
-  /** Called with the new state each time it changes. A host uses it to set the custom state `pressed`. */
-  onChange?: (pressed: boolean) => void;
+  /**
+   * Called with the new state each time it changes. A host uses it to set the custom state `pressed`.
+   * The second argument is where the press started, in px from the host's top-left corner (what `glass-surface`
+   * takes as `pressOrigin`), or `null` for a keyboard press (the centre). While a press ends it is the same point as at the start.
+   */
+  onChange?: (pressed: boolean, origin: PressOrigin | null) => void;
   /** Returns true while the control is disabled. A disabled control is never pressed. */
   disabled?: () => boolean;
   /** When given, a change runs the `press` animation of this controller, to `PRESS_SCALE` and back to 1. */
@@ -45,6 +55,7 @@ export class PressController implements ReactiveController {
   readonly #options: PressControllerOptions;
   #pressed = false;
   #pointerId: number | undefined;
+  #origin: PressOrigin | null = null;
   #inside = false;
   #key: string | undefined;
   #swallow = false;
@@ -59,6 +70,11 @@ export class PressController implements ReactiveController {
   /** True while the control is pressed. */
   get pressed(): boolean {
     return this.#pressed;
+  }
+
+  /** Where the current pointer press started (px from the host's top-left corner), or `null` (no press, or a keyboard press). */
+  get origin(): PressOrigin | null {
+    return this.#pressed ? this.#origin : null;
   }
 
   /** Lit lifecycle: starts listening on the host. */
@@ -110,7 +126,7 @@ export class PressController implements ReactiveController {
     const pressed = this.#pointerId !== undefined && this.#inside ? true : this.#key !== undefined;
     if (pressed === this.#pressed) return;
     this.#pressed = pressed;
-    this.#options.onChange?.(pressed);
+    this.#options.onChange?.(pressed, this.#origin);
     this.#host.requestUpdate();
     const motion = this.#options.motion;
     if (animate && motion) {
@@ -139,6 +155,8 @@ export class PressController implements ReactiveController {
     if (!event.isPrimary || event.button !== 0 || this.#disabled || this.#pointerId !== undefined) return;
     this.#pointerId = event.pointerId;
     this.#inside = true;
+    const box = this.#host.getBoundingClientRect();
+    this.#origin = { x: event.clientX - box.left, y: event.clientY - box.top };
     const doc = this.#host.ownerDocument;
     // Capture phase: an ancestor that stops propagation of pointerup must not leave the press stuck.
     doc.addEventListener('pointermove', this.#onPointerMove, true);
@@ -216,6 +234,8 @@ export class PressController implements ReactiveController {
     if (event.repeat || this.#disabled || this.#key !== undefined) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     this.#key = event.key;
+    // A key press has no point (the glow is centred), unless a pointer press is already running.
+    if (this.#pointerId === undefined) this.#origin = null;
     this.#sync();
   };
 

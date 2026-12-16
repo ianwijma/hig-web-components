@@ -43,7 +43,10 @@ export class GlassPressTest extends GlassElement {
 
   readonly motion = new MotionController(this);
   readonly press = new PressController(this, {
-    onChange: (pressed) => this.setCustomState('pressed', pressed),
+    onChange: (pressed, origin) => {
+      this.setCustomState('pressed', pressed);
+      this.pressChanges.push({ pressed, origin });
+    },
     disabled: () => this.disabled,
     motion: this.motion,
     motionTarget: () => this.renderRoot.querySelector('button'),
@@ -55,6 +58,9 @@ export class GlassPressTest extends GlassElement {
   readonly ring = new FocusRingController(this, {
     onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple'),
   });
+
+  /** Every press change with the origin the controller reported. */
+  pressChanges: { pressed: boolean; origin: { x: number; y: number } | null }[] = [];
 
   /** Native clicks that reached the host. */
   clicks = 0;

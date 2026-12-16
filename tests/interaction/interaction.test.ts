@@ -215,6 +215,33 @@ test('mouse: down and up inside presses, then clicks once', async () => {
   expect(await clicks()).toBe(1);
 });
 
+test('mouse: onChange reports where the press started, relative to the host; a key press has no point (G8)', async () => {
+  await mount();
+  const box = (await page.locator('#el').boundingBox())!;
+  await page.mouse.move(box.x + 17, box.y + 9);
+  await page.mouse.down();
+  expect(await state('pressed')).toBe(true);
+  const during = await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    return { origin: el.press.origin, changes: el.pressChanges };
+  });
+  await page.mouse.up();
+  const near = (value: number | undefined, wanted: number) => Math.abs((value ?? Number.NaN) - wanted) < 0.5;
+  expect(near(during.origin?.x, 17) && near(during.origin?.y, 9)).toBe(true);
+  expect(during.changes.length).toBe(1);
+  expect(during.changes[0]!.pressed).toBe(true);
+  expect(near(during.changes[0]!.origin?.x, 17) && near(during.changes[0]!.origin?.y, 9)).toBe(true);
+  const keyed = await page.evaluate(() => {
+    const el = document.getElementById('el') as GlassPressTest;
+    el.pressChanges.length = 0;
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, composed: true }));
+    const origin = el.press.origin;
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, composed: true }));
+    return { origin, changes: el.pressChanges.map((change) => change.origin) };
+  });
+  expect(keyed).toEqual({ origin: null, changes: [null, null] });
+});
+
 test('mouse: dragging out un-presses and releasing outside sends no click', async () => {
   await mount();
   const at = await center();
