@@ -25,7 +25,7 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { css } from 'lit';
 import { resolveSetting } from '../config/resolve';
-import { flatContains, modalsAbove, modalsToClose, registerModal, topModal, unregisterModal, type ManagedModal } from './modal-manager';
+import { flatContains, inClosedDialog, isDetached, modalsAbove, modalsToClose, registerModal, topModal, unregisterModal, type ManagedModal } from './modal-manager';
 import { lockScroll } from './scroll-lock';
 
 /** Who may close the modal besides the code: `any` (Esc and a click on the backdrop), `closerequest` (Esc and Back), `none`. */
@@ -123,6 +123,9 @@ export class ModalController implements ReactiveController {
         return controller.#dialog as HTMLDialogElement;
       },
       host,
+      get closing(): boolean {
+        return controller.#state === 'closing';
+      },
       requestClose: () => controller.requestClose(),
       close: () => controller.close(),
       release: () => controller.#release(),
@@ -152,9 +155,9 @@ export class ModalController implements ReactiveController {
     this.#checkDialog();
   }
 
-  /** Ends the session of a dialog that is no longer in the document: it has left the top layer, so no `close` comes. */
+  /** Ends the session of a dialog that is no longer in the document, or no longer modal (moved): it has left the top layer, so no `close` comes. */
   #checkDialog(): void {
-    if (this.#state !== 'closed' && !this.#dialog?.isConnected) this.#release();
+    if (this.#state !== 'closed' && isDetached(this.#dialog)) this.#release();
   }
 
   /** Lets go of an open modal without events (the host or its dialog left the document), after the ones above it. */
@@ -168,6 +171,9 @@ export class ModalController implements ReactiveController {
     } finally {
       this.#releasing = false;
     }
+    // A moved or removed dialog keeps `open` but has left the top layer: it would show as a plain dialog when it is put back.
+    const dialog = this.#dialog;
+    if (dialog?.hasAttribute('open') && !dialog.matches(':modal')) dialog.removeAttribute('open');
     this.#cleanup();
     this.#settle(true);
   }
@@ -204,6 +210,9 @@ export class ModalController implements ReactiveController {
     if (this.#state === 'open') return true;
     const dialog = this.#options.dialog();
     if (!dialog || !this.#host.isConnected) return false;
+    // A host inside a dialog that is closed cannot be shown (the dialog has no box): it would be left `:modal` with no size.
+    // Also while its own exit motion runs: the dialog above it can be gone by now.
+    if (inClosedDialog(this.#host)) return false;
     if (this.#state === 'closing') {
       // Open again while the exit motion runs: take the motion back.
       this.#token++;
@@ -214,15 +223,22 @@ export class ModalController implements ReactiveController {
       return true;
     }
     const opener = deepActiveElement();
-    for (const modal of modalsToClose(this.#host, opener)) {
-      const closed = await modal.requestClose();
-      // A later call (a `close()` or another `show()`) decides.
-      if (intent !== this.#intent) return this.#latestOpen;
-      if (!closed) return false;
+    // A modal in its exit motion is never a parent: wait for it. Its dialog is closed afterwards, and the check is made again below.
+    for (let todo = modalsToClose(this.#host, opener); todo.length > 0; todo = modalsToClose(this.#host, opener)) {
+      for (const modal of todo) {
+        const closed = await modal.requestClose();
+        // A later call (a `close()` or another `show()`) decides.
+        if (intent !== this.#intent) return this.#latestOpen;
+        if (closed) continue;
+        // A refusal, or the modal opened again meanwhile: when this host is inside it now, it is the parent.
+        if (modalsToClose(this.#host, opener).length > 0) return false;
+        break;
+      }
     }
     // Things can change while waiting for the guards.
     if (this.#state !== ('closed' as string)) return this.open;
     if (!this.#host.isConnected || this.#options.dialog() !== dialog) return false;
+    if (inClosedDialog(this.#host)) return false;
     this.#open(dialog, opener);
     return true;
   }
@@ -489,12 +505,13 @@ export class ModalController implements ReactiveController {
    * `requestClose()`, which fires a cancelable `cancel` each time. Everywhere else Esc is not read at all (see
    * {@link #holdNative}). Only the top modal acts. Left to the browser: an Esc that something already handled
    * (`defaultPrevented`, like a combobox), an Esc during IME composition (Safari reports `keyCode` 229 after
-   * `compositionend`), and an Esc that belongs to a popover that is above.
+   * `compositionend`), an Esc that belongs to a popover that is above, and an Esc of an open `base-select` picker
+   * (its keydown reaches the document, with focus on one of its options).
    */
   readonly #onKeydown = (event: KeyboardEvent): void => {
     if (!this.#takeOver || event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     const dialog = this.#dialog;
-    if (!dialog || topModal() !== this.#managed || hasOpenPopover(dialog)) return;
+    if (!dialog || topModal() !== this.#managed || hasOpenPopover(dialog) || hasOpenPicker()) return;
     event.preventDefault();
     if (this.#closedBy !== 'none') void this.requestClose();
   };
@@ -565,6 +582,21 @@ function hasOpenPopover(dialog: HTMLDialogElement): boolean {
       return (mode === '' || mode === 'auto' || mode === 'hint') && !flatContains(element, dialog);
     }) !== null
   );
+}
+
+/**
+ * Whether the focused control is a `select` whose picker is open (`base-select`): Esc belongs to the picker. With the
+ * picker open focus is on one of its options, so the `select` is the closest one.
+ */
+function hasOpenPicker(): boolean {
+  const select = deepActiveElement()?.closest('select');
+  if (!select) return false;
+  try {
+    return select.matches(':open');
+  } catch {
+    // No `:open` selector in this browser: no picker that could be open.
+    return false;
+  }
 }
 
 /**

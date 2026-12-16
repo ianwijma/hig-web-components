@@ -1,7 +1,7 @@
 // Bundled and loaded in a real browser by modal-browser.test.ts. Test only, never part of the library.
 import { css, html, type TemplateResult } from 'lit';
 import { announce, configure, define, GlassConfig, GlassElement, ModalController, modalStyles, type GlassModalClosedBy } from '../../packages/core/src/index';
-import { topModal } from '../../packages/core/src/overlay/modal-manager';
+import { stackedHosts, topModal } from '../../packages/core/src/overlay/modal-manager';
 import { GlassPopoverTest } from '../../stories/overlay/popover-test';
 
 /**
@@ -79,6 +79,8 @@ const api = {
   announce,
   /** Whether the manager has an open modal. */
   hasModal: (): boolean => topModal() !== undefined,
+  /** The ids of the hosts on the modal stack, bottom first. Does not prune. */
+  stackIds: (): string[] => stackedHosts().map((host) => host.id),
 };
 
 declare global {

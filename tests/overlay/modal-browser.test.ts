@@ -978,28 +978,57 @@ testBoth('E10: a guarded modal with a filled search: the Esc the control takes f
   expect(await dialogOpen()).toBe(true);
 });
 
-test('E9: Esc with an open base-select picker closes the picker, not the modal, also with a guard', async () => {
-  if (!(await page.evaluate(() => CSS.supports('appearance', 'base-select')))) return;
-  await mount(
-    pageMarkup(`<glass-modal-test id="a" guard><select id="bsel" style="appearance: base-select"><option>A</option><option>B</option></select></glass-modal-test>`),
-  );
-  await openAfterClick();
+/** A `base-select` select (picker styled too) in a modal. */
+const BASE_SELECT_IN_MODAL = (guard: boolean): string =>
+  `<style>select, ::picker(select) { appearance: base-select; }</style>
+  <glass-modal-test id="a"${guard ? ' guard' : ''}><select id="bsel"><option>A</option><option>B</option></select></glass-modal-test>`;
+
+/** Whether the engine has a `base-select` picker that can be opened. */
+const hasBaseSelect = (): Promise<boolean> => page.evaluate(() => CSS.supports('appearance', 'base-select'));
+
+/** Clicks the select and waits until its picker is really open: `:open` and the picker is painted (an option has a box). */
+async function openPicker(): Promise<void> {
   await page.click('#bsel');
-  // Engines that parse `base-select` but have no `:open` picker (or none that can be automated) have nothing to test.
-  const picker = await page.waitForFunction(() => document.getElementById('bsel')!.matches(':open'), null, { timeout: 1500 }).then(
-    () => true,
-    () => false,
-  );
-  if (!picker) return;
+  await page.waitForFunction(() => {
+    const select = document.getElementById('bsel') as HTMLSelectElement;
+    return select.matches(':open') && select.options[1]!.getBoundingClientRect().width > 0;
+  });
+}
+
+const pickerOpen = (): Promise<boolean> => page.evaluate(() => document.getElementById('bsel')!.matches(':open'));
+
+test('E9: Esc with an open base-select picker closes the picker, not the modal, also with a guard', async () => {
+  if (!(await hasBaseSelect())) return;
+  await mount(pageMarkup(BASE_SELECT_IN_MODAL(true)));
+  await openAfterClick();
+  await openPicker();
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.getElementById('bsel')!.matches(':open'));
   await page.waitForTimeout(300);
+  // Neither the picker nor the guard took a second Esc: the modal got no `cancel`, and the picker is closed.
   expect(await events()).toEqual([]);
+  expect(await pickerOpen()).toBe(false);
   expect(await dialogOpen()).toBe(true);
   await pressEscape(1);
   expect(await events()).toEqual(['cancel']);
   expect(await dialogOpen()).toBe(true);
 });
+
+test('E9b: without closedby, after a refusal, Esc on an open base-select picker closes the picker and fires no cancel', async () => {
+  if (!(await hasBaseSelect())) return;
+  await mount(pageMarkup(BASE_SELECT_IN_MODAL(true)));
+  await openAfterClick();
+  // The first refusal makes the controller take Esc from now on.
+  await page.focus('glass-modal-test#a >> #first');
+  await pressEscape(1);
+  expect(await events()).toEqual(['cancel']);
+  await openPicker();
+  // The Esc keydown of an open picker does reach the document (focus is on one of its options): the controller must leave it.
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await pickerOpen()).toBe(false);
+  expect(await events()).toEqual(['cancel']);
+  expect(await dialogOpen()).toBe(true);
+}, { withoutNative: true });
 
 test('E11: a hint popover inside a guarded modal takes the first Esc, the modal the second', async () => {
   await mount(pageMarkup('<glass-modal-test id="a" guard><button id="hb" type="button">B</button><div id="hint" popover="hint">Hint</div></glass-modal-test>'));
@@ -1172,6 +1201,141 @@ test('L2: a removed dialog is noticed without another call, and the modal opens 
   expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('hidden');
 });
 
+test('L3: the dialog of an open modal is moved inside the shadow root (it loses :modal): the lock and the slot are given back', async () => {
+  await mount(pageMarkup(openTwo));
+  await openFromOpener('a');
+  await page.evaluate(() => {
+    const root = document.getElementById('a')!.shadowRoot!;
+    root.append(root.querySelector('dialog')!);
+  });
+  // The mutation observer notices it without another call.
+  await page.waitForFunction(() => !(document.getElementById('a') as GlassModalTest).modal.open, null, { timeout: 3000 });
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+  expect(await page.evaluate(() => window.glassModal.hasModal())).toBe(false);
+  expect(await events('a')).toEqual([]);
+  expect(await show('b')).toBe(true);
+  expect(await dialogOpen('b')).toBe(true);
+  // The moved dialog does not stay on the page as a plain open dialog.
+  expect(
+    await page.evaluate(() => {
+      const dialog = (document.getElementById('a') as GlassModalTest).shadowRoot!.querySelector('dialog')!;
+      return { open: dialog.hasAttribute('open'), visible: dialog.getBoundingClientRect().width > 0 };
+    }),
+  ).toEqual({ open: false, visible: false });
+  // And A opens again.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await requestClose('b')).toBe(true);
+  await closed('b');
+  expect(await show('a')).toBe(true);
+  expect(await page.evaluate(() => (document.getElementById('a') as GlassModalTest).shadowRoot!.querySelector('dialog')!.matches(':modal'))).toBe(true);
+});
+
+/** Mounts the markup, opens modal `a` from the opener and waits for its enter motion. Focus is on the body after. */
+async function openAOnly(markup: string): Promise<void> {
+  await mount(pageMarkup(markup));
+  await openFromOpener('a');
+  await settled('a');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+}
+
+test('T5: show() of B (host inside A) while A is in its exit motion does not stack on it: A closes, B stays closed, nothing is left', async () => {
+  await openAOnly(NESTED);
+  const result = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const b = document.getElementById('b') as GlassModalTest;
+    const closing = a.modal.close();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const shown = await Promise.race([b.modal.show(), new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 3000))]);
+    await closing;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return {
+      shown,
+      a: a.modal.open,
+      b: b.modal.open,
+      aModal: a.shadowRoot!.querySelector('dialog')!.matches(':modal'),
+      bModal: b.shadowRoot!.querySelector('dialog')!.matches(':modal'),
+      overflow: document.documentElement.style.overflow,
+    };
+  });
+  expect(result).toEqual({ shown: false, a: false, b: false, aModal: false, bModal: false, overflow: '' });
+  expect(await page.evaluate(() => window.glassModal.hasModal())).toBe(false);
+  expect(await events('b')).toEqual([]);
+  await expectAllGone('a', 'b');
+});
+
+test('N5: show() of a modal whose host is inside a dialog that is closed, or has no slot for it, resolves false and leaves nothing', async () => {
+  // Found by the random sequences (seeds of MODAL_FUZZ_SEED): the modal was left :modal with no size and the page locked.
+  await mount(pageMarkup('<glass-modal-test id="a"><glass-modal-test id="b"></glass-modal-test><glass-modal-test id="c"></glass-modal-test></glass-modal-test>'));
+  expect(await show('b')).toBe(false);
+  await page.evaluate(() => document.getElementById('a')!.shadowRoot!.querySelector('dialog')!.remove());
+  expect(await show('c')).toBe(false);
+  expect(await isOpen('b')).toBe(false);
+  expect(await isOpen('c')).toBe(false);
+  await expectAllGone('b', 'c');
+});
+
+test('N6: a removed dialog that is put back is not left open as a plain dialog', async () => {
+  // Found by the random sequences: the stale `open` attribute made it visible again, with no controller owning it.
+  await mount();
+  await openFromOpener();
+  const result = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const root = a.shadowRoot!;
+    const dialog = root.querySelector('dialog')!;
+    dialog.remove();
+    await Promise.resolve();
+    root.append(dialog);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { open: a.modal.open, attribute: dialog.hasAttribute('open'), visible: dialog.getBoundingClientRect().width > 0 };
+  });
+  expect(result).toEqual({ open: false, attribute: false, visible: false });
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+});
+
+test('N7: show() of B while B closes under A, and A lost its dialog meanwhile, resolves false: B is not reopened inside nothing', async () => {
+  // Found by the random sequences (Firefox and WebKit by timing): B was taken back into the exit and left :modal with no size.
+  await openStack(NESTED);
+  await settled('b');
+  const result = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const b = document.getElementById('b') as GlassModalTest;
+    const closing = b.modal.close();
+    a.shadowRoot!.querySelector('dialog')!.remove();
+    const shown = await b.modal.show();
+    await closing;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return { shown, a: a.modal.open, b: b.modal.open, bModal: b.shadowRoot!.querySelector('dialog')!.matches(':modal'), overflow: document.documentElement.style.overflow };
+  });
+  expect(result).toEqual({ shown: false, a: false, b: false, bModal: false, overflow: '' });
+  expect(await page.evaluate(() => window.glassModal.hasModal())).toBe(false);
+});
+
+test('T5: A is opened again while it closes: B (host inside A) stacks on it', async () => {
+  await openAOnly(NESTED);
+  const result = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const b = document.getElementById('b') as GlassModalTest;
+    const closing = a.modal.close();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const shown = b.modal.show();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const reopened = await a.modal.show();
+    const result = await Promise.race([shown, new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 3000))]);
+    await closing;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return {
+      reopened,
+      shown: result,
+      a: a.modal.open,
+      b: b.modal.open,
+      aModal: a.shadowRoot!.querySelector('dialog')!.matches(':modal'),
+      bModal: b.shadowRoot!.querySelector('dialog')!.matches(':modal'),
+      bVisible: b.shadowRoot!.querySelector('dialog')!.getBoundingClientRect().width > 0,
+    };
+  });
+  expect(result).toEqual({ reopened: true, shown: true, a: true, b: true, aModal: true, bModal: true, bVisible: true });
+});
+
 test('T1: close() on A while B is in its exit motion, then show() on A: show() is true and A stays open', async () => {
   await openStack(NESTED);
   await settled('b');
@@ -1271,6 +1435,266 @@ test('X1: an exit animation that does not finish in time still closes after abou
   expect(ms.ms).toBeLessThan(2500);
   expect(await events()).toEqual(['close::false:false']);
 });
+
+// Random sequences
+
+/** The result of one random sequence. */
+interface FuzzResult {
+  failures: string[];
+  /** The layout and the steps that ran. They can be passed back as `layout` and `script` to run the same sequence again. */
+  layout: string;
+  script: string[];
+}
+
+interface FuzzInput {
+  seed: number;
+  base: string;
+  exitMs: number;
+  /** Replay: the layout and the steps of an earlier result (the seed is not used for them). */
+  layout?: string;
+  script?: string[];
+}
+
+/**
+ * One seeded random sequence on 2 or 3 modals (nested, separate or mixed): show, close, requestClose, the guard on and
+ * off, reopen, dialog removed, restored and moved, host removed, restored and moved, focus changes, and waits of 0, one
+ * frame, half the exit and the whole exit. After it settles, the invariants are checked. Runs in the page, so it uses
+ * nothing from this file.
+ */
+async function fuzzSequence({ seed, base, exitMs, layout: replayLayout, script: replayScript }: FuzzInput): Promise<FuzzResult> {
+  let state = seed >>> 0;
+  const random = (): number => {
+    // mulberry32
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const int = (n: number): number => Math.floor(random() * n);
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  const tag = (id: string, inner = ''): string => `<glass-modal-test id="${id}" style="--glass-motion-fade-duration: ${exitMs}ms">${inner}</glass-modal-test>`;
+  const layouts = [
+    ['a,b', tag('a') + tag('b')],
+    ['a>b', tag('a', tag('b'))],
+    ['a,b,c', tag('a') + tag('b') + tag('c')],
+    ['a>b>c', tag('a', tag('b', tag('c')))],
+    ['a>(b,c)', tag('a', tag('b') + tag('c'))],
+    ['a>b,c', tag('a', tag('b')) + tag('c')],
+  ] as const;
+  const [layoutName, markup] = layouts.find(([name]) => name === replayLayout) ?? layouts[int(layouts.length)]!;
+  const ids = layoutName.includes('c') ? ['a', 'b', 'c'] : ['a', 'b'];
+
+  window.glassModal.define();
+  document.body.innerHTML = base + markup;
+  document.documentElement.removeAttribute('style');
+  const hosts = ids.map((id) => document.getElementById(id) as GlassModalTest);
+  await Promise.all(hosts.map((host) => host.updateComplete));
+  const dialogs = hosts.map((host) => host.shadowRoot!.querySelector('dialog')!);
+  const parents = hosts.map((host) => ids.indexOf(host.parentElement?.id ?? ''));
+  const removedDialogs = new Set<number>();
+  const removedHosts = new Map<number, { parent: Node; next: Node | null }>();
+  const pending: Array<{ label: string; done: boolean }> = [];
+  const failures: string[] = [];
+
+  const track = (label: string, promise: Promise<unknown>): void => {
+    const entry = { label, done: false };
+    pending.push(entry);
+    promise.then(
+      () => (entry.done = true),
+      (error) => {
+        entry.done = true;
+        failures.push(`${label} rejected: ${String(error)}`);
+      },
+    );
+  };
+
+  const ops: Array<[string, (i: number) => void]> = [
+    ['show', (i) => track(`show ${ids[i]}`, hosts[i]!.modal.show())],
+    ['close', (i) => track(`close ${ids[i]}`, hosts[i]!.modal.close('x'))],
+    ['requestClose', (i) => track(`requestClose ${ids[i]}`, hosts[i]!.modal.requestClose())],
+    ['guard', (i) => hosts[i]!.toggleAttribute('guard')],
+    [
+      'reopen',
+      (i) => {
+        track(`close ${ids[i]}`, hosts[i]!.modal.close());
+        track(`show ${ids[i]}`, hosts[i]!.modal.show());
+      },
+    ],
+    [
+      'removeDialog',
+      (i) => {
+        if (dialogs[i]!.parentNode !== hosts[i]!.shadowRoot) return;
+        dialogs[i]!.remove();
+        removedDialogs.add(i);
+      },
+    ],
+    [
+      'restoreDialog',
+      (i) => {
+        if (!removedDialogs.delete(i)) return;
+        hosts[i]!.shadowRoot!.append(dialogs[i]!);
+      },
+    ],
+    [
+      'moveDialog',
+      (i) => {
+        if (dialogs[i]!.parentNode === hosts[i]!.shadowRoot) hosts[i]!.shadowRoot!.append(dialogs[i]!);
+      },
+    ],
+    [
+      'removeHost',
+      (i) => {
+        const host = hosts[i]!;
+        if (!host.isConnected || removedHosts.has(i)) return;
+        removedHosts.set(i, { parent: host.parentNode!, next: host.nextSibling });
+        host.remove();
+      },
+    ],
+    [
+      'restoreHost',
+      (i) => {
+        const place = removedHosts.get(i);
+        if (!place) return;
+        removedHosts.delete(i);
+        place.parent.insertBefore(hosts[i]!, place.next?.parentNode === place.parent ? place.next : null);
+      },
+    ],
+    [
+      'moveHost',
+      (i) => {
+        const host = hosts[i]!;
+        if (host.isConnected) host.parentNode!.append(host);
+      },
+    ],
+    ['focus', (i) => hosts[i]!.shadowRoot!.querySelector<HTMLElement>('#first')?.focus()],
+    ['blur', () => (document.activeElement as HTMLElement | null)?.blur()],
+  ];
+  const waits = ['0', 'frame', 'half', 'full'];
+
+  // The steps: `name id` or `wait kind`. A generated sequence is the same list a replay passes in.
+  const script: string[] = replayScript ?? [];
+  if (!replayScript) {
+    const steps = 8 + int(18);
+    for (let step = 0; step < steps; step++) {
+      script.push(`${ops[int(ops.length)]![0]} ${ids[int(ids.length)]}`);
+      if (random() < 0.7) script.push(`wait ${waits[int(4)]}`);
+    }
+  }
+  for (const entry of script) {
+    const [name, argument] = entry.split(' ') as [string, string];
+    if (name === 'wait') {
+      if (argument === '0') await Promise.resolve();
+      else if (argument === 'frame') await new Promise((resolve) => requestAnimationFrame(resolve));
+      else await sleep(argument === 'half' ? exitMs / 2 : exitMs);
+      continue;
+    }
+    try {
+      ops.find(([candidate]) => candidate === name)![1](ids.indexOf(argument));
+    } catch (error) {
+      failures.push(`${entry} threw: ${String(error)}`);
+    }
+  }
+
+  // Settle: every promise resolves, then the exit motion is long over.
+  const start = performance.now();
+  while (pending.some((entry) => !entry.done) && performance.now() - start < 3000) await sleep(20);
+  await sleep(exitMs * 2 + 100);
+  for (const entry of pending) if (!entry.done) failures.push(`${entry.label} is still pending`);
+
+  const contains = (outer: Node, inner: Node | null): boolean => {
+    for (let node = inner; node; ) {
+      if (node === outer) return true;
+      node = node instanceof Element && node.assignedSlot ? node.assignedSlot : node instanceof ShadowRoot ? node.host : node.parentNode;
+    }
+    return false;
+  };
+  const open = hosts.map((host) => host.modal.open);
+  const modal = dialogs.map((dialog) => dialog.matches(':modal'));
+  const visible = dialogs.map((dialog) => dialog.getBoundingClientRect().width > 0);
+  const anyOpen = open.some(Boolean);
+  const summary = ids
+    .map((id, i) => `${id}:${open[i] ? 'open' : 'closed'}/${modal[i] ? 'modal' : 'plain'}/${visible[i] ? 'visible' : 'hidden'} [${hosts[i]!.events.join(',')}]`)
+    .join(' ');
+  ids.forEach((id, i) => {
+    if (open[i] !== modal[i] || open[i] !== visible[i]) failures.push(`state of ${id} differs (controller / :modal / visible): ${summary}`);
+  });
+  const stack = window.glassModal.stackIds();
+  const openIds = ids.filter((_, i) => open[i]);
+  if (new Set(stack).size !== stack.length || stack.length !== openIds.length || openIds.some((id) => !stack.includes(id))) {
+    failures.push(`stack [${stack.join(',')}] differs from the open modals [${openIds.join(',')}]`);
+  }
+  // A modal in another one (its host is inside that dialog) is never below it, and never open without it.
+  hosts.forEach((_, i) => {
+    const parent = parents[i]!;
+    if (parent < 0 || !open[i]) return;
+    if (!open[parent]) failures.push(`${ids[i]} is open in the closed dialog of ${ids[parent]}: ${summary}`);
+    else if (stack.indexOf(ids[parent]!) > stack.indexOf(ids[i]!)) failures.push(`${ids[i]} is below its parent ${ids[parent]} on the stack`);
+  });
+  const locked = document.documentElement.style.overflow === 'hidden';
+  if (locked !== anyOpen) failures.push(`scroll lock is ${locked ? 'held' : 'free'} with ${anyOpen ? 'an open' : 'no open'} modal`);
+  let active: Element | null = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  dialogs.forEach((dialog, i) => {
+    if (!modal[i] && active && active !== document.body && contains(dialog, active)) failures.push(`focus is inside the closed dialog of ${ids[i]}`);
+  });
+  const behind = document.getElementById('behind') as HTMLElement;
+  behind.focus();
+  const behindFocused = document.activeElement === behind;
+  if (behindFocused === anyOpen) failures.push(anyOpen ? 'the page behind took focus under an open modal' : 'the page is inert with no open modal');
+
+  // Teardown: leaves nothing behind for the next sequence.
+  for (const host of hosts) host.remove();
+  if (window.glassModal.stackIds().length > 0) failures.push('the stack is not empty after the hosts were removed');
+  if (document.documentElement.style.overflow === 'hidden') failures.push('scroll lock is held after the hosts were removed');
+  return { failures, layout: layoutName, script };
+}
+
+const FUZZ_RUNS = Number(process.env.MODAL_FUZZ_RUNS ?? 8);
+const FUZZ_SEED = Number(process.env.MODAL_FUZZ_SEED ?? 1);
+
+bunTest(
+  `fuzz: ${FUZZ_RUNS} seeded random sequences of modal calls and DOM changes keep the invariants`,
+  async () => {
+    await open();
+    try {
+      const reports: string[] = [];
+      const base = pageMarkup('');
+      // A failed sequence can leave the page in a state that is not clean: the next one runs on a fresh page.
+      const run = async (input: Omit<FuzzInput, 'base' | 'exitMs'>): Promise<FuzzResult> => {
+        const result = await page.evaluate(fuzzSequence, { ...input, base, exitMs: 60 });
+        if (result.failures.length > 0) await open();
+        return result;
+      };
+      // Debugging: MODAL_FUZZ_SHRINK=1 cuts a failing sequence down step by step, MODAL_FUZZ_REPLAY='{"layout":..,"script":[..]}' runs one again.
+      const shrink = async (failed: FuzzResult): Promise<FuzzResult> => {
+        let best = failed;
+        for (let index = 0; index < best.script.length; ) {
+          const script = best.script.filter((_, at) => at !== index);
+          const result = await run({ seed: 0, layout: best.layout, script });
+          if (result.failures.length > 0) best = result;
+          else index++;
+        }
+        return best;
+      };
+      const replay = process.env.MODAL_FUZZ_REPLAY ? (JSON.parse(process.env.MODAL_FUZZ_REPLAY) as { layout: string; script: string[] }) : null;
+      for (let count = 0; count < (replay ? 1 : FUZZ_RUNS); count++) {
+        const seed = FUZZ_SEED + count;
+        let result = await run(replay ? { seed, ...replay } : { seed });
+        if (result.failures.length > 0 && process.env.MODAL_FUZZ_SHRINK) result = await shrink(result);
+        if (result.failures.length > 0) {
+          reports.push(`seed ${seed}: ${result.failures.join('; ')}\n  ${JSON.stringify({ layout: result.layout, script: result.script })}`);
+        }
+      }
+      expect(reports).toEqual([]);
+      expect(pageErrors).toEqual([]);
+      expect(crashed).toBe(false);
+    } finally {
+      await context.close();
+    }
+  },
+  TEST_TIMEOUT_MS + FUZZ_RUNS * (process.env.MODAL_FUZZ_SHRINK ? 120_000 : 4000),
+);
 
 // RTL
 
