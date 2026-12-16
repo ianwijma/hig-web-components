@@ -1,5 +1,6 @@
 import { css, html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { GlassPreferencesController } from '../a11y/preferences';
 import { isSettingExplicit, resolveSetting } from '../config/resolve';
 import { GlassElement } from '../glass-element';
 
@@ -34,6 +35,7 @@ export type GlassTextStyleName =
  * the icon is decorative and hidden from assistive technology.
  *
  * @cssstate flip-rtl - The icon is set to mirror in right-to-left text. It mirrors only where the direction is `rtl`.
+ * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting). Outline icons use the bold stroke width.
  * @cssstate dir-rtl - The `dir` setting is set explicitly (attribute, `<glass-config>` or `configure()`) to `rtl`.
  * @cssstate dir-ltr - The `dir` setting is set explicitly to `ltr`. Without an explicit `dir` setting neither state is set and the page direction decides.
  * @csspart base - The icon box.
@@ -109,6 +111,11 @@ export abstract class GlassIconBase extends GlassElement {
     :host([scale='large']) {
       --glass-icon-scale: var(--glass-icon-scale-large);
     }
+    /* Increase Contrast (G24a-c): the bold stroke (2), like the bold text. After the text styles so it wins over them.
+       A \`--glass-icon-stroke-width\` set from outside the shadow root still wins over this. */
+    :host(:state(more-contrast)) {
+      --glass-icon-stroke-width: var(--glass-font-headline-icon-stroke);
+    }
     .base {
       display: block;
       inline-size: 100%;
@@ -120,6 +127,9 @@ export abstract class GlassIconBase extends GlassElement {
       transform: scaleX(-1);
     }
   `;
+
+  /** Keeps Increase Contrast current: the browser media query and the `contrast` setting, live. */
+  readonly #preferences = new GlassPreferencesController(this);
 
   /** Text style that sets the icon size and the default stroke width. */
   @property({ attribute: 'text-style', reflect: true })
@@ -155,6 +165,7 @@ export abstract class GlassIconBase extends GlassElement {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.setCustomState('flip-rtl', this.resolvedFlipRtl);
+    this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
     // An explicit `dir` setting (attribute, area, `configure()`) wins over the page direction. Without one,
     // neither state is set and CSS `:dir()` decides, so a later change of the page direction is followed live.
     const dir = isSettingExplicit(this, 'dir') ? resolveSetting(this, 'dir') : undefined;

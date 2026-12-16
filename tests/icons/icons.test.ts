@@ -261,6 +261,52 @@ test('RTL: a dir setting from configure() set while the page is ltr still wins a
   expect(await transform('#a')).toBe('none');
 });
 
+/** Waits until every icon has finished its update. */
+const settle = () =>
+  page.evaluate(async () => {
+    // Media query change events arrive a frame or two after the change.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await Promise.all(
+      [...document.querySelectorAll('glass-tabler-icon')].map((e) => (e as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete),
+    );
+  });
+
+test('Increase Contrast: the contrast setting gives the bold stroke and turning it off restores the text style stroke', async () => {
+  await mount(`
+    <glass-tabler-icon id="body" data-icon="tablerHome"></glass-tabler-icon>
+    <glass-tabler-icon id="title" data-icon="tablerHome" text-style="title-1"></glass-tabler-icon>`);
+  expect((await measure('#body')).stroke).toBe(1.5);
+  await page.evaluate(() => window.glassIcons.configure({ contrast: 'more' }));
+  await settle();
+  expect((await measure('#body')).stroke).toBe(2);
+  expect((await measure('#title')).stroke).toBe(2);
+  await page.evaluate(() => window.glassIcons.configure({ contrast: 'auto' }));
+  await settle();
+  expect((await measure('#body')).stroke).toBe(1.5);
+  expect((await measure('#title')).stroke).toBe(1.5);
+});
+
+test('Increase Contrast: the browser media query gives the bold stroke live', async () => {
+  await mount('<glass-tabler-icon id="a" data-icon="tablerHome"></glass-tabler-icon>');
+  expect((await measure('#a')).stroke).toBe(1.5);
+  await page.emulateMedia({ contrast: 'more' });
+  await settle();
+  expect((await measure('#a')).stroke).toBe(2);
+  await page.emulateMedia({ contrast: 'no-preference' });
+  await settle();
+  expect((await measure('#a')).stroke).toBe(1.5);
+});
+
+test('Increase Contrast: a stroke width set on the icon from outside still wins', async () => {
+  await mount(`
+    <style>#set { --glass-icon-stroke-width: 1; }</style>
+    <glass-tabler-icon id="set" data-icon="tablerHome"></glass-tabler-icon>`);
+  expect((await measure('#set')).stroke).toBe(1);
+  await page.evaluate(() => window.glassIcons.configure({ contrast: 'more' }));
+  await settle();
+  expect((await measure('#set')).stroke).toBe(1);
+});
+
 /** Role and name of an element in the browser's accessibility tree. */
 async function accessibility(selector: string) {
   const cdp = await page.context().newCDPSession(page);
