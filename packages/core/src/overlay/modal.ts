@@ -5,9 +5,12 @@
  * accessibility tree, so no `inert` attribute is needed), the initial focus, Tab, and returning focus on close. This
  * file adds what it does not do reliably:
  *
- * - A `cancel` guard that holds. Chromium closes a dialog without `cancel` when Esc is pressed twice after a guard
- *   refused. The controller takes Esc itself and asks `requestClose()`, so every Esc fires a cancelable `cancel`.
- *   Android Back cannot be intercepted (D: G15b-b): save a draft on `close`.
+ * - A `cancel` guard that holds. Esc, and what the controls do with it (clear a search field, close a picker or a
+ *   popover), is the browser's, like in a plain `<dialog>`: the controller does not read the keyboard. A browser
+ *   closes a dialog on the third Esc without a cancelable `cancel` (all three engines), so after each close request
+ *   of the browser the controller sets `closedby="none"` for the rest of that task, which keeps the dialog open
+ *   when the guard refuses, and restores it. Where `closedby` does not exist, the controller takes Esc itself, but
+ *   only after the first refusal. Android Back cannot be intercepted (D: G15b-b): save a draft on `close`.
  * - `cancel` and `close` on the host. Native ones do not bubble and stop at the shadow root, so the controller
  *   dispatches plain `Event`s of the same shape on the host (not bubbling, not composed). `preventDefault()` on the
  *   host event keeps the modal open. There is no `glass-` event.
@@ -83,6 +86,25 @@ export class ModalController implements ReactiveController {
   #attempt: Attempt | null = null;
   /** Counts closes, so an exit motion that was overtaken (reopened, finished, disconnected) does nothing. */
   #token = 0;
+  /**
+   * Counts calls of `show()`, `close()` and `requestClose()` (and the end of a session). Every call that waits (for
+   * the guards or the exit of other modals) compares it afterwards: a call that was overtaken does nothing more and
+   * resolves with what the last call made of the modal.
+   */
+  #intent = 0;
+  /** Resolves, when the last call has finished, with whether the modal is open. What an overtaken call resolves with. */
+  #latestOpen: Promise<boolean> = Promise.resolve(false);
+  /** Whether the browser has `closedby` (probed at `show()`). */
+  #nativeClosedBy = false;
+  /** Without `closedby`: the host refused a close request, so the controller takes Esc from now on (see {@link #onKeydown}). */
+  #takeOver = false;
+  /** Watches the render root while open: a dialog that is removed by a re-render ends the session. */
+  #observer: MutationObserver | null = null;
+  /** `closedby="none"` is set for the rest of this task (see {@link #holdNative}). */
+  #held = false;
+  /** Puts `closedby` back after {@link #holdNative}, and takes its listeners off. */
+  #restoreHeld: (() => void) | null = null;
+  #releasing = false;
   #waiters: Array<(closed: boolean) => void> = [];
   /** `requestAnimationFrame` id while a toggle in this frame is not rendered yet, else 0. */
   #frame = 0;
@@ -103,6 +125,7 @@ export class ModalController implements ReactiveController {
       host,
       requestClose: () => controller.requestClose(),
       close: () => controller.close(),
+      release: () => controller.#release(),
     };
     host.addController(this);
   }
@@ -121,9 +144,30 @@ export class ModalController implements ReactiveController {
     if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     this.#dialog?.removeAttribute(INSTANT_ATTRIBUTE);
-    if (this.#state === 'closed') return;
-    // Modals above this one would be left open and unreachable: close them (top down) before letting go.
-    for (const modal of modalsAbove(this.#managed)) void modal.close();
+    this.#release();
+  }
+
+  /** Lit lifecycle: a re-render can have taken the dialog away while the host stays in the document. */
+  hostUpdated(): void {
+    this.#checkDialog();
+  }
+
+  /** Ends the session of a dialog that is no longer in the document: it has left the top layer, so no `close` comes. */
+  #checkDialog(): void {
+    if (this.#state !== 'closed' && !this.#dialog?.isConnected) this.#release();
+  }
+
+  /** Lets go of an open modal without events (the host or its dialog left the document), after the ones above it. */
+  #release(): void {
+    // `modalsAbove()` prunes the stack, which asks this modal to release again.
+    if (this.#state === 'closed' || this.#releasing) return;
+    this.#releasing = true;
+    try {
+      // Modals above this one would be left open and unreachable: close them (top down) before letting go.
+      for (const modal of modalsAbove(this.#managed)) void modal.close();
+    } finally {
+      this.#releasing = false;
+    }
     this.#cleanup();
     this.#settle(true);
   }
@@ -143,7 +187,20 @@ export class ModalController implements ReactiveController {
    * guard, and when the guard refuses this resolves `false` and nothing changes. Resolves `true` when it is open.
    * Without another modal open it opens in the same task.
    */
-  async show(): Promise<boolean> {
+  show(): Promise<boolean> {
+    const intent = ++this.#intent;
+    return this.#track(this.#show(intent));
+  }
+
+  /** Remembers what the last call made of the modal, for the calls it overtakes. */
+  #track<T>(call: Promise<T>): Promise<T> {
+    const open = (): boolean => this.open;
+    this.#latestOpen = call.then(open, open);
+    return call;
+  }
+
+  async #show(intent: number): Promise<boolean> {
+    this.#checkDialog();
     if (this.#state === 'open') return true;
     const dialog = this.#options.dialog();
     if (!dialog || !this.#host.isConnected) return false;
@@ -152,12 +209,16 @@ export class ModalController implements ReactiveController {
       this.#token++;
       dialog.removeAttribute(CLOSING_ATTRIBUTE);
       this.#state = 'open';
+      this.#applyClosedBy(dialog);
       this.#settle(false);
       return true;
     }
     const opener = deepActiveElement();
     for (const modal of modalsToClose(this.#host, opener)) {
-      if (!(await modal.requestClose())) return false;
+      const closed = await modal.requestClose();
+      // A later call (a `close()` or another `show()`) decides.
+      if (intent !== this.#intent) return this.#latestOpen;
+      if (!closed) return false;
     }
     // Things can change while waiting for the guards.
     if (this.#state !== ('closed' as string)) return this.open;
@@ -168,13 +229,28 @@ export class ModalController implements ReactiveController {
 
   /**
    * Asks the modal to close. The `cancel` guard runs (the host can call `preventDefault()`). Resolves `true` when
-   * the modal closed, `false` when the guard kept it open. A closed modal resolves `true`.
+   * the modal closed, `false` when the guard kept it open. A closed modal resolves `true`. A call that a later
+   * `show()`, `close()` or `requestClose()` overtakes while it waits resolves with the outcome of that call.
    */
   requestClose(returnValue?: string): Promise<boolean> {
     if (this.#state === 'closed') return Promise.resolve(true);
     if (this.#state === 'closing') return this.#whenClosed();
-    const above = modalsAbove(this.#managed);
-    if (above.length > 0) return this.#requestCloseAbove(above, returnValue);
+    const intent = ++this.#intent;
+    return this.#track(this.#requestClose(intent, returnValue));
+  }
+
+  async #requestClose(intent: number, returnValue: string | undefined): Promise<boolean> {
+    // Ask the modals above this one top down, and stop at the first refusal. One that opened again meanwhile is asked too.
+    for (let above = modalsAbove(this.#managed); above.length > 0; above = modalsAbove(this.#managed)) {
+      for (const modal of above) {
+        const closed = await modal.requestClose();
+        if (intent !== this.#intent) return !(await this.#latestOpen);
+        if (!closed) return false;
+      }
+    }
+    this.#checkDialog();
+    if (this.#state === 'closed') return true;
+    if (this.#state === 'closing') return this.#whenClosed();
     const dialog = this.#dialog!;
     const attempt: Attempt = { value: returnValue, refused: false };
     this.#attempt = attempt;
@@ -184,27 +260,38 @@ export class ModalController implements ReactiveController {
     } finally {
       this.#attempt = null;
     }
-    if (attempt.refused) return Promise.resolve(false);
+    if (attempt.refused) return false;
     // A close the guard allowed has started the exit motion (or finished it) by now.
-    return (this.#state as string) === 'closed' ? Promise.resolve(true) : this.#whenClosed();
+    return (this.#state as string) === 'closed' ? true : this.#whenClosed();
   }
 
-  /** Closes the modal without asking: no `cancel`. The exit motion runs, then `close` fires on the host. */
-  async close(returnValue?: string): Promise<void> {
+  /**
+   * Closes the modal without asking: no `cancel`. The exit motion runs, then `close` fires on the host. A modal that
+   * is stacked above goes first. When one of them opens again meanwhile, or a later call overtakes this one, this
+   * modal is not closed under it.
+   */
+  close(returnValue?: string): Promise<void> {
+    const intent = ++this.#intent;
+    return this.#track(this.#close(intent, returnValue));
+  }
+
+  async #close(intent: number, returnValue: string | undefined): Promise<void> {
+    this.#checkDialog();
     if (this.#state === 'closed') return;
     // Modals stacked above this one go first, top down, without asking: a lower modal never closes under an open one.
-    for (const modal of modalsAbove(this.#managed)) await modal.close();
+    for (const modal of modalsAbove(this.#managed)) {
+      await modal.close();
+      if (intent !== this.#intent) {
+        await this.#latestOpen;
+        return;
+      }
+    }
+    // A modal above that was opened again during its exit motion keeps this one open.
+    if (modalsAbove(this.#managed).length > 0) return;
+    this.#checkDialog();
     if (this.#state === 'open') this.#beginClose(returnValue);
     if ((this.#state as string) === 'closed') return;
     await this.#whenClosed();
-  }
-
-  /** Asks the modals above this one top down, and stops at the first refusal. */
-  async #requestCloseAbove(above: ManagedModal[], returnValue: string | undefined): Promise<boolean> {
-    for (const modal of above) {
-      if (!(await modal.requestClose())) return false;
-    }
-    return this.requestClose(returnValue);
   }
 
   /** Resolves when the modal has closed (`true`), or when the exit motion was taken back (`false`). */
@@ -234,10 +321,13 @@ export class ModalController implements ReactiveController {
     this.#state = 'open';
     // Probed here, not at import (D: Q24). Chrome 134, Firefox 141 and Safari 27 have it, Safari 26.2 does not.
     const nativeClosedBy = 'closedBy' in HTMLDialogElement.prototype;
-    if (nativeClosedBy) dialog.setAttribute('closedby', this.#closedBy);
+    this.#nativeClosedBy = nativeClosedBy;
+    this.#takeOver = false;
+    this.#applyClosedBy(dialog);
     dialog.addEventListener('cancel', this.#onCancel);
     dialog.addEventListener('close', this.#onClose);
-    document.addEventListener('keydown', this.#onKeydown);
+    // Without `closedby` the controller takes Esc itself after a refusal. With it, Esc is left to the browser.
+    if (!nativeClosedBy) document.addEventListener('keydown', this.#onKeydown);
     // Without the `closedby` attribute, `any` needs the pointer fallback.
     if (!nativeClosedBy && this.#closedBy === 'any') {
       dialog.addEventListener('pointerdown', this.#onPointerDown);
@@ -245,7 +335,44 @@ export class ModalController implements ReactiveController {
     }
     if (this.#options.scrollLock !== false) this.#releaseScroll = lockScroll();
     registerModal(this.#managed);
+    // A re-render that removes the dialog while the host stays ends the session (no `close` comes from the browser).
+    this.#observer = new MutationObserver(() => this.#checkDialog());
+    this.#observer.observe(dialog.getRootNode(), { childList: true, subtree: true });
     focusAutofocus(dialog);
+  }
+
+  /** Mirrors the `closedBy` option to the `closedby` attribute, where the browser has it. */
+  #applyClosedBy(dialog: HTMLDialogElement): void {
+    if (this.#nativeClosedBy) dialog.setAttribute('closedby', this.#closedBy);
+  }
+
+  /**
+   * A browser close request arrived (Esc, Back, a click on the backdrop). From the third Esc without a user action
+   * in between, all three engines close the dialog even when `cancel` was prevented, and fire it not cancelable.
+   * `closedby="none"` while the event runs keeps the dialog open, so the guard can still refuse; it is set back in the
+   * next task, so the next Esc is a native one again (controls, popovers and pickers keep Esc, like in a plain dialog).
+   */
+  #holdNative(): void {
+    const dialog = this.#dialog;
+    if (!dialog || !this.#nativeClosedBy || this.#closedBy === 'none' || this.#held) return;
+    dialog.setAttribute('closedby', 'none');
+    this.#held = true;
+    const token = this.#token;
+    const restore = (): void => {
+      if (!this.#held) return;
+      this.#held = false;
+      this.#restoreHeld = null;
+      clearTimeout(timer);
+      document.removeEventListener('keydown', restore, true);
+      document.removeEventListener('pointerdown', restore, true);
+      // Closing (the exit motion runs), closed or reopened since: nothing to restore, `#open()` sets it again.
+      if (token === this.#token && this.#state === 'open' && this.#dialog === dialog) this.#applyClosedBy(dialog);
+    };
+    // The next task. Input is handled before timers, so the next key or press (a quick second Esc) restores it first.
+    const timer = setTimeout(restore, 0);
+    document.addEventListener('keydown', restore, true);
+    document.addEventListener('pointerdown', restore, true);
+    this.#restoreHeld = restore;
   }
 
   /** Starts the exit motion, then closes. The `close` event of the dialog finishes it. */
@@ -292,7 +419,11 @@ export class ModalController implements ReactiveController {
     const dialog = this.#dialog;
     this.#token++;
     this.#state = 'closed';
+    this.#restoreHeld?.();
     document.removeEventListener('keydown', this.#onKeydown);
+    this.#observer?.disconnect();
+    this.#observer = null;
+    this.#takeOver = false;
     this.#opener = null;
     this.#pressedBackdrop = false;
     this.#releaseScroll?.();
@@ -326,38 +457,42 @@ export class ModalController implements ReactiveController {
   }
 
   /**
-   * A close request reached the dialog: from `requestClose()`, from Esc (through the keydown handler), from
-   * `closedby="any"`, or from the browser's Back. The host sees `cancel` first. When it prevents it the dialog stays
-   * open. Otherwise the browser's own close is stopped and the exit motion runs, then `close()`.
+   * A close request reached the dialog: from `requestClose()`, from Esc, from `closedby="any"`, or from the browser's
+   * Back. The host sees `cancel` first. When it prevents it the dialog stays open. Otherwise the browser's own close
+   * is stopped and the exit motion runs, then `close()`.
    */
   readonly #onCancel = (event: Event): void => {
     const attempt = this.#attempt;
     // `closedby="none"` where the attribute is not supported: only the code may close.
     if (attempt === null && this.#closedBy === 'none') {
       event.preventDefault();
+      this.#takeOver = true;
       return;
     }
     event.preventDefault();
+    if (attempt === null) this.#holdNative();
     // The exit motion runs already.
     if (this.#state !== 'open') return;
     const forwarded = new Event('cancel', { cancelable: true });
     this.#host.dispatchEvent(forwarded);
     if (forwarded.defaultPrevented) {
       if (attempt) attempt.refused = true;
+      else this.#takeOver = true;
       return;
     }
     this.#beginClose(attempt?.value);
   };
 
   /**
-   * Esc, listened to on the document (focus can be on the body, for example when the focused button removed itself).
-   * Chromium closes a dialog without `cancel` when Esc comes twice after a refusal, so the controller takes Esc and
-   * asks `requestClose()`, which fires a cancelable `cancel` each time. Only the top modal acts. Left to the browser:
-   * an Esc that something already handled (`defaultPrevented`, like a combobox), an Esc during IME composition
-   * (Safari reports `keyCode` 229 after `compositionend`), and an Esc that belongs to a popover that is above.
+   * Only where the browser has no `closedby`, and only after a close request of the browser was refused: the third
+   * Esc would close the dialog without a cancelable `cancel`, so from then on the controller takes Esc and asks
+   * `requestClose()`, which fires a cancelable `cancel` each time. Everywhere else Esc is not read at all (see
+   * {@link #holdNative}). Only the top modal acts. Left to the browser: an Esc that something already handled
+   * (`defaultPrevented`, like a combobox), an Esc during IME composition (Safari reports `keyCode` 229 after
+   * `compositionend`), and an Esc that belongs to a popover that is above.
    */
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (!this.#takeOver || event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     const dialog = this.#dialog;
     if (!dialog || topModal() !== this.#managed || hasOpenPopover(dialog)) return;
     event.preventDefault();

@@ -19,18 +19,33 @@ export interface ManagedModal {
   requestClose(): Promise<boolean>;
   /** Closes the modal without asking (and the ones above it). Resolves when it has closed. */
   close(): Promise<void>;
+  /** Lets go of the modal without events: the lock, the slot and the listeners. Used when its dialog left the document. */
+  release(): void;
 }
 
 /** Open modals, the top one last. */
 const stack: ManagedModal[] = [];
 
+/**
+ * Drops the modals whose dialog is no longer in the document (a re-render removed it while the host stayed): they have
+ * left the top layer, so nothing else would ever take them off the stack. Only `isConnected` counts: a dialog that the
+ * browser closed is still connected, and its controller finishes through the `close` event.
+ */
+function prune(): void {
+  for (const modal of stack.slice()) {
+    if (!modal.dialog?.isConnected) modal.release();
+  }
+}
+
 /** The top modal, or `undefined` when none is open. */
 export function topModal(): ManagedModal | undefined {
+  prune();
   return stack[stack.length - 1];
 }
 
 /** The modals that are open above `modal`, the top one first (the order to close them in). */
 export function modalsAbove(modal: ManagedModal): ManagedModal[] {
+  prune();
   const index = stack.indexOf(modal);
   return index === -1 ? [] : stack.slice(index + 1).reverse();
 }

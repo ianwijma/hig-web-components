@@ -18,7 +18,7 @@ import {
   wireLabel,
   type GlassPreferences,
 } from '../../packages/core/src/index';
-import { registerModal, unregisterModal } from '../../packages/core/src/overlay/modal-manager';
+import { type ManagedModal, registerModal, unregisterModal } from '../../packages/core/src/overlay/modal-manager';
 
 export class GlassA11yTestElement extends GlassElement {
   static tagName = 'glass-a11y-test-element';
@@ -78,7 +78,7 @@ function openTestModal(): () => void {
   const dialog = document.createElement('dialog');
   dialog.id = 'test-modal';
   document.body.append(dialog);
-  const managed = { dialog, host: dialog, requestClose: async () => true, close: async () => {} };
+  const managed: ManagedModal = { dialog, host: dialog, requestClose: async () => true, close: async () => {}, release: () => unregisterModal(managed) };
   dialog.showModal();
   registerModal(managed);
   return () => {
