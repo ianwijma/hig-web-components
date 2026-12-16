@@ -229,6 +229,33 @@ describe('size class', () => {
     expect((await sizeClass()).horizontal).toBe('regular');
   });
 
+  test('the render signal starts again each time an ancestor is shown after display:none', async () => {
+    // Firefox does not restart an animation on a display: contents element when an ancestor is shown again.
+    await mount(`<div id="c"><glass-layout-probe></glass-layout-probe></div>`);
+    const starts = await page.evaluate(async () => {
+      const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const sentinel = document.querySelector('glass-layout-probe')!.shadowRoot!.querySelector('[data-glass-size-class]')!;
+      let count = 0;
+      sentinel.addEventListener('animationstart', (event) => {
+        if ((event as AnimationEvent).animationName === 'glass-size-class-render') count++;
+      });
+      await frames();
+      const c = document.getElementById('c')!;
+      const result: number[] = [];
+      for (let i = 0; i < 2; i++) {
+        count = 0;
+        c.style.display = 'none';
+        await frames();
+        c.style.display = 'block';
+        await frames();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        result.push(count);
+      }
+      return result;
+    });
+    expect(starts).toEqual([1, 1]);
+  });
+
   test('an author transition on the tag does not stop the size class states', async () => {
     await page.addStyleTag({ content: 'glass-layout-probe { transition: opacity 1s !important; }' });
     await mount(`<div id="c" style="container: glass-layout / inline-size; width: 639px"><glass-layout-probe></glass-layout-probe></div>`);

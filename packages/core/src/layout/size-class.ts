@@ -56,7 +56,7 @@ const NAME = unsafeCSS(SIZE_CLASS_CONTAINER);
  * The change signal (`transitionrun`) comes from a sentinel element inside the shadow root, not
  * from `:host`, so page CSS (a `transition` on the tag) cannot switch it off. The sentinel
  * inherits the two custom properties, has no box and is not visible. A second signal,
- * `animationstart` of a 1ms animation on the sentinel, fires when the element starts being rendered
+ * `animationstart` of a 1ms animation on the sentinel's `::before`, fires when the element starts being rendered
  * again (shown after `display: none`, a dialog opened), where no transition can start.
  *
  * Known limit: an element inside a `content-visibility: hidden` subtree keeps its last size class
@@ -72,6 +72,17 @@ export const sizeClassStyles = css`
   [${unsafeCSS(SIZE_CLASS_SENTINEL_ATTRIBUTE)}] {
     display: contents;
     transition: ${unsafeCSS(SIZE_CLASS_TRANSITION)};
+  }
+  /* The animation sits on a pseudo-element with a box: Firefox does not restart an animation on a
+     display: contents element when an ancestor is shown again. Absolute and 0 by 0, so it takes no
+     space, not even in a flex or grid host. Its animationstart is dispatched on the sentinel. */
+  [${unsafeCSS(SIZE_CLASS_SENTINEL_ATTRIBUTE)}]::before {
+    content: '';
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+    pointer-events: none;
     animation: ${unsafeCSS(SIZE_CLASS_ANIMATION)} 1ms step-start 1;
   }
   @keyframes ${unsafeCSS(SIZE_CLASS_ANIMATION)} {
