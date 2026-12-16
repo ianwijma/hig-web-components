@@ -86,6 +86,7 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @attr {'auto' | 'light' | 'dark'} color-scheme - Colour scheme. `auto` follows the browser.
  * @attr {string} accent - `apple-blue`, `browser` or any CSS colour.
  * @attr {'browser' | 'ios'} scrolling - Scroll behaviour of a scroll view.
+ * @attr {'window' | 'container'} sheet-by - Whether the width of the window or of the container makes a popover a sheet.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level. `auto` follows `prefers-reduced-motion`.
  * @attr {'auto' | 'none' | 'smooth' | 'snappy' | 'bouncy'} motion-enter - Token of the enter animation. `auto` uses the component's motion map. Same for `motion-exit`, `motion-press`, `motion-state`, `motion-drag`, `motion-scroll`, `motion-morph` and `motion-loop`.
  * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.

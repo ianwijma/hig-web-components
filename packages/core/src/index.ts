@@ -177,6 +177,13 @@ export { Typeahead, TYPEAHEAD_TIMEOUT_MS } from './interaction/typeahead';
 export type { TypeaheadOptions } from './interaction/typeahead';
 export { CommandController, setInvoker } from './interaction/invoker';
 export type { CommandControllerOptions, GlassCustomCommand } from './interaction/invoker';
+export { PopoverController, popoverStyles } from './overlay/popover';
+export type {
+  GlassPopoverMode,
+  GlassPopoverPlacement,
+  GlassPopoverPresentation,
+  PopoverControllerOptions,
+} from './overlay/popover';
 export { NAVIGATION_KEYS, navigationAction, hasPrimaryModifier, isApplePlatform } from './interaction/key-map';
 export type { GlassNavigationAction, GlassOrientation } from './interaction/key-map';
 export { setWindowMaterial, clearWindowMaterial } from './native-window/native-window';

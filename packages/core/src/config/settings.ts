@@ -74,6 +74,8 @@ export interface GlassSettings {
   textScale: number;
   /** `browser` or `ios` (bounce, sides). */
   scrolling: 'browser' | 'ios';
+  /** Which width makes a popover a sheet: the `window` or the `container` (its horizontal size class). */
+  sheetBy: 'window' | 'container';
   /** `auto` follows `prefers-reduced-motion`, or `full`, `reduced`, `none`. */
   motion: 'auto' | 'full' | 'reduced' | 'none';
   /** Token of the `enter` animation. `auto` uses the component's motion map, `none` jumps. */
@@ -269,6 +271,13 @@ export const SETTINGS = Object.freeze({
     attribute: 'scrolling',
     default: 'browser',
     parse: (raw) => parseEnum(raw, ['browser', 'ios'] as const),
+  },
+  sheetBy: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'sheet-by',
+    default: 'window',
+    parse: (raw) => parseEnum(raw, ['window', 'container'] as const),
   },
   motion: {
     scope: 'three-levels',

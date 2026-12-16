@@ -89,6 +89,7 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | `textSizing` | `scalable` (rem) / `fixed` (Apple pt) | Global only | `scalable` | D: Q15 |
 | `textScale` | Dynamic Type style multiplier | Global only | 1 (follows browser font size) | doc 04 s1.6 |
 | `scrolling` | `browser` / `ios` (bounce, sides) | Three levels (per scroll view) | `browser` | D: Q13 |
+| `sheetBy` (attribute `sheet-by`) | `window` / `container`: whether the width of the window or of the container (horizontal size class) makes a popover a sheet | Three levels | `window` | D: G15a-a |
 | `motion` | `auto` / `full` / `reduced` / `none` | Three levels | `auto` (follows `prefers-reduced-motion`) | D: Q12 |
 | `motionEnter`, `motionExit`, `motionPress`, `motionState`, `motionDrag`, `motionScroll`, `motionMorph`, `motionLoop` (attributes `motion-enter` ... `motion-loop`) | `auto` / `none` / `smooth` / `snappy` / `bouncy` | Three levels | `auto` (the token in the component's motion map) | D: P1, A3 |
 | `transparency` | `auto` / `reduced` (frostier) / `full` | Global only | `auto` (media query); manual: `<html transparency>` attribute or `configure()`; the attribute wins | D: Q7 |

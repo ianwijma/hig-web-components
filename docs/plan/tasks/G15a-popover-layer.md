@@ -30,6 +30,7 @@ Build the top-layer popover layer on native `popover` with CSS anchor positionin
 - Q21: browser floor Safari 26.2, Chrome 135, Firefox 147.
 - P11: gestures come with keyboard alternatives.
 - Q12: Reduce Motion turns movement into a fade.
+- G15a-a, G15a-b: the `sheetBy` setting (`window` or `container`) decides which width makes a popover a sheet; the default is `window`.
 
 ## Unconfirmed items it builds on
 
@@ -37,12 +38,12 @@ None.
 
 ## Done when
 
-- [ ] A test popover passes focus tests on the browser floor (Q21).
-- [ ] It passes dismissal tests (light dismiss, Esc).
-- [ ] Anchor positioning works with `position-anchor` set.
-- [ ] It becomes a sheet in compact width.
-- [ ] Only native events fire.
-- [ ] Side-effect-free import (D: Q24).
+- [x] A test popover passes focus tests on the browser floor (Q21).
+- [x] It passes dismissal tests (light dismiss, Esc).
+- [x] Anchor positioning works with `position-anchor` set.
+- [x] It becomes a sheet in compact width.
+- [x] Only native events fire.
+- [x] Side-effect-free import (D: Q24).
 
 ## Suggested names
 
