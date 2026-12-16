@@ -8,7 +8,7 @@
     "build": "bun run icons && tauri build"
   },
   "dependencies": {
-    "@hig-web-components/core": "file:../../packages/core",
+    "@hig-design/core": "file:../../packages/core",
     "@tauri-apps/api": "^2"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 {
-  "name": "@hig-web-components/vue",
+  "name": "@hig-design/vue",
   "version": "0.0.0",
-  "description": "Vue components for @hig-web-components/core.",
+  "description": "Vue components for @hig-design/core.",
   "type": "module",
   "exports": {
     ".": {
@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hig-web-components/core": "workspace:*"
+    "@hig-design/core": "workspace:*"
   },
   "peerDependencies": {
     "vue": ">=3.4"

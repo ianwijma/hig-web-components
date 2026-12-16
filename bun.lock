@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "hig-web-components",
+      "name": "hig-design",
       "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
         "@babel/core": "^8.1.7",
@@ -31,17 +31,17 @@
       },
     },
     "packages/core": {
-      "name": "@hig-web-components/core",
+      "name": "@hig-design/core",
       "version": "0.0.0",
       "dependencies": {
         "lit": "^3.3.3",
       },
     },
     "packages/react": {
-      "name": "@hig-web-components/react",
+      "name": "@hig-design/react",
       "version": "0.0.0",
       "dependencies": {
-        "@hig-web-components/core": "workspace:*",
+        "@hig-design/core": "workspace:*",
       },
       "devDependencies": {
         "@types/react": "^19.3.3",
@@ -52,10 +52,10 @@
       },
     },
     "packages/vue": {
-      "name": "@hig-web-components/vue",
+      "name": "@hig-design/vue",
       "version": "0.0.0",
       "dependencies": {
-        "@hig-web-components/core": "workspace:*",
+        "@hig-design/core": "workspace:*",
       },
       "devDependencies": {
         "vue": "^3.5.47",
@@ -186,11 +186,11 @@
 
     "@github/catalyst": ["@github/catalyst@1.9.0", "", {}, "sha512-rc9OK2+SSG4M6Oyc32JppumH/CsGq74wO3Vz0Xa01DCofJH4smbiFCq48FCXhPIZerFUc262/B1Q40JrDMDOEA=="],
 
-    "@hig-web-components/core": ["@hig-web-components/core@workspace:packages/core"],
+    "@hig-design/core": ["@hig-design/core@workspace:packages/core"],
 
-    "@hig-web-components/react": ["@hig-web-components/react@workspace:packages/react"],
+    "@hig-design/react": ["@hig-design/react@workspace:packages/react"],
 
-    "@hig-web-components/vue": ["@hig-web-components/vue@workspace:packages/vue"],
+    "@hig-design/vue": ["@hig-design/vue@workspace:packages/vue"],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.4.0-beta.0", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.6.0-beta.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-JdGNkbE4GlNPYQhM0L95fBQr7ctLZJ276QXQLTad4t1oSdnnCI3fDq9DW3BqYAWv8Wc3+HS+4Gsii1oPMCfz1w=="],
 

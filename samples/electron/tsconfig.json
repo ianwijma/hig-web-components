@@ -12,7 +12,7 @@
     "noEmit": true,
     "types": ["node"],
     "paths": {
-      "@hig-web-components/core/native-window": ["../../packages/core/src/native-window/native-window.ts"]
+      "@hig-design/core/native-window": ["../../packages/core/src/native-window/native-window.ts"]
     }
   },
   "include": ["src"]

@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "sample-tauri",
   "version": "0.0.0",
-  "identifier": "dev.hig-web-components.sample-tauri",
+  "identifier": "dev.hig-design.sample-tauri",
   "build": {
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist",

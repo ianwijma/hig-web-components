@@ -1,7 +1,7 @@
 {
-  "name": "@hig-web-components/react",
+  "name": "@hig-design/react",
   "version": "0.0.0",
-  "description": "React components for @hig-web-components/core.",
+  "description": "React components for @hig-design/core.",
   "type": "module",
   "exports": {
     ".": {
@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hig-web-components/core": "workspace:*"
+    "@hig-design/core": "workspace:*"
   },
   "peerDependencies": {
     "react": ">=19"
