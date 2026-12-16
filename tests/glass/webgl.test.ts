@@ -975,6 +975,51 @@ describe('chromium', () => {
       { at: { x, y }, pressed: on },
     );
 
+  // The GL blur has the strength of the css blur (it used a flat disk, whose sigma is half of css, and left stripes much sharper).
+  test('GL: the blur leaves about as much stripe contrast as the css renderer, at thick and regular', async () => {
+    /** Max minus min luminance along the centre line of a surface drawn by `renderer` over black and white stripes. */
+    const spread = async (renderer: string, level: string, period: number): Promise<number> => {
+      await mount(`<glass-surface id="a" renderer="${renderer}" glass-level="${level}" radius="20" style="position:fixed;left:100px;top:100px;width:500px;height:180px"></glass-surface>`);
+      await page.evaluate(async (size) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 600;
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, 800, 600);
+        context.fillStyle = '#fff';
+        for (let x = 0; x < 800; x += size) context.fillRect(x, 0, size / 2, 600);
+        document.body.style.cssText = `margin:0;background:url(${canvas.toDataURL()}) 0 0/800px 600px no-repeat`;
+        window.glassSurfaceTest.setGlassBackdrop(canvas);
+        const a = document.getElementById('a') as GlassSurface;
+        await window.__until(() => a.activeRenderer !== 'webgl' || window.glassSurfaceTest.getWebglSurfaceMode(a) === 'gl');
+        await window.__frames(4);
+      }, period);
+      const shot = await page.screenshot({ clip: { x: 160, y: 190, width: 380, height: 1 } });
+      return page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        const data = context.getImageData(0, 0, bitmap.width, 1).data;
+        let min = 255;
+        let max = 0;
+        for (let index = 0; index < data.length; index += 4) {
+          const luminance = 0.2126 * data[index]! + 0.7152 * data[index + 1]! + 0.0722 * data[index + 2]!;
+          min = Math.min(min, luminance);
+          max = Math.max(max, luminance);
+        }
+        return max - min;
+      }, shot.toString('base64'));
+    };
+    // Measured in Chromium: css 20 and 64 (60px stripes), 51 (120px); the old disk gave 28, 102 and 75.
+    for (const [level, period] of [['thick', 120], ['regular', 60]] as const) {
+      const css = await spread('css', level, period);
+      const gl = await spread('webgl', level, period);
+      expect(Math.abs(gl - css)).toBeLessThan(14);
+    }
+  });
+
   test('GL: the clear level dims the drawn canvas by 35%, above the canvas and below the content', async () => {
     await mount(`<glass-surface id="a" glass-level="clear" style="${GL_STAGE}">Hi</glass-surface>`, BACKDROP);
     await settleGl();

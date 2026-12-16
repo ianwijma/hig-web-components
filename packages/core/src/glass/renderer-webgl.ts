@@ -32,6 +32,8 @@ import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type Sha
 export type GlassWebglMode = 'gl' | 'css' | 'paused';
 
 const BLUR_TAPS = 16;
+/** The Gaussian sigma of the GL blur per px of the css `blur()` it stands for (measured, see the shader). Written as a float literal. */
+const BLUR_SIGMA = '0.75';
 
 const VERTEX = `#version 300 es
 void main() {
@@ -79,7 +81,10 @@ void main() {
   vec2 centre = u_pos + local + n * edge * edge * u_shift;
   vec3 sum = vec3(0.0);
   for (int i = 0; i < ${BLUR_TAPS}; i++) {
-    float r = sqrt((float(i) + 0.5) / ${BLUR_TAPS}.0);
+    // Gaussian taps: the radius follows the Rayleigh curve of a 2D Gaussian. A flat disk of radius N has a sigma of
+    // only N / 2 and left the stripes of a backdrop about twice as sharp as css. Chromium's backdrop blur(N) measures
+    // between the two (stripes at 60px, 120px and 20px periods, thick to thin), so sigma is ${BLUR_SIGMA} * N.
+    float r = ${BLUR_SIGMA} * sqrt(-2.0 * log(1.0 - (float(i) + 0.5) / ${BLUR_TAPS}.0));
     float a = float(i) * 2.39996323;
     sum += textureLod(u_tex, uvOf(centre + vec2(cos(a), sin(a)) * r * u_blur), u_lod).rgb;
   }
