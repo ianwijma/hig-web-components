@@ -92,7 +92,17 @@ function seek(time: number): Promise<void> {
   }, time);
 }
 
-const wait = (ms: number) => page.evaluate((t) => new Promise<void>((resolve) => setTimeout(resolve, t)), ms);
+/** Lets a few animation frames run, for a "nothing happens" check. No timers. */
+const frames = (count = 3) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        let left = n;
+        const step = () => (--left > 0 ? requestAnimationFrame(step) : resolve());
+        requestAnimationFrame(step);
+      }),
+    count,
+  );
 
 /** The ramp of the static spinner: the head, then the trail counter-clockwise. */
 const STATIC_RAMP = [1, 0.15, 0.27, 0.39, 0.51, 0.63, 0.75, 0.87];
@@ -174,7 +184,7 @@ for (const [name, markup, setup] of [
       const ticks = [...host.shadowRoot!.querySelectorAll('.tick')];
       return ticks.map((tick) => getComputedStyle(tick).transform);
     });
-    await wait(150);
+    await frames();
     const result = await page.evaluate(() => {
       const host = document.querySelector('glass-spinner')!;
       const nodes = [host, ...host.shadowRoot!.querySelectorAll('*')];
@@ -201,7 +211,7 @@ test('motion="none" is the static ramp: no animation, the head at the top, nothi
   expect(await animationCount()).toBe(0);
   const first = await opacities();
   expect(first).toEqual(STATIC_RAMP);
-  await wait(200);
+  await frames();
   expect(await opacities()).toEqual(first);
 });
 
@@ -252,9 +262,10 @@ test('the loop stops when the spinner leaves the page and starts again when it c
     const detached = [...spinner.shadowRoot!.querySelectorAll('.tick')].reduce((n, tick) => n + tick.getAnimations().length, 0);
     document.body.append(spinner);
     await spinner.updateComplete;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const back = [...spinner.shadowRoot!.querySelectorAll('.tick')].reduce((n, tick) => n + tick.getAnimations().length, 0);
-    return { detached, back };
+    const count = () => [...spinner.shadowRoot!.querySelectorAll('.tick')].reduce((n, tick) => n + tick.getAnimations().length, 0);
+    // The loop starts after the next frame: wait for the condition, not for a time.
+    while (count() !== 8) await new Promise((resolve) => requestAnimationFrame(resolve));
+    return { detached, back: count() };
   });
   expect(moved).toEqual({ detached: 0, back: 8 });
 });

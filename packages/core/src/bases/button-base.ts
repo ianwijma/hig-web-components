@@ -214,7 +214,8 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
 
   /** The action of the click, after the listeners below the host ran and none cancelled it. */
   readonly #activate = (event: Event): void => {
-    if (event.defaultPrevented || this.blocked) return;
+    // `loading` was judged at the start of the click (capture). A listener that turns it on now does not stop this submit (G24b-f).
+    if (event.defaultPrevented || this.formDisabled) return;
     const form = this.form;
     if (!form) return;
     if (this.type === 'reset') form.reset();
