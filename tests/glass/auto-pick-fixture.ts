@@ -1,5 +1,6 @@
 // Bundled and loaded in real browsers by auto-pick.browser.test.ts. Test only, never part of the library.
-import { GlassBackdrop, GlassSurface, configure, define, registerRenderer, resetConfig, setGlassBackdrop } from '../../packages/core/src/index';
+import { GlassBackdrop, GlassSurface, configure, define, registerRenderer, resetConfig, setGlassBackdrop, webglRenderer } from '../../packages/core/src/index';
+import { getWebglSurfaceMode } from '../../packages/core/src/glass/renderer-webgl';
 import { getAutoPickHostCount, getAutoPickResult } from '../../packages/core/src/glass/auto-pick';
 import { setAutoPickImporter } from '../../packages/core/src/glass/auto-pick-loader';
 import type { GlassRendererName } from '../../packages/core/src/glass/renderer';
@@ -20,6 +21,11 @@ function registerBusyRenderer(name: GlassRendererName): void {
     }
   };
   registerRenderer(fake);
+}
+
+/** The real WebGL renderer (needs a WebGL 2 context: the tests launch Chromium with SwiftShader). */
+function registerRealWebgl(): void {
+  registerRenderer(webglRenderer);
 }
 
 /** The helper chunk "downloads" only after `window.__releaseChunk()`; the test can turn the setting off meanwhile. */
@@ -49,6 +55,8 @@ const api = {
   deferChunk,
   failChunk,
   registerBusyRenderer,
+  registerRealWebgl,
+  webglMode: (id: string) => getWebglSurfaceMode(document.getElementById(id)!),
 };
 
 declare global {

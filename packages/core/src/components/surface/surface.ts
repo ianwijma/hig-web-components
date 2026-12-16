@@ -119,6 +119,8 @@ export class GlassSurface extends GlassElement {
     this.#preferences = getPreferences(this);
     this.#unsubscribePreferences = observePreferences(this, (prefs) => {
       this.#preferences = prefs;
+      // The auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it must be asked again, on and off.
+      this.#sync();
       this.#requestFrame();
     });
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());

@@ -46,7 +46,8 @@ describe('chromium', () => {
   let pageErrors: string[];
 
   beforeAll(async () => {
-    browser = await chromium.launch();
+    // Software GL, so the tests with the real WebGL renderer have a WebGL 2 context in headless.
+    browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   });
 
   afterAll(async () => {
@@ -419,6 +420,68 @@ describe('chromium', () => {
     });
     await frames(5);
     expect(await hostCount()).toBe(1);
+  });
+
+  test('Reduce Transparency switched off mid-visit brings auto surfaces back to the picked method', async () => {
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    expect(await active('a')).toBe('webgl');
+    await page.evaluate(() => document.documentElement.setAttribute('transparency', 'reduced'));
+    await page.waitForFunction(() => (document.getElementById('a') as GlassSurface).activeRenderer === 'css', null, { timeout: 5000, polling: 50 });
+    await page.evaluate(() => document.documentElement.removeAttribute('transparency'));
+    await page.waitForFunction(() => (document.getElementById('a') as GlassSurface).activeRenderer === 'webgl', null, { timeout: 5000, polling: 50 });
+    expect(await active('b')).toBe('webgl');
+  });
+
+  // The real WebGL renderer: the fakes above cannot tell the helper apart from the renderer (hidden, off-target surfaces).
+  describe('with the real WebGL renderer', () => {
+    async function mountReal(markup: string, pageBackdrop: boolean): Promise<void> {
+      await page.evaluate(
+        async ({ html, declare }) => {
+          const t = window.glassAutoPick;
+          t.define();
+          t.registerRealWebgl();
+          t.registerBusyRenderer('svg');
+          if (declare) t.setGlassBackdrop({ type: 'linear', stops: [[0, '#112233'], [1, '#aabbcc']] });
+          document.body.innerHTML = html;
+          await Promise.all([...document.querySelectorAll<GlassSurface>('glass-surface')].map((surface) => surface.updateComplete));
+        },
+        { html: markup, declare: pageBackdrop },
+      );
+    }
+
+    /** Runs a load, waits for the decision, then loads again: the first run must have cached a WebGL outcome, the second must not bench. */
+    async function expectCachedThenNoBench(markup: string, pageBackdrop: boolean): Promise<void> {
+      await mountReal(markup, pageBackdrop);
+      await autoPickOn();
+      await waitForResult();
+      expect((await outcomes()).webgl).toMatch(/^(pass|fail)$/);
+      await page.reload();
+      await mountReal(markup, pageBackdrop);
+      await autoPickOn();
+      await waitForResult();
+      expect(await result()).toMatchObject({ source: 'cache' });
+    }
+
+    test('hidden auto surfaces and a hidden hand-set webgl surface do not taint the run or count: an outcome is cached, no second bench', async () => {
+      const hidden = 'display:none;width:200px;height:60px';
+      await expectCachedThenNoBench(
+        `<glass-surface id="a" renderer="auto" style="${SIZE}">A</glass-surface>` +
+          `<glass-surface id="h" renderer="auto" style="${hidden}">H</glass-surface>` +
+          `<glass-surface id="m" renderer="webgl" style="${hidden}">M</glass-surface>`,
+        true,
+      );
+    });
+
+    test('a surface outside its scoped backdrop does not taint the run or count: an outcome is cached, no second bench', async () => {
+      const markup =
+        `<glass-backdrop id="bd" gradient='{"type":"linear","stops":[[0,"#112233"],[1,"#aabbcc"]]}' style="position:fixed;left:0;top:0;width:300px;height:200px">` +
+        `<glass-surface id="in" renderer="auto" style="position:fixed;left:20px;top:20px;${SIZE}">I</glass-surface>` +
+        `<glass-surface id="out" renderer="auto" style="position:fixed;left:500px;top:300px;${SIZE}">O</glass-surface>` +
+        `</glass-backdrop>`;
+      await expectCachedThenNoBench(markup, false);
+    });
   });
 
   test('the watchdog steps an auto surface down with no input at all, and never touches a surface set by hand', async () => {

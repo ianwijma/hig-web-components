@@ -27,7 +27,7 @@ import { supportsHtmlInCanvas } from './html-in-canvas';
 import { getConnectedSurfaces, onSurfaceConnection, requestRedraw } from './redraw';
 import { RENDERER_LADDER, getRenderer, isAvailable, setAutoPicker } from './registry';
 import type { GlassRendererName } from './renderer';
-import { hostCoverable, webglParkedOnCss } from './webgl-eligibility';
+import { hostCoverable, inWebglView, webglParkedOnCss } from './webgl-eligibility';
 
 /** What the helper decided. Internal (D: G11-e): no public event or getter; only tests read it. */
 export interface AutoPickResult {
@@ -43,8 +43,6 @@ export interface AutoPickResult {
 
 /** Input that opens the watchdog's activity window. Scroll and resize also re-check coverage. */
 const ACTIVITY_EVENTS = ['scroll', 'wheel', 'pointermove', 'pointerdown', 'touchmove', 'keydown', 'resize'] as const;
-/** The viewport margin that counts as in view, like the WebGL renderer's 25%. */
-const IN_VIEW_MARGIN = 0.25;
 /** The watchdog keeps sampling this long (ms) after the glass frame loop last ticked. */
 const LOOP_GRACE_MS = 250;
 
@@ -80,14 +78,8 @@ function usable(name: GlassRendererName): boolean {
   return !!renderer && isAvailable(renderer);
 }
 
-function isInView(host: Element): boolean {
-  const rect = host.getBoundingClientRect();
-  const width = globalThis.innerWidth;
-  const height = globalThis.innerHeight;
-  const marginX = width * IN_VIEW_MARGIN;
-  const marginY = height * IN_VIEW_MARGIN;
-  return rect.right >= -marginX && rect.left <= width + marginX && rect.bottom >= -marginY && rect.top <= height + marginY;
-}
+/** In view the way the WebGL renderer counts it (rendered, in the margin, over its scope's box): one shared rule. */
+const isInView = inWebglView;
 
 /** True when the surface really draws with WebGL now (not css, and the WebGL renderer has not parked it on css). */
 function drawsWebgl(host: Element): boolean {
@@ -272,7 +264,7 @@ export function startAutoPick(): () => void {
       } else {
         if (delta > BENCH_STALL_MS) return onStall();
         current.samples.push(delta);
-        if (pick === 'webgl') for (const host of current.watched) if (!drawsWebgl(host)) current.tainted = true;
+        if (pick === 'webgl') for (const host of current.watched) if (isInView(host) && !drawsWebgl(host)) current.tainted = true;
         if (current.samples.length >= BENCH_FRAMES) return finishCandidate(p90(current.samples));
       }
     }
@@ -300,7 +292,7 @@ export function startAutoPick(): () => void {
     const current = bench;
     if (!current) return;
     const method = current.list[current.index]!;
-    if (method === 'webgl' && (current.tainted || webglDeniedThisVisit || !measureCoverageOk() || [...current.watched].some((host) => !drawsWebgl(host)))) {
+    if (method === 'webgl' && (current.tainted || webglDeniedThisVisit || !measureCoverageOk() || [...current.watched].some((host) => isInView(host) && !drawsWebgl(host)))) {
       // Some surface was on css while the numbers were taken: they say nothing about WebGL. No cache entry; move on.
       current.index++;
       return startCandidate();

@@ -17,7 +17,7 @@ import {
 import { cancelFrame, requestFrame, type FrameClient } from './frame-loop';
 import { supportsHtmlInCanvas, uploadLayer } from './html-in-canvas';
 import { markBroken } from './registry';
-import { backdropUsable, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
+import { IN_VIEW_MARGIN as IN_VIEW_SHARE, backdropUsable, overTargetBox, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
 import { cssRenderer } from './renderer-css';
 import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
@@ -189,7 +189,7 @@ interface World {
 
 // How far outside the viewport a surface still counts as in view. Surfaces warm up (take a slot and draw their first
 // frame) before they scroll in, so there is no blank frame; the margin is a share of the viewport, so it scales with it.
-const IN_VIEW_MARGIN = '25%';
+const IN_VIEW_MARGIN = `${IN_VIEW_SHARE * 100}%`;
 
 // Created when the first surface attaches and dropped with the last one. Nothing is built when the module loads.
 let world: World | undefined;
@@ -350,9 +350,7 @@ function eligible(current: World, rec: Rec): boolean {
 function overTarget(current: World, rec: Rec): boolean {
   // The page default is the viewport, and a surface in view (margin included) is as good as over it: its texture is clamped at the edge.
   if (!rec.entry!.element) return true;
-  const target = current.targets.get(rec.entry!)!;
-  const rect = rec.rect!;
-  return rect.right > target.x && rect.left < target.x + target.width && rect.bottom > target.y && rect.top < target.y + target.height;
+  return overTargetBox(rec.rect!, current.targets.get(rec.entry!)!);
 }
 
 /** Whether the rect is inside the real viewport (the observer's margin not counted). */

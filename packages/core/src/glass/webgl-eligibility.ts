@@ -26,6 +26,44 @@ export function backdropUsable(entry: BackdropEntry, kind: SourceKind, htmlSuppo
   return isGradient(source) || backdropSize(source) !== null;
 }
 
+/** How far outside the viewport a surface still counts as in view (a share of the viewport). The renderer's observer margin is this too. */
+export const IN_VIEW_MARGIN = 0.25;
+
+/** A box in viewport coordinates. */
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * A surface that is not over its scope's box has nothing to refract: CSS, never wrong pixels. `target` is the scope's
+ * box, or `null` for the page default (the viewport: a surface in view is as good as over it, its texture is clamped at the edge).
+ */
+export function overTargetBox(rect: { left: number; right: number; top: number; bottom: number }, target: Box | null): boolean {
+  if (!target) return true;
+  return rect.right > target.x && rect.left < target.x + target.width && rect.bottom > target.y && rect.top < target.y + target.height;
+}
+
+/**
+ * Whether the WebGL renderer would count this surface as in view and over its target: the same facts its observer and
+ * `overTargetBox` use. A surface that is not rendered (`display: none`, zero size) is never in view (the observer reports
+ * it as not intersecting), and one outside its scope's box goes to CSS. Such surfaces take no slot and are not waited for.
+ */
+export function inWebglView(host: Element): boolean {
+  if (!host.isConnected || host.getClientRects().length === 0) return false;
+  const rect = host.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const width = globalThis.innerWidth;
+  const height = globalThis.innerHeight;
+  const marginX = width * IN_VIEW_MARGIN;
+  const marginY = height * IN_VIEW_MARGIN;
+  if (!(rect.right >= -marginX && rect.left <= width + marginX && rect.bottom >= -marginY && rect.top <= height + marginY)) return false;
+  const element = findBackdrop(host)?.element;
+  return overTargetBox(rect, element ? element.getBoundingClientRect() : null);
+}
+
 // Set by the WebGL renderer while it holds surfaces; nothing is built when the module loads.
 let modeProbe: ((host: Element) => string | undefined) | undefined;
 
