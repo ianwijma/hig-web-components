@@ -27,7 +27,8 @@ import { supportsHtmlInCanvas } from './html-in-canvas';
 import { getConnectedSurfaces, onSurfaceConnection, requestRedraw } from './redraw';
 import { RENDERER_LADDER, getRenderer, isAvailable, setAutoPicker } from './registry';
 import type { GlassRendererName } from './renderer';
-import { hostCoverable, inWebglView, webglParkedOnCss } from './webgl-eligibility';
+import { observeInView } from './in-view';
+import { hostCoverable, webglCountsInView, webglParkedOnCss } from './webgl-eligibility';
 
 /** What the helper decided. Internal (D: G11-e): no public event or getter; only tests read it. */
 export interface AutoPickResult {
@@ -78,8 +79,8 @@ function usable(name: GlassRendererName): boolean {
   return !!renderer && isAvailable(renderer);
 }
 
-/** In view the way the WebGL renderer counts it (rendered, in the margin, over its scope's box): one shared rule. */
-const isInView = inWebglView;
+/** In view the way the WebGL renderer counts it: the shared in-view observer and its scope's box. Not reported yet counts as not in view. */
+const isInView = (host: Element): boolean => webglCountsInView(host) === true;
 
 /** True when the surface really draws with WebGL now (not css, and the WebGL renderer has not parked it on css). */
 function drawsWebgl(host: Element): boolean {
@@ -142,21 +143,57 @@ export function startAutoPick(): () => void {
     activeResult = next;
   }
 
+  /** Every host whose in-view state the helper reads: the tracked `auto` ones and the connected ones that resolve to `webgl` (the cap). */
+  const observed = new Map<Element, () => void>();
+
+  function observe(host: Element): void {
+    if (!stopped && !observed.has(host)) observed.set(host, observeInView(host, onInViewReport));
+  }
+
+  function unobserve(host: Element): void {
+    observed.get(host)?.();
+    observed.delete(host);
+  }
+
+  /** Watches exactly the hosts that matter now: new ones are observed, ones that stopped being `auto` or `webgl` are let go. */
+  function syncObserved(): void {
+    const wanted = new Set<Element>(hosts);
+    for (const surface of getConnectedSurfaces()) if (resolveSetting(surface, 'renderer') === 'webgl') wanted.add(surface);
+    for (const host of observed.keys()) if (!wanted.has(host)) unobserve(host);
+    for (const host of wanted) observe(host);
+  }
+
+  /** A host's in-view state changed or arrived: a helper that waited for it goes on, a watching WebGL checks coverage again. */
+  function onInViewReport(): void {
+    if (stopped) return;
+    if (phase === 'waiting' && waitReason === 'view' && visible()) schedule();
+    else scheduleRecheck();
+  }
+
   /** Drops hosts that left the page or whose resolved renderer is not `auto` any more (area, `configure()`, attribute). */
   function pruneHosts(): void {
     for (const host of hosts) if (!host.isConnected || resolveSetting(host, 'renderer') !== 'auto') hosts.delete(host);
+    syncObserved();
   }
 
-  /** Prunes the hosts, then measures coverage of the rest. */
-  function measure(): Coverage {
+  /** Prunes the hosts, then measures coverage of the rest. `pending` is true while a relevant host has no in-view report yet. */
+  function measure(): Coverage & { readonly pending: boolean } {
     pruneHosts();
-    const surfaces = [...hosts].map((host) => ({ inView: isInView(host), declared: hostCoverable(host, htmlSupported) }));
+    let pending = false;
+    const surfaces = [...hosts].map((host) => {
+      const view = webglCountsInView(host);
+      if (view === undefined) pending = true;
+      return { inView: view === true, declared: hostCoverable(host, htmlSupported) };
+    });
     // Surfaces set to webgl by hand and in view use slots too: counted from the surfaces themselves, whatever sets them.
     let otherWebgl = 0;
     for (const surface of getConnectedSurfaces()) {
-      if (!hosts.has(surface) && resolveSetting(surface, 'renderer') === 'webgl' && isInView(surface)) otherWebgl++;
+      if (hosts.has(surface) || resolveSetting(surface, 'renderer') !== 'webgl') continue;
+      const view = webglCountsInView(surface);
+      if (view === undefined) pending = true;
+      else if (view) otherWebgl++;
     }
-    return computeCoverage(surfaces, otherWebgl, getConfig().webglMaxSurfaces ?? DEFAULT_WEBGL_MAX_SURFACES);
+    return { ...computeCoverage(surfaces, otherWebgl, getConfig().webglMaxSurfaces ?? DEFAULT_WEBGL_MAX_SURFACES), pending };
   }
 
   const picker = (host: Element): GlassRendererName => {
@@ -164,10 +201,12 @@ export function startAutoPick(): () => void {
     // Reduce Transparency and Increase Contrast decide before auto-pick does (hig/09 ladder step 2).
     if (reducedTransparency || moreContrast) {
       hosts.delete(host);
+      unobserve(host);
       return 'css';
     }
     if (!hosts.has(host)) {
       hosts.add(host);
+      observe(host);
       onNewHost();
     }
     return pick;
@@ -212,6 +251,9 @@ export function startAutoPick(): () => void {
       phase = 'idle';
       return;
     }
+    // A host the shared observer has not reported yet is not known to be in view or out: wait for its report (it calls `schedule` again).
+    // A hidden page resumes on `visibilitychange` only, as everywhere else.
+    if (coverage.pending) return wait(visible() ? 'view' : 'hidden');
     const outcomes = readOutcomes(storage(), libraryVersion(), navigator.userAgent);
     const plan = planPick(RENDERER_LADDER, outcomes, (name) => usable(name) && (name !== 'webgl' || (coverage.ok && !webglDeniedThisVisit)));
     if (plan.bench.length === 0) {
@@ -429,11 +471,14 @@ export function startAutoPick(): () => void {
 
   function onConnection(host: Element, isConnected: boolean): void {
     if (isConnected) {
+      // A surface set to webgl by hand uses a slot: its in-view state is read for the cap.
+      if (resolveSetting(host, 'renderer') === 'webgl') observe(host);
       scheduleRecheck();
       return;
     }
     // Whatever the pick: a surface that left the page is not held.
     hosts.delete(host);
+    unobserve(host);
     bench?.watched.delete(host);
   }
 
@@ -459,6 +504,8 @@ export function startAutoPick(): () => void {
     scheduleHandle = benchHandle = watchHandle = recheckHandle = undefined;
     watchdog.reset();
     hosts.clear();
+    for (const stop of observed.values()) stop();
+    observed.clear();
     bench = undefined;
     activeResult = null;
     activeHosts = null;

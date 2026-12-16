@@ -2,6 +2,7 @@
 import { GlassBackdrop, GlassSurface, configure, define, registerRenderer, resetConfig, setGlassBackdrop, webglRenderer } from '../../packages/core/src/index';
 import { getWebglSurfaceMode } from '../../packages/core/src/glass/renderer-webgl';
 import { getAutoPickHostCount, getAutoPickResult } from '../../packages/core/src/glass/auto-pick';
+import { getInView, getInViewStats } from '../../packages/core/src/glass/in-view';
 import { setAutoPickImporter } from '../../packages/core/src/glass/auto-pick-loader';
 import type { GlassRendererName } from '../../packages/core/src/glass/renderer';
 import { createFakeRenderer } from './fake-renderer';
@@ -57,6 +58,8 @@ const api = {
   registerBusyRenderer,
   registerRealWebgl,
   webglMode: (id: string) => getWebglSurfaceMode(document.getElementById(id)!),
+  inView: (id: string) => getInView(document.getElementById(id)!),
+  inViewStats: getInViewStats,
 };
 
 declare global {

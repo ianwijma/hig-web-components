@@ -482,6 +482,96 @@ describe('chromium', () => {
         `</glass-backdrop>`;
       await expectCachedThenNoBench(markup, false);
     });
+
+    /** A scroll container (200px tall, overflow auto) with surfaces inside it; `top` is where each one sits inside its content. */
+    const scroller = (tops: Record<string, number>): string =>
+      `<div id="sc" style="position:fixed;left:0;top:0;width:700px;height:200px;overflow:auto"><div style="position:relative;height:1200px">` +
+      Object.entries(tops)
+        .map(([id, top]) => `<glass-surface id="${id}" renderer="auto" style="position:absolute;left:20px;top:${top}px;${SIZE}">${id}</glass-surface>`)
+        .join('') +
+      `</div></div>`;
+
+    test('a surface just outside a scroll container is not in view for the renderer or the helper: an outcome is cached, no second bench', async () => {
+      // "out" is inside the viewport and its 25% margin, but clipped by the container: the shared observer says not in view.
+      await expectCachedThenNoBench(scroller({ a: 20, out: 300 }), true);
+    });
+
+    test('a surface in a scroll container that scrolls into view later is handled by the coverage recheck: same pick, no extra bench', async () => {
+      await mountReal(scroller({ a: 20, later: 600 }), true);
+      await autoPickOn();
+      await waitForResult();
+      const before = await outcomes();
+      const picked = ((await result()) as { method: 'css' | 'svg' | 'webgl' }).method;
+      expect(await page.evaluate(() => window.glassAutoPick.inView('later'))).toBe(false);
+      await page.evaluate(() => {
+        document.getElementById('sc')!.scrollTop = 500;
+      });
+      await page.waitForFunction(() => window.glassAutoPick.inView('later') === true, null, { timeout: 10_000, polling: 50 });
+      await frames(20);
+      expect(await result()).toMatchObject({ method: picked, source: 'bench' });
+      expect(await outcomes()).toEqual(before);
+      // The renderer and the helper agree on every surface.
+      for (const id of ['a', 'later']) {
+        const mode = await page.evaluate((target) => window.glassAutoPick.webglMode(target), id);
+        expect(await active(id)).toBe(picked);
+        // "a" scrolled out of the container (paused, no slot), "later" scrolled in (drawing).
+        if (picked === 'webgl') expect(mode).toBe(id === 'later' ? 'gl' : 'paused');
+      }
+    });
+
+    test('the shared observer is gone when autoPick is off and the renderer holds nothing', async () => {
+      await mountReal(scroller({ a: 20 }), true);
+      await autoPickOn();
+      await waitForResult();
+      expect((await page.evaluate(() => window.glassAutoPick.inViewStats())).observer).toBe(true);
+      await autoPickOff();
+      await frames(5);
+      expect(await page.evaluate(() => window.glassAutoPick.inViewStats())).toEqual({ observer: false, hosts: 0 });
+    });
+
+    /** What the WebGL renderer really does with the markup when every surface is set to webgl by hand: the ids that got a slot. */
+    async function rendererSlots(ids: string[]): Promise<string[]> {
+      await page.evaluate((list) => {
+        for (const id of list) document.getElementById(id)!.setAttribute('renderer', 'webgl');
+      }, ids);
+      await frames(10);
+      const modes = await page.evaluate((list) => list.map((id) => [id, window.glassAutoPick.webglMode(id)] as const), ids);
+      await page.evaluate((list) => {
+        for (const id of list) document.getElementById(id)!.setAttribute('renderer', 'auto');
+      }, ids);
+      await frames(5);
+      return modes.filter(([, mode]) => mode === 'gl').map(([id]) => id);
+    }
+
+    test('a zero-size surface takes a slot in the renderer and counts in the helper: covered and total match, the cap decides', async () => {
+      await page.evaluate(() => window.glassAutoPick.configure({ webglMaxSurfaces: 1 }));
+      // "z" comes first, so it is the one that gets the single slot when the renderer counts it.
+      await mountReal(
+        `<glass-surface id="z" renderer="auto" style="position:fixed;left:10px;top:10px;width:0;height:0">z</glass-surface>` +
+          `<glass-surface id="a" renderer="auto" style="position:fixed;left:10px;top:100px;${SIZE}">A</glass-surface>`,
+        true,
+      );
+      expect(await rendererSlots(['z', 'a'])).toEqual(['z']);
+      await autoPickOn();
+      await waitForResult();
+      // Two surfaces in view, one slot: WebGL cannot cover them, so it is not tried.
+      expect(await result()).toMatchObject({ covered: 1, total: 2 });
+      expect((await outcomes()).webgl).toBeUndefined();
+    });
+
+    test('a display:none surface takes no slot in the renderer and does not count in the helper: covered and total match', async () => {
+      await page.evaluate(() => window.glassAutoPick.configure({ webglMaxSurfaces: 1 }));
+      await mountReal(
+        `<glass-surface id="h" renderer="auto" style="display:none;width:200px;height:60px">H</glass-surface>` +
+          `<glass-surface id="a" renderer="auto" style="position:fixed;left:10px;top:100px;${SIZE}">A</glass-surface>`,
+        true,
+      );
+      expect(await rendererSlots(['h', 'a'])).toEqual(['a']);
+      await autoPickOn();
+      await waitForResult();
+      expect(await result()).toMatchObject({ covered: 1, total: 1 });
+      expect((await outcomes()).webgl).toMatch(/^(pass|fail)$/);
+    });
   });
 
   test('the watchdog steps an auto surface down with no input at all, and never touches a surface set by hand', async () => {

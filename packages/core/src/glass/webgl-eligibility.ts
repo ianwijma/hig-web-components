@@ -2,6 +2,7 @@
 // so they cannot drift apart. No state of its own; failures that happened at upload time stay in the renderer.
 import { resolveSetting } from '../config/resolve';
 import { backdropSize, findBackdrop, isGradient, type BackdropEntry } from './backdrop';
+import { getInView } from './in-view';
 
 /** Where a surface takes its texture from: the source the scope declared, or the live DOM of the scope (html-in-canvas). */
 export type SourceKind = 'declared' | 'html';
@@ -26,9 +27,6 @@ export function backdropUsable(entry: BackdropEntry, kind: SourceKind, htmlSuppo
   return isGradient(source) || backdropSize(source) !== null;
 }
 
-/** How far outside the viewport a surface still counts as in view (a share of the viewport). The renderer's observer margin is this too. */
-export const IN_VIEW_MARGIN = 0.25;
-
 /** A box in viewport coordinates. */
 interface Box {
   readonly x: number;
@@ -47,21 +45,16 @@ export function overTargetBox(rect: { left: number; right: number; top: number; 
 }
 
 /**
- * Whether the WebGL renderer would count this surface as in view and over its target: the same facts its observer and
- * `overTargetBox` use. A surface that is not rendered (`display: none`, zero size) is never in view (the observer reports
- * it as not intersecting), and one outside its scope's box goes to CSS. Such surfaces take no slot and are not waited for.
+ * Whether the WebGL renderer would count this surface as in view: the shared in-view observer says so (`in-view.ts`, the
+ * same observer the renderer reads, so scroll containers, `display: none` and zero size are counted exactly like the
+ * renderer counts them) AND the surface is over its scope's box (the renderer's `overTargetBox` check). `undefined` while
+ * the observer has not reported the host yet: the caller waits.
  */
-export function inWebglView(host: Element): boolean {
-  if (!host.isConnected || host.getClientRects().length === 0) return false;
-  const rect = host.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  const width = globalThis.innerWidth;
-  const height = globalThis.innerHeight;
-  const marginX = width * IN_VIEW_MARGIN;
-  const marginY = height * IN_VIEW_MARGIN;
-  if (!(rect.right >= -marginX && rect.left <= width + marginX && rect.bottom >= -marginY && rect.top <= height + marginY)) return false;
+export function webglCountsInView(host: Element): boolean | undefined {
+  const inView = getInView(host);
+  if (inView !== true) return inView;
   const element = findBackdrop(host)?.element;
-  return overTargetBox(rect, element ? element.getBoundingClientRect() : null);
+  return overTargetBox(host.getBoundingClientRect(), element ? element.getBoundingClientRect() : null);
 }
 
 // Set by the WebGL renderer while it holds surfaces; nothing is built when the module loads.
