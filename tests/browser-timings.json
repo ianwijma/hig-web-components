@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "files": {
+    "tests/interaction/listbox.test.ts": 9000,
+    "tests/interaction/tv-focus.test.ts": 14100,
+    "tests/interaction/interaction.test.ts": 6200,
+    "tests/motion/motion.test.ts": 19600,
+    "tests/overlay/modal-browser.test.ts": 54900,
+    "tests/overlay/popover-browser.test.ts": 23500,
+    "tests/locale/locale-browser.test.ts": 1000,
+    "tests/base-element/glass-element.test.ts": 1200,
+    "tests/glass/auto-pick.browser.test.ts": 64800,
+    "tests/glass/webgl.test.ts": 8100,
+    "tests/glass/glass.test.ts": 20200,
+    "tests/tokens/metrics-browser.test.ts": 1700,
+    "tests/tokens/accent.test.ts": 1500,
+    "tests/layout/layout.test.ts": 3100,
+    "tests/config/config.test.ts": 1200,
+    "tests/gestures/gestures-browser.test.ts": 30500,
+    "tests/gestures/dnd-browser.test.ts": 2600,
+    "tests/gestures/scroll-browser.test.ts": 13100,
+    "tests/form/form-associated.test.ts": 1800,
+    "tests/a11y/a11y.test.ts": 6500,
+    "tests/icons/icons.test.ts": 800,
+    "tests/fonts/inter-browser.test.ts": 600,
+    "tests/navigation/navigation-browser.test.ts": 22400
+  }
+}

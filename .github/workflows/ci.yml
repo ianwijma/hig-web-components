@@ -42,10 +42,31 @@ jobs:
       - run: bun run typecheck
 
   # The G21 test runner. It fails on any snapshot, axe, reduced-motion or keyboard failure.
-  # Make it a required check in branch protection to block merge.
-  browser:
-    name: Browser tests (Playwright)
+  # Split over parallel jobs to keep CI under 5 minutes: the bun browser tests by file (`--shard`, balanced by
+  # tests/browser-timings.json), the Playwright suite with `--shard`. The `browser` job below gates on all of them.
+  browser-shard:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # test:browser in Chromium; test:browser:engines (layout, glass, listbox, popover, modal) in WebKit and Firefox.
+          - { name: 'bun chromium 1/3', script: 'test:browser', browser: chromium, shard: 1/3 }
+          - { name: 'bun chromium 2/3', script: 'test:browser', browser: chromium, shard: 2/3 }
+          - { name: 'bun chromium 3/3', script: 'test:browser', browser: chromium, shard: 3/3 }
+          - { name: 'bun webkit 1/2', script: 'test:browser:engines', browser: webkit, shard: 1/2 }
+          - { name: 'bun webkit 2/2', script: 'test:browser:engines', browser: webkit, shard: 2/2 }
+          - { name: 'bun firefox 1/2', script: 'test:browser:engines', browser: firefox, shard: 1/2 }
+          - { name: 'bun firefox 2/2', script: 'test:browser:engines', browser: firefox, shard: 2/2 }
+          - { name: 'visual 1/8', visual: true, shard: 1/8 }
+          - { name: 'visual 2/8', visual: true, shard: 2/8 }
+          - { name: 'visual 3/8', visual: true, shard: 3/8 }
+          - { name: 'visual 4/8', visual: true, shard: 4/8 }
+          - { name: 'visual 5/8', visual: true, shard: 5/8 }
+          - { name: 'visual 6/8', visual: true, shard: 6/8 }
+          - { name: 'visual 7/8', visual: true, shard: 7/8 }
+          - { name: 'visual 8/8', visual: true, shard: 8/8 }
     # Must match the installed @playwright/test version exactly.
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
@@ -68,21 +89,28 @@ jobs:
           key: bun-playwright-${{ hashFiles('bun.lock') }}
           restore-keys: bun-playwright-
       - run: bun install --frozen-lockfile
-      - run: bun run test:browser
-      # test:browser ran the layout, glass and listbox tests in Chromium. They also run in the WebKit and Firefox builds of
-      # the Playwright image, in this job only (same container and HOME as above), one engine per step.
-      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts tests/overlay/popover-browser.test.ts tests/overlay/modal-browser.test.ts
+      - if: ${{ !matrix.visual }}
+        run: bun run ${{ matrix.script }} --shard=${{ matrix.shard }} --timings=tests/browser-timings.json
         env:
-          BROWSER: webkit
-      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts tests/overlay/popover-browser.test.ts tests/overlay/modal-browser.test.ts
-        env:
-          BROWSER: firefox
-      - run: bun run test:visual
+          BROWSER: ${{ matrix.browser }}
+      - if: ${{ matrix.visual }}
+        run: bun run build:storybook
+      - if: ${{ matrix.visual }}
+        run: bunx playwright test --pass-with-no-tests --shard=${{ matrix.shard }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-results
+          name: playwright-results-${{ strategy.job-index }}
           path: |
             playwright-report/
             test-results/
           if-no-files-found: ignore
+
+  # The required check in branch protection: passes only when every shard above passed.
+  browser:
+    name: Browser tests (Playwright)
+    if: always()
+    needs: browser-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.browser-shard.result }}" = success
