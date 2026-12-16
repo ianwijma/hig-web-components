@@ -676,18 +676,18 @@ function loadSettingNames(packageRoot: string): Set<string> {
   return names;
 }
 
-/** True for `@property(...)` and `@state()` (the decorators of a Lit reactive property). */
-function isReactiveDecorator(decorator: AnyNode): boolean {
+/** True for `@property(...)`: the public reactive property. `@state()` is internal, so it is not the setting. */
+function isPropertyDecorator(decorator: AnyNode): boolean {
   const expr = decorator.expression;
   const callee = expr?.type === 'CallExpression' ? expr.callee : expr;
-  return callee?.type === 'Identifier' && (callee.name === 'property' || callee.name === 'state');
+  return callee?.type === 'Identifier' && callee.name === 'property';
 }
 
 /**
  * member/setting-name: a class that extends another (an element, a mixin) may not declare a public instance field,
  * accessor or method named like a setting, such as `readonly motion = new MotionController(this)`. React 19 and Vue 3
  * set a property when the element has it, so the field would shadow the setting and the app's value would overwrite it.
- * A reactive property (`@property`) is the setting itself and is fine. Use `#motion` (private) or another name.
+ * A reactive property (`@property`) is the setting itself and is fine; `@state` is not. Use `#motion` (private) or another name.
  */
 function checkSettingNames(
   cls: AnyNode,
@@ -701,7 +701,7 @@ function checkSettingNames(
     const key = member.key;
     const name = key.type === 'Identifier' ? key.name : key.type === 'StringLiteral' ? key.value : undefined;
     if (name === undefined || !settingNames.has(name)) continue;
-    if ((member.decorators as AnyNode[] | undefined)?.some(isReactiveDecorator)) continue;
+    if ((member.decorators as AnyNode[] | undefined)?.some(isPropertyDecorator)) continue;
     addRule(
       'member/setting-name',
       member,

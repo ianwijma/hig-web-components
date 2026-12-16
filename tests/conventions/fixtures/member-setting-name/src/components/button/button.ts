@@ -1,5 +1,5 @@
 import { LitElement } from 'lit';
-import { property } from 'lit/decorators.js';
+import { property, state } from 'lit/decorators.js';
 
 class Controller {
   constructor(readonly host: object) {}
@@ -19,4 +19,10 @@ export class GlassButton extends LitElement {
   get focusRing(): number {
     return this.#motion.motion;
   }
+}
+
+export class GlassChip extends LitElement {
+  static readonly tagName = 'glass-chip';
+  // Not fine: `@state` is internal, it is not the setting, so it shadows it.
+  @state() accessor motion = 'full';
 }
