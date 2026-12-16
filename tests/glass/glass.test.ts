@@ -553,6 +553,67 @@ for (const [engine, type] of ENGINES) {
       expect(result.hostRadius.n).toBe('12px');
     });
 
+    /** Host radius as CSS resolves it and as the renderer received it (D: G24a-d). Needs a fake `svg` renderer registered in the page. */
+    const radiusOf = (id: string) =>
+      page.evaluate(async (target) => {
+        const el = document.getElementById(target) as GlassSurface;
+        await el.updateComplete;
+        await window.__frames(3);
+        return { css: getComputedStyle(el).borderTopLeftRadius, renderer: window.__fake!.calls.byHost[target]?.radius };
+      }, id);
+
+    const mountNamed = async (markup: string) => {
+      await mount(markup);
+      await page.evaluate(() => {
+        window.__fake = window.glassSurfaceTest.createFakeRenderer('svg');
+        window.glassSurfaceTest.registerRenderer(window.__fake);
+      });
+    };
+
+    test('radius names: every name is its token per platform, in the host and in the renderer (clamped to half the short side)', async () => {
+      // SIZE is 200x60: half the short side is 30, so only names below 30px are not clamped.
+      await mountNamed(
+        `<div style="width:300px;height:200px"><glass-surface id="s" radius="small" renderer="svg" platform="ios" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="m" radius="small" renderer="svg" platform="macos" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="f" radius="field" renderer="svg" platform="ios" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="l" radius="large" renderer="svg" platform="ios" style="${SIZE}"></glass-surface></div>`,
+      );
+      expect(await radiusOf('s')).toEqual({ css: '12px', renderer: 12 });
+      expect(await radiusOf('m')).toEqual({ css: '6px', renderer: 6 });
+      expect(await radiusOf('f')).toEqual({ css: '26px', renderer: 26 });
+      // 38px is above half of 60: the renderer clamps, the host keeps the token.
+      expect(await radiusOf('l')).toEqual({ css: '38px', renderer: 30 });
+    });
+
+    test('radius names: a live platform switch moves the host and the renderer, a CSS token override applies when redrawn', async () => {
+      await page.evaluate(() => window.glassSurfaceTest.configure({ platform: 'ios' }));
+      await mountNamed(`<glass-surface id="a" radius="small" renderer="svg" style="${SIZE}"></glass-surface>`);
+      expect(await radiusOf('a')).toEqual({ css: '12px', renderer: 12 });
+      await page.evaluate(() => window.glassSurfaceTest.configure({ platform: 'macos' }));
+      expect(await radiusOf('a')).toEqual({ css: '6px', renderer: 6 });
+      await page.evaluate(() => document.getElementById('a')!.style.setProperty('--glass-radius-small', '20px'));
+      await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.setAttribute('radius', 'medium');
+        el.setAttribute('radius', 'small');
+      });
+      expect(await radiusOf('a')).toEqual({ css: '20px', renderer: 20 });
+    });
+
+    test('radius: a px number and capsule still work, an invalid value or a non-radius token name warns and uses capsule', async () => {
+      await mountNamed(
+        `<glass-surface id="n" radius="14" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="c" radius="capsule" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="bad" radius="huge" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="ring" radius="focus-ring" renderer="svg" style="${SIZE}"></glass-surface>` +
+          `<glass-surface id="inner" radius="menu-inner" renderer="svg" style="${SIZE}"></glass-surface>`,
+      );
+      expect((await radiusOf('n')).renderer).toBe(14);
+      expect((await radiusOf('c')).renderer).toBe(30);
+      for (const id of ['bad', 'ring', 'inner']) expect((await radiusOf(id)).renderer).toBe(30);
+      expect(warnings.filter((text) => text.includes('Invalid radius')).length).toBe(3);
+    });
+
     test('a batched renderer gets a last endFrame with count 0 after its last surface is removed or swapped away', async () => {
       await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
       const result = await page.evaluate(async () => {

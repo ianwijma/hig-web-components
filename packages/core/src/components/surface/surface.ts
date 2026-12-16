@@ -22,6 +22,15 @@ import { surfaceStyles } from './surface.styles';
 
 const RADIUS_PROPERTY = '--_glass-surface-radius';
 
+/** The radius names besides `capsule`: by use (`control` ... `alert`) and by size (`small`, `medium`, `large`), D: G24a-d. Each is `--glass-radius-<name>`. */
+const RADIUS_NAMES = ['control', 'field', 'menu', 'popover', 'sheet', 'alert', 'small', 'medium', 'large'] as const;
+
+/** A named corner radius of `glass-surface`. */
+export type GlassSurfaceRadiusName = 'capsule' | (typeof RADIUS_NAMES)[number];
+
+/** The `radius` of `glass-surface`: a name, or a number in px (as a number or a numeric string). */
+export type GlassSurfaceRadius = GlassSurfaceRadiusName | number | `${number}`;
+
 /**
  * A piece of glass: a rounded surface that draws the glass material behind its content.
  * The renderer (`css`, `svg` or `webgl`) comes from the `renderer` setting. When the wanted
@@ -46,9 +55,14 @@ export class GlassSurface extends GlassElement {
   /** Runs the press glow. It honours `motion`, `motion-press` and Reduce Motion. */
   readonly motion = new MotionController(this);
 
-  /** Corner radius: `capsule` (the default when unset) or a number in px. A radius above half the shorter side is clamped. */
+  /**
+   * Corner radius: `capsule` (the default when unset), a name by use (`control`, `field`, `menu`, `popover`,
+   * `sheet`, `alert`), a size name (`small`, `medium`, `large`), or a number in px. A name is the token
+   * `--glass-radius-<name>`, so it follows the platform (iOS or macOS) and a token overridden in CSS.
+   * A radius above half the shorter side is clamped. An invalid value warns and uses `capsule`.
+   */
   @property()
-  accessor radius: string | null = null;
+  accessor radius: GlassSurfaceRadius | null = null;
 
   /** Tint colour laid over the backdrop: any CSS colour. An invalid colour is ignored. Unset uses the material tint. */
   @property()
@@ -89,7 +103,13 @@ export class GlassSurface extends GlassElement {
   #current: GlassRenderer | null = null;
   #dirty = true;
   #lastKey = '';
+  /** A radius in px from the attribute, or `null`. */
   #radiusPx: number | null = null;
+  /** A radius name (not `capsule`) whose token the host uses, or `null`. */
+  #radiusName: string | null = null;
+  /** The px of the named radius as the host resolves it. Read from computed style when `#radiusStale`, never per frame. */
+  #namedPx: number | null = null;
+  #radiusStale = true;
   #tint: string | null = null;
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
@@ -127,6 +147,7 @@ export class GlassSurface extends GlassElement {
     // Lets the auto-pick bench draw a still page: one forced `update` in the next frame.
     this.#unsubscribeRedraw = onSurfaceRedraw(this, () => {
       this.#dirty = true;
+      this.#radiusStale = true;
       this.#requestFrame();
     });
   }
@@ -150,13 +171,16 @@ export class GlassSurface extends GlassElement {
 
   protected override configChanged(): void {
     super.configChanged();
+    // The platform can change here, and with it a named radius.
+    this.#radiusStale = true;
     this.#sync();
     this.#requestFrame();
   }
 
   protected override settingAttributeChanged(): void {
     super.settingAttributeChanged();
-    // The colour scheme attribute is a CSS setting: it does not go through `configChanged`.
+    // The colour scheme attribute is a CSS setting: it does not go through `configChanged`. A `platform` attribute moves a named radius.
+    this.#radiusStale = true;
     this.#requestFrame();
   }
 
@@ -180,25 +204,32 @@ export class GlassSurface extends GlassElement {
     // A preference change also lands here: the auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it is asked again.
     this.#sync();
     this.#dirty = true;
+    this.#radiusStale = true;
     this.#requestFrame();
   }
 
   #parseRadius(): void {
-    const raw = this.radius?.trim();
-    if (raw === undefined || raw === '' || raw === 'capsule') {
-      this.#radiusPx = null;
-      this.style.removeProperty(RADIUS_PROPERTY);
+    this.#radiusStale = true;
+    this.#radiusPx = null;
+    this.#radiusName = null;
+    this.style.removeProperty(RADIUS_PROPERTY);
+    const raw = this.radius === null || this.radius === undefined ? undefined : String(this.radius).trim();
+    if (raw === undefined || raw === '' || raw === 'capsule') return;
+    if ((RADIUS_NAMES as readonly string[]).includes(raw)) {
+      // The host's own `border-radius` follows the token, so a platform switch or a CSS override applies live.
+      this.#radiusName = raw;
+      this.style.setProperty(RADIUS_PROPERTY, `var(--glass-radius-${raw})`);
       return;
     }
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0) {
-      devWarn(`Invalid radius "${raw}" on <glass-surface>. Use "capsule" or a number in px. Using capsule.`);
-      this.#radiusPx = null;
-      this.style.removeProperty(RADIUS_PROPERTY);
+      devWarn(
+        `Invalid radius "${raw}" on <glass-surface>. Use "capsule", ${RADIUS_NAMES.map((name) => `"${name}"`).join(', ')} or a number in px. Using capsule.`,
+      );
       return;
     }
     this.#radiusPx = value;
-    // glass-allow-value: radius attribute is a px number (prototype API)
+    // glass-allow-value: a px number is part of the public radius API; there is no token for an arbitrary number
     this.style.setProperty(RADIUS_PROPERTY, `${value}px`);
   }
 
@@ -288,7 +319,13 @@ export class GlassSurface extends GlassElement {
     const width = this.offsetWidth;
     const height = this.offsetHeight;
     const half = Math.min(width, height) / 2;
-    const radius = Math.min(Math.max(this.#radiusPx ?? half, 0), half);
+    if (this.#radiusName !== null && this.#radiusStale) {
+      // The token as the host resolves it now (platform, CSS override). Read again only after a change that can move it, not every frame.
+      const resolved = Number.parseFloat(getComputedStyle(this).borderTopLeftRadius);
+      this.#namedPx = Number.isFinite(resolved) ? resolved : null;
+    }
+    this.#radiusStale = false;
+    const radius = Math.min(Math.max(this.#radiusPx ?? (this.#radiusName !== null ? this.#namedPx : null) ?? half, 0), half);
     const scheme = resolveSetting(this, 'colorScheme');
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
     const dpr = globalThis.devicePixelRatio;

@@ -120,6 +120,15 @@ test('host sheet: iOS by default, macOS and control sizes by custom state, densi
   expect(host).toContain('@media (pointer: coarse) {\n  :host {\n    --glass-size-hit-target: 44px;');
 });
 
+test('G24a-e: the radius size names small, medium and large per platform', () => {
+  const ios = block(host, ':host');
+  const macos = block(host, ':host(:state(platform-macos))');
+  for (const [name, iosPx, macosPx] of [['small', 12, 6], ['medium', 26, 12], ['large', 38, 20]] as const) {
+    expect(ios).toContain(`--glass-radius-${name}: ${iosPx}px;`);
+    expect(macos).toContain(`--glass-radius-${name}: ${macosPx}px;`);
+  }
+});
+
 test('the macOS block differs from the iOS block for platform tokens', () => {
   const ios = block(host, ':host');
   const macos = block(host, ':host(:state(platform-macos))');

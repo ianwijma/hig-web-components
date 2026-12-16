@@ -99,6 +99,9 @@ export const metricTokenStyles = css`
   --glass-radius-popover: 38px;
   --glass-radius-sheet: 38px;
   --glass-radius-alert: 34px;
+  --glass-radius-small: 12px;
+  --glass-radius-medium: 26px;
+  --glass-radius-large: 38px;
   --glass-radius-focus-ring: 6px;
   --glass-size-control-height-small: 28px;
   --glass-size-control-height-medium: 34px;
@@ -212,6 +215,9 @@ export const metricTokenStyles = css`
   --glass-radius-popover: 20px;
   --glass-radius-sheet: 16px;
   --glass-radius-alert: 10px;
+  --glass-radius-small: 6px;
+  --glass-radius-medium: 12px;
+  --glass-radius-large: 20px;
   --glass-radius-focus-ring: 6px;
   --glass-size-control-height-small: 20px;
   --glass-size-control-height-medium: 24px;

@@ -212,6 +212,10 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'popover', ios: 38, macos: 20, ref: 'D10:217 / D10:406' },
   { name: 'sheet', ios: 38, macos: 16, ref: 'D10:200 / D10:377 sheet (the window radius is D10:359, also 16)' },
   { name: 'alert', ios: 34, macos: 10, ref: 'D10:210 / D10:408' },
+  // Size names for a surface that is not tied to one control (decisions G24a-d, G24a-e; chosen from a picture, not from the kit).
+  { name: 'small', ios: 12, macos: 6, ref: 'G24a-e' },
+  { name: 'medium', ios: 26, macos: 12, ref: 'G24a-e' },
+  { name: 'large', ios: 38, macos: 20, ref: 'G24a-e' },
   // The kit has no iOS focus ring radius: iOS uses the macOS kit value (decision G4b-b).
   { name: 'focus-ring', ios: 6, macos: 6, ref: 'iOS not in kit, macOS value per G4b-b / D10:341' },
 ]);
