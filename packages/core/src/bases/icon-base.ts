@@ -1,6 +1,6 @@
 import { css, html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { resolveSetting } from '../config/resolve';
+import { isSettingExplicit, resolveSetting } from '../config/resolve';
 import { GlassElement } from '../glass-element';
 
 /** Icon scale step (decision G5-2): small 0.8, medium 1, large 1.25 times the text style's font size. */
@@ -34,8 +34,8 @@ export type GlassTextStyleName =
  * the icon is decorative and hidden from assistive technology.
  *
  * @cssstate flip-rtl - The icon is set to mirror in right-to-left text. It mirrors only where the direction is `rtl`.
- * @cssstate dir-rtl - The `dir` setting (attribute, `<glass-config>` or `configure()`) is `rtl` where the page is not.
- * @cssstate dir-ltr - The `dir` setting is `ltr` where the page is right-to-left.
+ * @cssstate dir-rtl - The `dir` setting is set explicitly (attribute, `<glass-config>` or `configure()`) to `rtl`.
+ * @cssstate dir-ltr - The `dir` setting is set explicitly to `ltr`. Without an explicit `dir` setting neither state is set and the page direction decides.
  * @csspart base - The icon box.
  * @cssprop [--glass-icon-stroke-width] - Stroke width of outline icons, in icon units. Defaults to the text style's `--glass-font-<style>-icon-stroke`.
  * @cssprop [--glass-icon-size] - Width and height of the icon box (read only: set `text-style` and `scale`).
@@ -155,11 +155,11 @@ export abstract class GlassIconBase extends GlassElement {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.setCustomState('flip-rtl', this.resolvedFlipRtl);
-    // The `dir` setting (attribute, area, `configure()`) wins over the page direction when it differs from it.
-    const dir = resolveSetting(this, 'dir');
-    const pageRtl = this.matches(':dir(rtl)');
-    this.setCustomState('dir-rtl', dir === 'rtl' && !pageRtl);
-    this.setCustomState('dir-ltr', dir === 'ltr' && pageRtl);
+    // An explicit `dir` setting (attribute, area, `configure()`) wins over the page direction. Without one,
+    // neither state is set and CSS `:dir()` decides, so a later change of the page direction is followed live.
+    const dir = isSettingExplicit(this, 'dir') ? resolveSetting(this, 'dir') : undefined;
+    this.setCustomState('dir-rtl', dir === 'rtl');
+    this.setCustomState('dir-ltr', dir === 'ltr');
     this.internals.role = this.label ? 'img' : null;
     this.internals.ariaLabel = this.label || null;
   }

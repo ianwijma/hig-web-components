@@ -36,6 +36,21 @@ function readLocal<K extends GlassSettingName>(element: Element, name: K): Glass
 }
 
 /**
+ * True when a setting has a value from the component, an area or `configure()`, so the built-in
+ * default (which may depend on the element) is not in play. Same order as `resolveSetting`.
+ */
+export function isSettingExplicit(element: Element, name: GlassSettingName): boolean {
+  const definition = SETTINGS[name];
+  if (definition.scope === 'three-levels') {
+    if (readLocal(element, name) !== undefined) return true;
+    for (const area of configAreas(element)) {
+      if (readLocal(area, name) !== undefined) return true;
+    }
+  }
+  return getConfig()[name] !== undefined;
+}
+
+/**
  * The one resolve function (A2, D: P1, P2). Returns the value of a setting for an element:
  *
  * 1. The setting on the component (property or attribute).

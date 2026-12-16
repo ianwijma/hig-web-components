@@ -12,8 +12,10 @@ export interface ComponentStories {
   args?: Record<string, unknown>;
   /** Light DOM content of every element (text or markup). */
   content?: string;
-  /** One row of the States story per entry. */
-  states: { name: string; attributes: Record<string, string | boolean> }[];
+  /** One row of the States story per entry. `properties` are for values that have no attribute. */
+  states: { name: string; attributes: Record<string, string | boolean>; properties?: Record<string, unknown> }[];
+  /** The size axis of the Sizes story columns. Default: the `control-size` attribute with every control size. */
+  sizes?: { attribute: string; values: readonly string[] };
 }
 
 /** Platforms shown as rows of the Sizes story. */
@@ -99,7 +101,7 @@ export function statesStory(config: ComponentStories): StoryObj {
       for (const state of config.states) {
         const row = document.createElement('div');
         row.className = 'glass-story-row';
-        row.append(label(state.name), renderComponent(config.tag, state.attributes, config.content));
+        row.append(label(state.name), renderComponent(config.tag, state.attributes, config.content, state.properties));
         root.append(row);
       }
       return root;
@@ -107,21 +109,23 @@ export function statesStory(config: ComponentStories): StoryObj {
   };
 }
 
-/** Sizes story: a grid of platform (iOS, macOS rows) by control size (small, medium, large columns). */
+/** Sizes story: a grid of platform (iOS, macOS rows) by size (columns: `config.sizes`, default every control size). */
 export function sizesStory(config: ComponentStories): StoryObj {
+  const { attribute, values } = config.sizes ?? { attribute: 'control-size', values: CONTROL_SIZES };
   return {
     render: () => {
       config.register?.();
       const root = wrapper();
       const grid = document.createElement('div');
       grid.className = 'glass-story-grid';
+      grid.style.gridTemplateColumns = `120px repeat(${values.length}, max-content)`;
       grid.append(label(''));
-      for (const size of CONTROL_SIZES) grid.append(label(size));
+      for (const size of values) grid.append(label(size));
       for (const platform of SIZE_PLATFORMS) {
         grid.append(label(platform));
-        for (const size of CONTROL_SIZES) {
+        for (const size of values) {
           const resolved = toAttributes(config.tag, config.args ?? {});
-          const attributes = { ...resolved.attributes, platform, 'control-size': size };
+          const attributes = { ...resolved.attributes, platform, [attribute]: size };
           grid.append(renderComponent(config.tag, attributes, config.content, resolved.properties));
         }
       }

@@ -228,6 +228,39 @@ test('RTL: the dir setting from configure() wins over the page direction', async
   expect(await transform('#rtl-page')).toBe(MIRRORED);
 });
 
+test('RTL: a later change of the page direction flips the icon when no dir setting is set', async () => {
+  await mount('<div id="page" dir="ltr"><glass-tabler-icon id="a" data-icon="tablerArrowLeft"></glass-tabler-icon></div>');
+  expect(await transform('#a')).toBe('none');
+  await page.evaluate(() => document.querySelector('#page')!.setAttribute('dir', 'rtl'));
+  expect(await transform('#a')).toBe(MIRRORED);
+  await page.evaluate(() => document.querySelector('#page')!.setAttribute('dir', 'ltr'));
+  expect(await transform('#a')).toBe('none');
+});
+
+test('RTL: with an explicit dir setting a later change of the page direction is ignored', async () => {
+  await mount(`
+    <div id="page" dir="ltr">
+      <glass-tabler-icon id="ltr-set" dir="ltr" data-icon="tablerArrowLeft"></glass-tabler-icon>
+      <glass-tabler-icon id="rtl-set" dir="rtl" data-icon="tablerArrowLeft"></glass-tabler-icon>
+    </div>`);
+  expect(await transform('#ltr-set')).toBe('none');
+  expect(await transform('#rtl-set')).toBe(MIRRORED);
+  await page.evaluate(() => document.querySelector('#page')!.setAttribute('dir', 'rtl'));
+  expect(await transform('#ltr-set')).toBe('none');
+  expect(await transform('#rtl-set')).toBe(MIRRORED);
+});
+
+test('RTL: a dir setting from configure() set while the page is ltr still wins after the page turns rtl', async () => {
+  await mount('<div id="page" dir="ltr"><glass-tabler-icon id="a" data-icon="tablerArrowLeft"></glass-tabler-icon></div>');
+  await page.evaluate(async () => {
+    window.glassIcons.configure({ dir: 'ltr' });
+    await (document.querySelector('#a') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete;
+  });
+  expect(await transform('#a')).toBe('none');
+  await page.evaluate(() => document.querySelector('#page')!.setAttribute('dir', 'rtl'));
+  expect(await transform('#a')).toBe('none');
+});
+
 /** Role and name of an element in the browser's accessibility tree. */
 async function accessibility(selector: string) {
   const cdp = await page.context().newCDPSession(page);
