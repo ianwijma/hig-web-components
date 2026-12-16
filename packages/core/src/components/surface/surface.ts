@@ -7,6 +7,7 @@ import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
 import { onDprChange } from '../../glass/dpr';
 import { cancelFrame, requestFlush, requestFrame, type FrameClient } from '../../glass/frame-loop';
+import { onSurfaceRedraw } from '../../glass/redraw';
 import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
 import type {
   GlassRenderer,
@@ -88,6 +89,7 @@ export class GlassSurface extends GlassElement {
   #unsubscribePreferences: (() => void) | undefined;
   #preferences: GlassPreferences | undefined;
   #unsubscribeDpr: (() => void) | undefined;
+  #unsubscribeRedraw: (() => void) | undefined;
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
   #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
   readonly #client: FrameClient = { read: () => this.#read(), write: () => this.#write() };
@@ -117,9 +119,16 @@ export class GlassSurface extends GlassElement {
     this.#preferences = getPreferences(this);
     this.#unsubscribePreferences = observePreferences(this, (prefs) => {
       this.#preferences = prefs;
+      // The auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it must be asked again, on and off.
+      this.#sync();
       this.#requestFrame();
     });
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
+    // Lets the auto-pick bench draw a still page: one forced `update` in the next frame.
+    this.#unsubscribeRedraw = onSurfaceRedraw(this, () => {
+      this.#dirty = true;
+      this.#requestFrame();
+    });
   }
 
   override disconnectedCallback(): void {
@@ -135,6 +144,8 @@ export class GlassSurface extends GlassElement {
     this.#unsubscribeRenderers = undefined;
     this.#unsubscribeDpr?.();
     this.#unsubscribeDpr = undefined;
+    this.#unsubscribeRedraw?.();
+    this.#unsubscribeRedraw = undefined;
     this.#detachCurrent();
     this.#lastKey = '';
     super.disconnectedCallback();

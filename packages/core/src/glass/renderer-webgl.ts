@@ -17,6 +17,8 @@ import {
 import { cancelFrame, requestFrame, type FrameClient } from './frame-loop';
 import { supportsHtmlInCanvas, uploadLayer } from './html-in-canvas';
 import { markBroken } from './registry';
+import { getInView, observeInView } from './in-view';
+import { backdropUsable, overTargetBox, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
 import { cssRenderer } from './renderer-css';
 import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
@@ -113,9 +115,6 @@ interface Resources {
   uniforms: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
 }
 
-/** Where a surface takes its texture from: the source the scope declared, or the live DOM of the scope (html-in-canvas). */
-type SourceKind = 'declared' | 'html';
-
 /** The texture of one scope and one source kind (D: G10-d: one texture per active scope). */
 interface Tex {
   texture: WebGLTexture;
@@ -147,6 +146,8 @@ interface Rec {
   mode: GlassWebglMode;
   /** `undefined` until the observer has reported once: the surface stays in CSS until then. */
   inView: boolean | undefined;
+  /** Stops watching the host with the shared in-view observer. */
+  unobserve: () => void;
   /** The backdrop that applies to this surface (D: G10-d), found by the tree. */
   entry: BackdropEntry | null;
   rect: DOMRectReadOnly | null;
@@ -168,7 +169,6 @@ interface Box {
 interface World {
   recs: Map<GlassSurfaceHandle, Rec>;
   byHost: Map<Element, Rec>;
-  observer: IntersectionObserver | undefined;
   unsubscribe: Array<() => void>;
   tracker: FrameClient;
   glCount: number;
@@ -188,10 +188,6 @@ interface World {
   frameId: number;
   allDirty: boolean;
 }
-
-// How far outside the viewport a surface still counts as in view. Surfaces warm up (take a slot and draw their first
-// frame) before they scroll in, so there is no blank frame; the margin is a share of the viewport, so it scales with it.
-const IN_VIEW_MARGIN = '25%';
 
 // Created when the first surface attaches and dropped with the last one. Nothing is built when the module loads.
 let world: World | undefined;
@@ -317,10 +313,7 @@ function onContextRestored(): void {
 // Modes
 
 function sourceKind(rec: Rec): SourceKind | null {
-  const level = resolveSetting(rec.host, 'webglBackdrop');
-  if (level === 'declared') return 'declared';
-  if (level === 'html-in-canvas') return 'html';
-  return null;
+  return sourceKindOf(rec.host);
 }
 
 function textureOf(current: World, entry: BackdropEntry, kind: SourceKind): Tex | undefined {
@@ -340,13 +333,8 @@ function hasFailed(current: World, entry: BackdropEntry, kind: SourceKind): bool
 /** Whether the scope has something WebGL can make a texture of right now (D: hig/09: otherwise the surface uses CSS). */
 function usable(current: World, entry: BackdropEntry, kind: SourceKind): boolean {
   if (hasFailed(current, entry, kind)) return false;
-  if (kind === 'html') {
-    current.htmlSupported ??= supportsHtmlInCanvas();
-    return current.htmlSupported && !!entry.html?.image;
-  }
-  const source = entry.source;
-  if (!source || entry.unavailable) return false;
-  return isGradient(source) || backdropSize(source) !== null;
+  if (kind === 'html') current.htmlSupported ??= supportsHtmlInCanvas();
+  return backdropUsable(entry, kind, current.htmlSupported ?? false);
 }
 
 /** Whether a surface may be drawn with WebGL at all, before the cap and the view are looked at. Other glass surfaces over it never matter (D: G10-c). */
@@ -360,9 +348,7 @@ function eligible(current: World, rec: Rec): boolean {
 function overTarget(current: World, rec: Rec): boolean {
   // The page default is the viewport, and a surface in view (margin included) is as good as over it: its texture is clamped at the edge.
   if (!rec.entry!.element) return true;
-  const target = current.targets.get(rec.entry!)!;
-  const rect = rec.rect!;
-  return rect.right > target.x && rect.left < target.x + target.width && rect.bottom > target.y && rect.top < target.y + target.height;
+  return overTargetBox(rec.rect!, current.targets.get(rec.entry!)!);
 }
 
 /** Whether the rect is inside the real viewport (the observer's margin not counted). */
@@ -699,7 +685,6 @@ function createWorld(): World {
   const created: World = {
     recs: new Map(),
     byHost: new Map(),
-    observer: undefined,
     unsubscribe: [],
     glCount: 0,
     gl: undefined,
@@ -747,6 +732,8 @@ function createWorld(): World {
     },
   };
   created.unsubscribe.push(
+    // Lets the auto-pick helper ask whether a surface really draws with WebGL, without importing this renderer.
+    setWebglModeProbe(getWebglSurfaceMode),
     onConfigChange(() => {
       reconcile(false);
       requestFrame(created.tracker);
@@ -757,31 +744,12 @@ function createWorld(): World {
       requestFrame(created.tracker);
     }),
   );
-  if (typeof IntersectionObserver !== 'undefined') {
-    // `root: null` is the viewport; `IN_VIEW_MARGIN` makes surfaces warm up before they scroll in.
-    created.observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const rec = created.byHost.get(entry.target);
-          if (!rec) continue;
-          rec.inView = entry.isIntersecting;
-          // The rect the surface last reported may be from before it scrolled; this one is from the same moment as the entry.
-          rec.rect = entry.boundingClientRect;
-          rec.dirty = true;
-        }
-        reconcile(false);
-        requestFrame(created.tracker);
-      },
-      { root: null, rootMargin: IN_VIEW_MARGIN },
-    );
-  }
   return created;
 }
 
 function teardown(current: World): void {
   if (world === current) world = undefined;
   cancelFrame(current.tracker);
-  current.observer?.disconnect();
   for (const off of current.unsubscribe) off();
   current.unsubscribe = [];
   releaseSharedGl();
@@ -835,8 +803,9 @@ export const webglRenderer: GlassRenderer = {
       rim,
       context: canvas.getContext('2d'),
       mode: 'css',
-      // Without an observer there is no way to know, so every surface counts as in view.
-      inView: current.observer ? undefined : true,
+      // Set below from the shared observer: `undefined` until it reports, `true` without an observer.
+      inView: undefined,
+      unobserve: () => {},
       entry: null,
       rect: null,
       params: null,
@@ -850,7 +819,21 @@ export const webglRenderer: GlassRenderer = {
     current.byHost.set(surface.host, rec);
     // Every surface starts in CSS: it is the floor, and nothing is wrong while the first measurements are made.
     cssRenderer.attach(surface);
-    current.observer?.observe(surface.host);
+    // The shared observer (`root: null`, a margin of `IN_VIEW_MARGIN`) makes surfaces warm up before they scroll in.
+    rec.unobserve = observeInView(
+      surface.host,
+      (inView, entry) => {
+        rec.inView = inView;
+        // The rect the surface last reported may be from before it scrolled; this one is from the same moment as the entry.
+        rec.rect = entry.boundingClientRect;
+        rec.dirty = true;
+      },
+      () => {
+        reconcile(false);
+        requestFrame(current.tracker);
+      },
+    );
+    rec.inView = getInView(surface.host);
     requestFrame(current.tracker);
   },
 
@@ -885,7 +868,7 @@ export const webglRenderer: GlassRenderer = {
     const current = world;
     const rec = current?.recs.get(surface);
     if (!current || !rec) return;
-    current.observer?.unobserve(rec.host);
+    rec.unobserve();
     current.recs.delete(surface);
     current.byHost.delete(rec.host);
     // Clears the layer (canvas, rim, lens), the classes and the custom properties, whatever the mode was.

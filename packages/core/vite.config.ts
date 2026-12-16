@@ -15,8 +15,15 @@ function tablerNotice(): string {
   return notice;
 }
 
+/** The package version: part of the auto-pick cache, so a new library version benchmarks again (D: G11). */
+function packageVersion(): string {
+  const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string };
+  return manifest.version ?? '0.0.0';
+}
+
 export default defineConfig({
   plugins: [babelDecorators()],
+  define: { __GLASS_VERSION__: JSON.stringify(packageVersion()) },
   build: {
     target: 'es2022',
     lib: {

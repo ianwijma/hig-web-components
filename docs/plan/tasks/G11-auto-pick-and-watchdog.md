@@ -6,11 +6,12 @@ Build an optional helper that runs a small benchmark, caches the result and sugg
 
 ## Scope
 
-- Optional helper: small bench, cached result, suggests a method.
+- Optional helper: small bench, cached result, suggests a method. Core loads it with a dynamic import, as a separate chunk, only when `autoPick` is on (D: G11-a).
+- The bench draws on the page's own `renderer: auto` surfaces (D: G11-c).
 - Order WebGL, then SVG, then CSS.
-- `autoPick` setting (global only, default off).
-- Watchdog steps down one method, never up.
-- Per-surface coverage check (hig/12 iPhone run).
+- `autoPick` setting (global only, default off). `configure({ autoPick: true })` alone switches it on; false or `resetConfig()` puts `auto` back on CSS.
+- Watchdog steps down one method, never up, and only changes `auto` surfaces (D: G11-b).
+- Per-surface coverage check (hig/12 iPhone run), all or nothing, reported as `covered` and `total` (D: G11-d).
 
 ## Out of scope
 
@@ -29,18 +30,22 @@ Build an optional helper that runs a small benchmark, caches the result and sugg
 - P4: default glass render mode is CSS.
 - Q30: the app developer picks the mode; the library imposes no policy.
 - Q24: tree shaking drops the helper when unused.
+- G11-a: `configure({ autoPick: true })` alone switches it on; core loads the helper chunk itself.
+- G11-b: the watchdog steps down only `auto` surfaces.
+- G11-c: the bench draws on the page's own `auto` surfaces; a flash of about 1 second on the first visit is accepted.
+- G11-d: the coverage check is all or nothing, and the result reports how many surfaces are covered.
 
 ## Unconfirmed items it builds on
 
-None.
+None. The helper's choices are decided (G11-a to G11-d).
 
 ## Done when
 
-- [ ] The helper returns a method and caches it.
-- [ ] A second load skips the bench.
-- [ ] The watchdog steps down one method when frames drop.
-- [ ] The watchdog never steps up.
-- [ ] Side-effect-free import (D: Q24).
+- [x] The helper returns a method and caches it.
+- [x] A second load skips the bench.
+- [x] The watchdog steps down one method when frames drop.
+- [x] The watchdog never steps up.
+- [x] Side-effect-free import (D: Q24). The helper is its own chunk; the main bundle only holds a small loader that runs after a config change.
 
 ## Suggested names
 
