@@ -1,10 +1,11 @@
-import { LitElement, type CSSResultGroup, type CSSResultOrNative, type PropertyValues } from 'lit';
+import { LitElement, unsafeCSS, type CSSResultGroup, type CSSResultOrNative, type PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
+import { REDUCED_MOTION_QUERY, observePreferences } from './a11y/preferences';
 import { applyCssSettings } from './config/css';
 import { devWarn } from './config/dev';
 import { resolveSetting } from './config/resolve';
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
-import { onConfigChange } from './config/store';
+import { onConfigChange, onShadowHostSettingChange } from './config/store';
 import { insetStyles } from './layout/insets';
 import {
   readSizeClass,
@@ -18,7 +19,29 @@ import {
 import { getWindowState, onWindowStateChange } from './layout/window-state';
 import { colorTokenStyles } from './tokens/colors.generated';
 import { metricTokenStyles } from './tokens/metrics.generated';
+import { MOTION_TOKENS } from './tokens/motion';
 import { motionTokenStyles } from './tokens/motion.generated';
+
+/**
+ * Plain CSS transitions that read `--glass-motion-<name>-duration` and `-easing` follow the `motion` setting (G5).
+ * `none`: every duration is 0ms. `reduced`: the spring tokens take the duration and easing of the `fade` token.
+ * The states are set by `#syncMotionStates`. Built from the token list, so a new token is covered.
+ */
+function motionModeStyles(): CSSResultOrNative {
+  return unsafeCSS(
+    [
+      ':host(:state(motion-reduced)) {',
+      ...MOTION_TOKENS.filter((token) => token.name !== 'fade').flatMap((token) => [
+        `  --glass-motion-${token.name}-duration: var(--glass-motion-fade-duration);`,
+        `  --glass-motion-${token.name}-easing: var(--glass-motion-fade-easing);`,
+      ]),
+      '}',
+      ':host(:state(motion-none)) {',
+      ...MOTION_TOKENS.map((token) => `  --glass-motion-${token.name}-duration: 0ms;`),
+      '}',
+    ].join('\n'),
+  );
+}
 
 export const CONTROL_SIZES: readonly GlassControlSize[] = ['small', 'medium', 'large'];
 
@@ -56,6 +79,9 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @cssstate size-class-horizontal-regular - The horizontal size class is regular (container 640px or wider).
  * @cssstate size-class-vertical-compact - The vertical size class is compact (container lower than 480px). Exactly one `size-class-vertical-*` state is set (D: G17-2).
  * @cssstate size-class-vertical-regular - The vertical size class is regular (container 480px or higher).
+ * @cssstate motion-full - The resolved motion level is full (`motion` setting, or `auto` and no Reduce Motion preference). Exactly one `motion-*` state is set. Plain CSS transitions that use `--glass-motion-*` tokens follow it (G5).
+ * @cssstate motion-reduced - The resolved motion level is reduced. The spring tokens take the duration and easing of `fade`.
+ * @cssstate motion-none - The resolved motion level is none. Every `--glass-motion-*-duration` is 0ms.
  * @cssstate window-inactive - The window is not active (it lost focus). Set whenever it is inactive, whatever the `windowInactiveDim` setting.
  * @cssstate window-inactive-dim - The window is inactive and the global `windowInactiveDim` setting is on. Components dim with `:host(:state(window-inactive-dim))`.
  *
@@ -106,6 +132,7 @@ export abstract class GlassElement extends LitElement {
       colorTokenStyles,
       metricTokenStyles,
       motionTokenStyles,
+      motionModeStyles(),
       sizeClassStyles,
       insetStyles,
       ...super.finalizeStyles(styles),
@@ -166,6 +193,7 @@ export abstract class GlassElement extends LitElement {
   #windowActive = true;
   #unsubscribeWindow: (() => void) | undefined;
   #unsubscribeWindowConfig: (() => void) | undefined;
+  #unsubscribeMotion: (() => void) | undefined;
   // `transitionrun` is not composed, so the listener sits on the sentinel inside the shadow root.
   readonly #onSizeClassTransition = (event: TransitionEvent) => {
     if (event.propertyName === SIZE_CLASS_PROPERTY_HORIZONTAL || event.propertyName === SIZE_CLASS_PROPERTY_VERTICAL) {
@@ -220,9 +248,17 @@ export abstract class GlassElement extends LitElement {
     for (const step of CONTROL_SIZES) this.setCustomState(`control-size-${step}`, step === size);
   }
 
+  /** Sets exactly one `motion-*` custom state from the resolved `motion` setting (`auto` reads the Reduce Motion query). */
+  #syncMotionStates(): void {
+    const setting = resolveSetting(this, 'motion');
+    const mode = setting === 'auto' ? (globalThis.matchMedia?.(REDUCED_MOTION_QUERY).matches ? 'reduced' : 'full') : setting;
+    for (const level of ['full', 'reduced', 'none']) this.setCustomState(`motion-${level}`, level === mode);
+  }
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.syncMetricStates();
+    this.#syncMotionStates();
   }
 
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */
@@ -238,11 +274,18 @@ export abstract class GlassElement extends LitElement {
 
   /**
    * Config subscription hook. Called when the element connects. By default it
-   * subscribes to config changes (global values and areas) and returns the
-   * function that unsubscribes. A subclass may override it.
+   * subscribes to config changes (global values and areas) and to the setting attributes
+   * of the shadow hosts above it (a host is an area for its shadow tree, so a glass element
+   * inside a composing host follows the host's live `platform`, `control-size`, `motion`, ...).
+   * Returns the function that unsubscribes. A subclass may override it.
    */
   protected subscribeConfig(): (() => void) | void {
-    return onConfigChange(() => this.configChanged());
+    const stopConfig = onConfigChange(() => this.configChanged());
+    const stopHosts = onShadowHostSettingChange(this, () => this.configChanged());
+    return () => {
+      stopConfig();
+      stopHosts();
+    };
   }
 
   /** Called when a config value changed. Default: render again. */
@@ -300,6 +343,9 @@ export abstract class GlassElement extends LitElement {
     });
     // `windowInactiveDim` is global: a config change re-syncs the dim state, even when a subclass does not render again.
     this.#unsubscribeWindowConfig = onConfigChange(() => this.#syncWindowStates());
+    // The Reduce Motion query and `configure()` change the motion states even when the element does not render again.
+    this.#unsubscribeMotion = observePreferences(this, () => this.#syncMotionStates());
+    this.#syncMotionStates();
     // Same value as the shared store, so every element agrees with getWindowState().
     this.#windowActive = getWindowState().active;
     // Set the states now, so the first paint already has the right metrics.
@@ -319,6 +365,8 @@ export abstract class GlassElement extends LitElement {
     this.#unsubscribeWindow = undefined;
     this.#unsubscribeWindowConfig?.();
     this.#unsubscribeWindowConfig = undefined;
+    this.#unsubscribeMotion?.();
+    this.#unsubscribeMotion = undefined;
     super.disconnectedCallback();
   }
 }

@@ -14,7 +14,7 @@
  * }
  */
 import type { GlassSettingName } from '../config/settings';
-import type { MotionTokenName } from '../tokens/motion';
+import type { LoopTokenName, MotionTokenName } from '../tokens/motion';
 
 /** What an animation is for. */
 export type MotionKey = 'enter' | 'exit' | 'press' | 'state' | 'drag' | 'scroll' | 'morph' | 'loop';
@@ -33,8 +33,8 @@ export const MOTION_KEYS: readonly MotionKey[] = Object.freeze([
 
 /** One row of the map. */
 export interface MotionEntry {
-  /** The motion token this animation uses, for example `spring.snappy`. */
-  readonly token: MotionTokenName;
+  /** The motion token this animation uses, for example `spring.snappy`. The `loop` key uses a loop token (`loop.spinner`), the other keys a spring token. */
+  readonly token: MotionTokenName | LoopTokenName;
   /** True when the user can interrupt it. A JS spring then drives it, so velocity carries over. `drag` is always a JS spring. */
   readonly interruptible?: boolean;
 }
