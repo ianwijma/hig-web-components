@@ -29,7 +29,7 @@ const GROW = '--glass-switch-grow';
  * Under Reduce Motion the thumb jumps; a drag still follows the finger.
  *
  * The thumb is solid white at rest. While it is pressed or dragged it grows into a glass lens (G24b-l): the embedded
- * `glass-surface` follows the `renderer` and `glass-level` of the switch. Define `GlassSurface` too: `define(GlassSwitch, GlassSurface)`.
+ * `glass-surface` follows the `renderer` and `glass-level` of the switch; with `webgl` the lens is given the track as its `under`, so the track colour shows through. Define `GlassSurface` too: `define(GlassSwitch, GlassSurface)`.
  * On is the accent colour (G24b-k). The I and O marks show only under Increase Contrast (G24b-n).
  *
  * @example
@@ -103,12 +103,19 @@ export class GlassSwitch extends GlassToggleInputBase {
     return this.hasUpdated ? (this.renderRoot.querySelector('.base') as HTMLElement | null) : null;
   }
 
+  /** The track behind the lens. The WebGL renderer cannot see it, so the lens is told about it (`GlassSurface.under`). */
+  get #track(): Element | null {
+    return this.hasUpdated ? this.renderRoot.querySelector('.track') : null;
+  }
+
   protected override render(): TemplateResult {
     return html`<span class="base" part="base">
       <span class="track" part="track"><span class="mark mark-on"></span><span class="mark mark-off"></span></span>
       <span class="thumb" part="thumb"
         ><span class="fill"></span
-        >${this.#lens ? html`<glass-surface class="lens" part="surface" radius="capsule"></glass-surface>` : nothing}</span
+        >${this.#lens
+          ? html`<glass-surface class="lens" part="surface" radius="capsule" .under=${this.#track}></glass-surface>`
+          : nothing}</span
       >
       <span class="ruler"></span>
       ${this.renderInput({ switch: true, role: 'switch' })}

@@ -27,7 +27,10 @@ beforeAll(async () => {
   });
   const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-  browser = await { chromium, webkit, firefox }[engineName].launch();
+  // The software rasteriser lets headless Chromium make a WebGL 2 context (the lens test with `renderer="webgl"`).
+  browser = await { chromium, webkit, firefox }[engineName].launch(
+    engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
+  );
 });
 
 afterAll(async () => {
@@ -784,6 +787,33 @@ test('the lens follows the renderer of the switch', async () => {
   await page.mouse.up();
   // The svg renderer is Chromium only: elsewhere the surface steps down to css. The attribute still reached the lens (G3).
   expect(renderer).toBe(engineName === 'chromium' ? 'svg' : 'css');
+});
+
+// WebGL is probed in Chromium only here (software GL); the other engines step down to css.
+const chromiumOnly = engineName === 'chromium' ? test : test.skip;
+
+chromiumOnly('webgl: the lens of a pressed on-switch shows the accent track, not only the backdrop behind it', async () => {
+  await page.evaluate(() => window.glassSwitch.useWebgl('rgb(255, 150, 20)'));
+  await mount(`<glass-switch ${LARGE} checked renderer="webgl" style="margin:40px"></glass-switch>`);
+  const box = (await page.locator('glass-switch').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const pixel = await page.evaluate(async () => {
+    const lens = document.querySelector('glass-switch')!.shadowRoot!.querySelector('glass-surface')!;
+    const api = window.glassSwitch;
+    // Drawn by WebGL, and a few frames after: the canvas holds the last frame.
+    await new Promise<void>((resolve) => {
+      let frames = 0;
+      const step = () => (api.getWebglSurfaceMode(lens) === 'gl' && ++frames > 10 ? resolve() : requestAnimationFrame(step));
+      step();
+    });
+    const canvas = api.getWebglSurfaceCanvas(lens)!;
+    return [...canvas.getContext('2d')!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data];
+  });
+  await page.mouse.up();
+  const [red, , blue] = pixel as [number, number, number];
+  // The backdrop is orange (red far above blue); the accent track under the lens is blue.
+  expect(blue).toBeGreaterThan(red);
 });
 
 test('the I and O marks show only under Increase Contrast', async () => {
