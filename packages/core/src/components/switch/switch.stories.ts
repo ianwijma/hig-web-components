@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { GLASS_LEVELS } from '../../config/settings';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { holdDrag, holdFocus, holdHover, holdPress } from '../../../../../stories/press';
 import { defaultStory, renderComponent, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
@@ -13,17 +14,20 @@ const meta: Meta = {
 };
 export default meta;
 
+/** The switch has no label of its own (decision G24b-m): an app names it with `<label>` or `aria-label`, as every story here does. */
+const LABEL = 'Wi-Fi';
+
 const stories: ComponentStories = {
   tag: 'glass-switch',
   register: () => define(GlassSwitch, GlassSurface),
-  args: { checked: false, disabled: false },
+  args: { checked: false, disabled: false, 'aria-label': LABEL },
   states: [
-    { name: 'off', attributes: {} },
-    { name: 'on', attributes: { checked: true } },
-    { name: 'disabled off', attributes: { disabled: true } },
-    { name: 'disabled on', attributes: { disabled: true, checked: true } },
-    { name: 'RTL off', attributes: { dir: 'rtl' } },
-    { name: 'RTL on', attributes: { dir: 'rtl', checked: true } },
+    { name: 'off', attributes: { 'aria-label': LABEL } },
+    { name: 'on', attributes: { 'aria-label': LABEL, checked: true } },
+    { name: 'disabled off', attributes: { 'aria-label': LABEL, disabled: true } },
+    { name: 'disabled on', attributes: { 'aria-label': LABEL, disabled: true, checked: true } },
+    { name: 'RTL off', attributes: { 'aria-label': LABEL, dir: 'rtl' } },
+    { name: 'RTL on', attributes: { 'aria-label': LABEL, dir: 'rtl', checked: true } },
   ],
 };
 
@@ -42,7 +46,7 @@ type Hold = 'press' | 'hover' | 'drag' | 'focus';
 
 /** One switch for a held row. The hold starts after the switch has rendered. */
 function heldSwitch(attributes: Record<string, string | boolean>, hold: Hold): HTMLElement {
-  const element = renderComponent('glass-switch', attributes) as HTMLElement & { updateComplete: Promise<unknown> };
+  const element = renderComponent('glass-switch', { 'aria-label': LABEL, ...attributes }) as HTMLElement & { updateComplete: Promise<unknown> };
   void element.updateComplete.then(() => {
     const control = element.shadowRoot!.querySelector('input')!;
     if (hold === 'press') return holdPress(control);
@@ -96,6 +100,23 @@ function statesWithHeld(): StoryObj {
   };
 }
 
+/** Increase Contrast: the I/O marks show on the track (decision G24b-n). The setting is global, so the mode is its own story. */
+function contrastStory(): StoryObj {
+  return {
+    render: () => {
+      stories.register?.();
+      configure({ contrast: 'more' });
+      const root = document.createElement('div');
+      root.setAttribute('style', `${BACKDROP} display: grid; grid-template-columns: repeat(4, max-content); gap: var(--glass-space-content);`);
+      for (const extra of [{}, { checked: true }, { disabled: true }, { disabled: true, checked: true }] as Record<string, boolean>[]) {
+        root.append(renderComponent('glass-switch', { 'aria-label': LABEL, ...extra }));
+      }
+      return root;
+    },
+  };
+}
+
 export const Default = defaultStory(stories);
 export const States = statesWithHeld();
 export const Sizes = sizesStory(stories);
+export const AccessibilityIncreaseContrast = contrastStory();

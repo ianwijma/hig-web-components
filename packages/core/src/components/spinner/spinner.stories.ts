@@ -1,4 +1,5 @@
-import type { Meta } from '@storybook/web-components-vite';
+import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { defaultStory, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import { GlassSpinner } from './spinner';
@@ -25,4 +26,15 @@ const stories: ComponentStories = {
 
 export const Default = defaultStory(stories);
 export const States = statesStory(stories);
-export const Sizes = sizesStory({ ...stories, args: { 'aria-hidden': 'true' } });
+const sizes = sizesStory({ ...stories, args: { 'aria-hidden': 'true' } });
+export const Sizes = sizes;
+
+/** Increase Contrast: the sizes under the global contrast mode, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  ...sizes,
+  render: (args, context) => {
+    stories.register?.();
+    configure({ contrast: 'more' });
+    return (sizes.render as unknown as (a: unknown, c: unknown) => HTMLElement)(args, context);
+  },
+};
