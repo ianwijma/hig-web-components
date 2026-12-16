@@ -30,10 +30,11 @@ Build the top-layer popover layer on native `popover` with CSS anchor positionin
 - Q21: browser floor Safari 26.2, Chrome 135, Firefox 147.
 - P11: gestures come with keyboard alternatives.
 - Q12: Reduce Motion turns movement into a fade.
+- G15a-a, G15a-b: the `sheetBy` setting (`window` or `container`) decides which width makes a popover a sheet; the default is `window`.
 
 ## Unconfirmed items it builds on
 
-- G15a-b: the default of the `sheetBy` setting (`window` or `container`), see [open-questions.md](../../open-questions.md). Built with `window` for now.
+None.
 
 ## Done when
 

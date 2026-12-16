@@ -102,3 +102,4 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G11-g | 2026-12-16 | A cached "too slow" result expires after 7 days and is then measured again. That visit may flash for about 1 second. | docs/hig/09-glass-renderer-architecture.md |
 | G11-h | 2026-12-16 | When WebGL cannot use a page's backdrop image, or material tokens are missing, the benchmark keeps running on every load. It is not remembered per page; the developer fixes the image or tokens. | docs/hig/09-glass-renderer-architecture.md |
 | G15a-a | 2026-12-16 | The developer sets, with an attribute or similar, whether a popover becomes a sheet by the width of the window or of its container. | packages/core/src/overlay/popover.ts, docs/conventions.md |
+| G15a-b | 2026-12-16 | The default of the `sheetBy` setting (G15a-a) is `window`: a popover becomes a sheet only when the window itself is compact. | packages/core/src/config/settings.ts, docs/conventions.md |

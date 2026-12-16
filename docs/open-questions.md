@@ -23,5 +23,4 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | # | Question | Proposed decision | Reason |
 |---|---|---|---|
 | Glass level by size | Should a large glass surface look frostier than a small one at the same level? G8a did this; G8b levels do not. | A level looks the same at every size; the app picks a thicker level for large surfaces | The owner chose the level values from one picture; a hidden size rule would make a level look different from that picture |
-| G15a-b | What is the default of the `sheetBy` setting (G15a-a), when the developer sets nothing: `window` or `container`? | `window` (built this way in G15a) | A full-width sheet on a wide window does not fit the narrow place, such as a sidebar, it was opened from |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
