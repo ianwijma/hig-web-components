@@ -90,6 +90,34 @@ test('the host sheet declares every token name', () => {
   }
 });
 
+test('G6: button, switch and spinner tokens are in the iOS and macOS blocks, with control-size aliases', () => {
+  const ios = block(host, ':host');
+  const macos = block(host, ':host(:state(platform-macos))');
+  expect(ios).toContain('--glass-size-switch-track-width-large: 80px;');
+  expect(ios).toContain('--glass-size-switch-knob-pressed-width-medium: 58px;');
+  expect(ios).toContain('--glass-size-spinner-large: 35px;');
+  expect(ios).toContain('--glass-space-button-gap-small: 3px;');
+  expect(ios).toContain('--glass-font-button-label-size-large: var(--glass-font-body-size);');
+  expect(macos).toContain('--glass-size-switch-track-width-medium: 54px;');
+  expect(macos).toContain('--glass-size-switch-knob-pressed-height-medium: 31px;');
+  expect(macos).toContain('--glass-size-spinner-medium: 24px;');
+  expect(macos).toContain('--glass-font-button-label-weight-medium: 510;');
+  // Shared values.
+  expect(ios).toContain('--glass-opacity-disabled: 0.5;');
+  expect(ios).toContain('--glass-size-spinner-tick-width-ratio: 0.13335;');
+  expect(ios).toContain('--glass-size-spinner-tick-length-ratio: 0.33335;');
+  expect(macos).not.toContain('--glass-opacity-disabled');
+  expect(block(host, ':host(:state(control-size-small))')).toContain(
+    '--glass-size-switch-knob-width: var(--glass-size-switch-knob-width-small);',
+  );
+  expect(block(host, ':host(:state(control-size-large))')).toContain(
+    '--glass-font-button-label-size: var(--glass-font-button-label-size-large);',
+  );
+  expect(block(root, ':where(:root)')).toContain('--glass-opacity-disabled: 0.5;');
+  expect(block(root, IOS_HEADER)).toContain('--glass-size-spinner-large: 35px;');
+  expect(root).toContain('--glass-size-spinner: var(--glass-size-spinner-small);');
+});
+
 test('text lengths use the text unit and scale', () => {
   expect(host).toContain(
     '--glass-font-body-size: calc(17 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));',

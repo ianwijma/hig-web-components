@@ -50,10 +50,54 @@ export class GlassMetricTestElement extends GlassElement {
   }
 }
 
+/** Reads the button, switch and spinner tokens (G24b, G6) through real properties. */
+export class GlassControlMetricTestElement extends GlassElement {
+  static tagName = 'glass-control-metric-test-element';
+
+  static override styles = css`
+    #button {
+      padding-inline: var(--glass-space-button-inline);
+      gap: var(--glass-space-button-gap);
+      font-size: var(--glass-font-button-label-size);
+      line-height: var(--glass-font-button-label-line-height);
+      font-weight: var(--glass-font-button-label-weight);
+      letter-spacing: var(--glass-font-button-label-tracking);
+    }
+    #track {
+      width: var(--glass-size-switch-track-width);
+      height: var(--glass-size-switch-track-height);
+    }
+    #knob {
+      width: var(--glass-size-switch-knob-width);
+      height: var(--glass-size-switch-knob-height);
+    }
+    #knob-pressed {
+      width: var(--glass-size-switch-knob-pressed-width);
+      height: var(--glass-size-switch-knob-pressed-height);
+    }
+    #spinner {
+      width: var(--glass-size-spinner);
+      height: var(--glass-size-spinner);
+    }
+    #tick {
+      width: calc(var(--glass-size-spinner) * var(--glass-size-spinner-tick-width-ratio));
+      height: calc(var(--glass-size-spinner) * var(--glass-size-spinner-tick-length-ratio));
+    }
+    #disabled {
+      opacity: var(--glass-opacity-disabled);
+    }
+  `;
+
+  protected override render() {
+    return html`<div id="button"></div><div id="track"></div><div id="knob"></div><div id="knob-pressed"></div>
+      <div id="spinner"></div><div id="tick"></div><div id="disabled"></div>`;
+  }
+}
+
 const api = {
   configure,
   resetConfig,
-  defineAll: () => define(GlassConfig, GlassTokenTestElement, GlassMetricTestElement),
+  defineAll: () => define(GlassConfig, GlassTokenTestElement, GlassMetricTestElement, GlassControlMetricTestElement),
 };
 
 declare global {

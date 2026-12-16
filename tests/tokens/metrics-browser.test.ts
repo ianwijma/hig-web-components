@@ -321,3 +321,57 @@ test('importing the library registers nothing and leaves the document untouched'
   expect(result.style ?? '').toBe('');
   expect(result.adopted).toBe(0);
 });
+
+// G24b G6: button, switch and spinner tokens, per platform and control size.
+// Columns: button padding-inline, gap, label size, line height, weight; switch track w/h, knob w/h,
+// pressed knob w/h; spinner box.
+const CONTROL_METRICS: Record<string, readonly number[]> = {
+  'ios small': [10, 3, 15, 20, 400, 44, 20, 26, 17, 40, 27, 14],
+  'ios medium': [14, 4, 15, 20, 400, 64, 28, 38, 24, 58, 38, 20],
+  'ios large': [20, 4, 17, 22, 400, 80, 36, 48, 31, 73, 49, 35],
+  'macos small': [12, 3, 11, 14, 510, 44, 20, 26, 17, 41, 26, 16],
+  'macos medium': [16, 4, 13, 16, 510, 54, 24, 32, 20, 50, 31, 24],
+  'macos large': [20, 4, 13, 16, 510, 64, 28, 38, 23, 59, 36, 32],
+};
+
+for (const [key, expected] of Object.entries(CONTROL_METRICS)) {
+  test(`G6 control tokens resolve for ${key}`, async () => {
+    const [platform, size] = key.split(' ');
+    await mount(
+      `<glass-control-metric-test-element id="el" platform="${platform}" control-size="${size}"></glass-control-metric-test-element>`,
+    );
+    const read = (part: string, property: string) => computed(part, property);
+    const px = (n: number) => `${n}px`;
+    const [pad, gap, fontSize, lineHeight, weight, tw, th, kw, kh, pw, ph, spinner] = expected as [
+      number, number, number, number, number, number, number, number, number, number, number, number,
+    ];
+    expect(await read('button', 'padding-left')).toBe(px(pad));
+    expect(await read('button', 'column-gap')).toBe(px(gap));
+    expect(await read('button', 'font-size')).toBe(px(fontSize));
+    expect(await read('button', 'line-height')).toBe(px(lineHeight));
+    expect(await read('button', 'font-weight')).toBe(String(weight));
+    expect(await read('track', 'width')).toBe(px(tw));
+    expect(await read('track', 'height')).toBe(px(th));
+    expect(await read('knob', 'width')).toBe(px(kw));
+    expect(await read('knob', 'height')).toBe(px(kh));
+    expect(await read('knob-pressed', 'width')).toBe(px(pw));
+    expect(await read('knob-pressed', 'height')).toBe(px(ph));
+    expect(await read('spinner', 'width')).toBe(px(spinner));
+    expect(await read('spinner', 'height')).toBe(px(spinner));
+    // Tick geometry: kit 2.667 x 6.667 in a 20 box, as ratios of the spinner box.
+    expect(parseFloat(await read('tick', 'width'))).toBeCloseTo(spinner * 0.13335, 1);
+    expect(parseFloat(await read('tick', 'height'))).toBeCloseTo(spinner * 0.33335, 1);
+    expect(await read('disabled', 'opacity')).toBe('0.5');
+  });
+}
+
+test('G6 control tokens follow a live control-size change', async () => {
+  await mount(
+    '<glass-control-metric-test-element id="el" platform="ios" control-size="small"></glass-control-metric-test-element>',
+  );
+  expect(await computed('track', 'width')).toBe('44px');
+  await page.evaluate(() => document.getElementById('el')!.setAttribute('control-size', 'large'));
+  await page.evaluate(() => (document.getElementById('el') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  expect(await computed('track', 'width')).toBe('80px');
+  expect(await computed('button', 'font-size')).toBe('17px');
+});
