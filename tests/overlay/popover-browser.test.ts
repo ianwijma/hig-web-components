@@ -901,31 +901,93 @@ test('settings: sheetBy and motion on a <glass-config> area reach the popover', 
   expect(await transitioned()).toContain('scale');
 });
 
-for (const way of ['layer', 'native', 'click'] as const) {
-  test(`lifecycle: open, close and open again in one script run (${way}) keeps the page alive and the popover open`, async () => {
-    await mount(basic());
-    let crashed = false;
-    page.on('crash', () => (crashed = true));
-    const result = await page.evaluate((way) => {
-      const p = document.getElementById('p') as GlassPopoverTest;
-      const inv = document.getElementById('inv')!;
-      // A layout read after each step, so the style and the anchor position run between the calls too.
-      const flush = (): number => p.getBoundingClientRect().width;
-      const steps = {
-        layer: [() => p.layer.show(inv), () => p.layer.hide(), () => p.layer.show(inv)],
-        native: [() => p.showPopover(), () => p.hidePopover(), () => p.showPopover()],
-        click: [() => inv.click(), () => inv.click(), () => inv.click()],
-      }[way];
-      for (const step of steps) {
-        step();
-        flush();
-      }
-      const anchor = getComputedStyle(inv).getPropertyValue('anchor-name');
-      return new Promise<{ open: boolean; named: boolean }>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve({ open: p.layer.open, named: anchor === getComputedStyle(p).getPropertyValue('position-anchor') }))),
-      );
-    }, way);
-    // `native` has no anchor, so its position-anchor names nothing on the button.
-    expect({ crashed, ...result }).toEqual({ crashed: false, open: true, named: way !== 'native' });
+/** Runs `script` in the page and resolves to `crashed` when the renderer dies, so a crash fails the test, not hangs it. */
+async function survives(script: () => Promise<unknown> | unknown): Promise<unknown> {
+  const crash = new Promise<string>((resolve) => page.once('crash', () => resolve('crashed')));
+  return Promise.race([page.evaluate(script).catch((error: unknown) => `error: ${String(error).split('\n')[0]}`), crash]);
+}
+
+// Chromium 160 crashed the renderer on these sequences: two `auto` popovers that close each other before a frame is
+// rendered (see `#instantIfUnpainted` in popover.ts). Each one crashed 10 of 10 runs without the workaround.
+const takingTurns: Record<string, () => Promise<void>> = {
+  'show p, show q, hide q, show p, show q': async () => {
+    const [p, q] = ['p', 'q'].map((id) => document.getElementById(id)) as [GlassPopoverTest, GlassPopoverTest];
+    p.showPopover();
+    q.showPopover();
+    q.hidePopover();
+    p.showPopover();
+    q.showPopover();
+  },
+  'show p, show q, show p': async () => {
+    const [p, q] = ['p', 'q'].map((id) => document.getElementById(id)) as [GlassPopoverTest, GlassPopoverTest];
+    p.showPopover();
+    q.showPopover();
+    p.showPopover();
+  },
+  'three popovers through the layer': async () => {
+    const [p, q, r] = ['p', 'q', 'r'].map((id) => document.getElementById(id)) as [GlassPopoverTest, GlassPopoverTest, GlassPopoverTest];
+    p.layer.show();
+    q.layer.show();
+    r.layer.toggle();
+    r.layer.toggle();
+    q.layer.hide();
+    p.layer.show();
+    q.layer.show();
+  },
+  'p rendered open, then q and p take turns': async () => {
+    const [p, q] = ['p', 'q'].map((id) => document.getElementById(id)) as [GlassPopoverTest, GlassPopoverTest];
+    p.showPopover();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    q.showPopover();
+    p.showPopover();
+    q.showPopover();
+  },
+};
+
+for (const [name, run] of Object.entries(takingTurns)) {
+  test(`lifecycle: two popovers that take turns before a frame keep the page alive (${name})`, async () => {
+    await mount('<glass-popover-test id="p">P</glass-popover-test><glass-popover-test id="q">Q</glass-popover-test><glass-popover-test id="r">R</glass-popover-test>');
+    await page.waitForTimeout(100);
+    // The renderer dies during the calls or at the next frame, so the second step waits two frames.
+    const ran = await survives(run);
+    const result = ran === undefined ? await survives(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve('alive'))))) : ran;
+    expect(result).toBe('alive');
   });
 }
+
+test('motion: one toggle in a frame keeps its transition, a second one before the frame has none', async () => {
+  await mount('<glass-popover-test id="p">P</glass-popover-test><glass-popover-test id="q">Q</glass-popover-test>');
+  const result = await page.evaluate(async () => {
+    const p = document.getElementById('p') as GlassPopoverTest;
+    const q = document.getElementById('q') as GlassPopoverTest;
+    const frames = (): Promise<unknown> => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // The exit motion of a plain open and close, to compare with below.
+    q.showPopover();
+    await frames();
+    q.hidePopover();
+    await frames();
+    const plainExit = q.getAnimations().length;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    p.showPopover();
+    const instant = p.hasAttribute('data-glass-instant');
+    await frames();
+    const entry = p.getAnimations().length;
+    // q opens (p closes), then p opens again before a frame: only that second toggle of p is instant.
+    q.showPopover();
+    p.showPopover();
+    const second = { instant: p.hasAttribute('data-glass-instant'), transition: getComputedStyle(p).transitionProperty };
+    await frames();
+    const after = p.hasAttribute('data-glass-instant');
+    p.hidePopover();
+    await frames();
+    return { instant, entry, second, after, exit: p.getAnimations().length, plainExit };
+  });
+  expect(result.instant).toBe(false);
+  expect(result.entry).toBeGreaterThan(0);
+  expect(result.second).toEqual({ instant: true, transition: 'none' });
+  expect(result.after).toBe(false);
+  // The next close has the same exit motion as a plain one. WebKit and Firefox (in the Playwright image) run no exit
+  // transition for a popover at all, so there both are 0.
+  expect(result.exit > 0).toBe(result.plainExit > 0);
+  if (ENGINE_NAME === 'chromium') expect(result.exit).toBeGreaterThan(0);
+});

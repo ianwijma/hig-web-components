@@ -71,6 +71,9 @@ const PRESENTATION_ATTRIBUTE = 'data-glass-presentation';
 /** Attribute that carries the resolved `motion` setting (`auto`, `full`, `reduced` or `none`) to the style. It is set on each open. */
 const MOTION_ATTRIBUTE = 'data-glass-motion';
 
+/** Attribute that is set on a second toggle before the next frame, so that toggle has no transition (Chromium crash). */
+const INSTANT_ATTRIBUTE = 'data-glass-instant';
+
 /** Counter of the anchor names. A module-level `let` runs nothing at load. */
 let anchorCount = 0;
 
@@ -98,6 +101,8 @@ export class PopoverController implements ReactiveController {
   #command: Event | null = null;
   /** Anchor that carries the name now. */
   #active: Element | null = null;
+  /** `requestAnimationFrame` id while a toggle in this frame is not rendered yet, else 0. */
+  #frame = 0;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: PopoverControllerOptions = {}) {
     this.#host = host;
@@ -124,6 +129,9 @@ export class PopoverController implements ReactiveController {
     this.#release();
     this.#once = null;
     this.#invoker = null;
+    if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    host.removeAttribute(INSTANT_ATTRIBUTE);
   }
 
   /** Whether the popover is open (`:popover-open`). */
@@ -208,6 +216,7 @@ export class PopoverController implements ReactiveController {
 
   readonly #onBeforeToggle = (event: Event): void => {
     const toggle = event as ToggleEventLike;
+    this.#instantIfUnpainted();
     if (toggle.newState !== 'open') return;
     // The `command` event is over by now, so `defaultPrevented` is final, whatever the order of the listeners was.
     // A cancelled one did not ask for this open (a direct `showPopover()` call follows it): its button is stale.
@@ -228,6 +237,26 @@ export class PopoverController implements ReactiveController {
     // The resolved `motion` setting (component, area, global, default; D: P1) reaches CSS the same way.
     this.#host.setAttribute(MOTION_ATTRIBUTE, resolveSetting(this.#host, 'motion'));
   };
+
+  /**
+   * Chromium 160 workaround. A popover host with `transition: display ... allow-discrete` that is anchor positioned
+   * (`position-area`, an `anchor()` inset, `position-try-fallbacks`, or `position-anchor` with a size container
+   * query such as the size class rules) crashes the renderer when two `auto` popovers take turns before a frame is
+   * rendered: `p.showPopover(); q.showPopover(); p.showPopover()` in one task (each one closes the other). So a
+   * second toggle before the next frame goes without transitions (`data-glass-instant`). Nothing is lost: a state
+   * that was never rendered has no motion to show. The first toggle in a frame keeps its open or close motion.
+   * Do not remove this while the crash repro in tests/overlay/popover-browser.test.ts still crashes without it.
+   */
+  #instantIfUnpainted(): void {
+    if (this.#frame !== 0) {
+      this.#host.setAttribute(INSTANT_ATTRIBUTE, '');
+      return;
+    }
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = 0;
+      this.#host.removeAttribute(INSTANT_ATTRIBUTE);
+    });
+  }
 
   readonly #onToggle = (event: Event): void => {
     if ((event as ToggleEventLike).newState !== 'closed') return;
@@ -324,7 +353,8 @@ function isPopoverName(name: string): boolean {
  * - Motion: a scale and fade from the anchor side for the popover, a slide up for the sheet, with the G7
  *   easing tokens. Reduce Motion (D: Q12) removes the movement and keeps the fade. `motion="none"` has no
  *   transition. The controller writes the resolved `motion` setting (G3: component, area, global) to
- *   `data-glass-motion` on each open; `auto` follows `prefers-reduced-motion`.
+ *   `data-glass-motion` on each open; `auto` follows `prefers-reduced-motion`. A second toggle before
+ *   the next frame has no transition (`data-glass-instant`, a Chromium crash workaround, see the controller).
  *
  * The layer has no surface of its own: the material belongs to the component that uses it.
  */
@@ -446,6 +476,13 @@ export const popoverStyles = css`
   :host([data-glass-motion='none'][data-glass-presentation='sheet']) {
     --glass-popover-from-scale: 1;
     --glass-popover-from-translate: 0 0;
+    transition: none;
+  }
+
+  /* A second toggle before the next frame has no transition: works around a Chromium renderer crash (see
+     PopoverController). Two attributes and last in the sheet, so it wins over every motion rule above. */
+  :host([data-glass-instant]),
+  :host([data-glass-instant][data-glass-presentation]) {
     transition: none;
   }
 `;
