@@ -68,14 +68,15 @@ class GlassInteractionDemo extends GlassElement {
   declare force: Force;
   declare ring: Ring | undefined;
 
-  readonly motion = new MotionController(this);
+  // Private: a public `motion` or `focusRing` would shadow the setting of that name (docs/conventions.md, member/setting-name).
+  readonly #motion = new MotionController(this);
   readonly press = new PressController(this, {
     onChange: (pressed) => this.#set('pressed', pressed),
-    motion: this.motion,
+    motion: this.#motion,
     motionTarget: () => this.renderRoot.querySelector('button'),
   });
   readonly hover = new HoverController(this, { onChange: (hovered) => this.#set('hover', hovered) });
-  readonly focusRing = new FocusRingController(this, {
+  readonly #focusRing = new FocusRingController(this, {
     onChange: (style) => this.#set('focus-ring-apple', style === 'apple'),
   });
 
@@ -96,7 +97,7 @@ class GlassInteractionDemo extends GlassElement {
     this.setCustomState('pressed', this.force === 'pressed' || this.press.pressed);
     this.setCustomState('hover', this.force === 'hover' || this.hover.hovered);
     this.setCustomState('frozen-focus', this.force === 'focus');
-    this.setCustomState('focus-ring-apple', this.ring ? this.ring === 'apple' : this.focusRing.style === 'apple');
+    this.setCustomState('focus-ring-apple', this.ring ? this.ring === 'apple' : this.#focusRing.style === 'apple');
   }
 
   protected override render(): TemplateResult {

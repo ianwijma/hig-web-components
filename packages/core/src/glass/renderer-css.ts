@@ -55,6 +55,19 @@ export function readRefraction(layer: HTMLElement): { depth: number; shift: numb
 }
 
 /**
+ * The dim and the press glow, the two layers every renderer draws above its backdrop pixels and below the content
+ * (D: G8b-d, Q30). The svg and webgl renderers append these same nodes, so a level and a press look the same in all three.
+ * Their rules live in `cssRenderer.styles`, and `cssRenderer.update` sets the properties they read on the layer.
+ */
+export function createDimAndGlow(): [dim: HTMLElement, glow: HTMLElement] {
+  const dim = document.createElement('div');
+  dim.className = 'dim';
+  const glow = document.createElement('div');
+  glow.className = 'glow';
+  return [dim, glow];
+}
+
+/**
  * The built-in CSS renderer and the floor of the ladder: `backdrop-filter` blur and saturate,
  * a tint, an optional dim, a specular rim, a press glow and a soft shadow. No refraction.
  * The five levels and the Reduce Transparency and Increase Contrast modes only change custom
@@ -143,10 +156,7 @@ export const cssRenderer: GlassRenderer = {
   attach(surface: GlassSurfaceHandle): void {
     const lens = document.createElement('div');
     lens.className = 'lens';
-    const dim = document.createElement('div');
-    dim.className = 'dim';
-    const glow = document.createElement('div');
-    glow.className = 'glow';
+    const [dim, glow] = createDimAndGlow();
     const rim = document.createElement('div');
     rim.className = 'rim';
     surface.layer.classList.add('glass');

@@ -590,7 +590,7 @@ for (const [engine, type] of ENGINES) {
         const innerWhileOuterPressed = glow(inner);
         inner.pressed = true;
         await inner.updateComplete;
-        return { outer: glow(outer), innerWhileOuterPressed, innerStart: inner.motion.current('--glass-press-glow') };
+        return { outer: glow(outer), innerWhileOuterPressed, innerStart: glow(inner) };
       });
       expect(result.outer).toBe(1);
       expect(result.innerWhileOuterPressed).toBe(0);
@@ -1594,6 +1594,214 @@ for (const [engine, type] of ENGINES) {
       expect((await glow()).opacity).toBe('0');
     });
 
+    // The dim and the press glow in the svg renderer: the same nodes, tokens and pixels as css (D: G8b-d, Q30).
+    const DARK_BACKDROP = 'margin:0;background:#303030';
+
+    /** The mean colour of a screenshot, as `[r, g, b]`. */
+    const meanColour = (shot: Buffer) =>
+      page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        const sum = [0, 0, 0];
+        for (let index = 0; index < data.length; index += 4) for (let channel = 0; channel < 3; channel++) sum[channel]! += data[index + channel]!;
+        return sum.map((value) => value / (data.length / 4));
+      }, shot.toString('base64'));
+
+    /** Sets the renderer of surface `a` and waits until it is drawn. */
+    const useRenderer = (renderer: string) =>
+      page.evaluate(async (value) => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.setAttribute('renderer', value);
+        await el.updateComplete;
+        await window.__frames(4);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }, renderer);
+
+    /** Presses surface `a` (origin in px, or the centre) and waits until the glow fade is over. */
+    const pressSurface = (origin: { x: number; y: number } | null, pressed = true) =>
+      page.evaluate(
+        async ({ at, on }) => {
+          const el = document.getElementById('a') as GlassSurface;
+          el.pressOrigin = at;
+          el.pressed = on;
+          await el.updateComplete;
+          await window.__frames(3);
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        },
+        { at: origin, on: pressed },
+      );
+
+    /** What the layer of surface `a` holds: its children by class, and what the dim and the glow draw. */
+    const layerParts = () =>
+      page.evaluate(() => {
+        const layer = (document.getElementById('a') as GlassSurface).shadowRoot!.querySelector<HTMLElement>('.layer')!;
+        const dim = layer.querySelector('.dim');
+        const glow = layer.querySelector('.glow');
+        const children = [...layer.children].map((child) => child.getAttribute('class') ?? child.tagName.toLowerCase());
+        return {
+          children,
+          dim: dim ? getComputedStyle(dim).backgroundColor : null,
+          glowOpacity: glow ? Number(getComputedStyle(glow).opacity) : null,
+          glowImage: glow ? getComputedStyle(glow).backgroundImage.slice(0, 15) : null,
+          glowRadius: glow ? getComputedStyle(glow).borderTopLeftRadius : null,
+          layerRadius: getComputedStyle(layer).borderTopLeftRadius,
+        };
+      });
+
+    test('svg: the clear level draws the 35% dim above the backdrop and below the content, like css', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" glass-level="clear" style="${BIG_STAGE}">Hi</glass-surface>`);
+      await useRenderer('css');
+      const css = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+      await useRenderer('svg');
+      const svg = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+      expect(svg.parts.children).toEqual(['clip', 'dim', 'glow', 'rim', 'svg']);
+      expect(svg.parts.dim).toBe('rgba(0, 0, 0, 0.35)');
+      expect(svg.parts.dim).toBe(css.parts.dim);
+      // The dim sits in the layer, which is behind the content.
+      expect(await page.evaluate(() => (document.getElementById('a') as GlassSurface).shadowRoot!.querySelector('.layer + .content') !== null)).toBe(true);
+      // Pixels: 0x30 backdrop plus 3% white is about 54, then 35% black makes about 35. Without the dim it would stay near 54.
+      const [red] = await meanColour(svg.shot);
+      expect(red).toBeGreaterThan(30);
+      expect(red).toBeLessThan(42);
+      expect(svg.shot.equals(css.shot)).toBe(true);
+      // The other levels have no dim.
+      await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'regular'));
+      await page.evaluate(() => window.__frames(4));
+      expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0)');
+    });
+
+    test('svg: pressed shows the glow at the press origin, clipped to the rounded corners, like css', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" radius="40" style="${BIG_STAGE}">Hi</glass-surface>`);
+      const left = { x: 80, y: 90, width: 20, height: 20 };
+      const right = { x: 260, y: 90, width: 20, height: 20 };
+      const shots = async () => ({
+        left: await meanColour(await page.screenshot({ clip: left })),
+        right: await meanColour(await page.screenshot({ clip: right })),
+        centre: await page.screenshot({ clip: BIG_CENTRE }),
+        all: await page.screenshot({ clip: BIG_SHOT }),
+      });
+      await pressSurface({ x: 20, y: 60 });
+      await useRenderer('css');
+      const css = { parts: await layerParts(), ...(await shots()) };
+      await useRenderer('svg');
+      const svg = { parts: await layerParts(), ...(await shots()) };
+      expect(css.parts.glowOpacity).toBe(1);
+      expect(svg.parts.glowOpacity).toBe(1);
+      expect(svg.parts.glowImage).toBe(css.parts.glowImage);
+      expect(svg.parts.glowRadius).toBe(svg.parts.layerRadius);
+      // The glow is centred near the left, so the left probe is lighter than the right one, and both are lighter than the bare backdrop.
+      expect(svg.left[0]!).toBeGreaterThan(svg.right[0]! + 4);
+      expect(svg.right[0]!).toBeGreaterThan(0x30);
+      expect(svg.centre.equals(css.centre)).toBe(true);
+      // Released: the glow is gone.
+      await pressSurface(null, false);
+      const released = await layerParts();
+      expect(released.glowOpacity).toBe(0);
+      expect((await meanColour(await page.screenshot({ clip: left })))[0]!).toBeLessThan(svg.left[0]! - 4);
+    });
+
+    test('svg: the glow and the dim follow a live renderer switch, also while pressed, and leave no extra nodes', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" glass-level="clear" style="${BIG_STAGE}">Hi</glass-surface>`);
+      await pressSurface({ x: 30, y: 30 });
+      const seen: Awaited<ReturnType<typeof layerParts>>[] = [];
+      for (const renderer of ['svg', 'css', 'svg', 'css']) {
+        await useRenderer(renderer);
+        seen.push(await layerParts());
+      }
+      for (const parts of seen) {
+        expect(parts.children.filter((name) => name === 'dim')).toHaveLength(1);
+        expect(parts.children.filter((name) => name === 'glow')).toHaveLength(1);
+        expect(parts.dim).toBe('rgba(0, 0, 0, 0.35)');
+        expect(parts.glowOpacity).toBe(1);
+      }
+      expect(seen[1]!.children).toEqual(['lens', 'dim', 'glow', 'rim']);
+      // A level change on a live svg surface changes the dim in place.
+      await useRenderer('svg');
+      await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'thin'));
+      await page.evaluate(() => window.__frames(4));
+      expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0)');
+      await page.evaluate(() => ((document.getElementById('a') as GlassSurface).glassLevel = 'clear'));
+      await page.evaluate(() => window.__frames(4));
+      expect((await layerParts()).dim).toBe('rgba(0, 0, 0, 0.35)');
+    });
+
+    test('svg: Reduce Transparency and Increase Contrast have no dim and keep the glow, like css', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => document.body.setAttribute('style', style), DARK_BACKDROP);
+      await mount(`<glass-surface id="a" renderer="css" glass-level="clear" style="${BIG_STAGE}">Hi</glass-surface>`);
+      await pressSurface({ x: 30, y: 30 });
+      for (const config of [{ transparency: 'reduced' }, { contrast: 'more' }, { transparency: 'reduced', contrast: 'more' }] as const) {
+        await page.evaluate(async (value) => {
+          window.glassSurfaceTest.resetConfig();
+          window.glassSurfaceTest.configure(value);
+          await window.__frames(4);
+        }, config);
+        await useRenderer('css');
+        const css = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+        await useRenderer('svg');
+        const svg = { parts: await layerParts(), shot: await page.screenshot({ clip: BIG_CENTRE }) };
+        expect(svg.parts.dim).toBe('rgba(0, 0, 0, 0)');
+        expect(svg.parts.glowOpacity).toBe(css.parts.glowOpacity);
+        expect(svg.parts.glowOpacity).toBe(1);
+        expect(svg.shot.equals(css.shot)).toBe(true);
+      }
+    });
+
+    test('a property named like a setting does not break the surface: `el.motion = "none"` then pressing works', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface & Record<string, unknown>;
+        const errors: string[] = [];
+        window.addEventListener('error', (event) => errors.push(event.message));
+        window.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)));
+        el.motion = 'none';
+        el.pressed = true;
+        await el.updateComplete;
+        await window.__frames(3);
+        // The expando is not the setting, so the glow still fades in (it does not jump) and reaches full.
+        const early = Number(getComputedStyle(el.shadowRoot!.querySelector('.glow')!).opacity);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const glow = Number(getComputedStyle(el.shadowRoot!.querySelector('.glow')!).opacity);
+        return { errors, early, glow, attribute: el.getAttribute('motion'), own: Object.getOwnPropertyDescriptor(el, 'motion')?.value };
+      });
+      expect(result.errors).toEqual([]);
+      expect(result.early).toBeLessThan(1);
+      expect(result.glow).toBe(1);
+      // Without a property of its own the name is a plain expando: the `motion` setting is still the attribute.
+      expect(result.own).toBe('none');
+      expect(result.attribute).toBeNull();
+    });
+
+    test('no public member of the surface or the backdrop shares a name with a setting, unless it is that setting', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface><glass-backdrop id="b"></glass-backdrop>`);
+      const clashes = await page.evaluate(() => {
+        const settings = window.glassSurfaceTest.settingNames();
+        const found: string[] = [];
+        for (const id of ['a', 'b']) {
+          const el = document.getElementById(id)!;
+          // Reactive properties that are the setting itself (`renderer`, `glassLevel`, `platform`) are fine.
+          const reactive = new Set<string>((el.constructor as unknown as { elementProperties: Map<string, unknown> }).elementProperties.keys());
+          const names = new Set<string>(Object.getOwnPropertyNames(el));
+          for (let proto = Object.getPrototypeOf(el); proto && proto !== HTMLElement.prototype; proto = Object.getPrototypeOf(proto)) {
+            for (const name of Object.getOwnPropertyNames(proto)) names.add(name);
+          }
+          for (const name of names) if (settings.includes(name) && !reactive.has(name)) found.push(`${el.localName}.${name}`);
+        }
+        return found;
+      });
+      expect(clashes).toEqual([]);
+    });
+
     /** Presses surface `a` and reports, right after the update, whether the glow still runs and where it is. */
     const pressNow = () =>
       page.evaluate(async () => {
@@ -1601,27 +1809,25 @@ for (const [engine, type] of ENGINES) {
         el.pressed = true;
         await el.updateComplete;
         const glow = getComputedStyle(el.shadowRoot!.querySelector('.glow')!);
-        return {
-          mode: el.motion.modeFor('press'),
-          running: el.motion.isRunning('press'),
-          current: el.motion.current('--glass-press-glow') ?? -1,
-          opacity: Number(glow.opacity),
-        };
+        // The controller is private. A run is a Web Animation on the host, so it shows as an animation there.
+        return { running: el.getAnimations().length > 0, opacity: Number(glow.opacity) };
       });
 
     test('press glow: `motion="none"` and `motion-press="none"` make it jump, the default fades', async () => {
       await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
-      expect(await pressNow()).toMatchObject({ mode: 'full', running: true });
+      const fading = await pressNow();
+      expect(fading.running).toBe(true);
+      expect(fading.opacity).toBeLessThan(1);
       await mount(`<glass-surface id="a" motion="none" style="${SIZE}">Hi</glass-surface>`);
-      expect(await pressNow()).toEqual({ mode: 'none', running: false, current: 1, opacity: 1 });
+      expect(await pressNow()).toEqual({ running: false, opacity: 1 });
       await mount(`<glass-surface id="a" motion-press="none" style="${SIZE}">Hi</glass-surface>`);
-      expect(await pressNow()).toEqual({ mode: 'none', running: false, current: 1, opacity: 1 });
+      expect(await pressNow()).toEqual({ running: false, opacity: 1 });
     });
 
     test('press glow: Reduce Motion still fades it (a fade is allowed) and ends at full glow', async () => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
-      expect(await pressNow()).toMatchObject({ mode: 'reduced', running: true });
+      expect((await pressNow()).running).toBe(true);
       await page.waitForTimeout(700);
       expect(await page.evaluate(() => getComputedStyle(document.getElementById('a')!.shadowRoot!.querySelector('.glow')!).opacity)).toBe('1');
     });

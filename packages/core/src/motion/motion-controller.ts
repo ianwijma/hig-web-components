@@ -6,9 +6,12 @@
  * ```ts
  * class GlassThing extends GlassElement {
  *   static motion: MotionMap = { enter: { token: 'spring.snappy' }, drag: { token: 'spring.bouncy' } };
- *   readonly motion = new MotionController(this);
+ *   readonly #motion = new MotionController(this); // `#`: a public `motion` field would shadow the `motion` setting
  * }
  * ```
+ * Keep the controller private and call `this.#motion.run(...)`. React 19 and Vue 3 set a property when the element
+ * has one, so a public field named like a setting (`motion`, `focusRing`, ...) would swallow the app's value.
+ * The `member/setting-name` convention check (docs/conventions.md) reports it.
  *
  * Driver rule (docs/hig/02-motion.md 3.4): a gesture (`drag`) or an interruptible entry is a JS spring,
  * everything else is a CSS `linear()` easing played with the Web Animations API over the settle time.

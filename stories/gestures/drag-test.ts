@@ -87,7 +87,7 @@ export class GlassDragTest extends GlassElement {
     }
   `;
 
-  readonly motion = new MotionController(this);
+  readonly #motion = new MotionController(this);
 
   /** The mode: `drag` or `swipe`. */
   @property({ reflect: true })
@@ -119,7 +119,7 @@ export class GlassDragTest extends GlassElement {
     },
     onMove: (state) => {
       const logical = rubberBandClamp(this.#origin + this.#sign(this.#dragRtl) * state.dx, 0, MAX_X, TRACK);
-      this.motion.track({ x: this.#sign(this.#dragRtl) * logical }, { target: this.knob });
+      this.#motion.track({ x: this.#sign(this.#dragRtl) * logical }, { target: this.knob });
       this.requestUpdate();
     },
     onEnd: (state) => {
@@ -149,9 +149,14 @@ export class GlassDragTest extends GlassElement {
     return this.renderRoot.querySelector<HTMLElement>('.knob')!;
   }
 
+  /** Test aid: the motion controller. Not named `motion`, which is a setting (docs/conventions.md section 4). */
+  get motionController(): MotionController {
+    return this.#motion;
+  }
+
   /** Test aid: the logical position of the knob in px from the inline-start edge, 0 to 200 (rubber band excluded). */
   get position(): number {
-    const x = this.renderRoot.querySelector('.knob') ? (this.motion.current('x', this.knob) ?? 0) : 0;
+    const x = this.renderRoot.querySelector('.knob') ? (this.#motion.current('x', this.knob) ?? 0) : 0;
     return this.#sign(this.#isRtl()) * x + 0; // + 0 turns -0 into 0
   }
 
@@ -185,7 +190,7 @@ export class GlassDragTest extends GlassElement {
   #release(to: number, velocity: number, rtl: boolean): void {
     const x = this.#sign(rtl) * to + 0; // + 0 turns -0 into 0
     const snapPoints = rtl ? [-MAX_X, 0] : [0, MAX_X];
-    const { done } = fling(this.motion, { channel: 'x', velocity, to: x, snapPoints, target: this.knob });
+    const { done } = fling(this.#motion, { channel: 'x', velocity, to: x, snapPoints, target: this.knob });
     this.lastRelease = { to: x, velocity };
     void done.then(() => this.requestUpdate());
     this.requestUpdate();

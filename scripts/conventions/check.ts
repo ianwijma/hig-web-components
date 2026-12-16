@@ -651,10 +651,70 @@ function scanLoadTime(node: AnyNode | undefined | null, aliases: Aliases, report
 // ---------------------------------------------------------------------------
 // Per-file rules.
 
+/** The keys of the `SETTINGS` table in `src/config/settings.ts`. Empty when the package has no such file. */
+function loadSettingNames(packageRoot: string): Set<string> {
+  const names = new Set<string>();
+  const path = join(packageRoot, 'src', 'config', 'settings.ts');
+  if (!existsSync(path)) return names;
+  try {
+    const { program } = parseSource(readFileSync(path, 'utf8'));
+    visitAll(program, (n) => {
+      if (n.type !== 'VariableDeclarator' || n.id.type !== 'Identifier' || n.id.name !== 'SETTINGS') return true;
+      let table = unwrap(n.init);
+      if (table && isCall(table)) table = unwrap(table.arguments[0]);
+      if (table?.type !== 'ObjectExpression') return false;
+      for (const prop of table.properties as AnyNode[]) {
+        if (prop.computed || (prop.type !== 'ObjectProperty' && prop.type !== 'ObjectMethod')) continue;
+        if (prop.key.type === 'Identifier') names.add(prop.key.name);
+        else if (prop.key.type === 'StringLiteral') names.add(prop.key.value);
+      }
+      return false;
+    });
+  } catch {
+    // An unreadable settings file is reported by `parse-error`.
+  }
+  return names;
+}
+
+/** True for `@property(...)` and `@state()` (the decorators of a Lit reactive property). */
+function isReactiveDecorator(decorator: AnyNode): boolean {
+  const expr = decorator.expression;
+  const callee = expr?.type === 'CallExpression' ? expr.callee : expr;
+  return callee?.type === 'Identifier' && (callee.name === 'property' || callee.name === 'state');
+}
+
+/**
+ * member/setting-name: a class that extends another (an element, a mixin) may not declare a public instance field,
+ * accessor or method named like a setting, such as `readonly motion = new MotionController(this)`. React 19 and Vue 3
+ * set a property when the element has it, so the field would shadow the setting and the app's value would overwrite it.
+ * A reactive property (`@property`) is the setting itself and is fine. Use `#motion` (private) or another name.
+ */
+function checkSettingNames(
+  cls: AnyNode,
+  settingNames: Set<string>,
+  addRule: (rule: string, node: AnyNode, message: string) => void,
+): void {
+  if (settingNames.size === 0 || !cls.superClass) return;
+  for (const member of cls.body.body as AnyNode[]) {
+    const kinds = ['ClassProperty', 'ClassAccessorProperty', 'ClassMethod', 'TSDeclareMethod'];
+    if (!kinds.includes(member.type) || member.static || member.computed || member.kind === 'constructor') continue;
+    const key = member.key;
+    const name = key.type === 'Identifier' ? key.name : key.type === 'StringLiteral' ? key.value : undefined;
+    if (name === undefined || !settingNames.has(name)) continue;
+    if ((member.decorators as AnyNode[] | undefined)?.some(isReactiveDecorator)) continue;
+    addRule(
+      'member/setting-name',
+      member,
+      `"${name}" is a setting name. A public member with that name shadows the setting for frameworks that set properties. Make it private (#${name}) or rename it.`,
+    );
+  }
+}
+
 function checkSourceFile(
   parsed: ParsedFile,
   eventClasses: Map<string, EventClassInfo>,
   listed: EventList | undefined,
+  settingNames: Set<string>,
   violations: Violation[],
 ): void {
   const { program, rel: relFile, names: fileNames } = parsed;
@@ -807,6 +867,10 @@ function checkSourceFile(
       if (tag !== undefined && !tag.startsWith('glass-')) {
         addRule('tag/prefix', node, `Tag "${tag}" must start with "glass-".`);
       }
+    }
+
+    if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
+      checkSettingNames(node, settingNames, addRule);
     }
 
     if (skipEventsAndEffects) return true;
@@ -1468,8 +1532,9 @@ export function checkConventions(packageRoot: string): Violation[] {
   checkMainFile(packageRoot, files, violations);
   const listed = checkEventList(packageRoot, files, violations);
   const eventClasses = collectEventClasses([...files.values()]);
+  const settingNames = loadSettingNames(packageRoot);
   for (const parsed of files.values()) {
-    checkSourceFile(parsed, eventClasses, listed, violations);
+    checkSourceFile(parsed, eventClasses, listed, settingNames, violations);
     checkHardCodedValues(parsed, violations);
   }
 

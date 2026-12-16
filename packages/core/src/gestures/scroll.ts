@@ -14,11 +14,11 @@
  * ```ts
  * class GlassThing extends GlassElement {
  *   static motion: MotionMap = { drag: { token: 'spring.bouncy' } };
- *   readonly motion = new MotionController(this);
+ *   readonly #motion = new MotionController(this); // private: a public `motion` would shadow the setting
  *   readonly scroll = new ScrollController(this, {
  *     scroller: () => this.renderRoot?.querySelector<HTMLElement>('.scroller'),
  *     content: () => this.renderRoot?.querySelector<HTMLElement>('.content'),
- *     motion: this.motion,
+ *     motion: this.#motion,
  *   });
  * }
  * ```

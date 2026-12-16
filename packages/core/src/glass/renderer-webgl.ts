@@ -20,7 +20,7 @@ import { markBroken } from './registry';
 import { getInView, observeInView } from './in-view';
 import { backdropUsable, overTargetBox, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
-import { cssRenderer, readRefraction } from './renderer-css';
+import { createDimAndGlow, cssRenderer, readRefraction } from './renderer-css';
 import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
 
 /**
@@ -142,6 +142,9 @@ interface Rec {
   readonly host: HTMLElement;
   readonly canvas: HTMLCanvasElement;
   readonly rim: HTMLElement;
+  /** The dim and the press glow of the css renderer, drawn over the canvas while the surface is in GL. */
+  readonly dim: HTMLElement;
+  readonly glow: HTMLElement;
   readonly context: CanvasRenderingContext2D | null;
   mode: GlassWebglMode;
   /** `undefined` until the observer has reported once: the surface stays in CSS until then. */
@@ -372,7 +375,7 @@ function setMode(rec: Rec, mode: GlassWebglMode): void {
   rec.mode = mode;
   const { layer } = rec.handle;
   if (mode === 'css') {
-    // Leaving GL: take the canvas and the rim out. The CSS renderer builds its lens and rim again.
+    // Leaving GL: take the canvas, the dim, the glow and the rim out. The CSS renderer builds its own again.
     layer.classList.remove('glass');
     layer.replaceChildren();
     cssRenderer.attach(rec.handle);
@@ -382,7 +385,7 @@ function setMode(rec: Rec, mode: GlassWebglMode): void {
   if (from === 'css') {
     cssRenderer.detach(rec.handle);
     layer.classList.add('glass');
-    layer.append(rec.canvas, rec.rim);
+    layer.append(rec.canvas, rec.dim, rec.glow, rec.rim);
     applyParams(rec);
   }
   // A surface that enters GL stays hidden until its first frame is drawn (`draw` shows it), so there is no blank frame.
@@ -785,6 +788,11 @@ export const webglRenderer: GlassRenderer = {
     .glass canvas[hidden] {
       display: none;
     }
+    /* While the canvas is not shown (before its first frame, or paused) the dim and the glow have nothing to sit on. */
+    .glass canvas[hidden] ~ .dim,
+    .glass canvas[hidden] ~ .glow {
+      display: none;
+    }
   `,
 
   probe: probeWebgl2,
@@ -800,11 +808,14 @@ export const webglRenderer: GlassRenderer = {
     canvas.setAttribute('aria-hidden', 'true');
     const rim = document.createElement('div');
     rim.className = 'rim';
+    const [dim, glow] = createDimAndGlow();
     const rec: Rec = {
       handle: surface,
       host: surface.host,
       canvas,
       rim,
+      dim,
+      glow,
       context: canvas.getContext('2d'),
       mode: 'css',
       // Set below from the shared observer: `undefined` until it reports, `true` without an observer.

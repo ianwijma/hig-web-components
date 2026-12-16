@@ -52,8 +52,11 @@ export class GlassSurface extends GlassElement {
   /** Only the press glow animates (D: G24a-a). Morph and enter/exit belong to the component that shows the surface. */
   static motion: MotionMap = { press: { token: 'fade' } };
 
-  /** Runs the press glow. It honours `motion`, `motion-press` and Reduce Motion. */
-  readonly motion = new MotionController(this);
+  /**
+   * Runs the press glow. It honours `motion`, `motion-press` and Reduce Motion. Private (`#`), because a public
+   * field named `motion` would shadow the `motion` setting for frameworks that set properties (React 19, Vue 3).
+   */
+  readonly #motion = new MotionController(this);
 
   /**
    * Corner radius: `capsule` (the default when unset), a name by use (`control`, `field`, `menu`, `popover`,
@@ -203,7 +206,7 @@ export class GlassSurface extends GlassElement {
     // The press glow fades in and out through the motion controller (`motion`, `motion-press`, Reduce Motion).
     // The first update with `pressed` still false has nothing to run.
     if (changed.has('pressed') && (this.pressed || changed.get('pressed') === true)) {
-      void this.motion.run('press', { '--glass-press-glow': this.pressed ? 1 : 0 });
+      void this.#motion.run('press', { '--glass-press-glow': this.pressed ? 1 : 0 });
     }
     // A preference change also lands here: the auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it is asked again.
     this.#sync();

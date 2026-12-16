@@ -60,6 +60,7 @@ export class GlassGlassMotionTest extends GlassElement {
 
 const api = {
   /** The attribute of every setting that is not global only. */
+  settingNames: () => Object.keys(SETTINGS),
   settingAttributes: () => Object.values(SETTINGS).filter((definition) => definition.scope !== 'global').map((definition) => definition.attribute),
   define: () => define(GlassConfig, GlassSurface, GlassBackdrop, GlassGlassMotionTest),
   webglRenderer,

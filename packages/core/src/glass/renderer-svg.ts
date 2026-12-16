@@ -1,7 +1,7 @@
 import { css, unsafeCSS } from 'lit';
 import { GLASS_LENS_MAP_MAX, GLASS_LENS_OVERSCAN } from '../tokens/material';
 import { detectEngine } from './engine';
-import { cssRenderer, readRefraction } from './renderer-css';
+import { createDimAndGlow, cssRenderer, readRefraction } from './renderer-css';
 import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -220,7 +220,7 @@ function buildMap(
  * (`params.width/height`), so press scale and scaled ancestors do not shrink it.
  *
  * Structure in the layer: `.clip > .lens` (the lens is larger than the surface by the overscan on every
- * side and clipped, so the edges and the blur read real backdrop), `.rim`, and a hidden zero size `<svg>`
+ * side and clipped, so the edges and the blur read real backdrop), the `.dim` and `.glow` of the css renderer, `.rim`, and a hidden zero size `<svg>`
  * with the filter. The filter lives in the surface's own shadow root, so a surface needs no global node.
  */
 export const svgRenderer: GlassRenderer = {
@@ -286,7 +286,8 @@ export const svgRenderer: GlassRenderer = {
     svg.append(filter);
 
     surface.layer.classList.add('glass');
-    surface.layer.append(clip, rim, svg);
+    const [dim, glow] = createDimAndGlow();
+    surface.layer.append(clip, dim, glow, rim, svg);
     state.filterId = id;
     state.lens = lens;
     state.rim = rim;

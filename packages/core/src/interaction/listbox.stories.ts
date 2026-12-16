@@ -63,7 +63,7 @@ class GlassListboxDemo extends GlassElement {
     focusRingRule("::slotted([role='option']:focus-visible)"),
   ];
 
-  readonly focusRing = new FocusRingController(this, {
+  readonly #focusRing = new FocusRingController(this, {
     onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple'),
   });
 

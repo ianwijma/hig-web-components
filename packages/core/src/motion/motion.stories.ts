@@ -197,7 +197,8 @@ class GlassMotionDemo extends GlassElement {
     }
   `;
 
-  readonly motion = new MotionController(this);
+  // Private: a public `motion` field would shadow the `motion` setting (docs/conventions.md, member/setting-name).
+  readonly #motion = new MotionController(this);
   #on = false;
 
   #part<T extends HTMLElement>(id: string): T {
@@ -207,20 +208,20 @@ class GlassMotionDemo extends GlassElement {
   // A run resolves with `true` when it reached its end and `false` when something interrupted it.
   // Follow-up work checks that: here the chip springs back only if the press was not cut short.
   enter = (): Promise<boolean> =>
-    this.motion.run('enter', { opacity: 1, y: 0, scale: 1 }, { target: this.#part('card'), from: { opacity: 0, y: 24, scale: 0.9 } });
+    this.#motion.run('enter', { opacity: 1, y: 0, scale: 1 }, { target: this.#part('card'), from: { opacity: 0, y: 24, scale: 0.9 } });
 
-  exit = (): Promise<boolean> => this.motion.run('exit', { opacity: 0, y: 24, scale: 0.9 }, { target: this.#part('card') });
+  exit = (): Promise<boolean> => this.#motion.run('exit', { opacity: 0, y: 24, scale: 0.9 }, { target: this.#part('card') });
 
   press = async (): Promise<void> => {
     const target = this.#part('chip');
-    if (await this.motion.run('press', { scale: 0.88 }, { target })) {
-      await this.motion.run('press', { scale: 1 }, { target });
+    if (await this.#motion.run('press', { scale: 0.88 }, { target })) {
+      await this.#motion.run('press', { scale: 1 }, { target });
     }
   };
 
   toggle = (): Promise<boolean> => {
     this.#on = !this.#on;
-    return this.motion.run('state', { '--glass-demo-progress': this.#on ? 1 : 0 }, { target: this.#part('pill') });
+    return this.#motion.run('state', { '--glass-demo-progress': this.#on ? 1 : 0 }, { target: this.#part('pill') });
   };
 
   #start: { pointer: number; offset: number; at: number; x: number; velocity: number } | undefined;
@@ -234,20 +235,20 @@ class GlassMotionDemo extends GlassElement {
     if (dt > 0) start.velocity = (x - start.x) / dt;
     start.at = event.timeStamp;
     start.x = x;
-    this.motion.track({ x }, { target: this.#part('thumb') });
+    this.#motion.track({ x }, { target: this.#part('thumb') });
   }
 
   #drop(event: PointerEvent): void {
     const start = this.#start;
     if (!start || event.pointerId !== start.pointer) return;
     this.#start = undefined;
-    void this.motion.release({ x: 0 }, { x: start.velocity }, { target: this.#part('thumb') });
+    void this.#motion.release({ x: 0 }, { x: start.velocity }, { target: this.#part('thumb') });
   }
 
   #grab(event: PointerEvent): void {
     const thumb = this.#part('thumb');
     thumb.setPointerCapture(event.pointerId);
-    const x = this.motion.current('x', thumb) ?? 0;
+    const x = this.#motion.current('x', thumb) ?? 0;
     this.#start = { pointer: event.pointerId, offset: event.clientX - x, at: event.timeStamp, x, velocity: 0 };
   }
 
