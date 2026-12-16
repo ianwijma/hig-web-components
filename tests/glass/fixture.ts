@@ -58,11 +58,25 @@ export class GlassGlassMotionTest extends GlassElement {
   }
 }
 
+/** A plain element (not a glass element) whose shadow root holds a glass surface: the shape of a composing component. Test only. */
+export class GlassSurfaceHostTest extends HTMLElement {
+  static tagName = 'glass-surface-host-test';
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<style>glass-surface{display:block;block-size:100%}</style><glass-surface id="inner" radius="small"><slot></slot></glass-surface>';
+  }
+}
+
 const api = {
   /** The attribute of every setting that is not global only. */
   settingNames: () => Object.keys(SETTINGS),
   settingAttributes: () => Object.values(SETTINGS).filter((definition) => definition.scope !== 'global').map((definition) => definition.attribute),
-  define: () => define(GlassConfig, GlassSurface, GlassBackdrop, GlassGlassMotionTest),
+  define: () => {
+    define(GlassConfig, GlassSurface, GlassBackdrop, GlassGlassMotionTest);
+    if (!customElements.get(GlassSurfaceHostTest.tagName)) customElements.define(GlassSurfaceHostTest.tagName, GlassSurfaceHostTest);
+  },
   webglRenderer,
   setGlassBackdrop,
   getGlassBackdrop,

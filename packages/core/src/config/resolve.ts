@@ -1,6 +1,6 @@
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName, type GlassSettings } from './settings';
 import { getConfig } from './store';
-import { flatTreeParent } from './tree';
+import { flatTreeParent, shadowHostsAbove } from './tree';
 
 /**
  * Finds the nearest `<glass-config>` area above a node.
@@ -11,14 +11,18 @@ import { flatTreeParent } from './tree';
  * or a slot sees the same area as its styles do. The node itself is not checked.
  */
 export function findConfigArea(node: Node): Element | null {
-  for (const area of configAreas(node)) return area;
+  for (const area of configAreas(node)) if (area.localName === 'glass-config') return area;
   return null;
 }
 
-/** All `<glass-config>` areas above a node, nearest first. */
+/**
+ * All areas above a node, nearest first: each `<glass-config>`, and each shadow host the node sits in. A shadow host
+ * acts as an area for its shadow tree, so `<glass-button renderer="svg">` sets the glass inside its own shadow root.
+ */
 function* configAreas(node: Node): Generator<Element> {
+  const hosts = new Set<Element>(shadowHostsAbove(node));
   for (let next = flatTreeParent(node); next; next = flatTreeParent(next)) {
-    if ((next as Element).localName === 'glass-config') yield next as Element;
+    if ((next as Element).localName === 'glass-config' || hosts.has(next as Element)) yield next as Element;
   }
 }
 
@@ -54,7 +58,8 @@ export function isSettingExplicit(element: Element, name: GlassSettingName): boo
  * The one resolve function (A2, D: P1, P2). Returns the value of a setting for an element:
  *
  * 1. The setting on the component (property or attribute).
- * 2. The nearest `<glass-config>` area that has a valid value. Areas nest like the CSS cascade.
+ * 2. The nearest area that has a valid value: a `<glass-config>`, or a shadow host whose own setting attribute
+ *    is set (the host is an area for its shadow tree). Areas nest like the CSS cascade.
  * 3. The global value from `configure()`.
  * 4. The built-in default (or the default that depends on the element).
  *

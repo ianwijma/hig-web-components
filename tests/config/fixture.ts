@@ -3,6 +3,7 @@ import { html } from 'lit';
 import {
   configure,
   define,
+  findConfigArea,
   GlassConfig,
   GlassElement,
   getConfig,
@@ -18,6 +19,13 @@ export class GlassConfigTestElement extends GlassElement {
 
   resolve(name: GlassSettingName) {
     return resolveSetting(this, name);
+  }
+
+  /** The `platform-*` and `control-size-*` custom states that are set. */
+  metricStates(): string[] {
+    return ['platform-ios', 'platform-macos', 'control-size-small', 'control-size-medium', 'control-size-large'].filter((name) =>
+      this.hasCustomState(name),
+    );
   }
 
   protected override render() {
@@ -37,6 +45,7 @@ export class GlassShadowHost extends HTMLElement {
 }
 
 const api = {
+  findConfigArea,
   configure,
   getConfig,
   resetConfig,

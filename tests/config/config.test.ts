@@ -136,6 +136,82 @@ test('lookup crosses shadow roots and slots (flat tree)', async () => {
   expect(result).toEqual({ inner: 'webgl', slotted: 'webgl', bare: 'css' });
 });
 
+test('a shadow host acts as an area for its shadow tree: nearest first, live, not for its siblings (G3)', async () => {
+  await mount(
+    `<glass-config renderer="webgl"><glass-shadow-host id="host"></glass-shadow-host><glass-config-test-element id="sibling"></glass-config-test-element></glass-config>`,
+  );
+  const result = await page.evaluate(() => {
+    const host = document.getElementById('host')!;
+    const inner = host.shadowRoot!.getElementById('inner') as TestElement;
+    const sibling = document.getElementById('sibling') as TestElement;
+    const out: Record<string, unknown> = { before: inner.resolve('renderer') };
+    host.setAttribute('renderer', 'svg');
+    out.hostWinsOverArea = inner.resolve('renderer');
+    out.sibling = sibling.resolve('renderer');
+    host.setAttribute('renderer', 'css');
+    out.live = inner.resolve('renderer');
+    inner.setAttribute('renderer', 'auto');
+    out.ownWins = inner.resolve('renderer');
+    inner.removeAttribute('renderer');
+    host.removeAttribute('renderer');
+    out.removed = inner.resolve('renderer');
+    host.setAttribute('renderer', 'bogus');
+    out.invalidFallsThrough = inner.resolve('renderer');
+    return out;
+  });
+  expect(result).toEqual({
+    before: 'webgl',
+    hostWinsOverArea: 'svg',
+    sibling: 'webgl',
+    live: 'css',
+    ownWins: 'auto',
+    removed: 'webgl',
+    invalidFallsThrough: 'webgl',
+  });
+});
+
+test('a plain GlassElement in a shadow root follows the setting attributes of its host live (G24b)', async () => {
+  await mount(`<glass-shadow-host id="host"></glass-shadow-host>`);
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById('host')!;
+    const inner = host.shadowRoot!.getElementById('inner') as TestElement;
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await inner.updateComplete;
+    };
+    await inner.updateComplete;
+    const out: Record<string, unknown> = { before: inner.metricStates() };
+    host.setAttribute('platform', 'ios');
+    host.setAttribute('control-size', 'large');
+    await settle();
+    out.ios = inner.metricStates();
+    host.setAttribute('platform', 'macos');
+    host.setAttribute('control-size', 'small');
+    await settle();
+    out.macos = inner.metricStates();
+    // Disconnected: the observer is gone, nothing renders or syncs.
+    const rendersBefore = inner.renders;
+    inner.remove();
+    host.setAttribute('platform', 'ios');
+    await settle();
+    out.rendersAfterRemove = inner.renders - rendersBefore;
+    return out;
+  });
+  expect(result.before).toEqual(['platform-macos', 'control-size-medium']);
+  expect(result.ios).toEqual(['platform-ios', 'control-size-large']);
+  expect(result.macos).toEqual(['platform-macos', 'control-size-small']);
+  expect(result.rendersAfterRemove).toBe(0);
+});
+
+test('findConfigArea still returns only <glass-config> areas, not a shadow host (G3)', async () => {
+  await mount(`<glass-shadow-host id="host" renderer="svg"></glass-shadow-host>`);
+  const found = await page.evaluate(() => {
+    const inner = document.getElementById('host')!.shadowRoot!.getElementById('inner')!;
+    return window.glassTest.findConfigArea(inner);
+  });
+  expect(found).toBeNull();
+});
+
 test('css settings: accent and colorScheme through custom properties', async () => {
   await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
   const result = await page.evaluate(() => {
