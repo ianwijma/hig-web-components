@@ -103,14 +103,19 @@ export async function holdFocus(element: HTMLElement): Promise<void> {
 /**
  * Presses `element` and drags it `dx` px along x, and never releases, so `DragTracker` keeps the drag live for a
  * screenshot (a switch held half way). Pass the inner control, like `holdPress`. It sends a primary `pointerdown`
- * on `element`, then one `pointermove` that passes the slop (the tracker listens on the document). `dx` must be
- * more than the drag slop (10 px), and the sign is physical (right is positive, also in right-to-left text).
+ * on `element`, then one `pointermove` that passes the slop (the tracker listens on the document). By default `dx` is
+ * half the travel of the thumb, read from the `.ruler` element of the host (so it is half way for every size and
+ * platform), but never less than the drag slop plus 1 px. The sign is physical (right is positive, also in
+ * right-to-left text). A given `dx` must be more than the drag slop (10 px).
  */
-export async function holdDrag(element: Element, dx: number): Promise<void> {
+export async function holdDrag(element: Element, dx?: number): Promise<void> {
   await rendered(element);
+  const travel = (hostOf(element) as Element).shadowRoot?.querySelector('.ruler')?.getBoundingClientRect().width ?? 0;
+  // The slop is 10 px: a smaller offset would not start the drag.
+  const offset = dx ?? Math.max(travel / 2, 11);
   const box = element.getBoundingClientRect();
   const pointerId = nextPointerId++;
-  const event = (type: string, offset: number) =>
+  const event = (type: string, at: number) =>
     new PointerEvent(type, {
       bubbles: true,
       composed: true,
@@ -120,9 +125,9 @@ export async function holdDrag(element: Element, dx: number): Promise<void> {
       isPrimary: true,
       button: 0,
       buttons: 1,
-      clientX: box.left + box.width / 2 + offset,
+      clientX: box.left + box.width / 2 + at,
       clientY: box.top + box.height / 2,
     });
   element.dispatchEvent(event('pointerdown', 0));
-  element.dispatchEvent(event('pointermove', dx));
+  element.dispatchEvent(event('pointermove', offset));
 }

@@ -48,8 +48,8 @@ function heldSwitch(attributes: Record<string, string | boolean>, hold: Hold): H
     if (hold === 'press') return holdPress(control);
     if (hold === 'hover') return holdHover(element);
     if (hold === 'focus') return holdFocus(control);
-    // Past the slop and the 14px middle of the iOS large track: the thumb is half way.
-    return holdDrag(control, 12);
+    // Half the travel of this switch, measured from its layout: the thumb is half way at every size.
+    return holdDrag(control);
   });
   return element;
 }

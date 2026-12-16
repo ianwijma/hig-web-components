@@ -103,6 +103,25 @@ function checked(index = 0): Promise<boolean> {
   return page.evaluate((i) => (document.querySelectorAll('glass-switch')[i] as Sw).checked, index);
 }
 
+/** Waits until `ms` of page time have passed, on animation frames (a clock condition, not a timer). The velocity needs real time to drop to zero. */
+async function elapsed(ms: number): Promise<void> {
+  const start = await page.evaluate(() => performance.now());
+  await page.waitForFunction(([from, span]) => performance.now() - from! >= span!, [start, ms] as const, { polling: 'raf' });
+}
+
+/** Lets a few animation frames run, for a "nothing happens" check. */
+function frames(count = 3): Promise<void> {
+  return page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        let left = n;
+        const step = () => (--left > 0 ? requestAnimationFrame(step) : resolve());
+        requestAnimationFrame(step);
+      }),
+    count,
+  );
+}
+
 /** A real mouse drag from the centre of the first switch. `hold` waits before the release, so the velocity is zero. */
 async function drag(dx: number, options: { hold?: number; steps?: number } = {}): Promise<void> {
   const box = (await page.locator('glass-switch').first().boundingBox())!;
@@ -111,8 +130,22 @@ async function drag(dx: number, options: { hold?: number; steps?: number } = {})
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx, y, { steps: options.steps ?? 4 });
-  if (options.hold ?? 150) await page.waitForTimeout(options.hold ?? 150);
+  if (options.hold ?? 150) await elapsed(options.hold ?? 150);
   await page.mouse.up();
+}
+
+/** Waits until the thumb of the first switch is between `low` and `high` (a drag follows the finger). */
+async function progressBetween(low: number, high: number): Promise<number> {
+  const handle = await page.waitForFunction(
+    ([lo, hi]) => {
+      const value = parseFloat(
+        (document.querySelector('glass-switch')!.shadowRoot!.querySelector('.base') as HTMLElement).style.getPropertyValue('--glass-switch-progress'),
+      );
+      return value > lo! && value < hi! ? value : false;
+    },
+    [low, high] as const,
+  );
+  return (await handle.jsonValue()) as number;
 }
 
 const formData = (selector = 'form') =>
@@ -461,22 +494,181 @@ test('a drag follows the finger, and the click after it does not toggle again; a
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 14, y, { steps: 3 });
-  await page.waitForTimeout(100);
-  const during = await progress();
+  // 14px of 28px: the middle (the first 10px are the slop, which the offset includes).
+  const during = await progressBetween(0.3, 0.7);
   const state = await page.evaluate(() => (document.querySelector('glass-switch') as Sw).matches(':state(dragging)'));
   expect(state).toBe(true);
-  // 14px of 28px: the middle (the first 10px are the slop, which the offset includes).
-  expect(during).toBeGreaterThan(0.3);
-  expect(during).toBeLessThan(0.7);
   await page.mouse.up();
   await settled(during >= 0.5 ? 1 : 0);
-  await page.waitForTimeout(50);
+  // The click after the drag would arrive with the release: let a few frames pass.
+  await frames();
   const clicks = (await log()).filter((entry) => entry.startsWith('click'));
   expect(clicks).toEqual([]);
   // A tap is a click and toggles.
   const now = await checked();
   await page.locator('glass-switch').click();
   expect(await checked()).toBe(!now);
+});
+
+test('a disabled switch is not dragged: the thumb stays, nothing commits (own disabled)', async () => {
+  await mount(`<glass-switch ${LARGE} disabled></glass-switch>`);
+  await record();
+  await drag(24);
+  await frames();
+  expect(await progress()).toBe(0);
+  expect(await checked()).toBe(false);
+  expect(await log()).toEqual([]);
+  expect(await page.evaluate(() => (document.querySelector('glass-switch') as Sw).matches(':state(dragging)'))).toBe(false);
+});
+
+test('a switch in a disabled fieldset is not dragged: the thumb stays, nothing commits', async () => {
+  await mount(`<fieldset disabled><glass-switch ${LARGE}></glass-switch></fieldset>`);
+  await record();
+  await drag(24);
+  await frames();
+  expect(await progress()).toBe(0);
+  expect(await checked()).toBe(false);
+  expect(await log()).toEqual([]);
+});
+
+for (const how of ['disabled attribute', 'disabled fieldset'] as const) {
+  test(`disabled in the middle of a drag (${how}): the drag ends, the thumb goes back, nothing commits`, async () => {
+    await mount(`<fieldset id="f"><glass-switch ${LARGE}></glass-switch></fieldset>`);
+    await record();
+    const box = (await page.locator('glass-switch').boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 24, y, { steps: 4 });
+    await progressBetween(0.5, 1.1);
+    await page.evaluate((kind) => {
+      if (kind === 'disabled fieldset') (document.getElementById('f') as HTMLFieldSetElement).disabled = true;
+      else document.querySelector('glass-switch')!.setAttribute('disabled', '');
+    }, how);
+    await settled(0);
+    await elapsed(150);
+    await page.mouse.up();
+    await frames();
+    expect(await progress()).toBe(0);
+    expect(await checked()).toBe(false);
+    expect(await log()).toEqual([]);
+    expect(await page.evaluate(() => (document.querySelector('glass-switch') as Sw).matches(':state(dragging)'))).toBe(false);
+  });
+}
+
+for (const type of ['input', 'change'] as const) {
+  test(`the app sets checked back in an ${type} listener after a drag: the thumb follows checked`, async () => {
+    await mount(`<glass-switch ${LARGE}></glass-switch>`);
+    await page.evaluate((t) => {
+      const sw = document.querySelector('glass-switch') as Sw;
+      sw.addEventListener(t, () => (sw.checked = false));
+    }, type);
+    await drag(24);
+    await settled(0);
+    await frames();
+    expect(await checked()).toBe(false);
+    expect(await progress()).toBe(0);
+    expect(await page.evaluate(() => (document.querySelector('glass-switch') as Sw).shadowRoot!.querySelector('input')!.checked)).toBe(false);
+  });
+}
+
+test('the app sets checked back in a click listener after a tap: the thumb follows checked', async () => {
+  await mount(`<glass-switch ${LARGE}></glass-switch>`);
+  await page.evaluate(() => {
+    const sw = document.querySelector('glass-switch') as Sw;
+    sw.addEventListener('click', () => (sw.checked = false));
+  });
+  await page.locator('glass-switch').click();
+  await frames();
+  expect(await checked()).toBe(false);
+  await settled(0);
+});
+
+test('a node moved in the middle of a drag gets its thumb back from checked', async () => {
+  await mount(`<glass-switch ${LARGE}></glass-switch>`);
+  await record();
+  const box = (await page.locator('glass-switch').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 14, y, { steps: 3 });
+  await progressBetween(0.3, 0.7);
+  await page.evaluate(() => {
+    const sw = document.querySelector('glass-switch')!;
+    sw.remove();
+    document.body.append(sw);
+  });
+  expect(await progress()).toBe(0);
+  // The pointer is left down: releasing it over the moved node may click it in some engines, which is not what this checks.
+  await frames();
+  expect(await progress()).toBe(0);
+  expect(await checked()).toBe(false);
+  expect(await page.evaluate(() => (document.querySelector('glass-switch') as Sw).matches(':state(dragging)'))).toBe(false);
+  expect(await log()).toEqual([]);
+});
+
+/** Counts the clicks that reach a listener on the first switch and on the document, and the toggles (input events). */
+function countClicks(): Promise<void> {
+  return page.evaluate(() => {
+    const sw = document.querySelector('glass-switch') as Sw;
+    const w = window as unknown as { host: number; doc: number; inputs: number };
+    w.host = 0;
+    w.doc = 0;
+    w.inputs = 0;
+    sw.addEventListener('click', () => w.host++);
+    document.addEventListener('click', () => w.doc++);
+    sw.addEventListener('input', () => w.inputs++);
+  });
+}
+
+const clickCounts = () =>
+  page.evaluate(() => {
+    const w = window as unknown as { host: number; doc: number; inputs: number };
+    return { host: w.host, doc: w.doc, inputs: w.inputs };
+  });
+
+test('a host click listener sees one click, like a native checkbox: label for, wrapping label, host.click(), a direct click', async () => {
+  await mount('<label for="s">Label for</label><glass-switch id="s"></glass-switch><label>Wrapping <glass-switch id="w"></glass-switch></label>');
+  await countClicks();
+  await page.getByText('Label for').click();
+  // The document also sees the click on the label itself (two, as for a native checkbox), so only the host is counted here.
+  expect(await clickCounts()).toMatchObject({ host: 1, inputs: 1 });
+  await page.evaluate(() => (document.getElementById('s') as HTMLElement).click());
+  expect(await clickCounts()).toMatchObject({ host: 2, inputs: 2 });
+  await page.locator('#s').click();
+  expect(await clickCounts()).toMatchObject({ host: 3, inputs: 3 });
+  await page.evaluate(() => document.getElementById('s')!.shadowRoot!.querySelector('input')!.click());
+  expect(await clickCounts()).toMatchObject({ host: 4, inputs: 4 });
+  // From code and from a direct click the document sees one click each: 2 for the label + 1 + 1 + 1.
+  expect((await clickCounts()).doc).toBe(5);
+  // The wrapping label: counted on its own switch.
+  await page.evaluate(() => {
+    const sw = document.getElementById('w') as Sw;
+    const w = window as unknown as { wrapHost: number; wrapInputs: number };
+    w.wrapHost = 0;
+    w.wrapInputs = 0;
+    sw.addEventListener('click', () => w.wrapHost++);
+    sw.addEventListener('input', () => w.wrapInputs++);
+  });
+  await page.getByText('Wrapping').click({ position: { x: 4, y: 4 } });
+  expect(await page.evaluate(() => (window as unknown as { wrapHost: number; wrapInputs: number }).wrapHost)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as { wrapHost: number; wrapInputs: number }).wrapInputs)).toBe(1);
+  expect(await page.evaluate(() => (document.getElementById('w') as Sw).checked)).toBe(true);
+});
+
+test('preventDefault in a host click listener cancels the toggle, like a native checkbox', async () => {
+  await mount('<label for="s">Label for</label><glass-switch id="s"></glass-switch>');
+  await record();
+  await page.evaluate(() => document.querySelector('glass-switch')!.addEventListener('click', (event) => event.preventDefault()));
+  await page.getByText('Label for').click();
+  await page.evaluate(() => (document.getElementById('s') as HTMLElement).click());
+  await page.locator('glass-switch').click();
+  await frames();
+  expect(await checked()).toBe(false);
+  expect(await page.evaluate(() => document.querySelector('glass-switch')!.shadowRoot!.querySelector('input')!.checked)).toBe(false);
+  expect((await log()).filter((entry) => !entry.startsWith('click'))).toEqual([]);
 });
 
 test('RTL flips the drag: toward the start turns it on', async () => {
@@ -498,7 +690,7 @@ test('gestures off: a drag is ignored, Space and a tap still toggle', async () =
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 14, y, { steps: 3 });
-  await page.waitForTimeout(100);
+  await frames();
   // The thumb stays where it was and nothing is dragging.
   expect(await progress()).toBe(0);
   expect(await page.evaluate(() => (document.querySelector('glass-switch') as Sw).matches(':state(dragging)'))).toBe(false);
@@ -522,11 +714,8 @@ test('Reduce Motion: a drag still follows the finger', async () => {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 14, y, { steps: 3 });
-  await page.waitForTimeout(100);
-  const during = await progress();
+  await progressBetween(0.3, 0.7);
   await page.mouse.up();
-  expect(during).toBeGreaterThan(0.3);
-  expect(during).toBeLessThan(0.7);
 });
 
 test('Reduce Motion: the pressed thumb changes size at once and the lens goes away at once', async () => {

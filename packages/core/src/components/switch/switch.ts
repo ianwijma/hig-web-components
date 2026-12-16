@@ -80,6 +80,8 @@ export class GlassSwitch extends GlassToggleInputBase {
   readonly #drag = new DragTracker(this, {
     target: () => this.nativeControl,
     axis: 'x',
+    // A disabled switch (own or fieldset) is not dragged.
+    shouldStart: () => !this.formDisabled,
     onStart: (state) => this.#onDragStart(state),
     onMove: (state) => this.#onDragMove(state),
     onEnd: (state) => this.#onDragEnd(state),
@@ -127,7 +129,24 @@ export class GlassSwitch extends GlassToggleInputBase {
     this.#grown = false;
     this.#lens = false;
     const thumb = this.#thumb;
-    if (thumb) this.#motion.track({ [GROW]: 0 }, { target: thumb });
+    if (thumb) {
+      this.#motion.track({ [GROW]: 0 }, { target: thumb });
+      // A drag cut off half way must not leave the thumb there: back to the end `checked` stands for.
+      const end: 0 | 1 = this.checked ? 1 : 0;
+      this.#target = end;
+      this.#motion.track({ [PROGRESS]: end }, { target: thumb });
+    }
+  }
+
+  override formDisabledCallback(disabled: boolean): void {
+    super.formDisabledCallback(disabled);
+    if (disabled) this.#drag.cancel();
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    // The own `disabled` attribute: a drag in progress ends and the thumb goes back.
+    if (this.formDisabled) this.#drag.cancel();
   }
 
   protected override checkedChanged(checked: boolean): void {
@@ -203,6 +222,8 @@ export class GlassSwitch extends GlassToggleInputBase {
   }
 
   #onDragEnd(state: DragState): void {
+    // Disabled in the same task as the release: no commit.
+    if (this.formDisabled) return this.#onDragCancel();
     const thumb = this.#thumb;
     const velocity = state.vx * this.#sign;
     // A fling past the commit velocity decides the end; a slower release goes to the nearest end.
@@ -214,6 +235,12 @@ export class GlassSwitch extends GlassToggleInputBase {
     this.#syncGrow();
     // The commit fires `input` and `change` itself. It is no click, so the click the tracker swallows does not matter.
     this.setChecked(end === 1);
+    // No commit happened, or the app put `checked` back in a listener: the thumb goes where `checked` is.
+    const now: 0 | 1 = this.checked ? 1 : 0;
+    if (thumb && now !== end) {
+      this.#target = now;
+      void this.#motion.release({ [PROGRESS]: now }, undefined, { target: thumb });
+    }
   }
 
   #onDragCancel(): void {

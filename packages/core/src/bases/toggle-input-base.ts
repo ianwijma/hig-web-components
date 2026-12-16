@@ -147,7 +147,8 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
    */
   protected setChecked(next: boolean): void {
     const control = this.nativeControl;
-    if (!control || control.disabled || control.checked === next) return;
+    // `formDisabled`, not `control.disabled`: the input follows `disabled` only after the next update.
+    if (!control || this.formDisabled || control.disabled || control.checked === next) return;
     control.checked = next;
     control.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
     control.dispatchEvent(new Event('change', { bubbles: true }));
@@ -183,9 +184,15 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
   }
 
-  /** A click that targets the host itself came from a `<label>`: toggle the input once. A click on the input has the input first in its path. */
+  /**
+   * A click that targets the host itself came from a `<label>` or from `host.click()`: toggle the input once.
+   * A click on the input has the input first in its path. The forwarded click reaches the host's listeners as the
+   * one click (like a native checkbox, which fires once), so this one goes no further. This listener is the first
+   * on the host, so no other host listener has seen it.
+   */
   readonly #onHostClick = (event: MouseEvent): void => {
     if (event.composedPath()[0] !== this) return;
+    event.stopImmediatePropagation();
     this.nativeControl?.click();
   };
 
