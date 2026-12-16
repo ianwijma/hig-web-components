@@ -12,10 +12,13 @@ export const buttonStyles = css`
     --_fill: transparent;
     --_fill-hover: var(--glass-color-fill-quaternary);
     --_fill-pressed: var(--glass-color-fill-tertiary);
-    --_color: var(--_role);
+    /* Coloured label text (G24b-s): the text shade of the role, readable on its own background. */
+    --_text: var(--glass-color-accent-text);
+    --_color: var(--_text);
   }
   :host(:state(role-destructive)) {
     --_role: var(--glass-color-red);
+    --_text: var(--glass-color-red-text);
   }
   /* macOS: small and medium are rounded rectangles, large is a capsule (G24b-g). */
   :host(:state(platform-macos):state(control-size-large)) {
@@ -39,6 +42,13 @@ export const buttonStyles = css`
     --_fill-hover: color-mix(in srgb, var(--_role) 28%, transparent);
     --_fill-pressed: color-mix(in srgb, var(--_role) 36%, transparent);
   }
+  /* The tint grows on hover and press, so the label moves toward the label colour to stay at 4.5:1 (G24b-s). */
+  :host(:state(variant-bordered-tinted):state(hover)) {
+    --_color: color-mix(in srgb, var(--_text) 88%, var(--glass-color-label));
+  }
+  :host(:state(variant-bordered-tinted):state(pressed)) {
+    --_color: color-mix(in srgb, var(--_text) 78%, var(--glass-color-label));
+  }
   /* bordered-prominent and primary: filled with the role colour, a white label (kit). */
   :host(:state(variant-bordered-prominent)) {
     --_fill: var(--_role);
@@ -47,12 +57,12 @@ export const buttonStyles = css`
     /* glass-allow-value: the label on an accent or red fill is white in both colour schemes (kit); there is no token for it */
     --_color: white;
   }
-  /* glass: the label is the primary label colour, red for destructive. */
+  /* glass: the label is the primary label colour, the red text shade for destructive. */
   :host(:state(variant-glass)) {
     --_color: var(--glass-color-label);
   }
   :host(:state(variant-glass):state(role-destructive)) {
-    --_color: var(--_role);
+    --_color: var(--_text);
   }
   /* glass-prominent: the role colour over the glass, so the rim of the glass still shows. */
   :host(:state(variant-glass-prominent)) {
@@ -112,6 +122,7 @@ export const buttonStyles = css`
   ::slotted([slot='icon']) {
     --glass-icon-text-size: var(--glass-font-button-label-size);
   }
+  /* The icon and the spinner follow the label colour (currentColor). */
   .spinner {
     flex: none;
     color: inherit;

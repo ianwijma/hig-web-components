@@ -438,6 +438,57 @@ test('roles are looks: primary is always filled, destructive is red, cancel look
   expect(await hasState('variant-glass-prominent')).toBe(true);
 });
 
+test('coloured labels reach 4.5:1 on their own background in light and dark (G24b-s)', async () => {
+  const looks = ['borderless', 'bordered', 'bordered-tinted'];
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const role of ['normal', 'cancel', 'destructive']) {
+      for (const variant of looks) {
+        await mount(`<glass-button variant="${variant}" button-role="${role}">A</glass-button>`);
+        const ratio = await page.evaluate((dark) => {
+          const root = document.querySelector('glass-button')!.shadowRoot!;
+          const pixel = (layers: string[]) => {
+            const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+            for (const layer of layers) {
+              context.fillStyle = layer;
+              context.fillRect(0, 0, 1, 1);
+            }
+            return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+          };
+          const luminance = (rgb: number[]) => {
+            const [r, g, b] = rgb.map((v) => {
+              const c = v / 255;
+              return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+          };
+          // The page behind the button: white or black, like the system background.
+          const backdrop = dark ? '#000' : '#fff';
+          const label = pixel([backdrop, getComputedStyle(root.querySelector('button')!).color]);
+          const background = pixel([backdrop, getComputedStyle(root.querySelector('.fill')!).backgroundColor]);
+          const [light, deep] = [luminance(label), luminance(background)].sort((a, b) => b - a);
+          return (light! + 0.05) / (deep! + 0.05);
+        }, scheme === 'dark');
+        expect(ratio, `${scheme} ${role} ${variant}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
+});
+
+test('the icon and the spinner follow the label colour', async () => {
+  await mount('<glass-button button-role="destructive" loading><glass-tabler-icon slot="icon"></glass-tabler-icon>A</glass-button>');
+  const colors = await page.evaluate(() => {
+    const root = document.querySelector('glass-button')!.shadowRoot!;
+    return {
+      label: getComputedStyle(root.querySelector('button')!).color,
+      spinner: getComputedStyle(root.querySelector('glass-spinner')!).color,
+      icon: getComputedStyle(root.querySelector('.icon')!).color,
+    };
+  });
+  expect(colors.spinner).toBe(colors.label);
+  expect(colors.icon).toBe(colors.label);
+});
+
 test('roles add no key handling: Enter on a primary and Escape on a cancel button do nothing elsewhere', async () => {
   await mount('<form><input name="q"><glass-button button-role="primary" type="button">A</glass-button><glass-button button-role="cancel" type="button">B</glass-button></form>');
   await listen();

@@ -137,7 +137,18 @@ export const States: StoryObj = {
   render: (args, context) => decorateStates((states.render as (a: unknown, c: unknown) => HTMLElement)(args, context)),
 };
 
-export const Default = defaultStory(stories);
+const defaultButton = defaultStory(stories);
+
+/** One button on the system background, so the label contrast is judged against the real page colour in dark too. */
+export const Default: StoryObj = {
+  ...defaultButton,
+  render: (args, context) => {
+    const root = document.createElement('div');
+    root.setAttribute('style', 'display: inline-block; padding: var(--glass-space-content); background: var(--glass-color-background);');
+    root.append((defaultButton.render as (a: unknown, c: unknown) => HTMLElement)(args, context));
+    return root;
+  },
+};
 
 const sizes = (content: string) => sizesStory({ ...stories, content, args: { type: 'button' } });
 const sizesText = sizes('Button');
