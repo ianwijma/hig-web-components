@@ -105,6 +105,15 @@ export class GlassSurface extends GlassElement {
   @property({ attribute: false })
   accessor pressOrigin: { x: number; y: number } | null = null;
 
+  /**
+   * An element that sits right behind this surface in the page, such as the track behind the thumb of a switch.
+   * The `webgl` renderer only sees the declared backdrop, not the live DOM, so it paints this element's background colour
+   * (inside its box, with its corners) under the glass. `css` and `svg` already see the element and ignore this.
+   * Set by the component that owns the surface; `null` (the default) is nothing.
+   */
+  @property({ attribute: false })
+  accessor under: Element | null = null;
+
   #layer: HTMLElement | undefined;
   #handle: GlassSurfaceHandle | undefined;
   #current: GlassRenderer | null = null;
@@ -258,7 +267,7 @@ export class GlassSurface extends GlassElement {
     const layer = this.renderRoot.querySelector<HTMLElement>('.layer');
     if (!layer) return undefined;
     this.#layer = layer;
-    this.#handle = { host: this, layer: this.#layer, state: {} };
+    this.#handle = { host: this, layer: this.#layer, state: {}, under: () => this.under };
     return this.#handle;
   }
 

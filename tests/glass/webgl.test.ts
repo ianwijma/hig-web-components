@@ -171,6 +171,37 @@ describe('chromium', () => {
     expect(errors).toEqual([]);
   });
 
+  test('`under`: the background colour of the element behind a surface is painted under the glass, inside its box only', async () => {
+    // The backdrop is red on the left half. A green box sits behind the left surface and covers it only in part (its left 60px).
+    await mount(
+      `<div id="box" style="position:fixed;left:40px;top:100px;width:60px;height:60px;background:rgb(30,220,30)"></div>` +
+        `<glass-surface id="with" style="position:fixed;left:40px;top:100px;${SIZE}" glass-level="clear"></glass-surface>` +
+        `<glass-surface id="without" style="position:fixed;left:40px;top:300px;${SIZE}" glass-level="clear"></glass-surface>`,
+      BACKDROP,
+    );
+    const pixels = await page.evaluate(async () => {
+      const t = window.glassSurfaceTest;
+      (document.getElementById('with') as GlassSurface).under = document.getElementById('box');
+      await window.__until(() => ['with', 'without'].every((id) => t.getWebglSurfaceMode(document.getElementById(id)!) === 'gl'));
+      await window.__frames(6);
+      // Left edge area (x = 20px, inside the box) and right part (x = 100px, past the box). Canvas px = css px at dpr 1.
+      const at = (id: string, x: number) => {
+        const canvas = t.getWebglSurfaceCanvas(document.getElementById(id)!)!;
+        return [...canvas.getContext('2d')!.getImageData(Math.round((x / 120) * canvas.width), canvas.height >> 1, 1, 1).data];
+      };
+      return { inside: at('with', 15), outside: at('with', 105), plain: at('without', 15) };
+    });
+    const [ir, ig] = pixels.inside as [number, number];
+    expect(ig).toBeGreaterThan(ir + 60);
+    // Past the box the backdrop shows: red.
+    const [or, og] = pixels.outside as [number, number];
+    expect(or).toBeGreaterThan(og + 60);
+    // The same place on a surface without `under` is the backdrop's red.
+    const [pr, pg] = pixels.plain as [number, number];
+    expect(pr).toBeGreaterThan(pg + 60);
+    expect(errors).toEqual([]);
+  });
+
   // D: G24a-b. Per level: [blur px, refraction depth px, refraction shift px].
   const GL_LEVELS = {
     frosted: [40, 10, 6],

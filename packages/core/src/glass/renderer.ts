@@ -13,6 +13,12 @@ export interface GlassSurfaceHandle {
   readonly host: HTMLElement;
   /** The element the renderer draws into (inside the shadow root). */
   readonly layer: HTMLElement;
+  /**
+   * The element that sits right behind the surface and that WebGL cannot see (it only sees the declared backdrop), or `null`.
+   * The WebGL renderer paints its background colour, in its box and with its corners, under the glass. `css` and `svg` read
+   * the DOM themselves and ignore it. Read again every frame while the surface is drawn with WebGL.
+   */
+  readonly under?: () => Element | null;
   /** Private storage of the renderer. Reset when the renderer changes. */
   state: Record<string, unknown>;
 }
