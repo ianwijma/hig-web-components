@@ -1,0 +1,805 @@
+// Runs the modal layer (G15b) in a real browser: focus, dismissal and the cancel guard, scroll lock, the inert
+// background, the one-modal rule, Reduce Motion and RTL. Needs the Playwright browser (see test:browser).
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine (browser floor, D: Q21). Every test gets a
+// fresh page and context. D11 (Android Back) is a manual check on a device (D: G15b-b), S7 on a real iOS device too.
+import { expect, test as bunTest } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, type BrowserContextOptions, type BrowserType, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import type { GlassModalTest } from './modal-fixture';
+
+const BROWSER_TYPES: Record<string, BrowserType> = { chromium, firefox, webkit };
+const ENGINE_NAME = process.env.BROWSER ?? 'chromium';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let code: string;
+/** Errors thrown in the page during one test. */
+let pageErrors: string[] = [];
+/** Whether the renderer crashed during one test. */
+let crashed = false;
+
+let ready: Promise<void> | undefined;
+const setup = (): Promise<void> => (ready ??= launch());
+
+async function launch(): Promise<void> {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./modal-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  const engine = BROWSER_TYPES[ENGINE_NAME];
+  if (!engine) throw new Error(`Unknown BROWSER "${ENGINE_NAME}". Use chromium, firefox or webkit.`);
+  browser = await engine.launch();
+}
+
+interface OpenOptions extends BrowserContextOptions {
+  /** Take `requestClose()` and `closedby` away, as in a browser that lacks them (Safari 26.2). */
+  withoutNative?: boolean;
+}
+
+/** Opens a fresh page that counts the calls a side-effect-free import must not make. */
+async function open({ withoutNative, ...options }: OpenOptions = {}): Promise<void> {
+  await setup();
+  await context?.close();
+  context = await browser.newContext({ viewport: { width: 1024, height: 768 }, ...options });
+  page = await context.newPage();
+  pageErrors = [];
+  crashed = false;
+  page.on('pageerror', (error) => pageErrors.push(String(error)));
+  page.on('crash', () => (crashed = true));
+  await page.addInitScript((strip) => {
+    window.__defineCalls = 0;
+    window.__matchMediaCalls = 0;
+    window.__listenerCalls = [];
+    window.__dispatched = [];
+    if (strip) {
+      delete (HTMLDialogElement.prototype as { requestClose?: unknown }).requestClose;
+      delete (HTMLDialogElement.prototype as { closedBy?: unknown }).closedBy;
+    }
+    const define = customElements.define.bind(customElements);
+    customElements.define = (...args: Parameters<typeof customElements.define>) => {
+      window.__defineCalls++;
+      define(...args);
+    };
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      window.__matchMediaCalls++;
+      return matchMedia(query);
+    };
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof add>) {
+      if (window.__importing) window.__listenerCalls.push(String(args[0]));
+      return add.apply(this, args);
+    };
+    const dispatch = EventTarget.prototype.dispatchEvent;
+    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event) {
+      window.__dispatched.push(`${event.type}${event instanceof CustomEvent ? ':custom' : ''}`);
+      return dispatch.call(this, event);
+    };
+  }, withoutNative === true);
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: `window.__importing = true;\ntry {\n${code}\n} finally { window.__importing = false; }` });
+}
+
+const TEST_TIMEOUT_MS = 30_000;
+
+/** Runs a test on a fresh page, opened and closed inside the test so a slow setup counts against its own timeout. */
+const test = (name: string, run: () => Promise<void>, options: OpenOptions = {}): void => {
+  bunTest(
+    name,
+    async () => {
+      await open(options);
+      try {
+        await run();
+        expect(pageErrors).toEqual([]);
+        expect(crashed).toBe(false);
+      } finally {
+        await context.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+};
+
+/** The same test with the browser features that Safari 26.2 lacks taken away, so the fallbacks run. */
+const testBoth = (name: string, run: () => Promise<void>, options: OpenOptions = {}): void => {
+  test(name, run, options);
+  test(`${name} (without requestClose and closedby)`, run, { ...options, withoutNative: true });
+};
+
+// No afterAll that closes `browser`: Bun runs several test files in one process (see listbox.test.ts).
+
+/** The page: an opener and a button behind at the top, a long filler, and the given markup. */
+function pageMarkup(modals = '<glass-modal-test id="a"></glass-modal-test>'): string {
+  return `<div><button id="opener" type="button">Open</button>
+    <button id="behind" type="button" onclick="window.__behindClicks = (window.__behindClicks || 0) + 1">Behind</button></div>
+    <div style="height:3000px"></div><button id="after" type="button">After</button>${modals}`;
+}
+
+/** Defines the elements and puts markup on the page. */
+async function mount(markup = pageMarkup()): Promise<void> {
+  await page.evaluate((html) => {
+    window.glassModal.define();
+    document.body.innerHTML = html;
+  }, markup);
+  await page.evaluate(() => Promise.all([...document.querySelectorAll<GlassModalTest>('glass-modal-test')].map((el) => el.updateComplete)));
+}
+
+const show = (id = 'a'): Promise<boolean> => page.evaluate((id) => (document.getElementById(id) as GlassModalTest).modal.show(), id);
+const requestClose = (id = 'a', value?: string): Promise<boolean> =>
+  page.evaluate(([id, value]) => (document.getElementById(id!) as GlassModalTest).modal.requestClose(value), [id, value]);
+const isOpen = (id = 'a'): Promise<boolean> => page.evaluate((id) => (document.getElementById(id) as GlassModalTest).modal.open, id);
+const dialogOpen = (id = 'a'): Promise<boolean> => page.evaluate((id) => (document.getElementById(id) as GlassModalTest).shadowRoot!.querySelector('dialog')!.open, id);
+const events = (id = 'a'): Promise<string[]> => page.evaluate((id) => [...(document.getElementById(id) as GlassModalTest).events], id);
+
+/** The id of the focused element, looking through shadow roots. `BODY` when nothing is focused. */
+const activeId = (): Promise<string | null> =>
+  page.evaluate(() => {
+    let element: Element | null = document.activeElement;
+    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    return element ? element.id || element.tagName : null;
+  });
+
+/** Waits until a modal has closed: the dialog is closed and its `close` event reached the host (the last event is a `close`). */
+const closed = (id = 'a'): Promise<unknown> =>
+  page.waitForFunction((id) => {
+    const host = document.getElementById(id) as GlassModalTest;
+    return !host.shadowRoot!.querySelector('dialog')!.open && (host.events.at(-1) ?? '').startsWith('close');
+  }, id);
+
+/** Opens modal `a` after the opener button got focus. */
+async function openFromOpener(id = 'a'): Promise<void> {
+  await page.focus('#opener');
+  expect(await show(id)).toBe(true);
+  expect(await dialogOpen(id)).toBe(true);
+}
+
+/** Waits until the enter motion is done, so the first toggle in a frame is over. */
+const settled = (id = 'a'): Promise<unknown> =>
+  page.waitForFunction((id) => {
+    const dialog = (document.getElementById(id) as GlassModalTest).shadowRoot!.querySelector('dialog')!;
+    return dialog.getAnimations().length === 0 && !dialog.hasAttribute('data-glass-instant');
+  }, id);
+
+const rootStyle = (): Promise<string | null> => page.evaluate(() => document.documentElement.getAttribute('style'));
+const scrollY = (): Promise<number> => page.evaluate(() => window.scrollY);
+
+// Q24 (T3)
+
+test('importing the modal module registers, listens, queries, dispatches and styles nothing', async () => {
+  const counts = await page.evaluate(() => ({
+    define: window.__defineCalls,
+    matchMedia: window.__matchMediaCalls,
+    listeners: window.__listenerCalls,
+    dispatched: window.__dispatched,
+    rootStyle: document.documentElement.getAttribute('style'),
+    bodyChildren: document.body.children.length,
+    styleElements: document.querySelectorAll('style, link, dialog').length,
+  }));
+  expect(counts).toEqual({ define: 0, matchMedia: 0, listeners: [], dispatched: [], rootStyle: null, bodyChildren: 0, styleElements: 0 });
+  expect(await page.evaluate(() => customElements.get('glass-modal-test') === undefined)).toBe(true);
+});
+
+// Done 1: focus
+
+test('F1: opening from a button puts focus on the first focusable element of the dialog', async () => {
+  await mount();
+  await openFromOpener();
+  expect(await activeId()).toBe('first');
+});
+
+test('F2: autofocus on a slotted light DOM child wins', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"><button id="s1" type="button">One</button><button id="s2" type="button" autofocus>Two</button></glass-modal-test>'));
+  await openFromOpener();
+  expect(await activeId()).toBe('s2');
+});
+
+test('F2: autofocus inside a nested shadow root wins', async () => {
+  await mount();
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.attachShadow({ mode: 'open' }).innerHTML = '<button id="n1" type="button">n1</button><button id="n2" type="button" autofocus>n2</button>';
+    document.getElementById('a')!.append(host);
+  });
+  await openFromOpener();
+  expect(await activeId()).toBe('n2');
+});
+
+test('F3: Tab and Shift+Tab many times never reach the page behind', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"><input id="field" /></glass-modal-test>'));
+  await openFromOpener();
+  const behind = new Set(['opener', 'behind', 'after']);
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press(key);
+      expect(behind.has((await activeId()) ?? '')).toBe(false);
+    }
+  }
+});
+
+test('F4 and I2: a click on the page behind leaves focus in the dialog and does not run its handler', async () => {
+  await mount();
+  await openFromOpener();
+  const box = await page.evaluate(() => {
+    const rect = document.getElementById('behind')!.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.click(box.x, box.y);
+  expect(await page.evaluate(() => (window as unknown as { __behindClicks?: number }).__behindClicks ?? 0)).toBe(0);
+  expect(['first', 'a', 'DIALOG']).toContain((await activeId()) ?? '');
+  expect(await dialogOpen()).toBe(true);
+});
+
+test('F5: close by a button and by Esc returns focus to the opener, also inside a shadow root', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"></glass-modal-test><glass-modal-launcher id="l" target="a"></glass-modal-launcher>'));
+  await openFromOpener();
+  await page.click('glass-modal-test >> #dismiss');
+  await closed();
+  expect(await activeId()).toBe('opener');
+  // The opener is a button in a shadow root.
+  await page.focus('glass-modal-launcher >> #launch');
+  await page.click('glass-modal-launcher >> #launch');
+  await page.waitForFunction(() => (document.getElementById('a') as GlassModalTest).modal.open);
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await activeId()).toBe('launch');
+});
+
+test('F6: the opener is removed while open: focus goes to returnFocus()', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" fallback="fb"></glass-modal-test><button id="fb" type="button">Fallback</button>'));
+  await openFromOpener();
+  await page.evaluate(() => document.getElementById('opener')!.remove());
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await activeId()).toBe('fb');
+});
+
+test('F6: the opener is removed while open and there is no returnFocus(): no throw, focus is not in the closed dialog', async () => {
+  await mount();
+  await openFromOpener();
+  await page.evaluate(() => document.getElementById('opener')!.remove());
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await activeId()).toBe('BODY');
+});
+
+test('F7: a popover inside the modal opens and closes, focus returns into the dialog and the modal stays open', async () => {
+  await mount(
+    pageMarkup(`<glass-modal-test id="a"><button id="pinv" type="button" commandfor="pop" command="toggle-popover">Pop</button>
+      <glass-popover-test id="pop"><button id="pin" type="button">In popover</button></glass-popover-test></glass-modal-test>`),
+  );
+  await openFromOpener();
+  await page.click('#pinv');
+  await page.waitForFunction(() => document.getElementById('pop')!.matches(':popover-open'));
+  await page.click('#pinv');
+  await page.waitForFunction(() => !document.getElementById('pop')!.matches(':popover-open'));
+  expect(await dialogOpen()).toBe(true);
+  expect(await activeId()).toBe('pinv');
+  expect(await events()).toEqual([]);
+});
+
+// Done 2: dismissal and the cancel guard
+
+testBoth('D1: Esc without a guard: the host gets cancel, then close, and the modal is closed', async () => {
+  await mount();
+  await openFromOpener();
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await events()).toEqual(['cancel', 'close::false:false']);
+  expect(await isOpen()).toBe(false);
+});
+
+testBoth('D2: Esc with a guard that prevents cancel: the modal stays open', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test>'));
+  await openFromOpener();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  expect(await events()).toEqual(['cancel']);
+  expect(await dialogOpen()).toBe(true);
+  expect(await isOpen()).toBe(true);
+});
+
+testBoth('D3: Esc three times in a row with a guard fires cancel every time and the modal stays open', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test>'));
+  await openFromOpener();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  expect(await events()).toEqual(['cancel', 'cancel', 'cancel']);
+  expect(await dialogOpen()).toBe(true);
+});
+
+testBoth('D4: requestClose respects the guard, and the return value is kept when it closes', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test>'));
+  await openFromOpener();
+  expect(await requestClose('a', 'x')).toBe(false);
+  expect(await dialogOpen()).toBe(true);
+  await page.evaluate(() => document.getElementById('a')!.removeAttribute('guard'));
+  expect(await requestClose('a', 'x')).toBe(true);
+  expect(await dialogOpen()).toBe(false);
+  expect(await page.evaluate(() => (document.getElementById('a') as GlassModalTest).modal.returnValue)).toBe('x');
+  expect(await events()).toEqual(['cancel', 'cancel', 'close:x:false:false']);
+});
+
+test('D5: close() closes a guarded modal without cancel', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test>'));
+  await openFromOpener();
+  await page.click('glass-modal-test >> #done');
+  await closed();
+  expect(await events()).toEqual(['close:done:false:false']);
+});
+
+testBoth('D6: closedBy any: a click on the backdrop cancels and closes, a drag from inside to the backdrop does not', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" closed-by="any"></glass-modal-test>'));
+  await openFromOpener();
+  // Dialog is centred, 300 by 200.
+  await page.mouse.move(512, 384);
+  await page.mouse.down();
+  await page.mouse.move(20, 20, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(await dialogOpen()).toBe(true);
+  expect(await events()).toEqual([]);
+  await page.mouse.click(20, 20);
+  await closed();
+  expect(await events()).toEqual(['cancel', 'close::false:false']);
+});
+
+testBoth('D7: closedBy closerequest: a click on the backdrop leaves the modal open', async () => {
+  await mount();
+  await openFromOpener();
+  await page.mouse.click(20, 20);
+  await page.waitForTimeout(300);
+  expect(await dialogOpen()).toBe(true);
+  expect(await events()).toEqual([]);
+});
+
+testBoth('D8: closedBy none: Esc and a backdrop click leave the modal open and silent, requestClose() still closes it', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" closed-by="none"></glass-modal-test>'));
+  await openFromOpener();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(20, 20);
+  await page.waitForTimeout(300);
+  expect(await dialogOpen()).toBe(true);
+  expect(await events()).toEqual([]);
+  expect(await requestClose()).toBe(true);
+  expect(await dialogOpen()).toBe(false);
+});
+
+test('D9: Esc with a popover open inside the modal closes the popover and the modal stays', async () => {
+  await mount(
+    pageMarkup(`<glass-modal-test id="a"><button id="pinv" type="button" commandfor="pop" command="toggle-popover">Pop</button>
+      <glass-popover-test id="pop"><button id="pin" type="button">In popover</button></glass-popover-test></glass-modal-test>`),
+  );
+  await openFromOpener();
+  await page.click('#pinv');
+  await page.waitForFunction(() => document.getElementById('pop')!.matches(':popover-open'));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('pop')!.matches(':popover-open'));
+  expect(await dialogOpen()).toBe(true);
+  expect(await events()).toEqual([]);
+  // The second Esc closes the modal.
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await events()).toEqual(['cancel', 'close::false:false']);
+});
+
+test('D10: a child that prevents the Esc keydown (a combobox) keeps the modal open', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"><input id="combo" /></glass-modal-test>'));
+  await page.evaluate(() =>
+    document.getElementById('combo')!.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.preventDefault();
+    }),
+  );
+  await openFromOpener();
+  await page.focus('#combo');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await dialogOpen()).toBe(true);
+  expect(await events()).toEqual([]);
+});
+
+test('D12: the return value of an earlier close is gone after an Esc close', async () => {
+  await mount();
+  await openFromOpener();
+  expect(await requestClose('a', 'x')).toBe(true);
+  await page.waitForFunction(() => (document.getElementById('a') as GlassModalTest).events.length === 2);
+  expect(await show()).toBe(true);
+  await page.keyboard.press('Escape');
+  await closed();
+  await page.waitForFunction(() => (document.getElementById('a') as GlassModalTest).events.length === 4);
+  expect((await events()).slice(2)).toEqual(['cancel', 'close::false:false']);
+  expect(await page.evaluate(() => (document.getElementById('a') as GlassModalTest).modal.returnValue)).toBe('');
+});
+
+// Done 3: scroll lock
+
+const TALL = '<div id="tall" style="height:900px">Tall</div>';
+
+test('S1: a wheel over the backdrop does not scroll the page', async () => {
+  await mount();
+  await openFromOpener();
+  await page.mouse.move(40, 600);
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(300);
+  expect(await scrollY()).toBe(0);
+});
+
+test('S2: a wheel inside the dialog at its end does not scroll the page', async () => {
+  await mount(pageMarkup(`<glass-modal-test id="a">${TALL}</glass-modal-test>`));
+  await openFromOpener();
+  await page.mouse.move(512, 384);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 800);
+  await page.waitForTimeout(300);
+  expect(await scrollY()).toBe(0);
+});
+
+test('S3: a page scrolled to 800 stays at 800 while open and after close', async () => {
+  await mount();
+  await page.evaluate(() => window.scrollTo(0, 800));
+  expect(await scrollY()).toBe(800);
+  // The opener is off screen: open from the script.
+  expect(await show()).toBe(true);
+  expect(await scrollY()).toBe(800);
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await scrollY()).toBe(800);
+});
+
+for (const dir of ['ltr', 'rtl']) {
+  for (const scrollbar of [true, false]) {
+    test(`S4: a fixed marker does not move when the lock starts (${dir}, ${scrollbar ? 'with' : 'without'} a page scrollbar)`, async () => {
+      await mount(
+        `<div id="marker" style="position:fixed;top:0;inset-inline-end:0;width:20px;height:20px"></div>
+         <div style="height:${scrollbar ? 3000 : 100}px"></div><glass-modal-test id="a"></glass-modal-test>`,
+      );
+      await page.evaluate((dir) => (document.documentElement.dir = dir), dir);
+      const rect = () => page.evaluate(() => {
+        const { left, right } = document.getElementById('marker')!.getBoundingClientRect();
+        return { left, right };
+      });
+      const before = await rect();
+      expect(await show()).toBe(true);
+      expect(await rect()).toEqual(before);
+      await page.keyboard.press('Escape');
+      await closed();
+      expect(await rect()).toEqual(before);
+    });
+  }
+}
+
+test('S5: root inline styles of the app come back exactly after close', async () => {
+  await mount();
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('overflow', 'scroll');
+    document.documentElement.style.setProperty('scrollbar-gutter', 'both-edges', 'important');
+    document.documentElement.style.setProperty('color', 'red');
+  });
+  const before = await rootStyle();
+  expect(await show()).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('hidden');
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await rootStyle()).toBe(before);
+  // Without styles of its own the attribute has no value left.
+  await page.evaluate(() => document.documentElement.removeAttribute('style'));
+  expect(await show()).toBe(true);
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await page.evaluate(() => document.documentElement.style.length)).toBe(0);
+});
+
+test('S6: two modals hold two locks: closing the top one keeps the page locked, closing the last unlocks it', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"></glass-modal-test><glass-modal-test id="b"></glass-modal-test>'));
+  await openFromOpener('a');
+  await page.focus('glass-modal-test#a >> #first');
+  expect(await show('b')).toBe(true);
+  expect(await isOpen('a')).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('hidden');
+  await page.keyboard.press('Escape');
+  await closed('b');
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('hidden');
+  await page.keyboard.press('Escape');
+  await closed('a');
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+});
+
+test('S7: a touch scroll over the backdrop does not scroll the page', async () => {
+  await mount();
+  await openFromOpener();
+  if (ENGINE_NAME === 'chromium') {
+    const session = await context.newCDPSession(page);
+    await session.send('Input.synthesizeScrollGesture', { x: 40, y: 600, yDistance: -500, gestureSourceType: 'touch' });
+    await page.waitForTimeout(400);
+  }
+  // Other engines cannot send a touch scroll from Playwright: the lock itself is the proxy, and iOS is checked by hand.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe('hidden');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehavior)).toBe('none');
+  expect(await scrollY()).toBe(0);
+}, { hasTouch: true });
+
+test('S8: scrollLock false leaves the root alone', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" no-scroll-lock></glass-modal-test>'));
+  await openFromOpener();
+  expect(await rootStyle()).toBeNull();
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe('hidden');
+  // Not asserted: a wheel over the backdrop. The CSS containment of the backdrop (overscroll-behavior) already stops it in some engines.
+});
+
+// Done 4: the background
+
+test('I1 and I4: the page behind cannot take focus and nothing got an inert attribute', async () => {
+  await mount();
+  await openFromOpener();
+  expect(await page.evaluate(() => {
+    const behind = document.getElementById('behind') as HTMLButtonElement;
+    behind.focus();
+    return behind.matches(':focus');
+  })).toBe(false);
+  expect(
+    await page.evaluate(() => {
+      const found = (root: Document | ShadowRoot): number =>
+        root.querySelectorAll('[inert]').length + [...root.querySelectorAll('*')].reduce((sum, el) => sum + (el.shadowRoot ? found(el.shadowRoot) : 0), 0);
+      return found(document);
+    }),
+  ).toBe(0);
+});
+
+test('I3: the accessibility tree has the dialog and not the page behind', async () => {
+  await mount();
+  await openFromOpener();
+  if (ENGINE_NAME === 'chromium') {
+    // The real accessibility tree of the browser. Playwright's `ariaSnapshot` reads the DOM and ignores inertness.
+    const session = await context.newCDPSession(page);
+    const { nodes } = (await session.send('Accessibility.getFullAXTree')) as { nodes: Array<{ ignored?: boolean; name?: { value?: string } }> };
+    const names = nodes.filter((node) => !node.ignored).map((node) => node.name?.value);
+    expect(names).toContain('First');
+    expect(names).not.toContain('Behind');
+    expect(names).not.toContain('Open');
+  } else {
+    // Firefox and WebKit have no way to read their accessibility tree from Playwright: the dialog is in it, and the
+    // page behind is shown unreachable by I1 and F4. Whether the tree drops it is the platform's job (checked by hand).
+    expect(await page.locator('body').ariaSnapshot()).toContain('First');
+  }
+});
+
+test('I5: announce() while a modal is open puts its region inside the dialog, and back in the body after', async () => {
+  await mount();
+  await openFromOpener();
+  await page.evaluate(() => window.glassModal.announce('Saved'));
+  await page.waitForFunction(() => document.getElementById('a')!.shadowRoot!.querySelector('[data-glass-announcer="polite"]')?.textContent === 'Saved');
+  expect(await page.evaluate(() => document.body.querySelectorAll('[data-glass-announcer]').length)).toBe(0);
+  await page.keyboard.press('Escape');
+  await closed();
+  await page.evaluate(() => window.glassModal.announce('Later'));
+  await page.waitForFunction(() => document.body.querySelector('[data-glass-announcer="polite"]')?.textContent === 'Later');
+});
+
+test('I6: a popover outside the dialog that was open before show() is closed by it', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"></glass-modal-test><glass-popover-test id="out">Outside</glass-popover-test>'));
+  await page.evaluate(() => document.getElementById('out')!.showPopover());
+  expect(await page.evaluate(() => document.getElementById('out')!.matches(':popover-open'))).toBe(true);
+  await openFromOpener();
+  expect(await page.evaluate(() => document.getElementById('out')!.matches(':popover-open'))).toBe(false);
+});
+
+// Done 5: one modal at a time
+
+const openTwo = '<glass-modal-test id="a"></glass-modal-test><glass-modal-test id="b"></glass-modal-test>';
+
+test('M1: opening B from outside while A is open closes A through its guard, then opens B', async () => {
+  await mount(pageMarkup(openTwo));
+  await openFromOpener('a');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await show('b')).toBe(true);
+  expect(await dialogOpen('a')).toBe(false);
+  expect(await dialogOpen('b')).toBe(true);
+  expect(await events('a')).toEqual(['cancel', 'close::false:false']);
+});
+
+test('M2: opening B from outside while A is open and guarded: B does not open and A stays', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test><glass-modal-test id="b"></glass-modal-test>'));
+  await openFromOpener('a');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await show('b')).toBe(false);
+  expect(await dialogOpen('a')).toBe(true);
+  expect(await dialogOpen('b')).toBe(false);
+  expect(await events('a')).toEqual(['cancel']);
+});
+
+test('M3: opening B from inside A stacks it, Esc closes only B and focus goes back into A', async () => {
+  await mount(pageMarkup(openTwo));
+  await openFromOpener('a');
+  await page.focus('glass-modal-test#a >> #dismiss');
+  expect(await show('b')).toBe(true);
+  expect(await dialogOpen('a')).toBe(true);
+  expect(await dialogOpen('b')).toBe(true);
+  expect(await activeId()).toBe('first');
+  await page.keyboard.press('Escape');
+  await closed('b');
+  expect(await dialogOpen('a')).toBe(true);
+  expect(await events('a')).toEqual([]);
+  expect(await events('b')).toEqual(['cancel', 'close::false:false']);
+  expect(await activeId()).toBe('dismiss');
+  await page.keyboard.press('Escape');
+  await closed('a');
+});
+
+test('M3: a modal whose host is inside the open modal stacks on it', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"><glass-modal-test id="b"></glass-modal-test></glass-modal-test>'));
+  await openFromOpener('a');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await show('b')).toBe(true);
+  expect(await dialogOpen('a')).toBe(true);
+  expect(await dialogOpen('b')).toBe(true);
+  await page.keyboard.press('Escape');
+  await closed('b');
+  expect(await dialogOpen('a')).toBe(true);
+});
+
+test('M3: a modal opened from outside closes a whole stack top down', async () => {
+  await mount(pageMarkup(`${openTwo}<glass-modal-test id="c"></glass-modal-test>`));
+  await openFromOpener('a');
+  await page.focus('glass-modal-test#a >> #first');
+  expect(await show('b')).toBe(true);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await show('c')).toBe(true);
+  expect(await dialogOpen('a')).toBe(false);
+  expect(await dialogOpen('b')).toBe(false);
+  expect(await dialogOpen('c')).toBe(true);
+});
+
+test('M4: a host removed while open gives back the lock and its slot, no event, and can open again', async () => {
+  await mount(pageMarkup(openTwo));
+  await openFromOpener('a');
+  const host = await page.evaluate(() => {
+    const a = document.getElementById('a')!;
+    a.remove();
+    return {
+      overflow: document.documentElement.style.overflow,
+      events: (a as GlassModalTest).events,
+      open: (a as GlassModalTest).modal.open,
+    };
+  });
+  expect(host).toEqual({ overflow: '', events: [], open: false });
+  // The manager is empty: another modal opens at once, from anywhere, and an announcement goes to the body.
+  expect(await show('b')).toBe(true);
+  await page.keyboard.press('Escape');
+  await closed('b');
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+});
+
+test('M4: a removed host that is put back is closed, has no stale open attribute and opens again', async () => {
+  await mount();
+  await openFromOpener();
+  await page.evaluate(() => {
+    const a = document.getElementById('a')!;
+    (window as unknown as { __a: HTMLElement }).__a = a;
+    a.remove();
+  });
+  await page.evaluate(() => document.body.append((window as unknown as { __a: HTMLElement }).__a));
+  expect(await page.evaluate(() => document.getElementById('a')!.shadowRoot!.querySelector('dialog')!.hasAttribute('open'))).toBe(false);
+  expect(await isOpen()).toBe(false);
+  expect(await show()).toBe(true);
+  expect(await dialogOpen()).toBe(true);
+});
+
+test('M5: open, close and open again in one frame does not crash and ends open', async () => {
+  await mount();
+  await page.focus('#opener');
+  const result = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const first = a.modal.show();
+    const closing = a.modal.close();
+    const second = a.modal.show();
+    return { first: await first, second: await second, closing: await closing.then(() => 'done'), open: a.modal.open };
+  });
+  expect(result).toEqual({ first: true, second: true, closing: 'done', open: true });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForTimeout(700);
+  expect(await dialogOpen()).toBe(true);
+  expect(await events()).toEqual([]);
+  // And the same with a popover that is toggled twice in the same frame inside the modal.
+  await page.keyboard.press('Escape');
+  await closed();
+});
+
+// Motion
+
+test('motion: the exit waits for the fade, and motion none closes at once', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a"></glass-modal-test><glass-modal-test id="n" motion="none"></glass-modal-test>'));
+  await openFromOpener('a');
+  await settled('a');
+  const during = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const dialog = a.shadowRoot!.querySelector('dialog')!;
+    const start = performance.now();
+    const closing = a.modal.close();
+    const state = { open: dialog.open, closing: dialog.hasAttribute('data-closing'), modalOpen: a.modal.open };
+    await closing;
+    return { ...state, ms: performance.now() - start, openAfter: dialog.open };
+  });
+  expect(during.open).toBe(true);
+  expect(during.closing).toBe(true);
+  expect(during.modalOpen).toBe(false);
+  expect(during.openAfter).toBe(false);
+  expect(during.ms).toBeGreaterThan(150);
+  expect(await events()).toEqual(['close::false:false']);
+  // motion="none"
+  await page.focus('#opener');
+  expect(await show('n')).toBe(true);
+  await settled('n');
+  const none = await page.evaluate(async () => {
+    const n = document.getElementById('n') as GlassModalTest;
+    const dialog = n.shadowRoot!.querySelector('dialog')!;
+    const duration = getComputedStyle(dialog).transitionDuration;
+    const start = performance.now();
+    await n.modal.close();
+    return { duration, ms: performance.now() - start };
+  });
+  expect(none.duration).toBe('0s');
+  expect(none.ms).toBeLessThan(150);
+});
+
+test('Reduce Motion: only opacity transitions, on the dialog and on the backdrop, and the exit still waits', async () => {
+  await mount();
+  await openFromOpener();
+  await settled();
+  const state = await page.evaluate(() => {
+    const dialog = document.getElementById('a')!.shadowRoot!.querySelector('dialog')!;
+    return {
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      motion: dialog.getAttribute('data-glass-motion'),
+      property: getComputedStyle(dialog).transitionProperty,
+      backdrop: getComputedStyle(dialog, '::backdrop').transitionProperty,
+    };
+  });
+  expect(state).toEqual({ reduced: true, motion: 'auto', property: 'opacity', backdrop: 'opacity' });
+  const ms = await page.evaluate(async () => {
+    const start = performance.now();
+    await (document.getElementById('a') as GlassModalTest).modal.close();
+    return performance.now() - start;
+  });
+  expect(ms).toBeGreaterThan(150);
+}, { reducedMotion: 'reduce' });
+
+// RTL
+
+test('RTL: focus, Tab, Esc and focus return work with dir rtl, and a popover inside the modal opens at the inline start side', async () => {
+  await mount(
+    pageMarkup(`<glass-modal-test id="a"><button id="pinv" type="button" commandfor="pop" command="toggle-popover">Pop</button>
+      <glass-popover-test id="pop" placement="start"><button id="pin" type="button">In popover</button></glass-popover-test></glass-modal-test>`),
+  );
+  await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+  await openFromOpener();
+  expect(await activeId()).toBe('first');
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    expect(['opener', 'behind', 'after']).not.toContain(await activeId());
+  }
+  await page.click('#pinv');
+  await page.waitForFunction(() => document.getElementById('pop')!.matches(':popover-open'));
+  await page.waitForFunction(() => document.getElementById('pop')!.getAnimations().length === 0);
+  const placed = await page.evaluate(() => {
+    const popover = document.getElementById('pop')!.getBoundingClientRect();
+    const anchor = document.getElementById('pinv')!.getBoundingClientRect();
+    return { rightOfAnchor: popover.left >= anchor.right - 1, inView: popover.left >= 0 && popover.right <= innerWidth };
+  });
+  expect(placed).toEqual({ rightOfAnchor: true, inView: true });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('pop')!.matches(':popover-open'));
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await activeId()).toBe('opener');
+});

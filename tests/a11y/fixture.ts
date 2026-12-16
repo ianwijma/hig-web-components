@@ -18,6 +18,7 @@ import {
   wireLabel,
   type GlassPreferences,
 } from '../../packages/core/src/index';
+import { registerModal, unregisterModal } from '../../packages/core/src/overlay/modal-manager';
 
 export class GlassA11yTestElement extends GlassElement {
   static tagName = 'glass-a11y-test-element';
@@ -72,7 +73,23 @@ export class GlassInternalsTestElement extends HTMLElement {
   internals = this.attachInternals();
 }
 
+/** Opens a plain modal `<dialog>` and puts it on the modal stack, as the modal layer does. Returns a function that closes it. */
+function openTestModal(): () => void {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'test-modal';
+  document.body.append(dialog);
+  const managed = { dialog, host: dialog, requestClose: async () => true };
+  dialog.showModal();
+  registerModal(managed);
+  return () => {
+    unregisterModal(managed);
+    dialog.close();
+    dialog.remove();
+  };
+}
+
 const api = {
+  openTestModal,
   announce,
   clearAnnouncements,
   configure,

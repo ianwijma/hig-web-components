@@ -184,6 +184,8 @@ export type {
   GlassPopoverPresentation,
   PopoverControllerOptions,
 } from './overlay/popover';
+export { ModalController, modalStyles } from './overlay/modal';
+export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
 export { NAVIGATION_KEYS, navigationAction, hasPrimaryModifier, isApplePlatform } from './interaction/key-map';
 export type { GlassNavigationAction, GlassOrientation } from './interaction/key-map';
 export { setWindowMaterial, clearWindowMaterial } from './native-window/native-window';

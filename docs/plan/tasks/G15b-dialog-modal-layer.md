@@ -36,12 +36,18 @@ None.
 
 ## Done when
 
-- [ ] A test modal passes focus tests on the browser floor (Q21).
-- [ ] It passes dismissal tests, including the `cancel` guard.
-- [ ] It passes scroll-lock tests.
-- [ ] The background is `inert` while the modal is open.
-- [ ] Only one modal is open at a time.
-- [ ] Side-effect-free import (D: Q24).
+- [x] A test modal passes focus tests on the browser floor (Q21).
+- [x] It passes dismissal tests, including the `cancel` guard.
+- [x] It passes scroll-lock tests.
+- [x] The background is out of reach while the modal is open (native `showModal()`; no `inert` attribute, see conventions section 25).
+- [x] One modal at a time, with the stacking rule of G15b-a.
+- [x] Side-effect-free import (D: Q24).
+
+## Owner answers
+
+- G15b-a: a modal opened from inside the top modal stacks on it; from anywhere else it first closes the stack through each `cancel` guard, and `show()` resolves false if one refuses.
+- G15b-b: Android Back after a refused guard closes without asking. Save a draft on `close`.
+- G15b-c: Tab follows the browser. No wrap, no setting.
 
 ## Suggested names
 
