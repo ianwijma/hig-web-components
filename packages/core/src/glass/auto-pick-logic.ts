@@ -63,11 +63,22 @@ export type Outcomes = Partial<Record<'webgl' | 'svg', Outcome>>;
 
 const MEASURED: readonly string[] = ['webgl', 'svg'];
 
+/** A cached `fail` is measured again after this long (D: G11-g). A `pass` never expires. */
+export const FAIL_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** One stored outcome with the time (ms epoch) it was measured. */
+interface StoredOutcome {
+  readonly o: Outcome;
+  readonly t: number;
+}
+type StoredOutcomes = Partial<Record<'webgl' | 'svg', StoredOutcome>>;
+
 /**
- * The cached outcomes. Junk, an old format (a single `method`), a wrong version or user agent, or a throwing or missing
- * storage give no outcomes (nothing measured yet). Unknown methods and values are dropped.
+ * The stored entries that make sense. `{ o, t }` is the format. An old plain `'pass'` is kept as a pass (it never expires, so
+ * its time does not matter; `now` is stored). An old plain `'fail'`, or a `fail` with a missing, junk, non-finite or negative
+ * time, is dropped: it counts as not measured and is measured again. Unknown methods and values are dropped.
  */
-export function readOutcomes(storage: PickStorage | null, version: string, userAgent: string): Outcomes {
+function readStored(storage: PickStorage | null, version: string, userAgent: string, now: number): StoredOutcomes {
   if (!storage) return {};
   try {
     const raw = storage.getItem(AUTO_PICK_CACHE_KEY);
@@ -77,9 +88,17 @@ export function readOutcomes(storage: PickStorage | null, version: string, userA
     const { v, ua, outcomes } = data as Record<string, unknown>;
     if (v !== version || ua !== userAgent) return {};
     if (typeof outcomes !== 'object' || outcomes === null) return {};
-    const result: Outcomes = {};
+    const result: StoredOutcomes = {};
     for (const [name, value] of Object.entries(outcomes)) {
-      if (MEASURED.includes(name) && (value === 'pass' || value === 'fail')) result[name as 'webgl' | 'svg'] = value;
+      if (!MEASURED.includes(name)) continue;
+      const method = name as 'webgl' | 'svg';
+      if (value === 'pass') {
+        result[method] = { o: 'pass', t: now };
+      } else if (typeof value === 'object' && value !== null) {
+        const { o, t } = value as Record<string, unknown>;
+        if (o === 'pass') result[method] = { o, t: typeof t === 'number' && Number.isFinite(t) ? t : now };
+        else if (o === 'fail' && typeof t === 'number' && Number.isFinite(t) && t >= 0) result[method] = { o, t };
+      }
     }
     return result;
   } catch {
@@ -87,17 +106,36 @@ export function readOutcomes(storage: PickStorage | null, version: string, userA
   }
 }
 
-/** Stores one measured outcome next to the ones already cached. `css` is never stored. Never throws. */
+/**
+ * The cached outcomes at time `now` (ms epoch, passed in so tests control the clock). Junk, an old format (a single `method`),
+ * a wrong version or user agent, or a throwing or missing storage give no outcomes (nothing measured yet). A `fail` older than
+ * `FAIL_EXPIRY_MS`, or dated in the future, is left out, so it is measured again. A `pass` never expires.
+ * Call it once when the helper loads, not while the page runs, so a fail never flips during a visit.
+ */
+export function readOutcomes(storage: PickStorage | null, version: string, userAgent: string, now: number): Outcomes {
+  const result: Outcomes = {};
+  for (const [name, stored] of Object.entries(readStored(storage, version, userAgent, now))) {
+    if (stored.o === 'fail' && (stored.t > now || now - stored.t > FAIL_EXPIRY_MS)) continue;
+    result[name as 'webgl' | 'svg'] = stored.o;
+  }
+  return result;
+}
+
+/**
+ * Stores one measured outcome with its time next to the ones already cached (their times stay as they were). `css` is never
+ * stored. Never throws.
+ */
 export function writeOutcome(
   storage: PickStorage | null,
   version: string,
   userAgent: string,
   method: GlassRendererName,
   outcome: Outcome,
+  now: number,
 ): void {
   if (!storage || !MEASURED.includes(method)) return;
   try {
-    const outcomes = { ...readOutcomes(storage, version, userAgent), [method]: outcome };
+    const outcomes = { ...readStored(storage, version, userAgent, now), [method]: { o: outcome, t: now } };
     storage.setItem(AUTO_PICK_CACHE_KEY, JSON.stringify({ v: version, ua: userAgent, outcomes }));
   } catch {
     // A full or blocked storage is a miss on the next load.

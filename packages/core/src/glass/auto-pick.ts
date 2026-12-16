@@ -19,6 +19,8 @@ import {
   stepDown,
   writeOutcome,
   type Coverage,
+  type Outcome,
+  type Outcomes,
   type PickStorage,
 } from './auto-pick-logic';
 import { onBackdropChange } from './backdrop';
@@ -129,6 +131,8 @@ export function startAutoPick(): () => void {
   let retryUsed = false;
   /** WebGL lost its coverage in this page visit: it is never tried again before a reload. */
   let webglDeniedThisVisit = false;
+  /** The outcomes of this visit: read at `begin`, plus what was measured since. A fail in here never expires during the visit. */
+  let known: Outcomes = {};
   let htmlSupportedCache: boolean | undefined;
 
   const visible = (): boolean => document.visibilityState === 'visible';
@@ -226,8 +230,22 @@ export function startAutoPick(): () => void {
 
   /** A method that a step down may land on: usable now, not measured as too slow, and WebGL only while it keeps its coverage. */
   function steppable(): (name: GlassRendererName) => boolean {
-    const outcomes = readOutcomes(storage(), libraryVersion(), navigator.userAgent);
-    return (name) => usable(name) && (name === 'css' || outcomes[name as 'webgl' | 'svg'] !== 'fail') && (name !== 'webgl' || !webglDeniedThisVisit);
+    // The outcomes held in memory since `begin`, not the storage: a fail expires at load only, so it never flips during a visit (D: G11-g).
+    return (name) => usable(name) && (name === 'css' || known[name as 'webgl' | 'svg'] !== 'fail') && (name !== 'webgl' || !webglDeniedThisVisit);
+  }
+
+  /** Reads the cache at its load time. A fail held in memory from this visit stays a fail, even when its time has run out since. */
+  function loadOutcomes(): Outcomes {
+    const loaded = readOutcomes(storage(), libraryVersion(), navigator.userAgent, Date.now());
+    for (const name of ['webgl', 'svg'] as const) if (known[name] === 'fail') loaded[name] = 'fail';
+    known = loaded;
+    return loaded;
+  }
+
+  /** Remembers a measured outcome in memory and in the cache, with the time it was measured. */
+  function record(method: GlassRendererName, outcome: Outcome): void {
+    if (method === 'webgl' || method === 'svg') known[method] = outcome;
+    writeOutcome(storage(), libraryVersion(), navigator.userAgent, method, outcome, Date.now());
   }
 
   /** Begins in the next frame, so a batch of surfaces that connect together is all tracked. */
@@ -254,7 +272,7 @@ export function startAutoPick(): () => void {
     // A host the shared observer has not reported yet is not known to be in view or out: wait for its report (it calls `schedule` again).
     // A hidden page resumes on `visibilitychange` only, as everywhere else.
     if (coverage.pending) return wait(visible() ? 'view' : 'hidden');
-    const outcomes = readOutcomes(storage(), libraryVersion(), navigator.userAgent);
+    const outcomes = loadOutcomes();
     const plan = planPick(RENDERER_LADDER, outcomes, (name) => usable(name) && (name !== 'webgl' || (coverage.ok && !webglDeniedThisVisit)));
     if (plan.bench.length === 0) {
       // Everything that could run is measured: the cache decides. A coverage miss only leaves WebGL out for this page.
@@ -340,7 +358,7 @@ export function startAutoPick(): () => void {
       return startCandidate();
     }
     const passed = measured <= BENCH_PASS_MS;
-    if (visible()) writeOutcome(storage(), libraryVersion(), navigator.userAgent, method, passed ? 'pass' : 'fail');
+    if (visible()) record(method, passed ? 'pass' : 'fail');
     if (passed) return complete(method, measured);
     current.index++;
     startCandidate();
@@ -404,7 +422,7 @@ export function startAutoPick(): () => void {
     const next = stepDown(RENDERER_LADDER, from, steppable());
     devWarn(`The auto-pick watchdog stepped down from "${from}" to "${next}": frames were too slow.`);
     stepTo(next);
-    writeOutcome(storage(), libraryVersion(), navigator.userAgent, from, 'fail');
+    record(from, 'fail');
     publish();
   }
 

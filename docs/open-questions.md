@@ -14,9 +14,6 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | # | Question | Status |
 |---|---|---|
 | Q6 | Owner thinks WebGL seeing the live page on iPhone may be solvable by other means. Not researched. | later |
-| G11-f | Auto-pick calls a method too slow above a fixed 20 ms (benchmark) or 28 ms (watchdog) per frame. A 30 Hz or 50 Hz screen can fail WebGL and SVG with nothing wrong. Keep fixed limits, or make them follow the screen's own frame time? | asked 2026-12-16 |
-| G11-g | A "too slow" result is kept until the library version or browser changes. Should it expire, and after how long? | asked 2026-12-16 |
-| G11-h | A backdrop image WebGL cannot use (for example cross-origin without CORS) or missing material tokens still make the benchmark run on every load. Remember that per page, or leave it? | asked 2026-12-16 |
 
 ## To be confirmed
 

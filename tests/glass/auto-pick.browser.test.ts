@@ -36,7 +36,7 @@ beforeAll(async () => {
 interface Cached {
   v: string;
   ua: string;
-  outcomes: Record<string, string>;
+  outcomes: Record<string, { o: string; t: number }>;
 }
 
 describe('chromium', () => {
@@ -92,7 +92,11 @@ describe('chromium', () => {
     page.waitForFunction((name) => window.glassAutoPick.getAutoPickResult()?.method === name, method, { timeout: 80_000, polling: 100 });
   const result = () => page.evaluate(() => window.glassAutoPick.getAutoPickResult());
   const cache = () => page.evaluate(() => localStorage.getItem('glass-auto-pick'));
-  const outcomes = async (): Promise<Record<string, string>> => (JSON.parse((await cache())!) as Cached).outcomes;
+  /** The cached outcomes by method (`pass` or `fail`); each is stored with the time it was measured. */
+  const outcomes = async (): Promise<Record<string, string>> => {
+    const stored = (JSON.parse((await cache())!) as Cached).outcomes;
+    return Object.fromEntries(Object.entries(stored).map(([name, entry]) => [name, entry.o]));
+  };
   const active = (id: string) => page.evaluate((target) => (document.getElementById(target) as GlassSurface).activeRenderer, id);
   const hostCount = () => page.evaluate(() => window.glassAutoPick.getAutoPickHostCount());
   /** Real frames pass (rAF is paused for a hidden tab, so this is only for visible pages). */
@@ -117,7 +121,7 @@ describe('chromium', () => {
     expect(await result()).toMatchObject({ method: 'webgl', source: 'bench', covered: 2, total: 2 });
     expect(await active('a')).toBe('webgl');
     expect(await active('b')).toBe('webgl');
-    expect(JSON.parse((await cache())!)).toMatchObject({ outcomes: { webgl: 'pass' }, ua: expect.any(String), v: expect.any(String) });
+    expect(JSON.parse((await cache())!)).toMatchObject({ outcomes: { webgl: { o: 'pass', t: expect.any(Number) } }, ua: expect.any(String), v: expect.any(String) });
     expect(errors).toEqual([]);
   });
 
@@ -619,7 +623,7 @@ describe('chromium', () => {
     // svg was never measured on this device (the walk stopped at WebGL's pass). Say it was, so the reload needs no bench.
     await page.evaluate(() => {
       const data = JSON.parse(localStorage.getItem('glass-auto-pick')!);
-      data.outcomes.svg = 'pass';
+      data.outcomes.svg = { o: 'pass', t: Date.now() };
       localStorage.setItem('glass-auto-pick', JSON.stringify(data));
     });
     await page.reload();

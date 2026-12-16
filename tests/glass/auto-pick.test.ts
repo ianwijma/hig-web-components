@@ -92,22 +92,83 @@ describe('candidates', () => {
 });
 
 describe('cache', () => {
-  const read = (storage: PickStorage | null) => readOutcomes(storage, '1.0.0', 'UA');
+  const NOW = 1_800_000_000_000;
+  const DAY = 24 * 60 * 60 * 1000;
+  const read = (storage: PickStorage | null, now = NOW) => readOutcomes(storage, '1.0.0', 'UA', now);
+  const write = (storage: PickStorage | null, method: GlassRendererName, outcome: 'pass' | 'fail', now = NOW) =>
+    writeOutcome(storage, '1.0.0', 'UA', method, outcome, now);
   const entry = (outcomes: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ v: '1.0.0', ua: 'UA', outcomes, ...extra });
 
   test('round trips, one method at a time, and keeps what is already there', () => {
     const storage = memoryStorage();
-    writeOutcome(storage, '1.0.0', 'UA', 'webgl', 'fail');
-    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { webgl: 'fail' } });
-    writeOutcome(storage, '1.0.0', 'UA', 'svg', 'pass');
-    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { webgl: 'fail', svg: 'pass' } });
-    writeOutcome(storage, '1.0.0', 'UA', 'webgl', 'pass');
-    expect(read(storage)).toEqual({ webgl: 'pass', svg: 'pass' });
+    write(storage, 'webgl', 'fail');
+    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { webgl: { o: 'fail', t: NOW } } });
+    write(storage, 'svg', 'pass', NOW + 5);
+    expect(JSON.parse(storage.value!).outcomes).toEqual({ webgl: { o: 'fail', t: NOW }, svg: { o: 'pass', t: NOW + 5 } });
+    write(storage, 'webgl', 'pass', NOW + 10);
+    expect(read(storage, NOW + 10)).toEqual({ webgl: 'pass', svg: 'pass' });
   });
   test('css is never stored', () => {
     const storage = memoryStorage();
-    writeOutcome(storage, '1.0.0', 'UA', 'css', 'pass');
+    write(storage, 'css', 'pass');
     expect(storage.writes).toBe(0);
+  });
+  test('a fail 7 days minus 1 ms old still counts: the bench is skipped', () => {
+    const storage = memoryStorage();
+    write(storage, 'webgl', 'fail');
+    const outcomes = read(storage, NOW + 7 * DAY - 1);
+    expect(outcomes).toEqual({ webgl: 'fail' });
+    expect(planPick(LADDER, outcomes, all).bench).toEqual(['svg']);
+  });
+  test('a fail 7 days plus 1 ms old is measured again', () => {
+    const storage = memoryStorage();
+    write(storage, 'webgl', 'fail');
+    const outcomes = read(storage, NOW + 7 * DAY + 1);
+    expect(outcomes).toEqual({});
+    expect(planPick(LADDER, outcomes, all).bench).toEqual(['webgl', 'svg']);
+  });
+  test('a pass never expires', () => {
+    const storage = memoryStorage();
+    write(storage, 'svg', 'pass');
+    expect(read(storage, NOW + 30 * DAY)).toEqual({ svg: 'pass' });
+    expect(read(storage, NOW + 3650 * DAY)).toEqual({ svg: 'pass' });
+  });
+  test('a time in the future or a junk time counts as not measured for a fail, and never throws', () => {
+    expect(read(memoryStorage(entry({ webgl: { o: 'fail', t: NOW + 1 } })))).toEqual({});
+    for (const t of ['soon', null, undefined, Number.NaN, Number.POSITIVE_INFINITY, -1, {}, []]) {
+      expect(read(memoryStorage(entry({ webgl: { o: 'fail', t } })))).toEqual({});
+    }
+    expect(read(memoryStorage(entry({ webgl: { o: 'fail' } })))).toEqual({});
+    // A pass does not care about its time.
+    expect(read(memoryStorage(entry({ svg: { o: 'pass', t: 'soon' } })))).toEqual({ svg: 'pass' });
+    expect(read(memoryStorage(entry({ svg: { o: 'pass', t: NOW + 1 } })))).toEqual({ svg: 'pass' });
+    expect(read(memoryStorage(entry({ svg: { o: 'pass' } })))).toEqual({ svg: 'pass' });
+  });
+  test('the old plain format: a fail is measured again, a pass is kept', () => {
+    expect(read(memoryStorage(entry({ webgl: 'fail', svg: 'pass' })))).toEqual({ svg: 'pass' });
+  });
+  test('a fail written by the watchdog step down expires too', () => {
+    const storage = memoryStorage();
+    // The watchdog and the bench share one writer: the same record, the same expiry.
+    write(storage, 'svg', 'fail', NOW + 1000);
+    expect(read(storage, NOW + 1000 + 7 * DAY - 1)).toEqual({ svg: 'fail' });
+    expect(read(storage, NOW + 1000 + 7 * DAY + 1)).toEqual({});
+  });
+  test('rewriting one method does not change the time of another', () => {
+    const storage = memoryStorage();
+    write(storage, 'webgl', 'fail', NOW);
+    write(storage, 'svg', 'fail', NOW + 3 * DAY);
+    write(storage, 'svg', 'fail', NOW + 6 * DAY);
+    const stored = JSON.parse(storage.value!).outcomes;
+    expect(stored.webgl).toEqual({ o: 'fail', t: NOW });
+    expect(stored.svg).toEqual({ o: 'fail', t: NOW + 6 * DAY });
+    // WebGL expires on its own clock while svg is still held.
+    expect(read(storage, NOW + 7 * DAY + 1)).toEqual({ svg: 'fail' });
+  });
+  test('writing keeps an old plain pass and drops an old plain fail', () => {
+    const storage = memoryStorage(entry({ webgl: 'fail', svg: 'pass' }));
+    write(storage, 'webgl', 'pass');
+    expect(read(storage)).toEqual({ webgl: 'pass', svg: 'pass' });
   });
   test('uses the key glass-auto-pick', () => {
     expect(AUTO_PICK_CACHE_KEY).toBe('glass-auto-pick');
@@ -120,18 +181,20 @@ describe('cache', () => {
   });
   test('writing over the old format replaces it with the new one', () => {
     const storage = memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'UA', method: 'webgl' }));
-    writeOutcome(storage, '1.0.0', 'UA', 'svg', 'pass');
-    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { svg: 'pass' } });
+    write(storage, 'svg', 'pass');
+    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { svg: { o: 'pass', t: NOW } } });
   });
   test('a wrong version or user agent is empty, and a write starts over', () => {
     expect(read(memoryStorage(JSON.stringify({ v: '0.9.0', ua: 'UA', outcomes: { svg: 'pass' } })))).toEqual({});
     expect(read(memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'other', outcomes: { svg: 'pass' } })))).toEqual({});
-    const storage = memoryStorage(JSON.stringify({ v: '0.9.0', ua: 'UA', outcomes: { webgl: 'fail' } }));
-    writeOutcome(storage, '1.0.0', 'UA', 'svg', 'pass');
-    expect(JSON.parse(storage.value!).outcomes).toEqual({ svg: 'pass' });
+    const storage = memoryStorage(JSON.stringify({ v: '0.9.0', ua: 'UA', outcomes: { webgl: { o: 'fail', t: NOW } } }));
+    write(storage, 'svg', 'pass');
+    expect(JSON.parse(storage.value!).outcomes).toEqual({ svg: { o: 'pass', t: NOW } });
   });
   test('unknown methods and values are dropped', () => {
-    expect(read(memoryStorage(entry({ canvas: 'pass', css: 'pass', svg: 'maybe', webgl: 'fail' })))).toEqual({ webgl: 'fail' });
+    expect(
+      read(memoryStorage(entry({ canvas: { o: 'pass', t: NOW }, css: { o: 'pass', t: NOW }, svg: { o: 'maybe', t: NOW }, webgl: { o: 'fail', t: NOW } }))),
+    ).toEqual({ webgl: 'fail' });
   });
   test('a missing or throwing storage never throws', () => {
     const throwing: PickStorage = {
@@ -144,8 +207,8 @@ describe('cache', () => {
     };
     expect(read(null)).toEqual({});
     expect(read(throwing)).toEqual({});
-    expect(() => writeOutcome(throwing, '1.0.0', 'UA', 'svg', 'pass')).not.toThrow();
-    expect(() => writeOutcome(null, '1.0.0', 'UA', 'svg', 'pass')).not.toThrow();
+    expect(() => write(throwing, 'svg', 'pass')).not.toThrow();
+    expect(() => write(null, 'svg', 'pass')).not.toThrow();
   });
   test('a cached WebGL pass on a page that cannot cover it uses svg and does not write', () => {
     const storage = memoryStorage(entry({ webgl: 'pass', svg: 'pass' }));
