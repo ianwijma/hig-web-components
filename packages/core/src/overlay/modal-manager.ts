@@ -17,6 +17,8 @@ export interface ManagedModal {
   readonly host: HTMLElement;
   /** Asks the modal to close through its guard. Resolves `true` when it closed, `false` when the guard refused. */
   requestClose(): Promise<boolean>;
+  /** Closes the modal without asking (and the ones above it). Resolves when it has closed. */
+  close(): Promise<void>;
 }
 
 /** Open modals, the top one last. */
@@ -25,6 +27,12 @@ const stack: ManagedModal[] = [];
 /** The top modal, or `undefined` when none is open. */
 export function topModal(): ManagedModal | undefined {
   return stack[stack.length - 1];
+}
+
+/** The modals that are open above `modal`, the top one first (the order to close them in). */
+export function modalsAbove(modal: ManagedModal): ManagedModal[] {
+  const index = stack.indexOf(modal);
+  return index === -1 ? [] : stack.slice(index + 1).reverse();
 }
 
 /** Adds a modal on top of the stack. */

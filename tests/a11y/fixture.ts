@@ -78,7 +78,7 @@ function openTestModal(): () => void {
   const dialog = document.createElement('dialog');
   dialog.id = 'test-modal';
   document.body.append(dialog);
-  const managed = { dialog, host: dialog, requestClose: async () => true };
+  const managed = { dialog, host: dialog, requestClose: async () => true, close: async () => {} };
   dialog.showModal();
   registerModal(managed);
   return () => {

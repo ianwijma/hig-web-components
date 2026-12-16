@@ -774,6 +774,225 @@ test('Reduce Motion: only opacity transitions, on the dialog and on the backdrop
   expect(ms).toBeGreaterThan(150);
 }, { reducedMotion: 'reduce' });
 
+// Review fixes: Esc at the document, reopen window, stacked close, IME, exit timeout
+
+const POPOVER_IN_MODAL = (mode: string, guard = true): string =>
+  `<glass-modal-test id="a"${guard ? ' guard' : ''}><button id="pinv" type="button" commandfor="pop" command="toggle-popover">Pop</button>
+    <glass-popover-test id="pop" popover-mode="${mode}"><button id="pin" type="button">In popover</button></glass-popover-test></glass-modal-test>`;
+
+const pressEscape = async (times: number): Promise<void> => {
+  for (let i = 0; i < times; i++) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(300);
+};
+
+test('E1: the focused button removes itself (focus drops to the body): Esc three times in a guarded modal fires cancel three times', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard><button id="gone" type="button">Gone</button></glass-modal-test>'));
+  await openFromOpener();
+  await page.focus('#gone');
+  await page.evaluate(() => document.getElementById('gone')!.remove());
+  expect(await activeId()).toBe('BODY');
+  await pressEscape(3);
+  expect(await events()).toEqual(['cancel', 'cancel', 'cancel']);
+  expect(await dialogOpen()).toBe(true);
+  expect(await isOpen()).toBe(true);
+});
+
+test('E2: a manual popover open inside a guarded modal does not take Esc: cancel three times, modal and popover stay open', async () => {
+  await mount(pageMarkup(POPOVER_IN_MODAL('manual')));
+  await openFromOpener();
+  await page.click('#pinv');
+  await page.waitForFunction(() => document.getElementById('pop')!.matches(':popover-open'));
+  await pressEscape(3);
+  expect(await events()).toEqual(['cancel', 'cancel', 'cancel']);
+  expect(await dialogOpen()).toBe(true);
+  expect(await page.evaluate(() => document.getElementById('pop')!.matches(':popover-open'))).toBe(true);
+});
+
+test('E3: an auto popover inside a guarded modal: the first Esc closes only the popover, the second asks the guard', async () => {
+  await mount(pageMarkup(POPOVER_IN_MODAL('auto')));
+  await openFromOpener();
+  await page.click('#pinv');
+  await page.waitForFunction(() => document.getElementById('pop')!.matches(':popover-open'));
+  await pressEscape(1);
+  expect(await page.evaluate(() => document.getElementById('pop')!.matches(':popover-open'))).toBe(false);
+  expect(await events()).toEqual([]);
+  await pressEscape(1);
+  expect(await events()).toEqual(['cancel']);
+  expect(await dialogOpen()).toBe(true);
+});
+
+test('E4: an auto popover outside the dialog, opened while the modal is open, takes the first Esc', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test><glass-popover-test id="out">Outside</glass-popover-test>'));
+  await openFromOpener();
+  await page.evaluate(() => document.getElementById('out')!.showPopover());
+  expect(await page.evaluate(() => document.getElementById('out')!.matches(':popover-open'))).toBe(true);
+  await pressEscape(1);
+  expect(await page.evaluate(() => document.getElementById('out')!.matches(':popover-open'))).toBe(false);
+  expect(await events()).toEqual([]);
+  await pressEscape(1);
+  expect(await events()).toEqual(['cancel']);
+});
+
+test('E5: B stacked on a guarded A: Esc is handled by B only, then by A', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard><glass-modal-test id="b"></glass-modal-test></glass-modal-test>'));
+  await openFromOpener('a');
+  expect(await show('b')).toBe(true);
+  await pressEscape(1);
+  await closed('b');
+  expect(await events('b')).toEqual(['cancel', 'close::false:false']);
+  expect(await events('a')).toEqual([]);
+  expect(await dialogOpen('a')).toBe(true);
+  await pressEscape(1);
+  expect(await events('a')).toEqual(['cancel']);
+});
+
+test('E6: an Esc keydown that something else prevented (at the document, before the modal) does nothing', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test>'));
+  await page.evaluate(() =>
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.preventDefault();
+    }),
+  );
+  await openFromOpener();
+  await pressEscape(2);
+  expect(await events()).toEqual([]);
+  expect(await dialogOpen()).toBe(true);
+});
+
+test('E7: Esc with keyCode 229 (Safari IME) is ignored, a plain Esc keydown is not', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" guard></glass-modal-test>'));
+  await openFromOpener();
+  const sent = await page.evaluate(() => {
+    const target = document.getElementById('a')!.shadowRoot!.activeElement ?? document.body;
+    const fire = (keyCode: number): boolean => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', keyCode, bubbles: true, composed: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    return { ime: fire(229), plain: fire(27) };
+  });
+  expect(sent).toEqual({ ime: false, plain: true });
+  expect(await events()).toEqual(['cancel']);
+});
+
+test('R1: show() between dialog.close() and its native close event reopens the modal, with one close event', async () => {
+  await mount();
+  await openFromOpener();
+  await settled();
+  const result = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const dialog = a.shadowRoot!.querySelector('dialog')!;
+    let reopened: Promise<boolean> | undefined;
+    // Mutation records are delivered as a microtask: after `dialog.close()` and before its `close` event task.
+    const observer = new MutationObserver(() => {
+      if (!dialog.open && !reopened) reopened = a.modal.show();
+    });
+    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    await a.modal.close();
+    const shown = reopened ? await reopened : null;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    observer.disconnect();
+    return { shown, modal: dialog.matches(':modal'), open: a.modal.open, closes: a.events.filter((event) => event.startsWith('close')).length };
+  });
+  expect(result).toEqual({ shown: true, modal: true, open: true, closes: 1 });
+  await pressEscape(1);
+  await page.waitForFunction(() => (document.getElementById('a') as GlassModalTest).events.length === 3);
+  expect(await isOpen()).toBe(false);
+});
+
+/** The state that must be back to normal when every modal has closed. */
+async function expectAllGone(...ids: string[]): Promise<void> {
+  for (const id of ids) {
+    expect(await page.evaluate((id) => (document.getElementById(id) as GlassModalTest).shadowRoot!.querySelector('dialog')!.matches(':modal'), id)).toBe(false);
+    expect(await isOpen(id)).toBe(false);
+  }
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+  expect(await page.evaluate(() => window.glassModal.hasModal())).toBe(false);
+  // Not inert: the page behind takes focus again.
+  expect(
+    await page.evaluate(() => {
+      const behind = document.getElementById('behind') as HTMLButtonElement;
+      behind.focus();
+      return behind.matches(':focus');
+    }),
+  ).toBe(true);
+}
+
+async function openStack(markup: string): Promise<void> {
+  await mount(pageMarkup(markup));
+  await openFromOpener('a');
+  await page.focus('glass-modal-test#a >> #first');
+  expect(await show('b')).toBe(true);
+  expect(await dialogOpen('b')).toBe(true);
+}
+
+test('N1: close() on A while B is open closes B first, without cancel, and leaves nothing behind', async () => {
+  await openStack('<glass-modal-test id="a" guard></glass-modal-test><glass-modal-test id="b" guard></glass-modal-test>');
+  await page.evaluate(() => (document.getElementById('a') as GlassModalTest).modal.close());
+  await closed('a');
+  await closed('b');
+  expect(await events('b')).toEqual(['close::false:false']);
+  expect(await events('a')).toEqual(['close::false:false']);
+  await expectAllGone('a', 'b');
+});
+
+test('N2: requestClose() on A while B is open asks B first, then A, and closes both', async () => {
+  await openStack(openTwo);
+  expect(await requestClose('a')).toBe(true);
+  await expectAllGone('a', 'b');
+  expect(await events('b')).toEqual(['cancel', 'close::false:false']);
+  expect(await events('a')).toEqual(['cancel', 'close::false:false']);
+});
+
+test('N3: requestClose() on A stops at the first refusal: a guarded B stays, A stays', async () => {
+  await openStack('<glass-modal-test id="a"></glass-modal-test><glass-modal-test id="b" guard></glass-modal-test>');
+  expect(await requestClose('a')).toBe(false);
+  expect(await dialogOpen('a')).toBe(true);
+  expect(await dialogOpen('b')).toBe(true);
+  expect(await events('b')).toEqual(['cancel']);
+  expect(await events('a')).toEqual([]);
+  expect(await page.evaluate(() => window.glassModal.hasModal())).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('hidden');
+});
+
+test('N4: removing the host of A while B is open closes B too', async () => {
+  await openStack(openTwo);
+  await page.evaluate(() => document.getElementById('a')!.remove());
+  await closed('b');
+  expect(await isOpen('b')).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+  expect(await page.evaluate(() => window.glassModal.hasModal())).toBe(false);
+  expect(await page.evaluate(() => (document.getElementById('b') as GlassModalTest).shadowRoot!.querySelector('dialog')!.matches(':modal'))).toBe(false);
+  expect(
+    await page.evaluate(() => {
+      const behind = document.getElementById('behind') as HTMLButtonElement;
+      behind.focus();
+      return behind.matches(':focus');
+    }),
+  ).toBe(true);
+});
+
+test('X1: an exit animation that does not finish in time still closes after about 2 seconds', async () => {
+  await mount();
+  await openFromOpener();
+  await settled();
+  const ms = await page.evaluate(async () => {
+    const a = document.getElementById('a') as GlassModalTest;
+    const dialog = a.shadowRoot!.querySelector('dialog')!;
+    dialog.style.transition = 'opacity 60s linear';
+    const start = performance.now();
+    await a.modal.close();
+    return { ms: performance.now() - start, open: dialog.open };
+  });
+  expect(ms.open).toBe(false);
+  expect(ms.ms).toBeGreaterThan(1800);
+  expect(ms.ms).toBeLessThan(2500);
+  expect(await events()).toEqual(['close::false:false']);
+});
+
 // RTL
 
 test('RTL: focus, Tab, Esc and focus return work with dir rtl, and a popover inside the modal opens at the inline start side', async () => {
