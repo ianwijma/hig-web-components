@@ -171,6 +171,58 @@ describe('chromium', () => {
     expect(errors).toEqual([]);
   });
 
+  // D: G24a-b. Per level: [blur px, refraction depth px, refraction shift px].
+  const GL_LEVELS = {
+    frosted: [40, 10, 6],
+    thick: [30, 13, 9],
+    regular: [20, 16, 12],
+    thin: [10, 22, 16],
+    clear: [1, 30, 22],
+  } as const;
+
+  /** Waits until surface `a` is drawn by GL with the given blur, and returns what it was drawn with. */
+  const materialOf = (blur: number) =>
+    page.evaluate(async (wanted) => {
+      const t = window.glassSurfaceTest;
+      const a = document.getElementById('a')!;
+      await window.__until(() => t.getWebglSurfaceMode(a) === 'gl' && t.getWebglSurfaceMaterial(a)?.blur === wanted);
+      return { mode: t.getWebglSurfaceMode(a), material: t.getWebglSurfaceMaterial(a) };
+    }, blur);
+
+  test('the blur, refraction depth and shift of a GL surface are the level tokens, at every level', async () => {
+    for (const [level, [blur, depth, shift]] of Object.entries(GL_LEVELS)) {
+      await mount(`<glass-surface id="a" glass-level="${level}" style="${SIZE}"></glass-surface>`, BACKDROP);
+      expect(await materialOf(blur)).toEqual({ mode: 'gl', material: { blur, depth, shift } });
+    }
+  });
+
+  test('under Reduce Transparency the GL blur is the reduced level blur (30px at least)', async () => {
+    for (const [level, [blur, depth, shift]] of Object.entries(GL_LEVELS)) {
+      await mount(`<glass-surface id="a" glass-level="${level}" style="${SIZE}"></glass-surface>`, {
+        ...BACKDROP,
+        config: { transparency: 'reduced' },
+      });
+      const reduced = Math.max(blur, 30);
+      expect(await materialOf(reduced)).toEqual({ mode: 'gl', material: { blur: reduced, depth, shift } });
+    }
+  });
+
+  test('a level change in place redraws with the new blur and refraction, on the same canvas', async () => {
+    await mount(`<glass-surface id="a" glass-level="regular" style="${SIZE}"></glass-surface>`, BACKDROP);
+    expect(await materialOf(20)).toEqual({ mode: 'gl', material: { blur: 20, depth: 16, shift: 12 } });
+    const result = await page.evaluate(async () => {
+      const t = window.glassSurfaceTest;
+      const a = document.getElementById('a') as GlassSurface;
+      const canvas = t.getWebglSurfaceCanvas(a);
+      a.setAttribute('glass-level', 'clear');
+      await a.updateComplete;
+      await window.__until(() => t.getWebglSurfaceMaterial(a)?.blur === 1);
+      await window.__frames(2);
+      return { material: t.getWebglSurfaceMaterial(a), sameCanvas: t.getWebglSurfaceCanvas(a) === canvas, mode: t.getWebglSurfaceMode(a) };
+    });
+    expect(result).toEqual({ material: { blur: 1, depth: 30, shift: 22 }, sameCanvas: true, mode: 'gl' });
+  });
+
   test('a gradient backdrop works and a missing backdrop uses CSS', async () => {
     await mount(`<glass-surface id="a" style="${SIZE}"></glass-surface>`);
     expect(await modes(['a'])).toEqual(['css']);

@@ -19,7 +19,13 @@ import { dprSubscriberCount } from '../../packages/core/src/glass/dpr';
 import { engineDetectedForTest } from '../../packages/core/src/glass/engine';
 import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
 import { setAutoPicker, registerRenderer, rendererListenerCount } from '../../packages/core/src/glass/registry';
-import { getWebglSurfaceCanvas, getWebglSurfaceCount, getWebglSurfaceMode, getWebglTextureCount } from '../../packages/core/src/glass/renderer-webgl';
+import {
+  getWebglSurfaceCanvas,
+  getWebglSurfaceCount,
+  getWebglSurfaceMaterial,
+  getWebglSurfaceMode,
+  getWebglTextureCount,
+} from '../../packages/core/src/glass/renderer-webgl';
 import { peekSharedGl } from '../../packages/core/src/glass/webgl-context';
 import {
   createBatchedRenderer,
@@ -61,6 +67,7 @@ const api = {
   getWebglSurfaceMode,
   getWebglSurfaceCanvas,
   getWebglSurfaceCount,
+  getWebglSurfaceMaterial,
   getWebglTextureCount,
   peekSharedGl,
   configure,

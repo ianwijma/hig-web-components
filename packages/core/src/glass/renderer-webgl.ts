@@ -20,7 +20,7 @@ import { markBroken } from './registry';
 import { getInView, observeInView } from './in-view';
 import { backdropUsable, overTargetBox, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
-import { cssRenderer } from './renderer-css';
+import { cssRenderer, readRefraction } from './renderer-css';
 import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
 
 /**
@@ -31,9 +31,6 @@ import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type Sha
  */
 export type GlassWebglMode = 'gl' | 'css' | 'paused';
 
-// Placeholder look until the G8b levels are confirmed: how far in from the edge the glass bends the backdrop, and by how much.
-const REFRACT_DEPTH = 16;
-const REFRACT_SHIFT = 12;
 const BLUR_TAPS = 16;
 
 const VERTEX = `#version 300 es
@@ -132,6 +129,9 @@ interface Tex {
 
 interface Material {
   blur: number;
+  /** The level's refraction depth and shift in px (D: G24a-b). */
+  depth: number;
+  shift: number;
   saturate: number;
   brightness: number;
   tint: [number, number, number, number];
@@ -200,6 +200,12 @@ export function getWebglSurfaceMode(host: Element): GlassWebglMode | undefined {
 /** Test only (not exported from `index.ts`): the surface's own canvas, where the WebGL pixels are copied to. */
 export function getWebglSurfaceCanvas(host: Element): HTMLCanvasElement | undefined {
   return world?.byHost.get(host)?.canvas;
+}
+
+/** Test only (not exported from `index.ts`): the blur and refraction (px) the surface is drawn with, or `undefined` before they are read. */
+export function getWebglSurfaceMaterial(host: Element): { blur: number; depth: number; shift: number } | undefined {
+  const material = world?.byHost.get(host)?.material;
+  return material ? { blur: material.blur, depth: material.depth, shift: material.shift } : undefined;
 }
 
 /** Test only (not exported from `index.ts`): how many surfaces use the shared WebGL canvas right now. */
@@ -485,13 +491,14 @@ function parseColor(value: string): [number, number, number, number] | null {
 function readMaterial(rec: Rec): Material | null {
   const { layer } = rec.handle;
   const style = getComputedStyle(layer);
-  const large = layer.classList.contains('large');
-  const blur = tokenNumber(style, large ? '--glass-material-blur-large' : '--glass-material-blur');
+  // The level's blur, as the css renderer resolved it on the layer (level, Reduce Transparency).
+  const blur = tokenNumber(style, '--_glass-blur');
+  const { depth, shift } = readRefraction(layer);
   const saturate = tokenNumber(style, '--glass-material-saturate');
   const brightness = tokenNumber(style, rec.params?.dark ? '--glass-material-brightness-dark' : '--glass-material-brightness-light');
   const tint = parseColor(style.color);
   if (!tint || [blur, saturate, brightness].some((number) => Number.isNaN(number))) return null;
-  return { blur, saturate, brightness, tint };
+  return { blur, depth, shift, saturate, brightness, tint };
 }
 
 function resolveMaterials(current: World): void {
@@ -617,8 +624,8 @@ function draw(shared: SharedGl, resources: Resources, rec: Rec, tex: Tex, target
   gl.uniform2f(u.u_uvScale, mapping.scale[0], mapping.scale[1]);
   gl.uniform2f(u.u_uvOffset, mapping.offset[0], mapping.offset[1]);
   gl.uniform1f(u.u_radius, params.radius);
-  gl.uniform1f(u.u_depth, Math.max(1, Math.min(REFRACT_DEPTH, Math.min(rect.width, rect.height) / 2)));
-  gl.uniform1f(u.u_shift, REFRACT_SHIFT);
+  gl.uniform1f(u.u_depth, Math.max(1, Math.min(material.depth, Math.min(rect.width, rect.height) / 2)));
+  gl.uniform1f(u.u_shift, material.shift);
   gl.uniform1f(u.u_blur, material.blur);
   gl.uniform1f(u.u_lod, Math.log2(Math.max(1, material.blur * texelsPerPx * 0.5)));
   gl.uniform1f(u.u_sat, material.saturate);
@@ -768,9 +775,6 @@ export const webglRenderer: GlassRenderer = {
     .glass {
       color: var(--_glass-tint, var(--glass-material-tint));
     }
-    .glass.large {
-      color: var(--_glass-tint, var(--glass-material-tint-large));
-    }
     .glass canvas {
       position: absolute;
       inset: 0;
@@ -841,7 +845,8 @@ export const webglRenderer: GlassRenderer = {
     const rec = world?.recs.get(surface);
     if (!rec) return;
     cssRenderer.update(surface, rect, params);
-    const key = `${params.tint}|${params.dark}|${surface.layer.classList.contains('large')}`;
+    // Everything `readMaterial` depends on: the level (blur, tint, refraction), the two modes, a custom tint and the scheme.
+    const key = `${params.tint}|${params.dark}|${params.level}|${params.reducedTransparency}|${params.moreContrast}`;
     if (key !== rec.materialKey) {
       rec.materialKey = key;
       rec.styleDirty = true;

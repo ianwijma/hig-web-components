@@ -6,7 +6,8 @@
  *
  * - Levels: {@link GLASS_MATERIAL_LEVELS} is the one table of blur, tint alpha and dim per level.
  *   Per level it makes `-blur`, `-tint`, `-tint-contrast` (Increase Contrast), `-blur-reduced` and
- *   `-tint-reduced` (Reduce Transparency) and `-dim`. The renderer only picks the token name.
+ *   `-tint-reduced` (Reduce Transparency), `-dim`, and for the svg and webgl renderers `-refract-depth`
+ *   and `-refract-shift` (D: G24a-b). The renderer only picks the token name.
  * - Backdrop: `saturate` and `brightness` of the lens (what is behind the glass). A number
  *   cannot go in `light-dark()`, so brightness has a light and a dark token; the surface picks one.
  * - Modes: `reduced-*` are the Reduce Transparency floors, `-tint-reduced-contrast` (per level) is both modes at once,
@@ -43,15 +44,19 @@ export interface MaterialLevel {
   readonly tintDark: number;
   /** Dim over the backdrop and under the content, or `null` for none (D: G8b-d). */
   readonly dim: string | null;
+  /** SVG and WebGL renderers: how far in from the edge the glass bends the backdrop, in px (D: G24a-b). */
+  readonly refractDepth: number;
+  /** SVG and WebGL renderers: the largest shift of a backdrop pixel, at the very edge, in px (D: G24a-b). */
+  readonly refractShift: number;
 }
 
 /** The five levels, from frosted to clear. The keys equal `GLASS_LEVELS` in `config/settings.ts` (a unit test checks it). */
 export const GLASS_MATERIAL_LEVELS = Object.freeze({
-  frosted: { blur: 40, tintLight: 0.92, tintDark: 0.92, dim: null },
-  thick: { blur: 30, tintLight: 0.7, tintDark: 0.72, dim: null },
-  regular: { blur: 20, tintLight: 0.48, tintDark: 0.52, dim: null },
-  thin: { blur: 10, tintLight: 0.25, tintDark: 0.3, dim: null },
-  clear: { blur: 1, tintLight: 0.03, tintDark: 0.04, dim: 'rgb(0 0 0 / 0.35)' },
+  frosted: { blur: 40, tintLight: 0.92, tintDark: 0.92, dim: null, refractDepth: 10, refractShift: 6 },
+  thick: { blur: 30, tintLight: 0.7, tintDark: 0.72, dim: null, refractDepth: 13, refractShift: 9 },
+  regular: { blur: 20, tintLight: 0.48, tintDark: 0.52, dim: null, refractDepth: 16, refractShift: 12 },
+  thin: { blur: 10, tintLight: 0.25, tintDark: 0.3, dim: null, refractDepth: 22, refractShift: 16 },
+  clear: { blur: 1, tintLight: 0.03, tintDark: 0.04, dim: 'rgb(0 0 0 / 0.35)', refractDepth: 30, refractShift: 22 },
 } as const satisfies Record<string, MaterialLevel>);
 
 /** Reduce Transparency: the blur never goes below this (px). */
@@ -66,12 +71,6 @@ export const GLASS_CONTRAST_TINT_BOOST = 0.6;
 
 /** The shorter side in px above which a surface counts as large. Kept from G8a; the level ramp no longer uses it. */
 export const GLASS_MATERIAL_LARGE_MIN = 120;
-
-/** SVG renderer lens: how far in from the edge the glass bends the backdrop, in px (capped to half the shorter side). */
-export const GLASS_LENS_BEZEL = 22;
-
-/** SVG renderer lens: the largest shift of a backdrop pixel, at the very edge, in px. */
-export const GLASS_LENS_STRENGTH = 14;
 
 /** SVG renderer lens: px of backdrop the lens reads beyond each edge (clipped away), so edges and blur do not smear. */
 export const GLASS_LENS_OVERSCAN = 32;
@@ -88,18 +87,28 @@ const LEVEL_VALUE_TOKENS: readonly MaterialValueToken[] = [
   { name: '--glass-material-frosted-blur', value: '40px' },
   { name: '--glass-material-frosted-blur-reduced', value: '40px' },
   { name: '--glass-material-frosted-dim', value: 'transparent' },
+  { name: '--glass-material-frosted-refract-depth', value: '10px' },
+  { name: '--glass-material-frosted-refract-shift', value: '6px' },
   { name: '--glass-material-thick-blur', value: '30px' },
   { name: '--glass-material-thick-blur-reduced', value: '30px' },
   { name: '--glass-material-thick-dim', value: 'transparent' },
+  { name: '--glass-material-thick-refract-depth', value: '13px' },
+  { name: '--glass-material-thick-refract-shift', value: '9px' },
   { name: '--glass-material-regular-blur', value: '20px' },
   { name: '--glass-material-regular-blur-reduced', value: '30px' },
   { name: '--glass-material-regular-dim', value: 'transparent' },
+  { name: '--glass-material-regular-refract-depth', value: '16px' },
+  { name: '--glass-material-regular-refract-shift', value: '12px' },
   { name: '--glass-material-thin-blur', value: '10px' },
   { name: '--glass-material-thin-blur-reduced', value: '30px' },
   { name: '--glass-material-thin-dim', value: 'transparent' },
+  { name: '--glass-material-thin-refract-depth', value: '22px' },
+  { name: '--glass-material-thin-refract-shift', value: '16px' },
   { name: '--glass-material-clear-blur', value: '1px' },
   { name: '--glass-material-clear-blur-reduced', value: '30px' },
   { name: '--glass-material-clear-dim', value: 'rgb(0 0 0 / 0.35)' },
+  { name: '--glass-material-clear-refract-depth', value: '30px' },
+  { name: '--glass-material-clear-refract-shift', value: '22px' },
 ];
 
 /** Per-level colour tokens: the tint, the Increase Contrast tint, the Reduce Transparency tint and both modes at once. */

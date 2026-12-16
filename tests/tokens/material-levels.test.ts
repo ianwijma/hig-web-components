@@ -21,12 +21,20 @@ test('the level table has exactly the levels of GLASS_LEVELS, in order', () => {
 
 test('the decided look of the five levels', () => {
   expect(GLASS_MATERIAL_LEVELS).toEqual({
-    frosted: { blur: 40, tintLight: 0.92, tintDark: 0.92, dim: null },
-    thick: { blur: 30, tintLight: 0.7, tintDark: 0.72, dim: null },
-    regular: { blur: 20, tintLight: 0.48, tintDark: 0.52, dim: null },
-    thin: { blur: 10, tintLight: 0.25, tintDark: 0.3, dim: null },
-    clear: { blur: 1, tintLight: 0.03, tintDark: 0.04, dim: 'rgb(0 0 0 / 0.35)' },
+    frosted: { blur: 40, tintLight: 0.92, tintDark: 0.92, dim: null, refractDepth: 10, refractShift: 6 },
+    thick: { blur: 30, tintLight: 0.7, tintDark: 0.72, dim: null, refractDepth: 13, refractShift: 9 },
+    regular: { blur: 20, tintLight: 0.48, tintDark: 0.52, dim: null, refractDepth: 16, refractShift: 12 },
+    thin: { blur: 10, tintLight: 0.25, tintDark: 0.3, dim: null, refractDepth: 22, refractShift: 16 },
+    clear: { blur: 1, tintLight: 0.03, tintDark: 0.04, dim: 'rgb(0 0 0 / 0.35)', refractDepth: 30, refractShift: 22 },
   });
+});
+
+test('every level has refraction depth and shift tokens, derived from the table (D: G24a-b)', () => {
+  for (const level of GLASS_LEVELS) {
+    const { refractDepth, refractShift } = GLASS_MATERIAL_LEVELS[level];
+    expect(values.get(`--glass-material-${level}-refract-depth`)).toBe(`${refractDepth}px`);
+    expect(values.get(`--glass-material-${level}-refract-shift`)).toBe(`${refractShift}px`);
+  }
 });
 
 test('every level has its blur, reduced blur, dim and three tint tokens, derived from the table', () => {

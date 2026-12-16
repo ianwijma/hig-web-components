@@ -16,6 +16,8 @@ declare global {
     __off: (() => void) | undefined;
     __frames: (count: number) => Promise<void>;
     __log: string[];
+    /** The first svg filter node a test read, to check that a level change keeps it. */
+    __filterNode?: Element;
     __matchMediaCalls: number;
     __mutationObserverCalls: number;
     /** Reduce Transparency stub state, installed by `stubReducedTransparency`. */
@@ -814,10 +816,11 @@ for (const [engine, type] of ENGINES) {
       expect(backShot.equals(cssShot)).toBe(true);
       if (engine === 'chromium') {
         // A filter in the surface's own shadow root, with a displacement map, and the lens reads it.
-        expect(asSvg).toMatchObject({ active: 'svg', filter: true, map: 'data:image/png;base64,', scale: '28' });
+        expect(asSvg).toMatchObject({ active: 'svg', filter: true, map: 'data:image/png;base64,', scale: '24' });
         expect(asSvg.nodes).toBe(4);
         expect(asSvg.backdrop).toContain('url(');
-        expect(asSvg.backdrop).toContain('blur(8px)');
+        // The default level is regular: blur 20px, refraction shift 12px (scale is twice the shift).
+        expect(asSvg.backdrop).toContain('blur(20px)');
         expect(await page.evaluate(() => window.glassSurfaceTest.engineDetected())).toBe(true);
         // `backdrop-filter: url(#id)` from a shadow root DOES displace pixels in Chromium: the stripes bend near the edge.
         expect(svgShot.equals(cssShot)).toBe(false);
@@ -828,6 +831,96 @@ for (const [engine, type] of ENGINES) {
         // "Without wrong pixels": the same nodes, styles and pixels as css, and no svg leftovers.
         expect(asSvg).toEqual(asCss);
         expect(svgShot.equals(cssShot)).toBe(true);
+      }
+    });
+
+    // D: G24a-b. Blur and refraction per level: [blur px, refraction depth px, refraction shift px].
+    const SVG_LEVELS = {
+      frosted: [40, 10, 6],
+      thick: [30, 13, 9],
+      regular: [20, 16, 12],
+      thin: [10, 22, 16],
+      clear: [1, 30, 22],
+    } as const;
+
+    /** What the svg lens of surface `a` is drawn with: its blur, the displacement scale and the filter node. */
+    const svgLensState = () =>
+      page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        const lens = el.shadowRoot!.querySelector<HTMLElement>('.clip .lens')!;
+        const filter = el.shadowRoot!.querySelector('filter')!;
+        const backdrop = getComputedStyle(lens).backdropFilter;
+        return {
+          blur: /blur\(([\d.]+)px\)/.exec(backdrop)?.[1] ?? null,
+          scale: filter.querySelector('feDisplacementMap')!.getAttribute('scale'),
+          href: filter.querySelector('feImage')!.getAttribute('href'),
+          node: (window.__filterNode ??= filter) === filter,
+        };
+      });
+
+    test('svg: the lens blur is the level blur and the displacement scale is twice the level shift, at every level', async () => {
+      if (engine !== 'chromium') return;
+      for (const [level, [blur, , shift]] of Object.entries(SVG_LEVELS)) {
+        await mount(`<glass-surface id="a" renderer="svg" glass-level="${level}" style="${STAGE}"></glass-surface>`);
+        await page.waitForTimeout(100);
+        expect(await svgLensState()).toMatchObject({ blur: String(blur), scale: String(shift * 2) });
+      }
+    });
+
+    test('svg: under Reduce Transparency the lens blur is the reduced level blur (30px at least)', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate(() => window.glassSurfaceTest.configure({ transparency: 'reduced' }));
+      for (const [level, [blur]] of Object.entries(SVG_LEVELS)) {
+        await mount(`<glass-surface id="a" renderer="svg" glass-level="${level}" style="${STAGE}"></glass-surface>`);
+        await page.waitForTimeout(100);
+        expect((await svgLensState()).blur).toBe(String(Math.max(blur, 30)));
+      }
+    });
+
+    test('svg: the blurred backdrop does not leak outside the rounded corners', async () => {
+      if (engine !== 'chromium') return;
+      await page.evaluate((style) => {
+        document.body.setAttribute('style', style);
+      }, STRIPES);
+      await mount(`<glass-surface id="a" renderer="svg" radius="40" style="${BIG_STAGE}"></glass-surface>`);
+      await page.waitForTimeout(300);
+      // The four 6px squares at the outer corners are outside the arc (radius 40) for every pixel in them.
+      const corners = [
+        { x: 60, y: 60 },
+        { x: 294, y: 60 },
+        { x: 60, y: 174 },
+        { x: 294, y: 174 },
+      ].map((origin) => ({ ...origin, width: 6, height: 6 }));
+      const shoot = () => Promise.all(corners.map((clip) => page.screenshot({ clip })));
+      const withLens = await shoot();
+      // The same page without the lens: whatever differs at the corners is the lens drawing outside the shape.
+      await page.evaluate(() => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.shadowRoot!.querySelector<HTMLElement>('.clip')!.style.display = 'none';
+      });
+      const withoutLens = await shoot();
+      withLens.forEach((shot, index) => expect(shot.equals(withoutLens[index]!)).toBe(true));
+    });
+
+    test('svg: a level change in place updates blur, scale and map without a new filter node', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" glass-level="regular" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(100);
+      const before = await svgLensState();
+      expect(before.node).toBe(true);
+      expect(before).toMatchObject({ blur: '20', scale: '24' });
+      for (const [level, [blur, , shift]] of [['clear', SVG_LEVELS.clear], ['frosted', SVG_LEVELS.frosted]] as const) {
+        await page.evaluate(async (next) => {
+          document.getElementById('a')!.setAttribute('glass-level', next);
+          await (document.getElementById('a') as GlassSurface).updateComplete;
+          await window.__frames(3);
+        }, level);
+        await page.waitForTimeout(300);
+        const after = await svgLensState();
+        // The same filter node (no re-attach), the new blur and shift, and a map drawn with the new depth.
+        expect(after.node).toBe(true);
+        expect(after).toMatchObject({ blur: String(blur), scale: String(shift * 2) });
+        expect(after.href).not.toBe(before.href);
       }
     });
 
@@ -1083,7 +1176,8 @@ for (const [engine, type] of ENGINES) {
       });
       expect(result.failing.active).toBe('svg');
       expect(result.failing.backdrop).not.toContain('url(');
-      expect(result.failing.backdrop).toContain('blur(8px)');
+      // The default level (regular) blur, not the old fixed 8px.
+      expect(result.failing.backdrop).toContain('blur(20px)');
       expect(result.retried).toContain('url(');
       expect(result.fresh).toMatchObject({ active: 'svg' });
       expect(result.fresh.backdrop).toContain('url(');
