@@ -111,3 +111,21 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G24a-c | 2026-12-16 | Under Increase Contrast, icons use the bold stroke width (2), to match the bold text on the surface. | packages/core/src/bases/icon-base.ts |
 | G24a-d | 2026-12-16 | The `radius` of `glass-surface` takes names by use (`capsule`, `control`, `field`, `menu`, `popover`, `sheet`, `alert`), size names (`small`, `medium`, `large`), or a number in px. | packages/core/src/components/surface/surface.ts |
 | G24a-e | 2026-12-16 | New radius tokens `small` / `medium` / `large`: iOS 12 / 26 / 38 px, macOS 6 / 12 / 20 px. Chosen from a picture. | packages/core/src/tokens/metrics.ts |
+| G24b-a | 2026-12-17 | `glass-button` looks use Apple's kit names: `borderless`, `bordered`, `bordered-tinted`, `bordered-prominent`, `glass`, `glass-prominent`. The default is `bordered`. Chosen from a picture. | packages/core/src/components/button/button.ts |
+| G24b-b | 2026-12-17 | The attribute for a look is `variant`; the attribute for the button role is `button-role` (`normal`, `primary`, `destructive`, `cancel`). | packages/core/src/components/button/button.ts |
+| G24b-c | 2026-12-17 | Role looks: `destructive` is red, `primary` is always accent filled whatever the variant, `cancel` looks like `normal`. Chosen from a picture. | packages/core/src/components/button/button.styles.ts |
+| G24b-d | 2026-12-17 | Roles are looks only for now. Return for primary and Escape for cancel may come later as a global setting, with the dialogs. | packages/core/src/components/button/button.ts |
+| G24b-e | 2026-12-17 | Loading: the spinner takes the leading icon spot and the label stays; the width may change. Chosen from a picture. | packages/core/src/components/button/button.ts |
+| G24b-f | 2026-12-17 | A loading button keeps focus and is `aria-busy`; clicks do nothing and it does not submit. | packages/core/src/components/button/button.ts |
+| G24b-g | 2026-12-17 | macOS button shape: large is a capsule, small and medium are rounded rectangles. Chosen from a picture. | packages/core/src/components/button/button.styles.ts |
+| G24b-h | 2026-12-17 | A submit `glass-button` sends its own `name` and `value`, only for the submit it starts. `formaction` and the like are not supported. | packages/core/src/components/button/button.ts |
+| G24b-i | 2026-12-17 | Enter in a text field does not see a `glass-button` as the form's submit button (browser limit). We document this and add no key handling. | docs/conventions.md |
+| G24b-j | 2026-12-17 | `glass-switch` has three sizes on iOS too, not only on macOS. Chosen from a picture. | packages/core/src/components/switch/switch.styles.ts |
+| G24b-k | 2026-12-17 | A switch that is on uses the accent colour on both platforms (not Apple's green on iOS). Chosen from a picture. | packages/core/src/components/switch/switch.styles.ts |
+| G24b-l | 2026-12-17 | The switch thumb is solid white at rest and becomes a growing glass lens while pressed or dragged, on both platforms. Chosen from a picture. | packages/core/src/components/switch/switch.ts |
+| G24b-m | 2026-12-17 | The switch has no label of its own; the app uses `<label>` or `aria-label`. | packages/core/src/components/switch/switch.ts |
+| G24b-n | 2026-12-17 | On/off marks (I and O) show only under Increase Contrast. Chosen from a picture. | packages/core/src/components/switch/switch.styles.ts |
+| G24b-o | 2026-12-17 | `glass-spinner` is eight spokes with a fading trail on both platforms. Chosen from a picture. | packages/core/src/components/spinner/spinner.ts |
+| G24b-p | 2026-12-17 | The spinner is unchanged under Reduce Motion, because only opacity changes. `motion="none"` shows it standing still. | packages/core/src/components/spinner/spinner.ts |
+| G24b-q | 2026-12-17 | macOS spinner sizes: 16 / 24 / 32 px. 24 is our own; Apple's kit only has 16 and 32. | packages/core/src/components/spinner/spinner.styles.ts |
+| G24b-r | 2026-12-17 | A spinner with a `label` is a named progressbar. Without one it is hidden from assistive tech, with a developer warning. Inside a button the button says it is busy. | packages/core/src/components/spinner/spinner.ts |
