@@ -71,10 +71,10 @@ jobs:
       - run: bun run test:browser
       # test:browser ran the layout, glass and listbox tests in Chromium. They also run in the WebKit and Firefox builds of
       # the Playwright image, in this job only (same container and HOME as above), one engine per step.
-      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts tests/overlay/popover-browser.test.ts
+      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts tests/overlay/popover-browser.test.ts tests/overlay/modal-browser.test.ts
         env:
           BROWSER: webkit
-      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts tests/overlay/popover-browser.test.ts
+      - run: bun test tests/layout tests/glass/glass.test.ts tests/interaction/listbox.test.ts tests/overlay/popover-browser.test.ts tests/overlay/modal-browser.test.ts
         env:
           BROWSER: firefox
       - run: bun run test:visual

@@ -230,6 +230,28 @@ test('announce re-creates a removed region; clearAnnouncements empties both and 
   expect(result).toEqual({ recreatedAtOnce: '', recreated: 'Two', polite: '', assertive: '', regions: 2 });
 });
 
+test('announce while a modal dialog is open uses a region inside the dialog, and goes back to the body after', async () => {
+  const result = await page.evaluate(async () => {
+    window.glassA11y.announce('Before');
+    await window.__waitFor(() => document.querySelector('[data-glass-announcer="polite"]')?.textContent === 'Before');
+    const close = window.glassA11y.openTestModal();
+    window.glassA11y.announce('Inside');
+    const inDialog = () => document.querySelector('#test-modal [data-glass-announcer="polite"]');
+    await window.__waitFor(() => inDialog()?.textContent === 'Inside');
+    const inside = {
+      text: inDialog()?.textContent,
+      inBody: document.body.querySelectorAll(':scope > [data-glass-announcer]').length,
+      // The region is not behind the modal: it sits in the dialog.
+      inModal: inDialog()?.matches(':modal *') ?? false,
+    };
+    close();
+    window.glassA11y.announce('After');
+    await window.__waitFor(() => document.querySelector('body > [data-glass-announcer="polite"]')?.textContent === 'After');
+    return { inside, after: document.querySelector('body > [data-glass-announcer="polite"]')?.textContent };
+  });
+  expect(result).toEqual({ inside: { text: 'Inside', inBody: 0, inModal: true }, after: 'After' });
+});
+
 // ARIA across shadow roots
 
 test('setAria sets and clears string properties on an element', async () => {
