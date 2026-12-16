@@ -2,9 +2,11 @@
 export { define } from './define';
 export type { GlassElementClass } from './define';
 export { GlassElement } from './glass-element';
-export { FormAssociatedMixin } from './mixins/form-associated';
+export { FormAssociatedMixin, FormOwnerMixin } from './mixins/form-associated';
 export type {
   FormAssociatedConstructor,
+  FormOwnerConstructor,
+  GlassFormOwner,
   GlassFormAssociated,
   GlassFormValue,
   GlassNativeControl,
@@ -30,7 +32,7 @@ export type {
 } from './glass/renderer';
 export { TABLER_RTL_NAMES, getTablerRtl } from './icons/tabler-rtl';
 export type { TablerIconData, TablerIconNode } from './icons/types';
-export { configure, getConfig, onConfigChange, resetConfig } from './config/store';
+export { configure, getConfig, onConfigChange, onShadowHostSettingChange, resetConfig } from './config/store';
 export { resolveSetting, findConfigArea } from './config/resolve';
 export {
   SETTINGS,
@@ -83,6 +85,7 @@ export { resolveLocale, resolveDirection } from './locale/resolve';
 export { MotionController } from './motion/motion-controller';
 export type {
   MotionChannelName,
+  MotionLoopOptions,
   MotionMode,
   MotionRunOptions,
   MotionValues,
@@ -141,7 +144,8 @@ export type {
   DropData,
   DropTargetOptions,
 } from './gestures/drag-drop';
-export type { MotionTokenName } from './tokens/motion';
+export { LOOP_TOKENS } from './tokens/motion';
+export type { LoopTokenDef, LoopTokenName, MotionTokenName } from './tokens/motion';
 export { MOTION_OVERRIDE_VALUES } from './config/settings';
 export type { MotionOverride } from './config/settings';
 export {
@@ -165,7 +169,7 @@ export type { GlassInsets, GlassSafeArea, GlassTitlebarArea } from './layout/ins
 export { getWindowState, onWindowStateChange } from './layout/window-state';
 export type { GlassWindowState } from './layout/window-state';
 export { PressController, PRESS_SCALE } from './interaction/press';
-export type { PressControllerOptions } from './interaction/press';
+export type { PressControllerOptions, PressOrigin } from './interaction/press';
 export { HoverController, HOVER_QUERY, hoverStyles } from './interaction/hover';
 export type { HoverControllerOptions } from './interaction/hover';
 export { FocusRingController, focusRingStyles } from './interaction/focus-ring';
