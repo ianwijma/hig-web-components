@@ -176,6 +176,6 @@ export abstract class GlassIconBase extends GlassElement {
   }
 
   protected override render(): TemplateResult {
-    return html`<div class="base" part="base" aria-hidden=${this.label ? nothing : 'true'}>${this.renderIcon()}</div>`;
+    return html`<div class="base" part="base" aria-hidden="true">${this.renderIcon()}</div>`;
   }
 }

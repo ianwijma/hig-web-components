@@ -40,6 +40,8 @@ interface SvgState {
   /** The level whose refraction was read last, and its depth in px (the map bezel). */
   level?: string;
   depth?: number;
+  /** The depth of the map that was tried last: a change of it is a level change, which does not wait for the settle time. */
+  mapDepth?: number;
   /** Size, radius and depth of the map that was tried last (also when it failed, so a failure is not retried every frame). */
   mapKey?: string;
   /** Layout size of the map that was tried last. A map at width or height 0 is never kept while the size settles. */
@@ -316,6 +318,9 @@ export const svgRenderer: GlassRenderer = {
     // A map made at no size (mounted hidden) is not worth keeping: it would only stretch to nothing.
     const hadSize = state.mapWidth !== undefined && state.mapWidth > 0 && state.mapHeight !== undefined && state.mapHeight > 0;
     state.mapKey = key;
+    // A level change rebuilds at once (the edge width must match the level); only a size change waits for the resize to settle.
+    const depthChanged = state.mapDepth !== undefined && state.mapDepth !== depth;
+    state.mapDepth = depth;
     state.mapWidth = width;
     state.mapHeight = height;
     // A new key makes every pending timer and load stale.
@@ -328,7 +333,7 @@ export const svgRenderer: GlassRenderer = {
       applyMap(surface, state, width, height, cached);
       return;
     }
-    if (state.hasMap && hadSize) {
+    if (state.hasMap && hadSize && !depthChanged) {
       // Resizing: the old map stretches to the new size now, the new map follows when the size has settled.
       setSize(state, width, height);
       const token = state.token;

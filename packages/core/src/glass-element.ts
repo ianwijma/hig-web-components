@@ -281,7 +281,9 @@ export abstract class GlassElement extends LitElement {
       if (definition.channel === 'css') {
         applyCssSettings(this);
       } else if (!(this.constructor as typeof GlassElement).elementProperties.has(setting)) {
-        this.configChanged();
+        // Parser-created markup upgrades with its attributes before the element connects: there is no render root yet,
+        // and `connectedCallback` calls `configChanged` itself. A subclass can rely on the render root being there.
+        if (this.renderRoot) this.configChanged();
       }
     }
     this.settingAttributeChanged();

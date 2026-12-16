@@ -28,6 +28,9 @@ const QUERIES = [REDUCED_MOTION_QUERY, REDUCED_TRANSPARENCY_QUERY, MORE_CONTRAST
 
 /** Whether a media query matches. False when `matchMedia` does not exist. */
 function matches(query: string): boolean {
+  // While anything subscribes, the shared lists answer: no `matchMedia` call per read.
+  const shared = hub?.lists.get(query);
+  if (shared) return shared.matches;
   return globalThis.matchMedia?.(query)?.matches ?? false;
 }
 
@@ -94,21 +97,58 @@ export function observePreferences(element: Element, callback: (prefs: GlassPref
  * attribute. Returns a function that removes the listeners. Created per subscription, never at import.
  */
 function listen(check: () => void): () => void {
-  const lists = QUERIES.map((query) => globalThis.matchMedia?.(query)).filter((list): list is MediaQueryList => !!list);
-  for (const list of lists) list.addEventListener('change', check);
-  const stopConfig = onConfigChange(check);
+  const shared = (hub ??= startHub());
+  shared.subscribers.add(check);
+  return () => {
+    shared.subscribers.delete(check);
+    if (shared.subscribers.size === 0 && hub === shared) {
+      shared.stop();
+      hub = undefined;
+    }
+  };
+}
+
+/** The one set of listeners shared by all subscribers. */
+interface Hub {
+  /** The checks of every current subscriber (controllers and observers). */
+  readonly subscribers: Set<() => void>;
+  /** The media query lists, kept so reading a preference needs no `matchMedia` call. */
+  readonly lists: Map<string, MediaQueryList>;
+  stop(): void;
+}
+
+/** Created on the first subscription, released on the last. Nothing exists at import. */
+let hub: Hub | undefined;
+
+function startHub(): Hub {
+  const lists = new Map<string, MediaQueryList>();
+  const subscribers = new Set<() => void>();
+  const run = (): void => {
+    for (const check of [...subscribers]) check();
+  };
+  for (const query of QUERIES) {
+    const list = globalThis.matchMedia?.(query);
+    if (!list) continue;
+    list.addEventListener('change', run);
+    lists.set(query, list);
+  }
+  const stopConfig = onConfigChange(run);
   let attributes: MutationObserver | undefined;
   if (typeof MutationObserver !== 'undefined' && globalThis.document) {
-    attributes = new MutationObserver(check);
+    attributes = new MutationObserver(run);
     attributes.observe(document.documentElement, {
       attributes: true,
       attributeFilter: [SETTINGS.transparency.attribute, SETTINGS.contrast.attribute],
     });
   }
-  return () => {
-    for (const list of lists) list.removeEventListener('change', check);
-    stopConfig();
-    attributes?.disconnect();
+  return {
+    subscribers,
+    lists,
+    stop() {
+      for (const list of lists.values()) list.removeEventListener('change', run);
+      stopConfig();
+      attributes?.disconnect();
+    },
   };
 }
 

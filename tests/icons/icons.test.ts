@@ -331,7 +331,15 @@ test('label: role img with the name when labelled; decorative otherwise', async 
   ).toBe('true');
   expect(
     await page.evaluate(() => document.querySelector('#named')!.shadowRoot!.querySelector('.base')!.getAttribute('aria-hidden')),
-  ).toBeNull();
+  ).toBe('true');
+  // The labelled host is the only image in the tree: its inner svg is hidden, so no unnamed `image` child.
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#named' });
+  const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: true });
+  const images = nodes.filter((node) => node.role?.value === 'image' && !node.ignored);
+  expect(images.map((node) => node.name?.value)).toContain('Home');
+  expect(images.filter((node) => !node.name?.value)).toEqual([]);
   // Removing the label makes the icon decorative again.
   await page.evaluate(async () => {
     const el = document.querySelector('#named') as HTMLElement & { updateComplete: Promise<unknown> };
@@ -352,4 +360,74 @@ test('a slotted svg in a decorative glass-svg-icon is hidden from assistive tech
   expect((await accessibility('#deco-svg')).ignored).toBe(true);
   // With a label the icon is an image and its svg is not hidden by the icon.
   expect((await accessibility('#named')).role).toBe('image');
+});
+
+test('many icons share one observer and one set of preference listeners, released with the last icon', async () => {
+  const result = await page.evaluate(async () => {
+    const preference = /transparency|contrast|forced-colors/;
+    const counts = { observers: 0, disconnects: 0, listeners: 0, queries: 0 };
+    const observe = MutationObserver.prototype.observe;
+    MutationObserver.prototype.observe = function (this: MutationObserver, ...args: Parameters<MutationObserver['observe']>) {
+      if (args[0] === document.documentElement) counts.observers++;
+      return observe.apply(this, args);
+    };
+    const disconnect = MutationObserver.prototype.disconnect;
+    MutationObserver.prototype.disconnect = function (this: MutationObserver) {
+      counts.disconnects++;
+      return disconnect.call(this);
+    };
+    const add = MediaQueryList.prototype.addEventListener as (this: MediaQueryList, ...args: unknown[]) => void;
+    const remove = MediaQueryList.prototype.removeEventListener as (this: MediaQueryList, ...args: unknown[]) => void;
+    MediaQueryList.prototype.addEventListener = function (this: MediaQueryList, ...args: unknown[]) {
+      if (preference.test(this.media)) counts.listeners++;
+      return add.apply(this, args);
+    } as MediaQueryList['addEventListener'];
+    MediaQueryList.prototype.removeEventListener = function (this: MediaQueryList, ...args: unknown[]) {
+      if (preference.test(this.media)) counts.listeners--;
+      return remove.apply(this, args);
+    } as MediaQueryList['removeEventListener'];
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      if (preference.test(query)) counts.queries++;
+      return match(query);
+    };
+    window.glassIcons.defineAll();
+    document.body.innerHTML = Array.from({ length: 12 }, () => '<glass-tabler-icon data-icon="tablerHome"></glass-tabler-icon>').join('');
+    window.glassIcons.assignIcons();
+    const icons = [...document.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>('glass-tabler-icon')];
+    await Promise.all(icons.map((icon) => icon.updateComplete));
+    const connected = { ...counts };
+    // Updating every icon again reads the preferences without a single `matchMedia` call.
+    counts.queries = 0;
+    for (const icon of icons) icon.setAttribute('label', 'x');
+    await Promise.all(icons.map((icon) => icon.updateComplete));
+    const updated = counts.queries;
+    document.body.innerHTML = '';
+    return { connected, updated, after: { ...counts } };
+  });
+  expect(result.connected.observers).toBe(1);
+  // Transparency, contrast and forced colours: one listener each, whatever the number of icons.
+  expect(result.connected.listeners).toBe(3);
+  expect(result.updated).toBe(0);
+  expect(result.after.listeners).toBe(0);
+  expect(result.after.disconnects).toBeGreaterThanOrEqual(1);
+});
+
+test('parser-created icons with every setting attribute upgrade without an error', async () => {
+  const thrown = await page.evaluate(async () => {
+    const attributes = ['renderer', 'glass-level', 'platform', 'control-size', 'color-scheme', 'accent', 'scrolling', 'sheet-by', 'motion', 'motion-enter', 'motion-exit', 'motion-press', 'motion-state', 'motion-drag', 'motion-scroll', 'motion-morph', 'motion-loop', 'lang', 'dir']
+      .map((name) => `${name}="auto"`)
+      .join(' ');
+    document.body.innerHTML = `<glass-tabler-icon id="a" ${attributes}></glass-tabler-icon><glass-svg-icon id="b" ${attributes}><svg viewBox="0 0 24 24"></svg></glass-svg-icon>`;
+    const errors: string[] = [];
+    window.addEventListener('error', (event) => errors.push(event.message));
+    try {
+      window.glassIcons.defineAll();
+    } catch (error) {
+      errors.push(String(error));
+    }
+    await Promise.all([...document.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>('#a, #b')].map((el) => el.updateComplete));
+    return errors;
+  });
+  expect(thrown).toEqual([]);
 });

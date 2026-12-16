@@ -8,6 +8,8 @@ export const surfaceStyles = [
       display: block;
       position: relative;
       border-radius: var(--_glass-surface-radius, var(--glass-radius-capsule));
+      /* The press glow channel inherits (the layer reads the host's value). Reset it per surface, so a surface inside a pressed one does not glow. The motion controller sets it inline, which wins. */
+      --glass-press-glow: 0;
     }
     .layer {
       position: absolute;

@@ -60,6 +60,10 @@ export class GlassSurface extends GlassElement {
    * `sheet`, `alert`), a size name (`small`, `medium`, `large`), or a number in px. A name is the token
    * `--glass-radius-<name>`, so it follows the platform (iOS or macOS) and a token overridden in CSS.
    * A radius above half the shorter side is clamped. An invalid value warns and uses `capsule`.
+   *
+   * The host's own corners follow the token at once. The `svg` and `webgl` renderers need the resolved px
+   * and read it again only when the surface updates: after a change of an attribute, property or setting
+   * (such as `platform`). A token overridden in CSS later is not noticed until then. The surface does not poll.
    */
   @property()
   accessor radius: GlassSurfaceRadius | null = null;

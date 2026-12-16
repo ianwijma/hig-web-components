@@ -11,6 +11,7 @@ import {
   getGlassBackdrop,
   resetConfig,
   setGlassBackdrop,
+  SETTINGS,
   webglRenderer,
   type MotionMap,
 } from '../../packages/core/src/index';
@@ -58,6 +59,8 @@ export class GlassGlassMotionTest extends GlassElement {
 }
 
 const api = {
+  /** The attribute of every setting that is not global only. */
+  settingAttributes: () => Object.values(SETTINGS).filter((definition) => definition.scope !== 'global').map((definition) => definition.attribute),
   define: () => define(GlassConfig, GlassSurface, GlassBackdrop, GlassGlassMotionTest),
   webglRenderer,
   setGlassBackdrop,

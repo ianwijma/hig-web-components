@@ -553,6 +553,51 @@ for (const [engine, type] of ENGINES) {
       expect(result.hostRadius.n).toBe('12px');
     });
 
+    test('parser-created markup with every setting attribute upgrades without an error', async () => {
+      const result = await page.evaluate(async () => {
+        const t = window.glassSurfaceTest;
+        // Attributes first, define after: the upgrade runs attributeChangedCallback before the element connects.
+        const attributes = t.settingAttributes().map((name) => `${name}="auto"`).join(' ');
+        document.body.innerHTML = `<glass-surface id="a" ${attributes}>Hi</glass-surface>`;
+        const thrown: string[] = [];
+        window.addEventListener('error', (event) => thrown.push(event.message));
+        try {
+          t.define();
+        } catch (error) {
+          thrown.push(String(error));
+        }
+        const el = document.getElementById('a') as GlassSurface;
+        await el.updateComplete;
+        await window.__frames(3);
+        return { thrown, active: el.activeRenderer, rendered: !!el.shadowRoot!.querySelector('.layer') };
+      });
+      expect(result.thrown).toEqual([]);
+      expect(result.rendered).toBe(true);
+      expect(result.active).not.toBeNull();
+    });
+
+    test('press glow: a surface inside a pressed surface does not glow and starts its own press from 0', async () => {
+      await mount(
+        `<glass-surface id="outer" style="${SIZE}"><glass-surface id="inner" style="${SIZE}">Hi</glass-surface></glass-surface>`,
+      );
+      const result = await page.evaluate(async () => {
+        const outer = document.getElementById('outer') as GlassSurface;
+        const inner = document.getElementById('inner') as GlassSurface;
+        const glow = (el: GlassSurface) => Number(getComputedStyle(el.shadowRoot!.querySelector('.glow')!).opacity);
+        outer.pressed = true;
+        await outer.updateComplete;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const innerWhileOuterPressed = glow(inner);
+        inner.pressed = true;
+        await inner.updateComplete;
+        return { outer: glow(outer), innerWhileOuterPressed, innerStart: inner.motion.current('--glass-press-glow') };
+      });
+      expect(result.outer).toBe(1);
+      expect(result.innerWhileOuterPressed).toBe(0);
+      // The inner run starts at 0 and has not reached 1 yet (it fades).
+      expect(result.innerStart).toBeLessThan(1);
+    });
+
     /** Host radius as CSS resolves it and as the renderer received it (D: G24a-d). Needs a fake `svg` renderer registered in the page. */
     const radiusOf = (id: string) =>
       page.evaluate(async (target) => {
@@ -585,13 +630,16 @@ for (const [engine, type] of ENGINES) {
       expect(await radiusOf('l')).toEqual({ css: '38px', renderer: 30 });
     });
 
-    test('radius names: a live platform switch moves the host and the renderer, a CSS token override applies when redrawn', async () => {
+    test('radius names: a platform switch moves the host and the renderer; a CSS token override reaches the renderer only at the next surface update', async () => {
       await page.evaluate(() => window.glassSurfaceTest.configure({ platform: 'ios' }));
       await mountNamed(`<glass-surface id="a" radius="small" renderer="svg" style="${SIZE}"></glass-surface>`);
       expect(await radiusOf('a')).toEqual({ css: '12px', renderer: 12 });
       await page.evaluate(() => window.glassSurfaceTest.configure({ platform: 'macos' }));
       expect(await radiusOf('a')).toEqual({ css: '6px', renderer: 6 });
       await page.evaluate(() => document.getElementById('a')!.style.setProperty('--glass-radius-small', '20px'));
+      // The host follows the override at once, the renderer keeps the old px: the surface does not poll.
+      expect(await radiusOf('a')).toEqual({ css: '20px', renderer: 6 });
+      // Any surface update (here: the radius set again) reads the token again.
       await page.evaluate(() => {
         const el = document.getElementById('a') as GlassSurface;
         el.setAttribute('radius', 'medium');
@@ -983,6 +1031,23 @@ for (const [engine, type] of ENGINES) {
         expect(after).toMatchObject({ blur: String(blur), scale: String(shift * 2) });
         expect(after.href).not.toBe(before.href);
       }
+    });
+
+    test('svg: a level change redraws the map at once, not after the resize settle time', async () => {
+      if (engine !== 'chromium') return;
+      await mount(`<glass-surface id="a" renderer="svg" glass-level="regular" style="${STAGE}"></glass-surface>`);
+      await page.waitForTimeout(400);
+      const result = await page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        const href = () => el.shadowRoot!.querySelector('feImage')!.getAttribute('href');
+        const before = href();
+        el.setAttribute('glass-level', 'clear');
+        await el.updateComplete;
+        // Well under the 150 ms settle time of a size change.
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return { changed: href() !== before };
+      });
+      expect(result.changed).toBe(true);
     });
 
     test('svg: the map is drawn again only when the size or radius changes (after the resize settles)', async () => {
