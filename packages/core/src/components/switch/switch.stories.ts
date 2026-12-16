@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { GLASS_LEVELS } from '../../config/settings';
 import { define } from '../../define';
-import { holdDrag, holdHover, holdPress } from '../../../../../stories/press';
+import { holdDrag, holdFocus, holdHover, holdPress } from '../../../../../stories/press';
 import { defaultStory, renderComponent, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import { GlassSurface } from '../surface/surface';
 import { GlassSwitch } from './switch';
@@ -38,7 +38,7 @@ const BACKDROP =
  */
 const HELD = { motion: 'none' } as const;
 
-type Hold = 'press' | 'hover' | 'drag';
+type Hold = 'press' | 'hover' | 'drag' | 'focus';
 
 /** One switch for a held row. The hold starts after the switch has rendered. */
 function heldSwitch(attributes: Record<string, string | boolean>, hold: Hold): HTMLElement {
@@ -47,6 +47,7 @@ function heldSwitch(attributes: Record<string, string | boolean>, hold: Hold): H
     const control = element.shadowRoot!.querySelector('input')!;
     if (hold === 'press') return holdPress(control);
     if (hold === 'hover') return holdHover(element);
+    if (hold === 'focus') return holdFocus(control);
     // Past the slop and the 14px middle of the iOS large track: the thumb is half way.
     return holdDrag(control, 12);
   });
@@ -81,6 +82,8 @@ function statesWithHeld(): StoryObj {
       addRow(root, 'off pressed', heldSwitch(pressedOff, 'press'), true);
       addRow(root, 'on pressed', heldSwitch(pressedOn, 'press'), true);
       addRow(root, 'hover', heldSwitch({}, 'hover'));
+      // Only one element can hold focus per page: this is the page's one focus row.
+      addRow(root, 'focus-visible', heldSwitch({ checked: true }, 'focus'));
       addRow(root, 'off dragged half way', heldSwitch({ ...HELD, platform: 'ios', 'control-size': 'large' }, 'drag'), true);
       for (const level of GLASS_LEVELS) {
         addRow(root, `pressed thumb ${level}`, heldSwitch({ ...pressedOn, 'glass-level': level }, 'press'), true);

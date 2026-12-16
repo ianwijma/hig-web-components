@@ -11,7 +11,7 @@ import {
   statesStory,
   type ComponentStories,
 } from '../../../../../stories/template';
-import { holdHover, holdPress } from '../../../../../stories/press';
+import { holdFocus, holdHover, holdPress } from '../../../../../stories/press';
 import { GlassSpinner } from '../spinner/spinner';
 import { GlassSurface } from '../surface/surface';
 import { GlassSvgIcon } from '../svg-icon/svg-icon';
@@ -40,7 +40,7 @@ const ICON = `<glass-svg-icon slot="icon"><svg viewBox="0 0 24 24" fill="none" s
 type Row = ComponentStories['states'][number];
 
 /** One States row. `hold` keeps a pressed or hovered look for the screenshot; `icon` adds the leading icon. */
-function row(name: string, attributes: Record<string, string | boolean>, options: { hold?: 'press' | 'hover'; icon?: boolean } = {}): Row {
+function row(name: string, attributes: Record<string, string | boolean>, options: { hold?: 'press' | 'hover' | 'focus'; icon?: boolean } = {}): Row {
   const glass = String(attributes.variant ?? '').startsWith('glass');
   return {
     name,
@@ -67,6 +67,8 @@ function statesRows(): Row[] {
       row(`${variant}: icon`, { variant }, { icon: true }),
     );
   }
+  // Only one element can hold focus per page: this is the page's one focus row.
+  rows.push(row('bordered: focus-visible', { variant: 'bordered' }, { hold: 'focus' }));
   for (const role of ROLES) {
     for (const variant of VARIANTS) rows.push(row(`${role} ${variant}`, { variant, 'button-role': role }));
   }
@@ -103,12 +105,19 @@ async function pressWhenRendered(button: HTMLElement): Promise<void> {
   await holdPress(button.shadowRoot!.querySelector('button')!);
 }
 
-/** Puts the glass rows on a backdrop and starts the held press and hover rows, after the template built them. */
+/** `holdFocus` needs the inner `<button>`, which exists after the first render. */
+async function focusWhenRendered(button: HTMLElement): Promise<void> {
+  await (button as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete;
+  await holdFocus(button.shadowRoot!.querySelector('button')!);
+}
+
+/** Puts the glass rows on a backdrop and starts the held press, hover and focus rows, after the template built them. */
 function decorateStates(root: HTMLElement): HTMLElement {
   for (const button of root.querySelectorAll<HTMLElement>('glass-button')) {
     const hold = button.dataset.hold;
     if (hold === 'press') void pressWhenRendered(button);
     if (hold === 'hover') void holdHover(button);
+    if (hold === 'focus') void focusWhenRendered(button);
     if ('backdrop' in button.dataset) {
       const wrapper = document.createElement('div');
       wrapper.setAttribute('style', BACKDROP);

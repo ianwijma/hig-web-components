@@ -68,6 +68,39 @@ export async function holdHover(host: Element): Promise<void> {
 }
 
 /**
+ * Gives `element` keyboard focus with the focus-visible look, for a screenshot row of the focus ring.
+ *
+ * Pass the inner control (the shadow `<button>` or `<input>`), like `holdPress`. Only one element can hold focus per
+ * page, so a story has one such row. It waits for the host's `updateComplete`, then calls
+ * `focus({ focusVisible: true })` (engines without the option show `:focus-visible` for script focus after keyboard
+ * use only, so there the row may show no ring).
+ *
+ * A page that holds focus would change where the first Tab goes (the visual keyboard run presses Tab from the start
+ * of the page). So the first Tab key press releases the held focus: the control is blurred and the focus start point
+ * moves to the start of the document, then the browser handles the key as it does on a fresh page.
+ */
+export async function holdFocus(element: HTMLElement): Promise<void> {
+  await rendered(element);
+  element.focus({ focusVisible: true } as FocusOptions);
+  const release = (event: KeyboardEvent): void => {
+    if (event.key !== 'Tab') return;
+    document.removeEventListener('keydown', release, true);
+    element.blur();
+    // Chromium keeps the sequential focus start point at the blurred element. Focusing a throwaway node at the edge
+    // of the document and removing it moves the start point there, so the key starts from the page edge, as on a
+    // fresh page.
+    const marker = document.createElement('span');
+    marker.tabIndex = -1;
+    // At the end for Shift+Tab: there it goes back to the last stop, which is where it goes on a fresh page.
+    if (event.shiftKey) document.body.append(marker);
+    else document.body.prepend(marker);
+    marker.focus({ preventScroll: true });
+    marker.remove();
+  };
+  document.addEventListener('keydown', release, true);
+}
+
+/**
  * Presses `element` and drags it `dx` px along x, and never releases, so `DragTracker` keeps the drag live for a
  * screenshot (a switch held half way). Pass the inner control, like `holdPress`. It sends a primary `pointerdown`
  * on `element`, then one `pointermove` that passes the slop (the tracker listens on the document). `dx` must be
