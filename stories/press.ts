@@ -66,3 +66,30 @@ export async function holdHover(host: Element): Promise<void> {
     }),
   );
 }
+
+/**
+ * Presses `element` and drags it `dx` px along x, and never releases, so `DragTracker` keeps the drag live for a
+ * screenshot (a switch held half way). Pass the inner control, like `holdPress`. It sends a primary `pointerdown`
+ * on `element`, then one `pointermove` that passes the slop (the tracker listens on the document). `dx` must be
+ * more than the drag slop (10 px), and the sign is physical (right is positive, also in right-to-left text).
+ */
+export async function holdDrag(element: Element, dx: number): Promise<void> {
+  await rendered(element);
+  const box = element.getBoundingClientRect();
+  const pointerId = nextPointerId++;
+  const event = (type: string, offset: number) =>
+    new PointerEvent(type, {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      pointerId,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: 0,
+      buttons: 1,
+      clientX: box.left + box.width / 2 + offset,
+      clientY: box.top + box.height / 2,
+    });
+  element.dispatchEvent(event('pointerdown', 0));
+  element.dispatchEvent(event('pointermove', dx));
+}
