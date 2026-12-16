@@ -711,3 +711,155 @@ test('motion: the global motion setting reaches the layer, and motion="full" win
   await openByClick();
   expect(await transitioned()).toContain('scale');
 }, { reducedMotion: 'reduce' });
+
+// Script-opened popovers, cancelled commands
+
+/** A popover `p` with a button `inner` in it, and a popover `q` and `r` next to it (not nested in its DOM). */
+const submenu = (): string => `<div style="padding:60px">
+  <button id="inv" commandfor="p" command="toggle-popover">Open</button>
+  <glass-popover-test id="p"><button id="inner">More</button>
+    <svg id="icon" width="20" height="20"><circle cx="10" cy="10" r="8"></circle></svg>
+    <span id="explicit">Explicit</span></glass-popover-test>
+  <glass-popover-test id="q"><button id="deep">Deep</button></glass-popover-test>
+  <glass-popover-explicit id="r"><button id="deeper">Deeper</button></glass-popover-explicit>
+</div>`;
+
+const openState = (): Promise<{ p: boolean; q: boolean; r: boolean }> =>
+  page.evaluate(() => ({
+    p: document.getElementById('p')!.matches(':popover-open'),
+    q: document.getElementById('q')!.matches(':popover-open'),
+    r: document.getElementById('r')!.matches(':popover-open'),
+  }));
+
+test('script: show(anchor) and toggle(anchor) from inside another popover keep that popover open', async () => {
+  await mount(submenu());
+  await page.evaluate(() => Promise.all(['q', 'r'].map((id) => (document.getElementById(id) as GlassPopoverTest).updateComplete)));
+  await openByClick();
+  await settled();
+  await page.click('#inner');
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.show(document.getElementById('inner')!));
+  expect(await openState()).toEqual({ p: true, q: true, r: false });
+  expect(await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.anchor?.id)).toBe('inner');
+  // Closing the submenu returns focus to the button it was opened from.
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => !document.getElementById('q')!.matches(':popover-open'));
+  expect(await activeId()).toBe('inner');
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.toggle(document.getElementById('inner')!));
+  expect(await openState()).toEqual({ p: true, q: true, r: false });
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => !document.getElementById('q')!.matches(':popover-open'));
+  // An anchor from setAnchor() counts too.
+  await page.evaluate(() => {
+    const q = document.getElementById('q') as GlassPopoverTest;
+    q.layer.setAnchor(document.getElementById('inner'));
+    q.layer.show();
+  });
+  expect(await openState()).toEqual({ p: true, q: true, r: false });
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.hide());
+  // And so does the `anchor` option (`#explicit`, inside `p`).
+  await page.evaluate(() => (document.getElementById('r') as GlassPopoverTest).layer.show());
+  expect(await openState()).toEqual({ p: true, q: false, r: true });
+});
+
+test('script: an SVG anchor does not throw, and the popover is anchored to it', async () => {
+  await mount(submenu());
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).updateComplete);
+  await openByClick();
+  await settled();
+  const result = await page.evaluate(() => {
+    const q = document.getElementById('q') as GlassPopoverTest;
+    q.layer.show(document.getElementById('icon')!);
+    return { open: q.layer.open, anchor: q.layer.anchor?.id, name: getComputedStyle(document.getElementById('icon')!).getPropertyValue('anchor-name') === getComputedStyle(q).getPropertyValue('position-anchor') };
+  });
+  expect(result).toEqual({ open: true, anchor: 'icon', name: true });
+});
+
+for (const phase of ['bubble', 'capture'] as const) {
+  test(`script: a cancelled command event (${phase} listener) does not anchor a later showPopover() to its button`, async () => {
+    await mount(basic());
+    await page.evaluate((capture) => {
+      // The capture listener runs before the controller's, the bubble listener on the host after it.
+      const target = capture ? document : document.getElementById('p')!;
+      target.addEventListener('command', (event) => event.preventDefault(), capture);
+    }, phase === 'capture');
+    await page.click('#inv');
+    expect(await isOpen()).toBe(false);
+    const result = await page.evaluate(() => {
+      const popover = document.getElementById('p') as GlassPopoverTest;
+      // The native call, not `layer.show()`.
+      popover.showPopover();
+      return { anchor: popover.layer.anchor, name: getComputedStyle(document.getElementById('inv')!).getPropertyValue('anchor-name'), open: popover.layer.open };
+    });
+    expect(result).toEqual({ anchor: null, name: 'none', open: true });
+  });
+}
+
+// Placement, direction, flip, area settings
+
+const gap = (): Promise<{ left: number; right: number; top: number; bottom: number; aLeft: number; aRight: number; aTop: number; aBottom: number }> =>
+  page.evaluate(() => {
+    const box = document.getElementById('p')!.getBoundingClientRect();
+    const anchor = document.getElementById('inv')!.getBoundingClientRect();
+    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, aLeft: anchor.left, aRight: anchor.right, aTop: anchor.top, aBottom: anchor.bottom };
+  });
+
+const placed = (dir: 'ltr' | 'rtl', placement: string): string =>
+  `<div dir="${dir}" style="padding:300px"><button id="inv" commandfor="p" command="toggle-popover">Open</button>
+   <glass-popover-test id="p" placement="${placement}"><span>Content</span></glass-popover-test></div>`;
+
+test('placement: start and end follow the writing direction', async () => {
+  const sides = {} as Record<string, 'before' | 'after' | 'neither'>;
+  for (const dir of ['ltr', 'rtl'] as const) {
+    for (const placement of ['start', 'end']) {
+      await mount(placed(dir, placement));
+      await openByClick();
+      await settled();
+      const box = await gap();
+      sides[`${dir}-${placement}`] = box.right <= box.aLeft + 0.5 ? 'before' : box.left >= box.aRight - 0.5 ? 'after' : 'neither';
+    }
+  }
+  // `before` is the left of the anchor, `after` the right.
+  expect({ 'ltr-start': sides['ltr-start'], 'ltr-end': sides['ltr-end'] }).toEqual({ 'ltr-start': 'before', 'ltr-end': 'after' });
+  // Known engine limit: Firefox (147) mirrors `position-area` in a popover whose direction differs from the viewport's
+  // (`dir="rtl"` on an ancestor), for physical and logical keywords alike, so the RTL sides are not checked there.
+  if (ENGINE_NAME !== 'firefox') expect({ 'rtl-start': sides['rtl-start'], 'rtl-end': sides['rtl-end'] }).toEqual({ 'rtl-start': 'after', 'rtl-end': 'before' });
+});
+
+test('placement: a popover that does not fit below the anchor flips above it', async () => {
+  const tall = (top: number): string =>
+    `<div style="position:absolute; top:${top}px; left:60px"><button id="inv" commandfor="p" command="toggle-popover">Open</button>
+     <glass-popover-test id="p"><div style="height:300px">Tall</div></glass-popover-test></div>`;
+  await mount(tall(60));
+  await openByClick();
+  await settled();
+  const room = await gap();
+  expect(room.top).toBeGreaterThanOrEqual(room.aBottom - 0.5);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await mount(tall(600));
+  await openByClick();
+  await settled();
+  const flipped = await gap();
+  expect(flipped.bottom).toBeLessThanOrEqual(flipped.aTop + 0.5);
+});
+
+test('settings: sheetBy and motion on a <glass-config> area reach the popover', async () => {
+  await mount(
+    `<glass-config sheet-by="container" motion="reduced">${inContainer(300)}</glass-config>`,
+  );
+  expect((await presentation()).live).toBe('sheet');
+  await openByClick();
+  expect((await presentation()).attribute).toBe('sheet');
+  expect(await page.evaluate(() => document.getElementById('p')!.getAttribute('data-glass-motion'))).toBe('reduced');
+  expect(await transitioned()).not.toContain('scale');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  // The component wins over the area.
+  await page.evaluate(() => {
+    document.getElementById('p')!.setAttribute('sheet-by', 'window');
+    document.getElementById('p')!.setAttribute('motion', 'full');
+  });
+  expect((await presentation()).live).toBe('popover');
+  await openByClick();
+  expect(await transitioned()).toContain('scale');
+});

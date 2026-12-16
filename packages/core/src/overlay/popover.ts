@@ -53,6 +53,12 @@ interface ToggleEventLike extends Event {
   readonly source?: Element | null;
 }
 
+/** `showPopover()` and `togglePopover()` with the `source` option. The TypeScript DOM lib does not have it yet. */
+interface OpenCalls {
+  showPopover(options?: { source?: HTMLElement }): void;
+  togglePopover(options?: { source?: HTMLElement }): boolean;
+}
+
 /** Attribute that carries the placement to the style. */
 const PLACEMENT_ATTRIBUTE = 'data-glass-placement';
 
@@ -88,6 +94,8 @@ export class PopoverController implements ReactiveController {
   #once: Element | null = null;
   /** Button of the last `command` event. Used once. */
   #invoker: Element | null = null;
+  /** The `command` event that set `#invoker`. Its `defaultPrevented` tells at open time whether it was cancelled. */
+  #command: Event | null = null;
   /** Anchor that carries the name now. */
   #active: Element | null = null;
 
@@ -150,7 +158,7 @@ export class PopoverController implements ReactiveController {
 
   /** Opens the popover. `anchor` is used for this open only. */
   show(anchor?: Element): void {
-    this.#opening(anchor, () => this.#host.showPopover());
+    this.#opening(anchor, (options) => (this.#host as unknown as OpenCalls).showPopover(options));
   }
 
   /** Closes the popover. Focus returns to the invoker (native). */
@@ -160,20 +168,25 @@ export class PopoverController implements ReactiveController {
 
   /** Opens a closed popover and closes an open one. `anchor` is used for this open only. */
   toggle(anchor?: Element): void {
-    this.#opening(anchor, () => this.#host.togglePopover());
+    this.#opening(anchor, (options) => (this.#host as unknown as OpenCalls).togglePopover(options));
   }
 
   /**
    * Runs an open or toggle call. `beforetoggle` runs inside it and uses the one-off anchor. Whatever the outcome (the
    * popover was already open, `beforetoggle` was cancelled, the call threw), the anchor does not stay for a later open.
+   *
+   * The anchor is also passed as the `source` of the call, as a button with `commandfor` does. The browser then
+   * treats it as the invoker: when it sits inside another open popover (a submenu that is not nested in the DOM of
+   * its parent), that popover stays open. A `source` must be an `HTMLElement`, so an SVG anchor is left out.
    */
-  #opening(anchor: Element | undefined, run: () => void): void {
+  #opening(anchor: Element | undefined, run: (options: { source?: HTMLElement }) => void): void {
     const wasOpen = this.open;
     // A script call has no invoker: one left by a `command` event that did not open must not become the anchor.
     this.#invoker = null;
     this.#once = anchor && !wasOpen ? anchor : null;
+    const source = wasOpen ? null : this.#resolve();
     try {
-      run();
+      run(source instanceof HTMLElement ? { source } : {});
     } finally {
       this.#once = null;
       // A cancelled open leaves the name on the anchor: take it off. A close in `toggle` keeps it until `toggle` fires.
@@ -188,16 +201,21 @@ export class PopoverController implements ReactiveController {
     // popover that is open does not open anything, and would leave a stale invoker behind.
     const opens = (command.command === 'toggle-popover' || command.command === 'show-popover') && !this.open;
     this.#invoker = opens ? command.source : null;
+    this.#command = opens ? command : null;
   };
 
   readonly #onBeforeToggle = (event: Event): void => {
     const toggle = event as ToggleEventLike;
     if (toggle.newState !== 'open') return;
+    // The `command` event is over by now, so `defaultPrevented` is final, whatever the order of the listeners was.
+    // A cancelled one did not ask for this open (a direct `showPopover()` call follows it): its button is stale.
+    if (this.#command?.defaultPrevented) this.#invoker = null;
     this.#invoker = toggle.source ?? this.#invoker;
     const anchor = this.#resolve();
     // Both are for this open only: a cancelled open (another `beforetoggle` listener) must not leave them behind.
     this.#once = null;
     this.#invoker = null;
+    this.#command = null;
     this.#release();
     if (anchor) this.#claim(anchor);
     this.#host.style.setProperty('position-anchor', this.#name);
@@ -329,29 +347,35 @@ export const popoverStyles = css`
     border-radius: var(--glass-radius-popover);
   }
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='bottom']) {
-    position-area: block-end center;
+    /* The whole row, centred on the anchor with 'anchor-center': a 'center' cell is only as wide as the anchor, and a
+       popover wider than that would overflow every fallback, so none would be chosen and it would never flip. */
+    position-area: block-end span-all;
+    justify-self: anchor-center;
     position-try-fallbacks: flip-block;
     transform-origin: 50% 0;
   }
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='top']) {
-    position-area: block-start center;
+    position-area: block-start span-all;
+    justify-self: anchor-center;
     position-try-fallbacks: flip-block;
     transform-origin: 50% 100%;
   }
-  :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='start']) {
-    position-area: inline-start center;
-    position-try-fallbacks: flip-inline;
-  }
+  :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='start']),
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='end']) {
-    position-area: inline-end center;
+    align-self: anchor-center;
     position-try-fallbacks: flip-inline;
   }
+  /* The side is physical (left or right), picked from the direction of the popover with :dir(). The logical
+     'inline-start' of position-area follows the viewport direction, not dir="rtl" on an ancestor, because the
+     popover is in the top layer, and the 'self-' keywords are not reliable in Firefox. */
   :host([data-glass-presentation='popover']:dir(ltr)[data-glass-anchored][data-glass-placement='start']),
   :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='end']) {
+    position-area: left span-all;
     transform-origin: 100% 50%;
   }
   :host([data-glass-presentation='popover']:dir(ltr)[data-glass-anchored][data-glass-placement='end']),
   :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='start']) {
+    position-area: right span-all;
     transform-origin: 0 50%;
   }
 

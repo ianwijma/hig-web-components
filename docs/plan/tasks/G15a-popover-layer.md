@@ -33,7 +33,7 @@ Build the top-layer popover layer on native `popover` with CSS anchor positionin
 
 ## Unconfirmed items it builds on
 
-None.
+- G15a-b: the default of the `sheetBy` setting (`window` or `container`), see [open-questions.md](../../open-questions.md). Built with `window` for now.
 
 ## Done when
 

@@ -1,6 +1,6 @@
 // Bundled and loaded in a real browser by popover-browser.test.ts. Test only, never part of the library.
 import { html, type TemplateResult } from 'lit';
-import { configure, define, GlassElement, PopoverController, popoverStyles } from '../../packages/core/src/index';
+import { configure, define, GlassConfig, GlassElement, PopoverController, popoverStyles } from '../../packages/core/src/index';
 import { GlassPopoverTest } from '../../stories/overlay/popover-test';
 
 export type { GlassPopoverTest };
@@ -20,7 +20,7 @@ export class GlassPopoverExplicit extends GlassElement {
 }
 
 const api = {
-  define: () => define(GlassPopoverTest, GlassPopoverExplicit),
+  define: () => define(GlassPopoverTest, GlassPopoverExplicit, GlassConfig),
   configure,
 };
 
