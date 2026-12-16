@@ -76,6 +76,35 @@ export const BACKGROUND_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'background-grouped-tertiary', light: [242, 242, 247], dark: [44, 44, 46] },
 ]);
 
+/** The dark text shades reuse the Increase Contrast dark colours of red (index 0) and blue (index 7) above (G24b-s); tests/tokens/accent.test.ts checks that. */
+const RED_DARK_CONTRAST = ACCENT_COLORS[0]!.darkContrast!;
+const BLUE_DARK_CONTRAST = ACCENT_COLORS[7]!.darkContrast!;
+
+/**
+ * Coloured text on its own background (G24b-s): darker in light mode and lighter in dark mode than
+ * the fill colour, so a coloured label reaches 4.5:1 on white, on the grays and on its own 20% tint.
+ * The light shades are the owner's picks; the dark shades are the Increase Contrast colours.
+ * `accent-text` is declared with the accent (see `ACCENT_TEXT_BOUNDS`).
+ */
+export const TEXT_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'red-text', light: [182, 40, 43], dark: RED_DARK_CONTRAST },
+]);
+
+/** The apple-blue text shade: what `--glass-color-accent-text` is when no custom accent applies. */
+export const ACCENT_TEXT_DEFAULT: ColorToken = {
+  name: 'accent-text',
+  light: [0, 97, 182],
+  dark: BLUE_DARK_CONTRAST,
+};
+
+/**
+ * How a custom accent (any CSS colour, or the browser `AccentColor`) becomes its text shade: the
+ * colour keeps its chroma and hue, and its OKLCH lightness is clamped. Light: at most `lightMax`.
+ * Dark: at least `darkMin`. A colour already past the bound is unchanged. Apple blue (L 0.495
+ * light, 0.756 dark) is within the bounds, which is why the default shades sit on them.
+ */
+export const ACCENT_TEXT_BOUNDS = Object.freeze({ lightMax: 0.5, darkMin: 0.75 });
+
 /** Name of the accent token (no colour of its own: it follows `--glass-accent`). */
 export const ACCENT_TOKEN = 'accent';
 

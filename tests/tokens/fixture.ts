@@ -7,7 +7,9 @@ export class GlassTokenTestElement extends GlassElement {
 
   protected override render() {
     return html`<span id="swatch" style="color: var(--glass-color-accent)"></span
-      ><span id="label" style="color: var(--glass-color-label)"></span>`;
+      ><span id="label" style="color: var(--glass-color-label)"></span
+      ><span id="accent-text" style="color: var(--glass-color-accent-text)"></span
+      ><span id="red-text" style="color: var(--glass-color-red-text)"></span>`;
   }
 }
 

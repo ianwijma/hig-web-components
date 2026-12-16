@@ -1,6 +1,9 @@
 import {
   ACCENT_COLORS,
+  ACCENT_TEXT_BOUNDS,
+  ACCENT_TEXT_DEFAULT,
   ACCENT_TOKEN,
+  TEXT_COLORS,
   BACKGROUND_COLORS,
   DEFAULT_ACCENT_COLOR,
   FILL_COLORS,
@@ -46,6 +49,7 @@ const TOKENS: readonly ColorToken[] = [
   ...LABEL_COLORS,
   ...FILL_COLORS,
   ...BACKGROUND_COLORS,
+  ...TEXT_COLORS,
 ];
 
 /** Tokens with increased-contrast variants (accents and grays). */
@@ -63,6 +67,20 @@ function declaration(name: string, light: ColorTuple, dark: ColorTuple): string 
 }
 
 /**
+ * The text shade of the accent (G24b-s). With a custom `--glass-accent` it is that colour with its
+ * OKLCH lightness clamped. Without one, `--glass-accent` is guaranteed-invalid, so the private
+ * `--glass-accent-text-custom` is too and the `var()` fallback gives the exact apple-blue shades.
+ */
+function accentTextDeclarations(): string[] {
+  const { lightMax, darkMin } = ACCENT_TEXT_BOUNDS;
+  const text = `${PREFIX}${ACCENT_TEXT_DEFAULT.name}`;
+  return [
+    `  --glass-accent-text-custom: light-dark(oklch(from var(--glass-accent) min(l, ${lightMax}) c h), oklch(from var(--glass-accent) max(l, ${darkMin}) c h));`,
+    `  ${text}: var(--glass-accent-text-custom, light-dark(${formatColor(ACCENT_TEXT_DEFAULT.light)}, ${formatColor(ACCENT_TEXT_DEFAULT.dark)}));`,
+  ];
+}
+
+/**
  * The CSS for all colour tokens on `selector`.
  *
  * `--glass-color-accent` is declared in the same block, so `var()` resolves it on
@@ -76,6 +94,7 @@ export function generateColorCss(selector: string): string {
     `  accent-color: var(${PREFIX}${ACCENT_TOKEN});`,
     ...TOKENS.map((token) => `  ${declaration(token.name, token.light, token.dark)}`),
     `  ${PREFIX}${ACCENT_TOKEN}: var(--glass-accent, var(${PREFIX}${DEFAULT_ACCENT_COLOR}));`,
+    ...accentTextDeclarations(),
     '}',
     '@media (prefers-contrast: more) {',
     `  ${selector} {`,

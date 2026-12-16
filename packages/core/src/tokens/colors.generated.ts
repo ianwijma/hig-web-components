@@ -38,7 +38,10 @@ export const colorTokenStyles = css`
   --glass-color-background-grouped: light-dark(rgb(242 242 247), rgb(0 0 0));
   --glass-color-background-grouped-secondary: light-dark(rgb(255 255 255), rgb(28 28 30));
   --glass-color-background-grouped-tertiary: light-dark(rgb(242 242 247), rgb(44 44 46));
+  --glass-color-red-text: light-dark(rgb(182 40 43), rgb(255 97 101));
   --glass-color-accent: var(--glass-accent, var(--glass-color-blue));
+  --glass-accent-text-custom: light-dark(oklch(from var(--glass-accent) min(l, 0.5) c h), oklch(from var(--glass-accent) max(l, 0.75) c h));
+  --glass-color-accent-text: var(--glass-accent-text-custom, light-dark(rgb(0 97 182), rgb(92 184 255)));
 }
 @media (prefers-contrast: more) {
   :host {

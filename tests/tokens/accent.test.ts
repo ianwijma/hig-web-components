@@ -207,6 +207,107 @@ test('tokens.css does not override an app html color-scheme, whatever the order'
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('l')!).color)).toBe('rgb(255, 255, 255)');
 });
 
+// Text shades (G24b-s)
+
+test('apple blue and red text shades: light, dark and Increase Contrast', async () => {
+  await mount(ELEMENT);
+  expect(await colorOf('el', 'accent-text')).toBe('rgb(0, 97, 182)');
+  expect(await colorOf('el', 'red-text')).toBe('rgb(182, 40, 43)');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await colorOf('el', 'accent-text')).toBe('rgb(92, 184, 255)');
+  expect(await colorOf('el', 'red-text')).toBe('rgb(255, 97, 101)');
+  await page.emulateMedia({ colorScheme: 'light', contrast: 'more' });
+  expect(await colorOf('el', 'accent-text')).toBe('rgb(0, 97, 182)');
+  await page.emulateMedia({ colorScheme: 'dark', contrast: 'more' });
+  expect(await colorOf('el', 'accent-text')).toBe('rgb(92, 184, 255)');
+  expect(await colorOf('el', 'red-text')).toBe('rgb(255, 97, 101)');
+});
+
+test('the dark text shades are the Increase Contrast colours of blue and red', async () => {
+  await mount(ELEMENT);
+  await page.emulateMedia({ colorScheme: 'dark', contrast: 'more' });
+  const read = (token: string) =>
+    page.evaluate((name) => {
+      const el = document.createElement('span');
+      el.style.color = `var(--glass-color-${name})`;
+      document.getElementById('el')!.shadowRoot!.append(el);
+      return getComputedStyle(el).color;
+    }, token);
+  expect(await colorOf('el', 'accent-text')).toBe(await read('blue'));
+  expect(await colorOf('el', 'red-text')).toBe(await read('red'));
+});
+
+test('apple-blue named explicitly gives the exact apple blue text shade', async () => {
+  await mount(`<glass-config accent="apple-blue">${ELEMENT}</glass-config>`);
+  await page.evaluate(() => window.glassTokens.configure({ accent: '#ff0000' }));
+  expect(await colorOf('el', 'accent-text')).toBe('rgb(0, 97, 182)');
+});
+
+/** OKLCH lightness and the contrast against white (light) or black (dark) of a colour the browser resolved. */
+function measure(color: string, dark: boolean) {
+  return page.evaluate(
+    ([value, isDark]) => {
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const probe = document.createElement('span');
+      probe.style.color = `oklch(from ${value} l c h)`;
+      document.body.append(probe);
+      const lightness = Number(/oklch\(([\d.]+)/.exec(getComputedStyle(probe).color)?.[1]);
+      context.fillStyle = value as string;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      const y = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      return { lightness, ratio: isDark ? (y + 0.05) / 0.05 : 1.05 / (y + 0.05) };
+    },
+    [color, dark] as const,
+  );
+}
+
+const CUSTOM_ACCENTS = ['#ff0000', '#ff8800', '#ffcc00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ffff00', '#80ff00', '#00ff80', '#8000ff', '#ff0080'];
+
+test('a custom accent: its text shade keeps hue and chroma and is clamped in OKLCH lightness', async () => {
+  for (const accent of CUSTOM_ACCENTS) {
+    await mount(`<glass-config accent="${accent}">${ELEMENT}</glass-config>`);
+    await page.emulateMedia({ colorScheme: 'light' });
+    const light = await measure(await colorOf('el', 'accent-text'), false);
+    expect(light.lightness, `${accent} light`).toBeLessThanOrEqual(0.5 + 0.005);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const dark = await measure(await colorOf('el', 'accent-text'), true);
+    expect(dark.lightness, `${accent} dark`).toBeGreaterThanOrEqual(0.75 - 0.005);
+  }
+});
+
+test('a custom accent: the text shade reaches the measured contrast on white and black', async () => {
+  for (const accent of CUSTOM_ACCENTS) {
+    await mount(`<glass-config accent="${accent}">${ELEMENT}</glass-config>`);
+    await page.emulateMedia({ colorScheme: 'light' });
+    const light = await measure(await colorOf('el', 'accent-text'), false);
+    expect(light.ratio, `${accent} light`).toBeGreaterThanOrEqual(4.5);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const dark = await measure(await colorOf('el', 'accent-text'), true);
+    expect(dark.ratio, `${accent} dark`).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('a custom accent that is already dark (light) or light (dark) is left alone', async () => {
+  await mount(`<glass-config accent="#003366">${ELEMENT}</glass-config>`);
+  await page.emulateMedia({ colorScheme: 'light' });
+  const darkBlue = await measure('#003366', false);
+  expect((await measure(await colorOf('el', 'accent-text'), false)).lightness).toBeCloseTo(darkBlue.lightness, 3);
+  await mount(`<glass-config accent="#aaddff">${ELEMENT}</glass-config>`);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const paleBlue = await measure('#aaddff', true);
+  expect((await measure(await colorOf('el', 'accent-text'), true)).lightness).toBeCloseTo(paleBlue.lightness, 3);
+});
+
+test('accent browser: the text shade follows AccentColor', async () => {
+  await mount(`<glass-config accent="browser">${ELEMENT}</glass-config>`);
+  const light = await measure(await colorOf('el', 'accent-text'), false);
+  expect(light.lightness).toBeLessThanOrEqual(0.5 + 0.005);
+});
+
 test('color-scheme dark on an area gives the dark accent and a white label', async () => {
   await mount(`<glass-config color-scheme="dark">${ELEMENT}</glass-config>`);
   expect(await colorOf('el')).toBe('rgb(0, 145, 255)');
