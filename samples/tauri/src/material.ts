@@ -1,5 +1,5 @@
 import type { Window } from '@tauri-apps/api/window';
-import { setWindowMaterial, type WindowMaterial, type WindowMaterialResult } from '@hig-web-components/core/native-window';
+import { setWindowMaterial, type WindowMaterial, type WindowMaterialResult } from '@hig-design/core/native-window';
 
 /** The material of the sample window: sidebar on macOS, Mica on Windows 11. */
 export const SAMPLE_MATERIAL: WindowMaterial = { macos: 'sidebar', windows: 'mica' };

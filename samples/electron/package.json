@@ -8,7 +8,7 @@
     "start": "tsc -p tsconfig.build.json && electron ."
   },
   "dependencies": {
-    "@hig-web-components/core": "file:../../packages/core"
+    "@hig-design/core": "file:../../packages/core"
   },
   "devDependencies": {
     "electron": "^45",

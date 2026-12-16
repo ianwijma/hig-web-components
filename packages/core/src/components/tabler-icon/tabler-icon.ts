@@ -8,12 +8,12 @@ import { tablerIconStyles } from './tabler-icon.styles';
 
 /**
  * A Tabler icon (MIT, D: Q16). The app imports the icon it uses from
- * `@hig-web-components/core/icons/tabler` and passes it as a property, so bundlers drop
+ * `@hig-design/core/icons/tabler` and passes it as a property, so bundlers drop
  * every other icon (G5-1, D: Q24):
  *
  * @example
- * import { GlassTablerIcon, define } from '@hig-web-components/core';
- * import { tablerHome } from '@hig-web-components/core/icons/tabler';
+ * import { GlassTablerIcon, define } from '@hig-design/core';
+ * import { tablerHome } from '@hig-design/core/icons/tabler';
  * define(GlassTablerIcon);
  * // <glass-tabler-icon text-style="headline" label="Home"></glass-tabler-icon>
  * // el.icon = tablerHome;
