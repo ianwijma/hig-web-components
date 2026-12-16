@@ -134,6 +134,8 @@ export declare abstract class GlassFormAssociated extends GlassFormOwner {
   protected formValue(): GlassFormValue;
   /** The value the browser restores later. Default: `value`. */
   protected formState(): GlassFormValue;
+  /** Sends form value and validity now, without waiting for the next update. Call it after changing the native control or the state `formValue()` reads. */
+  protected syncFormState(): void;
 }
 
 /** The mixin result: the base class plus the form-associated surface. */
@@ -323,6 +325,11 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       this.#syncForm();
       // A subclass that renders from `value` must render again (and sees `changed.has('value')`).
       this.requestUpdate('value', old);
+    }
+
+    /** Sends form value and validity now. A subclass calls it after it changed the native control or the state `formValue()` reads. */
+    protected syncFormState(): void {
+      this.#syncForm();
     }
 
     #syncForm(): void {
