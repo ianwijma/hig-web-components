@@ -177,16 +177,18 @@ export class PopoverController implements ReactiveController {
    *
    * The anchor is also passed as the `source` of the call, as a button with `commandfor` does. The browser then
    * treats it as the invoker: when it sits inside another open popover (a submenu that is not nested in the DOM of
-   * its parent), that popover stays open. A `source` must be an `HTMLElement`, so an SVG anchor is left out.
+   * its parent), that popover stays open. A `source` must be an `HTMLElement`, so for an SVG anchor its nearest
+   * `HTMLElement` ancestor is passed (across shadow roots). The popover still anchors to the SVG element: the
+   * anchor from the call, `setAnchor()` or the `anchor` option wins over the `source` in `beforetoggle`.
    */
   #opening(anchor: Element | undefined, run: (options: { source?: HTMLElement }) => void): void {
     const wasOpen = this.open;
     // A script call has no invoker: one left by a `command` event that did not open must not become the anchor.
     this.#invoker = null;
     this.#once = anchor && !wasOpen ? anchor : null;
-    const source = wasOpen ? null : this.#resolve();
+    const source = wasOpen ? null : htmlSource(this.#resolve(), this.#host);
     try {
-      run(source instanceof HTMLElement ? { source } : {});
+      run(source ? { source } : {});
     } finally {
       this.#once = null;
       // A cancelled open leaves the name on the anchor: take it off. A close in `toggle` keeps it until `toggle` fires.
@@ -283,6 +285,18 @@ function copiedNames(): WeakMap<Element, Set<string>> {
   return (copiedNamesMap ??= new WeakMap());
 }
 
+/**
+ * The `source` for an open call: the anchor when it is an `HTMLElement`, else its nearest `HTMLElement` ancestor,
+ * going from a shadow root to its host. `null` when there is none, or when that is the popover itself.
+ */
+function htmlSource(anchor: Element | null, host: HTMLElement): HTMLElement | null {
+  let node: Node | null = anchor;
+  while (node && !(node instanceof HTMLElement)) {
+    node = node instanceof ShadowRoot ? node.host : node.parentNode;
+  }
+  return node === host ? null : node;
+}
+
 /** The names of an `anchor-name` list. */
 function splitNames(list: string): string[] {
   return list
@@ -300,8 +314,9 @@ function isPopoverName(name: string): boolean {
  * Styles of a popover layer host. Add them to the component `static styles`.
  *
  * - Popover (window at least `SIZE_CLASS_BREAKPOINT_HORIZONTAL` wide, or with `sheetBy` `container` the horizontal
- *   size class `regular`): placed next to the anchor with `position-area` from the
- *   placement, the browser flips it when it does not fit, a small gap from the tokens.
+ *   size class `regular`): placed next to the anchor with `position-area` (`top`,
+ *   `bottom`) or an `anchor()` inset on the physical side picked with `:dir()` (`start`, `end`), centred on the anchor
+ *   in the other axis, the browser flips it when it does not fit, a small gap from the tokens.
  * - Sheet (narrow window, or with `sheetBy` `container` the size class `compact`): full width at the bottom, rounded at the top, no anchor placement. `position-anchor` stays set.
  *   The presentation is read from the size class when the popover opens (`data-glass-presentation` on the host),
  *   not from the `size-class-*` custom states: those do not update in Firefox for a host that was hidden while the
@@ -365,17 +380,25 @@ export const popoverStyles = css`
     align-self: anchor-center;
     position-try-fallbacks: flip-inline;
   }
-  /* The side is physical (left or right), picked from the direction of the popover with :dir(). The logical
-     'inline-start' of position-area follows the viewport direction, not dir="rtl" on an ancestor, because the
-     popover is in the top layer, and the 'self-' keywords are not reliable in Firefox. */
+  /* The side is physical (left or right), picked from the direction of the popover with :dir(), and set with an
+     anchor() inset, not position-area. The logical 'inline-start' of position-area follows the viewport direction,
+     not dir="rtl" on an ancestor, because the popover is in the top layer, and Firefox places the box on the wrong
+     side inside a physical position-area when the popover is RTL. 'inset: auto' drops the native centring inset, so
+     'anchor-center' centres on the anchor in the block axis, and flip-inline swaps left and right. */
   :host([data-glass-presentation='popover']:dir(ltr)[data-glass-anchored][data-glass-placement='start']),
   :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='end']) {
-    position-area: left span-all;
+    position-area: none;
+    inset: auto;
+    /* glass-allow-value: the side is already picked from :dir() above, so it must be physical */
+    right: anchor(left);
     transform-origin: 100% 50%;
   }
   :host([data-glass-presentation='popover']:dir(ltr)[data-glass-anchored][data-glass-placement='end']),
   :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='start']) {
-    position-area: right span-all;
+    position-area: none;
+    inset: auto;
+    /* glass-allow-value: the side is already picked from :dir() above, so it must be physical */
+    left: anchor(right);
     transform-origin: 0 50%;
   }
 

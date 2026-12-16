@@ -761,7 +761,7 @@ test('script: show(anchor) and toggle(anchor) from inside another popover keep t
   expect(await openState()).toEqual({ p: true, q: false, r: true });
 });
 
-test('script: an SVG anchor does not throw, and the popover is anchored to it', async () => {
+test('script: an SVG anchor keeps the parent popover open, and the popover is anchored to the SVG element', async () => {
   await mount(submenu());
   await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).updateComplete);
   await openByClick();
@@ -772,6 +772,20 @@ test('script: an SVG anchor does not throw, and the popover is anchored to it', 
     return { open: q.layer.open, anchor: q.layer.anchor?.id, name: getComputedStyle(document.getElementById('icon')!).getPropertyValue('anchor-name') === getComputedStyle(q).getPropertyValue('position-anchor') };
   });
   expect(result).toEqual({ open: true, anchor: 'icon', name: true });
+  expect(await openState()).toEqual({ p: true, q: true, r: false });
+  await page.evaluate(() => (document.getElementById('q') as GlassPopoverTest).layer.hide());
+  await page.waitForFunction(() => !document.getElementById('q')!.matches(':popover-open'));
+  // An SVG that is the direct child of a shadow root: the walk to an HTMLElement goes on at the shadow host.
+  const shadow = await page.evaluate(() => {
+    const holder = document.createElement('span');
+    document.getElementById('p')!.append(holder);
+    holder.attachShadow({ mode: 'open' }).innerHTML = '<svg width="10" height="10"></svg>';
+    const q = document.getElementById('q') as GlassPopoverTest;
+    const svg = holder.shadowRoot!.querySelector('svg')!;
+    q.layer.show(svg);
+    return { svg: q.layer.anchor === svg, q: q.layer.open, p: document.getElementById('p')!.matches(':popover-open') };
+  });
+  expect(shadow).toEqual({ svg: true, q: true, p: true });
 });
 
 for (const phase of ['bubble', 'capture'] as const) {
@@ -816,13 +830,36 @@ test('placement: start and end follow the writing direction', async () => {
       await settled();
       const box = await gap();
       sides[`${dir}-${placement}`] = box.right <= box.aLeft + 0.5 ? 'before' : box.left >= box.aRight - 0.5 ? 'after' : 'neither';
+      // Centred on the anchor in the block axis.
+      expect(Math.abs((box.top + box.bottom) / 2 - (box.aTop + box.aBottom) / 2)).toBeLessThan(1);
     }
   }
   // `before` is the left of the anchor, `after` the right.
-  expect({ 'ltr-start': sides['ltr-start'], 'ltr-end': sides['ltr-end'] }).toEqual({ 'ltr-start': 'before', 'ltr-end': 'after' });
-  // Known engine limit: Firefox (147) mirrors `position-area` in a popover whose direction differs from the viewport's
-  // (`dir="rtl"` on an ancestor), for physical and logical keywords alike, so the RTL sides are not checked there.
-  if (ENGINE_NAME !== 'firefox') expect({ 'rtl-start': sides['rtl-start'], 'rtl-end': sides['rtl-end'] }).toEqual({ 'rtl-start': 'after', 'rtl-end': 'before' });
+  expect(sides).toEqual({ 'ltr-start': 'before', 'ltr-end': 'after', 'rtl-start': 'after', 'rtl-end': 'before' });
+});
+
+test('placement: start and end flip to the other side at the viewport edge, in both directions', async () => {
+  // The anchor sits at the left or the right edge, with no room on the side the placement asks for.
+  const edge = (dir: 'ltr' | 'rtl', placement: string, side: 'left' | 'right'): string =>
+    `<div dir="${dir}"><button id="inv" commandfor="p" command="toggle-popover" style="position:absolute; top:300px; ${side}:4px">Open</button>
+     <glass-popover-test id="p" placement="${placement}"><div style="width:200px">Wide content</div></glass-popover-test></div>`;
+  const cases = [
+    { dir: 'ltr', placement: 'start', side: 'left', want: 'after' },
+    { dir: 'ltr', placement: 'end', side: 'right', want: 'before' },
+    { dir: 'rtl', placement: 'start', side: 'right', want: 'before' },
+    { dir: 'rtl', placement: 'end', side: 'left', want: 'after' },
+  ] as const;
+  const got: string[] = [];
+  for (const { dir, placement, side } of cases) {
+    await mount(edge(dir, placement, side));
+    await openByClick();
+    await settled();
+    const box = await gap();
+    const where = box.right <= box.aLeft + 0.5 ? 'before' : box.left >= box.aRight - 0.5 ? 'after' : 'neither';
+    got.push(`${dir}-${placement}: ${where}`);
+    expect(Math.abs((box.top + box.bottom) / 2 - (box.aTop + box.aBottom) / 2)).toBeLessThan(1);
+  }
+  expect(got).toEqual(cases.map(({ dir, placement, want }) => `${dir}-${placement}: ${want}`));
 });
 
 test('placement: a popover that does not fit below the anchor flips above it', async () => {
@@ -863,3 +900,32 @@ test('settings: sheetBy and motion on a <glass-config> area reach the popover', 
   await openByClick();
   expect(await transitioned()).toContain('scale');
 });
+
+for (const way of ['layer', 'native', 'click'] as const) {
+  test(`lifecycle: open, close and open again in one script run (${way}) keeps the page alive and the popover open`, async () => {
+    await mount(basic());
+    let crashed = false;
+    page.on('crash', () => (crashed = true));
+    const result = await page.evaluate((way) => {
+      const p = document.getElementById('p') as GlassPopoverTest;
+      const inv = document.getElementById('inv')!;
+      // A layout read after each step, so the style and the anchor position run between the calls too.
+      const flush = (): number => p.getBoundingClientRect().width;
+      const steps = {
+        layer: [() => p.layer.show(inv), () => p.layer.hide(), () => p.layer.show(inv)],
+        native: [() => p.showPopover(), () => p.hidePopover(), () => p.showPopover()],
+        click: [() => inv.click(), () => inv.click(), () => inv.click()],
+      }[way];
+      for (const step of steps) {
+        step();
+        flush();
+      }
+      const anchor = getComputedStyle(inv).getPropertyValue('anchor-name');
+      return new Promise<{ open: boolean; named: boolean }>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve({ open: p.layer.open, named: anchor === getComputedStyle(p).getPropertyValue('position-anchor') }))),
+      );
+    }, way);
+    // `native` has no anchor, so its position-anchor names nothing on the button.
+    expect({ crashed, ...result }).toEqual({ crashed: false, open: true, named: way !== 'native' });
+  });
+}
