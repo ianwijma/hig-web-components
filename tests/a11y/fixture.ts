@@ -5,6 +5,7 @@ import {
   clearAnnouncements,
   configure,
   define,
+  FormAssociatedMixin,
   GlassConfig,
   GlassElement,
   GlassLabelController,
@@ -40,6 +41,25 @@ export class GlassA11yTestElement extends GlassElement {
     this.renders++;
     this.seen = this.#preferences.value;
     return html`<button type="button">Press</button>`;
+  }
+}
+
+/** A form-associated host that wraps a native input and wires its label to it (G2). */
+export class GlassA11yFieldTestElement extends FormAssociatedMixin(GlassElement) {
+  static tagName = 'glass-a11y-field-test-element';
+
+  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('input'));
+
+  get input(): HTMLInputElement {
+    return this.renderRoot.querySelector('input')!;
+  }
+
+  protected override get nativeControl() {
+    return this.renderRoot.querySelector('input');
+  }
+
+  protected override render() {
+    return html`<input type="checkbox" />`;
   }
 }
 
@@ -103,11 +123,13 @@ const api = {
   GlassConfig,
   GlassA11yTestElement,
   GlassA11ySwapTestElement,
+  GlassA11yFieldTestElement,
   GlassInternalsTestElement,
   defineAll: () =>
     define(
       GlassConfig,
       GlassA11yTestElement,
+      GlassA11yFieldTestElement as unknown as typeof GlassA11yTestElement,
       GlassA11ySwapTestElement as unknown as typeof GlassA11yTestElement,
       GlassInternalsTestElement as unknown as typeof GlassA11yTestElement,
     ),

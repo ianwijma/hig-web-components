@@ -144,7 +144,8 @@ function warnOwnAria(control: Element): void {
  *    host and set by element reflection, so it reaches across the shadow root.
  * 2. `aria-label` on the host, which becomes `aria-label` of the control.
  * 3. A `<label for="host-id">` and a wrapping `<label>`. A form-associated host (`static formAssociated`)
- *    skips them, because form association (G13) handles its labels.
+ *    that has `labels` (see `FormOwnerMixin`) takes its label elements from `host.labels`, which the
+ *    browser keeps current; the order and the precedence are the same.
  *
  * `aria-describedby` on the host is resolved and set the same way as the first source.
  *
@@ -200,13 +201,21 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
       // An empty or whitespace-only aria-label counts as missing, like natively.
       nameText = host.getAttribute('aria-label');
       if (nameText !== null && nameText.trim() === '') nameText = null;
-      if (nameText === null && !(host.constructor as { formAssociated?: boolean }).formAssociated) {
-        if (host.id) {
-          const labels = shared?.root === current ? shared.labels : indexLabels(current);
-          nameElements = [...(labels.get(host.id) ?? [])];
+      if (nameText === null) {
+        const own = (host.constructor as { formAssociated?: boolean }).formAssociated
+          ? (host as HTMLElement & { labels?: NodeList }).labels
+          : undefined;
+        if (own) {
+          // A form-associated host: the browser already knows its labels (`for` and wrapping), in document order.
+          nameElements = [...own].filter((node): node is HTMLLabelElement => node.nodeType === Node.ELEMENT_NODE);
+        } else {
+          if (host.id) {
+            const labels = shared?.root === current ? shared.labels : indexLabels(current);
+            nameElements = [...(labels.get(host.id) ?? [])];
+          }
+          const wrapping = host.closest('label');
+          if (wrapping && !nameElements.includes(wrapping)) nameElements.push(wrapping);
         }
-        const wrapping = host.closest('label');
-        if (wrapping && !nameElements.includes(wrapping)) nameElements.push(wrapping);
       }
     }
     if (nameElements.length > 0) {
