@@ -11,9 +11,9 @@ export class GlassMotionTest extends GlassElement {
     enter: { token: 'spring.snappy' },
     exit: { token: 'spring.smooth' },
     press: { token: 'spring.snappy', interruptible: true },
-    state: { token: 'spring.bouncy' },
+    state: { token: 'spring.bouncy', movement: ['--glass-test-move'] },
     drag: { token: 'spring.bouncy' },
-    loop: { token: 'loop.spinner' },
+    loop: { token: 'loop.spinner', movement: ['--glass-test-move'] },
   };
 
   readonly motion = new MotionController(this);

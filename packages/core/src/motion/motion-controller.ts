@@ -15,7 +15,7 @@
  *
  * Driver rule (docs/hig/02-motion.md 3.4): a gesture (`drag`) or an interruptible entry is a JS spring,
  * everything else is a CSS `linear()` easing played with the Web Animations API over the settle time.
- * Reduce Motion (D: Q12): movement (`x`, `y`, `scale`) jumps (on `exit` it stays put while the element fades),
+ * Reduce Motion (D: Q12): movement (`x`, `y`, `scale`, and the custom channels a map entry lists in `movement`) jumps (on `exit` it stays put while the element fades),
  * other channels fade and never cross their target, a drag still follows the finger 1:1 and its release
  * spring has no overshoot. G3 settings `motion` and
  * `motion-<key>` are read live, on every run and when they change.
@@ -78,8 +78,8 @@ export interface MotionLoopOptions {
 }
 
 /** Movement channels. Reduce Motion makes them jump (D: Q12) and keeps loops on them still (G24b-p). */
-function isMovement(name: MotionChannelName): boolean {
-  return name === 'x' || name === 'y' || name === 'scale' || name === 'rotate';
+function isMovement(name: MotionChannelName, entry?: MotionEntry): boolean {
+  return name === 'x' || name === 'y' || name === 'scale' || name === 'rotate' || entry?.movement?.includes(name as `--${string}`) === true;
 }
 
 interface CssRun {
@@ -99,6 +99,8 @@ interface Channel {
   readonly target: HTMLElement;
   readonly name: MotionChannelName;
   key: MotionKey;
+  /** True when the last run declared this channel as movement (`x`, `y`, `scale`, `rotate` or `MotionEntry.movement`). */
+  movement: boolean;
   /** The last value written. While a CSS run plays, this is already the end value. */
   value: number;
   spring?: Spring;
@@ -258,9 +260,10 @@ export class MotionController implements ReactiveController {
       const given = options.velocity?.[name];
       const velocity = given !== undefined && Number.isFinite(given) ? given : undefined;
       const channel = this.#channel(target, name, key);
+      channel.movement = isMovement(name, entry);
       const start = from[name];
       if (start !== undefined && Number.isFinite(start)) this.#jump(channel, start);
-      const instant = mode === 'none' || (mode === 'reduced' && key !== 'drag' && isMovement(name));
+      const instant = mode === 'none' || (mode === 'reduced' && key !== 'drag' && channel.movement);
       if (instant) {
         // A reduced exit fades in place (D: Q12): its movement is not applied, so the element does not
         // jump away while it is still visible. It ends invisible at its last position.
@@ -328,7 +331,7 @@ export class MotionController implements ReactiveController {
   #reevaluate(): void {
     for (const channel of [...this.#active]) {
       const mode = this.modeFor(channel.key);
-      if (mode === 'none' || (mode === 'reduced' && channel.loop && isMovement(channel.name))) {
+      if (mode === 'none' || (mode === 'reduced' && channel.loop && channel.movement)) {
         this.#jump(channel, this.#targetOf(channel));
       }
     }
@@ -355,11 +358,12 @@ export class MotionController implements ReactiveController {
         continue;
       }
       const channel = this.#channel(target, name, 'loop');
+      channel.movement = isMovement(name, entry);
       const given = from[name];
       const begin = given !== undefined && Number.isFinite(given) ? given : (channel.loop?.frames[0] ?? channel.value);
       // The first frame is the resting value: it stays when the loop does not run, and after it stops.
       this.#jump(channel, begin);
-      const still = mode === 'none' || (mode === 'reduced' && isMovement(name));
+      const still = mode === 'none' || (mode === 'reduced' && channel.movement);
       if (still || typeof target.animate !== 'function') continue;
       const binding = bindingOf(name);
       const frames = options.alternate ? [begin, end, begin] : [begin, end];
@@ -412,7 +416,7 @@ export class MotionController implements ReactiveController {
       } else if (name === 'rotate') {
         target.style.rotate = 'var(--glass-motion-rotate)';
       }
-      channel = { target, name, key, value: initialValue(target, name), waiters: [] };
+      channel = { target, name, key, movement: isMovement(name), value: initialValue(target, name), waiters: [] };
       map.set(name, channel);
     }
     channel.key = key;

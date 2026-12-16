@@ -37,6 +37,12 @@ export interface MotionEntry {
   readonly token: MotionTokenName | LoopTokenName;
   /** True when the user can interrupt it. A JS spring then drives it, so velocity carries over. `drag` is always a JS spring. */
   readonly interruptible?: boolean;
+  /**
+   * Custom channels (`--name`) of this key that are movement, like `x`, `y` and `scale`: a size, a position, a progress along an axis.
+   * Reduce Motion makes them jump, a drag release has no overshoot, and a loop on them stays at its start value.
+   * Channels not listed are fades.
+   */
+  readonly movement?: readonly `--${string}`[];
 }
 
 /** The motion map of a component. Keys it does not use are left out. */

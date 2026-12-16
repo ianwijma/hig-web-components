@@ -696,6 +696,41 @@ test('loop and Reduce Motion: opacity keeps running unchanged, movement channels
   });
 });
 
+test('a custom channel a map entry lists in `movement` jumps under Reduce Motion, a plain one fades; a loop on it stays still', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const m = el.motion;
+    const out: Record<string, unknown> = { mode: m.modeFor('state') };
+    // state: `--glass-test-move` is declared movement, `--glass-test-progress` is not.
+    const move = m.run('state', { '--glass-test-move': 1 });
+    out.move = [m.current('--glass-test-move'), m.isRunning('state')];
+    await move;
+    const fade = m.run('state', { '--glass-test-progress': 1 });
+    out.fade = [m.current('--glass-test-progress'), m.isRunning('state')];
+    m.stop();
+    await fade;
+    // loop: the declared channel stays at `from`, the other one runs.
+    const still = m.run('loop', { '--glass-test-move': 1 }, { target: tick, from: { '--glass-test-move': 0.25 } });
+    out.loopMove = [tick.getAnimations().length, m.current('--glass-test-move', tick), m.isRunning('loop')];
+    await still;
+    const running = m.run('loop', { '--glass-test-fade': 1 }, { target: tick, from: { '--glass-test-fade': 0 } });
+    out.loopFade = [tick.getAnimations().length, m.isRunning('loop')];
+    m.stop();
+    await running;
+    return out;
+  });
+  expect(result).toEqual({
+    mode: 'reduced',
+    move: [1, false],
+    fade: [0, true],
+    loopMove: [0, 0.25, false],
+    loopFade: [1, true],
+  });
+});
+
 test('loop: a running movement loop stops when Reduce Motion switches on, an opacity loop does not', async () => {
   await mount(LOOP_EL);
   const result = await page.evaluate(async () => {
