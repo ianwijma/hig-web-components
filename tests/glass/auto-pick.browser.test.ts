@@ -1,6 +1,6 @@
-// Runs the auto-pick helper in a real Chromium (G11): the bench on the page's own `auto` surfaces, the cache, the
-// watchdog and the switch off. Fake renderers stand in for WebGL and SVG, so the numbers come from busy waits.
-// The page is served from a fake origin, because `localStorage` does not exist on about:blank.
+// Runs the auto-pick helper in a real Chromium (G11): the bench on the page's own `auto` surfaces, the per-method cache,
+// the stall retry, the watchdog, coverage and the switch off. Fake renderers stand in for WebGL and SVG, so the numbers
+// come from busy waits. The page is served from a fake origin, because `localStorage` does not exist on about:blank.
 // Frames are real time here (the bench needs about 35 frames per method), so the waits are long.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
@@ -33,10 +33,17 @@ beforeAll(async () => {
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
 });
 
+interface Cached {
+  v: string;
+  ua: string;
+  outcomes: Record<string, string>;
+}
+
 describe('chromium', () => {
   let browser: Browser;
   let page: Page;
   let errors: string[];
+  let pageErrors: string[];
 
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -49,9 +56,11 @@ describe('chromium', () => {
   beforeEach(async () => {
     page = await browser.newPage({ viewport: { width: 800, height: 600 } });
     errors = [];
+    pageErrors = [];
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text());
     });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.route(`${ORIGIN}**`, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
     await page.addInitScript({ content: code });
     await page.goto(ORIGIN);
@@ -75,15 +84,31 @@ describe('chromium', () => {
   }
 
   const autoPickOn = (): Promise<void> => page.evaluate(() => window.glassAutoPick.configure({ autoPick: true }));
+  const autoPickOff = (): Promise<void> => page.evaluate(() => window.glassAutoPick.configure({ autoPick: false }));
   const waitForResult = (): Promise<unknown> =>
     page.waitForFunction(() => window.glassAutoPick.getAutoPickResult() !== null, null, { timeout: 60_000, polling: 100 });
+  const waitForMethod = (method: string): Promise<unknown> =>
+    page.waitForFunction((name) => window.glassAutoPick.getAutoPickResult()?.method === name, method, { timeout: 80_000, polling: 100 });
   const result = () => page.evaluate(() => window.glassAutoPick.getAutoPickResult());
   const cache = () => page.evaluate(() => localStorage.getItem('glass-auto-pick'));
+  const outcomes = async (): Promise<Record<string, string>> => (JSON.parse((await cache())!) as Cached).outcomes;
   const active = (id: string) => page.evaluate((target) => (document.getElementById(target) as GlassSurface).activeRenderer, id);
+  const hostCount = () => page.evaluate(() => window.glassAutoPick.getAutoPickHostCount());
+  /** Real frames pass (rAF is paused for a hidden tab, so this is only for visible pages). */
+  const frames = (count: number): Promise<void> =>
+    page.evaluate(async (total) => {
+      for (let frame = 0; frame < total; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    }, count);
+  const setHidden = (hidden: boolean): Promise<void> =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (value ? 'hidden' : 'visible') });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
 
+  const ONE_AUTO = `<glass-surface id="a" renderer="auto" style="${SIZE}">A</glass-surface>`;
   const TWO_AUTO = `<glass-surface id="a" renderer="auto" style="${SIZE}">A</glass-surface><glass-surface id="b" renderer="auto" style="${SIZE}">B</glass-surface>`;
 
-  test('picks the first method that passes and writes the cache', async () => {
+  test('picks the first method that passes and writes its outcome', async () => {
     await mount(TWO_AUTO);
     expect(await active('a')).toBe('css');
     await autoPickOn();
@@ -91,28 +116,69 @@ describe('chromium', () => {
     expect(await result()).toMatchObject({ method: 'webgl', source: 'bench', covered: 2, total: 2 });
     expect(await active('a')).toBe('webgl');
     expect(await active('b')).toBe('webgl');
-    expect(JSON.parse((await cache())!)).toMatchObject({ method: 'webgl', ua: expect.any(String), v: expect.any(String) });
+    expect(JSON.parse((await cache())!)).toMatchObject({ outcomes: { webgl: 'pass' }, ua: expect.any(String), v: expect.any(String) });
     expect(errors).toEqual([]);
   });
 
-  test('a method that is too slow is skipped', async () => {
+  test('a method that is too slow is skipped and cached as fail', async () => {
     await mount(TWO_AUTO);
     await page.evaluate(() => (window.__busy.webgl = 45));
     await autoPickOn();
     await waitForResult();
     expect(await result()).toMatchObject({ method: 'svg', source: 'bench' });
     expect(await active('a')).toBe('svg');
-    expect(JSON.parse((await cache())!).method).toBe('svg');
+    expect(await outcomes()).toEqual({ webgl: 'fail', svg: 'pass' });
   });
 
-  test('without a declared backdrop WebGL is not tried: the result says how many surfaces it covers', async () => {
+  test('without a declared backdrop WebGL is not tried: svg is benched and cached, and the second load runs no bench', async () => {
     await mount(TWO_AUTO);
     await page.evaluate(() => window.glassAutoPick.setGlassBackdrop(null));
     await autoPickOn();
     await waitForResult();
+    expect(await result()).toMatchObject({ method: 'svg', source: 'bench', covered: 0, total: 2 });
+    expect(await outcomes()).toEqual({ svg: 'pass' });
+    await page.reload();
+    await mount(TWO_AUTO);
+    await page.evaluate(() => window.glassAutoPick.setGlassBackdrop(null));
+    await autoPickOn();
+    await waitForResult();
+    const second = (await result()) as { method: string; source: string; p90?: number };
+    expect(second).toMatchObject({ method: 'svg', source: 'cache', covered: 0, total: 2 });
+    expect(second.p90).toBeUndefined();
+    expect(await outcomes()).toEqual({ svg: 'pass' });
+    // A later page that has a backdrop benches WebGL only, and svg's outcome stays.
+    await page.reload();
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'webgl', source: 'bench', covered: 2, total: 2 });
+    expect(await outcomes()).toEqual({ svg: 'pass', webgl: 'pass' });
+  });
+
+  test('a backdrop that is not ready, or webglBackdrop none, leaves WebGL uncovered', async () => {
+    await mount(TWO_AUTO);
+    // An image without a source has no size yet: WebGL cannot make a texture of it.
+    await page.evaluate(() => window.glassAutoPick.setGlassBackdrop(new Image()));
+    await autoPickOn();
+    await waitForResult();
     expect(await result()).toMatchObject({ method: 'svg', covered: 0, total: 2 });
-    // WebGL was left out for a page reason: the svg result says nothing about the device, so it is not cached.
-    expect(await cache()).toBeNull();
+    expect(await outcomes()).toEqual({ svg: 'pass' });
+    await page.reload();
+    await mount(TWO_AUTO);
+    await page.evaluate(() => window.glassAutoPick.configure({ webglBackdrop: 'none' }));
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'svg', source: 'cache', covered: 0, total: 2 });
+  });
+
+  test('the cap counts surfaces set to webgl, found from the surfaces themselves', async () => {
+    await mount(`${TWO_AUTO}<glass-surface id="manual" renderer="webgl" style="${SIZE}">M</glass-surface>`);
+    await page.evaluate(() => window.glassAutoPick.configure({ webglMaxSurfaces: 2 }));
+    await autoPickOn();
+    await waitForResult();
+    // Two auto surfaces and one by hand do not fit two slots: WebGL is left out for this page.
+    expect(await result()).toMatchObject({ method: 'svg', covered: 1, total: 2 });
+    expect(await active('manual')).toBe('webgl');
   });
 
   test('a second load uses the cache and runs no bench', async () => {
@@ -130,18 +196,24 @@ describe('chromium', () => {
     expect(await active('a')).toBe('webgl');
   });
 
-  test('a cached WebGL on a page that cannot cover it uses svg and leaves the cache alone', async () => {
+  test('a cached WebGL pass on a page that cannot cover it benches svg once and leaves the WebGL outcome alone', async () => {
     await mount(TWO_AUTO);
     await autoPickOn();
     await waitForResult();
-    const before = await cache();
+    expect(await outcomes()).toEqual({ webgl: 'pass' });
     await page.reload();
     await mount(TWO_AUTO);
     await page.evaluate(() => window.glassAutoPick.setGlassBackdrop(null));
     await autoPickOn();
     await waitForResult();
-    expect(await result()).toMatchObject({ method: 'svg', source: 'cache', covered: 0, total: 2 });
-    expect(await cache()).toBe(before);
+    expect(await result()).toMatchObject({ method: 'svg', source: 'bench', covered: 0, total: 2 });
+    expect(await outcomes()).toEqual({ webgl: 'pass', svg: 'pass' });
+    await page.reload();
+    await mount(TWO_AUTO);
+    await page.evaluate(() => window.glassAutoPick.setGlassBackdrop(null));
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'svg', source: 'cache' });
   });
 
   test('autoPick false puts auto surfaces back on css and clears the picker; on again works', async () => {
@@ -149,7 +221,7 @@ describe('chromium', () => {
     await autoPickOn();
     await waitForResult();
     expect(await active('a')).toBe('webgl');
-    await page.evaluate(() => window.glassAutoPick.configure({ autoPick: false }));
+    await autoPickOff();
     expect(await result()).toBeNull();
     expect(await active('a')).toBe('css');
     expect(await active('b')).toBe('css');
@@ -162,49 +234,249 @@ describe('chromium', () => {
     expect(await active('a')).toBe('css');
   });
 
-  test('a hidden page writes no cache and benches again when it is visible', async () => {
+  test('switching off while the chunk loads: the helper never starts', async () => {
+    await mount(TWO_AUTO);
+    await page.evaluate(() => window.glassAutoPick.deferChunk());
+    await autoPickOn();
+    await autoPickOff();
+    await page.evaluate(() => window.__releaseChunk());
+    await page.waitForTimeout(500);
+    await frames(10);
+    expect(await result()).toBeNull();
+    expect(await hostCount()).toBe(0);
+    expect(await active('a')).toBe('css');
+    expect(await cache()).toBeNull();
+  });
+
+  test('a chunk that fails to load leaves auto surfaces on css, throws nothing, and loads on the next switch on', async () => {
     await mount(TWO_AUTO);
     await page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window as unknown as { __hidden?: boolean }).__hidden ? 'hidden' : 'visible' });
-      (window as unknown as { __hidden?: boolean }).__hidden = true;
+      (window as unknown as { __unhandled: string[] }).__unhandled = [];
+      window.addEventListener('unhandledrejection', (event) => (window as unknown as { __unhandled: string[] }).__unhandled.push(String(event.reason)));
+      window.glassAutoPick.failChunk();
     });
     await autoPickOn();
-    await page.evaluate(async () => {
-      for (let frame = 0; frame < 30; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    await page.waitForTimeout(500);
+    await frames(10);
+    expect(await result()).toBeNull();
+    expect(await active('a')).toBe('css');
+    expect(await page.evaluate(() => (window as unknown as { __unhandled: string[] }).__unhandled)).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    // The importer works again: switching off and on loads the helper.
+    await page.evaluate(() => {
+      window.glassAutoPick.setAutoPickImporter(null);
+      window.glassAutoPick.configure({ autoPick: false });
     });
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'webgl' });
+  });
+
+  test('switching off during the bench stops it: css, nothing cached, no frame kept alive', async () => {
+    await mount(TWO_AUTO);
+    // 40 ms frames: the bench takes over a second, so there is time to switch off in the middle of it.
+    await page.evaluate(() => (window.__busy.webgl = 40));
+    await autoPickOn();
+    await page.waitForFunction(() => (document.getElementById('a') as GlassSurface).activeRenderer === 'webgl', null, { polling: 20 });
+    expect(await result()).toBeNull();
+    await autoPickOff();
+    expect(await result()).toBeNull();
+    expect(await active('a')).toBe('css');
+    expect(await hostCount()).toBe(0);
+    await page.evaluate(() => {
+      const w = window as unknown as { __raf: number };
+      w.__raf = 0;
+      const original = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) => {
+        w.__raf++;
+        return original(callback);
+      };
+    });
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => (window as unknown as { __raf: number }).__raf)).toBe(0);
+    expect(await cache()).toBeNull();
+  });
+
+  test('a hidden page writes no cache and benches again when it is visible', async () => {
+    await mount(TWO_AUTO);
+    await setHidden(true);
+    await autoPickOn();
+    await page.waitForTimeout(500);
     expect(await result()).toBeNull();
     expect(await cache()).toBeNull();
     expect(await active('a')).toBe('css');
-    await page.evaluate(() => {
-      (window as unknown as { __hidden?: boolean }).__hidden = false;
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    await setHidden(false);
     await waitForResult();
     expect(await result()).toMatchObject({ source: 'bench' });
     expect(await cache()).not.toBeNull();
   });
 
-  test('the watchdog steps an auto surface down when frames drop, and never touches a surface set by hand', async () => {
+  test('a page that turns hidden during a candidate aborts it, and only visibilitychange resumes it, never input', async () => {
+    await mount(TWO_AUTO);
+    await page.evaluate(() => (window.__busy.webgl = 40));
+    await autoPickOn();
+    await page.waitForFunction(() => (document.getElementById('a') as GlassSurface).activeRenderer === 'webgl', null, { polling: 20 });
+    await setHidden(true);
+    expect(await active('a')).toBe('css');
+    // Input and scrolling are not a reason to bench again.
+    await page.evaluate(() => {
+      for (const type of ['scroll', 'wheel', 'pointermove', 'pointerdown', 'keydown', 'resize']) window.dispatchEvent(new Event(type));
+      document.dispatchEvent(new Event('pointermove'));
+    });
+    await page.waitForTimeout(800);
+    expect(await result()).toBeNull();
+    expect(await active('a')).toBe('css');
+    expect(await cache()).toBeNull();
+    await page.evaluate(() => (window.__busy.webgl = 0));
+    await setHidden(false);
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'webgl', source: 'bench' });
+  });
+
+  test('a stall in the warm-up is ignored: the candidate just continues', async () => {
+    await mount(ONE_AUTO);
+    // The second update burns 1.2 s: that frame is a warm-up frame.
+    await page.evaluate(() => (window.__busyQueue.webgl = [0, 1200]));
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'webgl', source: 'bench' });
+    expect(await outcomes()).toEqual({ webgl: 'pass' });
+  });
+
+  test('one stall in a measured frame is retried once, and then the candidate passes', async () => {
+    await mount(ONE_AUTO);
+    await page.evaluate(() => (window.__busyQueue.webgl = [...Array(9).fill(0), 1200]));
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'webgl', source: 'bench' });
+    expect(await outcomes()).toEqual({ webgl: 'pass' });
+  });
+
+  test('a second stall counts as too slow: fail is cached and the next method is benched', async () => {
+    await mount(ONE_AUTO);
+    await page.evaluate(() => (window.__busyQueue.webgl = [...Array(9).fill(0), 1200, ...Array(12).fill(0), 1200]));
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'svg', source: 'bench' });
+    expect(await outcomes()).toEqual({ webgl: 'fail', svg: 'pass' });
+    expect(await active('a')).toBe('svg');
+  });
+
+  test('coverage loss: a surface without a backdrop connects while WebGL is watched, the page steps down and the cache is untouched', async () => {
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'webgl' });
+    const before = await cache();
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<glass-surface id="c" renderer="auto" webgl-backdrop="none" style="width:200px;height:60px">C</glass-surface>');
+    });
+    await waitForMethod('svg');
+    expect(await active('a')).toBe('svg');
+    expect(await active('b')).toBe('svg');
+    expect(await active('c')).toBe('svg');
+    expect(await cache()).toBe(before);
+    // Never back up in this visit: the surface leaves, WebGL stays off.
+    await page.evaluate(() => document.getElementById('c')!.remove());
+    await frames(60);
+    expect(await result()).toMatchObject({ method: 'svg' });
+    expect(await active('a')).toBe('svg');
+    expect(await cache()).toBe(before);
+  });
+
+  test('removed surfaces are not held, whatever the pick', async () => {
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    expect(await hostCount()).toBe(2);
+    await page.evaluate(() => document.getElementById('a')!.remove());
+    expect(await hostCount()).toBe(1);
+    await page.evaluate(() => document.getElementById('b')!.remove());
+    expect(await hostCount()).toBe(0);
+  });
+
+  test('removed surfaces are not held when the pick is css', async () => {
+    await mount(TWO_AUTO);
+    await page.evaluate(() => {
+      window.__busy.webgl = 45;
+      window.__busy.svg = 45;
+    });
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'css' });
+    expect(await hostCount()).toBe(2);
+    await page.evaluate(() => document.body.replaceChildren());
+    expect(await hostCount()).toBe(0);
+  });
+
+  test('a surface whose resolved renderer is not auto any more is dropped on a config change', async () => {
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    await page.evaluate(() => {
+      document.getElementById('a')!.setAttribute('renderer', 'css');
+      window.glassAutoPick.configure({ webglMaxSurfaces: 8 });
+    });
+    await frames(5);
+    expect(await hostCount()).toBe(1);
+  });
+
+  test('the watchdog steps an auto surface down with no input at all, and never touches a surface set by hand', async () => {
     await mount(`${TWO_AUTO}<glass-surface id="manual" renderer="webgl" style="${SIZE}">M</glass-surface>`);
     await autoPickOn();
     await waitForResult();
     expect(await result()).toMatchObject({ method: 'webgl' });
-    // Now WebGL gets slow, and the page is active (the watchdog only samples inside an activity window).
+    // Now WebGL gets slow. Nothing touches the page: the running glass frame loop is what the watchdog samples.
+    await page.evaluate(() => (window.__busy.webgl = 45));
+    await waitForMethod('svg');
+    expect(await active('a')).toBe('svg');
+    expect(await active('b')).toBe('svg');
+    expect(await active('manual')).toBe('webgl');
+    expect(await outcomes()).toMatchObject({ webgl: 'fail' });
+  });
+
+  test('the watchdog also steps down while input arrives', async () => {
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
     await page.evaluate(() => {
       window.__busy.webgl = 45;
       setInterval(() => window.dispatchEvent(new Event('pointermove')), 100);
     });
-    await page.waitForFunction(() => window.glassAutoPick.getAutoPickResult()?.method === 'svg', null, { timeout: 80_000, polling: 200 });
-    expect(await active('a')).toBe('svg');
-    expect(await active('b')).toBe('svg');
-    expect(await active('manual')).toBe('webgl');
-    expect(JSON.parse((await cache())!).method).toBe('svg');
-    // svg is fast: it stays there, and nothing goes back up.
+    await waitForMethod('svg');
+    expect(await outcomes()).toMatchObject({ webgl: 'fail' });
+  });
+
+  test('never up: a step down stays down while frames and input go on, and after a reload', async () => {
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    await page.evaluate(() => (window.__busy.webgl = 45));
+    await waitForMethod('svg');
+    // WebGL is fast again, and the page is busy: still svg.
     await page.evaluate(async () => {
       window.__busy.webgl = 0;
-      for (let frame = 0; frame < 120; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      for (let frame = 0; frame < 120; frame++) {
+        window.dispatchEvent(new Event('pointermove'));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
     });
+    expect(await result()).toMatchObject({ method: 'svg' });
     expect(await active('a')).toBe('svg');
-    expect(await active('manual')).toBe('webgl');
+    // svg was never measured on this device (the walk stopped at WebGL's pass). Say it was, so the reload needs no bench.
+    await page.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem('glass-auto-pick')!);
+      data.outcomes.svg = 'pass';
+      localStorage.setItem('glass-auto-pick', JSON.stringify(data));
+    });
+    await page.reload();
+    await mount(TWO_AUTO);
+    await autoPickOn();
+    await waitForResult();
+    expect(await result()).toMatchObject({ method: 'svg', source: 'cache' });
+    await frames(60);
+    expect(await result()).toMatchObject({ method: 'svg' });
+    expect(await active('a')).toBe('svg');
+    expect(await outcomes()).toEqual({ webgl: 'fail', svg: 'pass' });
   });
 });

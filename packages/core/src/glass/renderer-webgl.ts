@@ -17,6 +17,7 @@ import {
 import { cancelFrame, requestFrame, type FrameClient } from './frame-loop';
 import { supportsHtmlInCanvas, uploadLayer } from './html-in-canvas';
 import { markBroken } from './registry';
+import { backdropUsable, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
 import { cssRenderer } from './renderer-css';
 import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
@@ -112,9 +113,6 @@ interface Resources {
   program: WebGLProgram;
   uniforms: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
 }
-
-/** Where a surface takes its texture from: the source the scope declared, or the live DOM of the scope (html-in-canvas). */
-type SourceKind = 'declared' | 'html';
 
 /** The texture of one scope and one source kind (D: G10-d: one texture per active scope). */
 interface Tex {
@@ -317,10 +315,7 @@ function onContextRestored(): void {
 // Modes
 
 function sourceKind(rec: Rec): SourceKind | null {
-  const level = resolveSetting(rec.host, 'webglBackdrop');
-  if (level === 'declared') return 'declared';
-  if (level === 'html-in-canvas') return 'html';
-  return null;
+  return sourceKindOf(rec.host);
 }
 
 function textureOf(current: World, entry: BackdropEntry, kind: SourceKind): Tex | undefined {
@@ -340,13 +335,8 @@ function hasFailed(current: World, entry: BackdropEntry, kind: SourceKind): bool
 /** Whether the scope has something WebGL can make a texture of right now (D: hig/09: otherwise the surface uses CSS). */
 function usable(current: World, entry: BackdropEntry, kind: SourceKind): boolean {
   if (hasFailed(current, entry, kind)) return false;
-  if (kind === 'html') {
-    current.htmlSupported ??= supportsHtmlInCanvas();
-    return current.htmlSupported && !!entry.html?.image;
-  }
-  const source = entry.source;
-  if (!source || entry.unavailable) return false;
-  return isGradient(source) || backdropSize(source) !== null;
+  if (kind === 'html') current.htmlSupported ??= supportsHtmlInCanvas();
+  return backdropUsable(entry, kind, current.htmlSupported ?? false);
 }
 
 /** Whether a surface may be drawn with WebGL at all, before the cap and the view are looked at. Other glass surfaces over it never matter (D: G10-c). */
@@ -747,6 +737,8 @@ function createWorld(): World {
     },
   };
   created.unsubscribe.push(
+    // Lets the auto-pick helper ask whether a surface really draws with WebGL, without importing this renderer.
+    setWebglModeProbe(getWebglSurfaceMode),
     onConfigChange(() => {
       reconcile(false);
       requestFrame(created.tracker);

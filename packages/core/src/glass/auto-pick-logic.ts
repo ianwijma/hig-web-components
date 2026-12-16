@@ -10,7 +10,7 @@ export const BENCH_WARMUP_FRAMES = 5;
 export const BENCH_FRAMES = 30;
 /** A candidate passes when the p90 of its frame times is at most this (ms). */
 export const BENCH_PASS_MS = 20;
-/** A frame that takes longer than this (ms) aborts the bench. */
+/** A measured frame on a visible page that takes longer than this (ms) is a stall: one retry per page load, then the method is too slow. */
 export const BENCH_STALL_MS = 1000;
 /** The watchdog counts a frame as slow when the p90 of the last frames is above this (ms). */
 export const WATCHDOG_SLOW_MS = 28;
@@ -35,11 +35,6 @@ export function p90(values: readonly number[]): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(0.9 * sorted.length))]!;
 }
 
-/** The methods the bench tries, best first. `css` is the floor and is never benched. */
-export function listCandidates(ladder: readonly GlassRendererName[], usable: MethodCheck): GlassRendererName[] {
-  return ladder.filter((name) => name !== 'css' && usable(name));
-}
-
 /** The first usable method at or below `from` on the ladder. The result is `css` at the latest. */
 export function methodAtOrBelow(ladder: readonly GlassRendererName[], from: GlassRendererName, usable: MethodCheck): GlassRendererName {
   const start = ladder.indexOf(from);
@@ -61,34 +56,77 @@ export interface PickStorage {
   setItem(key: string, value: string): void;
 }
 
-/** The cached method, or `null` (miss). Junk, a wrong version or user agent, an unknown method or a throwing storage are a miss. */
-export function readCache(
-  storage: PickStorage | null,
-  version: string,
-  userAgent: string,
-  ladder: readonly GlassRendererName[],
-): GlassRendererName | null {
-  if (!storage) return null;
+/** What one bench said about a method on this device. A method that was not measured has no entry. */
+export type Outcome = 'pass' | 'fail';
+/** Outcomes by method. `css` is the floor and is never measured. */
+export type Outcomes = Partial<Record<'webgl' | 'svg', Outcome>>;
+
+const MEASURED: readonly string[] = ['webgl', 'svg'];
+
+/**
+ * The cached outcomes. Junk, an old format (a single `method`), a wrong version or user agent, or a throwing or missing
+ * storage give no outcomes (nothing measured yet). Unknown methods and values are dropped.
+ */
+export function readOutcomes(storage: PickStorage | null, version: string, userAgent: string): Outcomes {
+  if (!storage) return {};
   try {
     const raw = storage.getItem(AUTO_PICK_CACHE_KEY);
-    if (typeof raw !== 'string') return null;
+    if (typeof raw !== 'string') return {};
     const data: unknown = JSON.parse(raw);
-    if (typeof data !== 'object' || data === null) return null;
-    const { v, ua, method } = data as Record<string, unknown>;
-    if (v !== version || ua !== userAgent) return null;
-    return typeof method === 'string' && (ladder as readonly string[]).includes(method) ? (method as GlassRendererName) : null;
+    if (typeof data !== 'object' || data === null) return {};
+    const { v, ua, outcomes } = data as Record<string, unknown>;
+    if (v !== version || ua !== userAgent) return {};
+    if (typeof outcomes !== 'object' || outcomes === null) return {};
+    const result: Outcomes = {};
+    for (const [name, value] of Object.entries(outcomes)) {
+      if (MEASURED.includes(name) && (value === 'pass' || value === 'fail')) result[name as 'webgl' | 'svg'] = value;
+    }
+    return result;
   } catch {
-    return null;
+    return {};
   }
 }
 
-/** Stores the method. Never throws. */
-export function writeCache(storage: PickStorage | null, version: string, userAgent: string, method: GlassRendererName): void {
+/** Stores one measured outcome next to the ones already cached. `css` is never stored. Never throws. */
+export function writeOutcome(
+  storage: PickStorage | null,
+  version: string,
+  userAgent: string,
+  method: GlassRendererName,
+  outcome: Outcome,
+): void {
+  if (!storage || !MEASURED.includes(method)) return;
   try {
-    storage?.setItem(AUTO_PICK_CACHE_KEY, JSON.stringify({ v: version, ua: userAgent, method }));
+    const outcomes = { ...readOutcomes(storage, version, userAgent), [method]: outcome };
+    storage.setItem(AUTO_PICK_CACHE_KEY, JSON.stringify({ v: version, ua: userAgent, outcomes }));
   } catch {
     // A full or blocked storage is a miss on the next load.
   }
+}
+
+/** What a load does, decided from the cached outcomes. */
+export interface PickPlan {
+  /** Methods to measure now, best first. Each is allowed and has no outcome yet. */
+  readonly bench: GlassRendererName[];
+  /** The method to use when every method in `bench` fails: the first allowed method with a cached pass, else `css`. */
+  readonly fallback: GlassRendererName;
+}
+
+/**
+ * Per-method decision. Walks the ladder best first (`css` is the floor and is skipped): a method that is not `allowed`
+ * (not registered or available, or WebGL without coverage) is left out; one cached as `fail` is skipped; the first one cached
+ * as `pass` ends the walk; one with no outcome must be measured. So a pass below an unmeasured method is only the fallback.
+ */
+export function planPick(ladder: readonly GlassRendererName[], outcomes: Outcomes, allowed: MethodCheck): PickPlan {
+  const bench: GlassRendererName[] = [];
+  for (const name of ladder) {
+    if (name === 'css' || !allowed(name)) continue;
+    const outcome = outcomes[name as 'webgl' | 'svg'];
+    if (outcome === 'fail') continue;
+    if (outcome === 'pass') return { bench, fallback: name };
+    bench.push(name);
+  }
+  return { bench, fallback: 'css' };
 }
 
 /** What coverage needs to know about one auto surface. */
@@ -138,8 +176,8 @@ export class FrameWatchdog {
     this.#last = time;
     if (last === undefined) return;
     const delta = time - last;
-    // An idle gap is not a slow frame.
-    if (delta >= WATCHDOG_IDLE_MS || delta < 0) return;
+    // An idle gap is not a slow frame, and the same frame fed twice is not a frame.
+    if (delta >= WATCHDOG_IDLE_MS || delta <= 0) return;
     this.#ring.push(delta);
     if (this.#ring.length > WATCHDOG_RING) this.#ring.shift();
     if (this.#ring.length < WATCHDOG_MIN_SAMPLES) return;
@@ -159,6 +197,15 @@ export class FrameWatchdog {
     this.#ring = [];
     this.#last = undefined;
     this.#slowSince = undefined;
+  }
+
+  /**
+   * True while the held frames are slow (p90 above `WATCHDOG_SLOW_MS`). The caller keeps sampling while this is true, even after
+   * its activity window closed, so a slow scroll that ends can still reach the hold time. It turns false when the frames recover
+   * (or after a reset or a step down), so an idle page stops sampling.
+   */
+  get slow(): boolean {
+    return this.#ring.length > 0 && p90(this.#ring) > WATCHDOG_SLOW_MS;
   }
 
   /** Test only: how many frame times are held. */

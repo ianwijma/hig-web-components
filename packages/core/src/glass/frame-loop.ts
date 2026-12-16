@@ -16,6 +16,18 @@ export interface FrameClient {
 let wanted: Set<FrameClient> | undefined;
 let flush: Set<GlassRenderer> | undefined;
 let handle: number | undefined;
+let tickListeners: Set<(time: number) => void> | undefined;
+
+/**
+ * Calls back at the end of every frame the loop runs (internal, for the auto-pick watchdog). It costs nothing when no one
+ * subscribed, and the loop never asks for a frame because of it. Returns a function that unsubscribes.
+ */
+export function onFrameTick(listener: (time: number) => void): () => void {
+  (tickListeners ??= new Set()).add(listener);
+  return () => {
+    tickListeners?.delete(listener);
+  };
+}
 
 function tick(time: number): void {
   handle = undefined;
@@ -49,6 +61,15 @@ function tick(time: number): void {
       renderer.endFrame?.();
     } catch (error) {
       markBroken(renderer, error);
+    }
+  }
+  if (tickListeners) {
+    for (const listener of [...tickListeners]) {
+      try {
+        listener(time);
+      } catch (error) {
+        console.error('[glass] A frame tick listener failed.', error);
+      }
     }
   }
   // A client may have asked again; the function calls keep the compiler from narrowing `wanted` and `flush` to `undefined`.

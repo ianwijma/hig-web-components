@@ -4,12 +4,13 @@ import {
   AUTO_PICK_CACHE_KEY,
   FrameWatchdog,
   computeCoverage,
-  listCandidates,
   methodAtOrBelow,
   p90,
-  readCache,
+  planPick,
+  readOutcomes,
   stepDown,
-  writeCache,
+  writeOutcome,
+  type Outcomes,
   type PickStorage,
 } from '../../packages/core/src/glass/auto-pick-logic';
 import type { GlassRendererName } from '../../packages/core/src/glass/renderer';
@@ -46,14 +47,37 @@ describe('p90', () => {
   });
 });
 
+describe('planPick (per-method outcomes)', () => {
+  const plan = (outcomes: Outcomes, allowed: (name: GlassRendererName) => boolean = all) => planPick(LADDER, outcomes, allowed);
+
+  test('nothing measured: bench every allowed method in ladder order, css is the fallback', () => {
+    expect(plan({})).toEqual({ bench: ['webgl', 'svg'], fallback: 'css' });
+  });
+  test('a page without WebGL benches svg only', () => {
+    expect(plan({}, (name) => name !== 'webgl')).toEqual({ bench: ['svg'], fallback: 'css' });
+  });
+  test('a cached pass ends the walk: no bench, that method wins', () => {
+    expect(plan({ webgl: 'pass' })).toEqual({ bench: [], fallback: 'webgl' });
+    expect(plan({ webgl: 'fail', svg: 'pass' })).toEqual({ bench: [], fallback: 'svg' });
+    expect(plan({ svg: 'pass' }, (name) => name !== 'webgl')).toEqual({ bench: [], fallback: 'svg' });
+  });
+  test('an unmeasured method above a pass is benched, the pass is the fallback', () => {
+    expect(plan({ svg: 'pass' })).toEqual({ bench: ['webgl'], fallback: 'svg' });
+  });
+  test('a method cached as fail is skipped, so nothing goes back up', () => {
+    expect(plan({ webgl: 'fail' })).toEqual({ bench: ['svg'], fallback: 'css' });
+    expect(plan({ webgl: 'fail', svg: 'fail' })).toEqual({ bench: [], fallback: 'css' });
+  });
+  test('a cached WebGL pass on a page that cannot cover it falls to the next method', () => {
+    expect(plan({ webgl: 'pass', svg: 'pass' }, (name) => name !== 'webgl')).toEqual({ bench: [], fallback: 'svg' });
+    expect(plan({ webgl: 'pass' }, (name) => name !== 'webgl')).toEqual({ bench: ['svg'], fallback: 'css' });
+  });
+  test('methods that are not allowed are never benched', () => {
+    expect(plan({}, () => false)).toEqual({ bench: [], fallback: 'css' });
+  });
+});
+
 describe('candidates', () => {
-  test('keep the ladder order and never include css', () => {
-    expect(listCandidates(LADDER, all)).toEqual(['webgl', 'svg']);
-  });
-  test('skip methods that are not usable', () => {
-    expect(listCandidates(LADDER, (name) => name !== 'webgl')).toEqual(['svg']);
-    expect(listCandidates(LADDER, () => false)).toEqual([]);
-  });
   test('methodAtOrBelow steps down the ladder and ends at css', () => {
     expect(methodAtOrBelow(LADDER, 'webgl', all)).toBe('webgl');
     expect(methodAtOrBelow(LADDER, 'webgl', (name) => name !== 'webgl')).toBe('svg');
@@ -68,29 +92,46 @@ describe('candidates', () => {
 });
 
 describe('cache', () => {
-  const read = (storage: PickStorage | null) => readCache(storage, '1.0.0', 'UA', LADDER);
+  const read = (storage: PickStorage | null) => readOutcomes(storage, '1.0.0', 'UA');
+  const entry = (outcomes: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ v: '1.0.0', ua: 'UA', outcomes, ...extra });
 
-  test('round trips', () => {
+  test('round trips, one method at a time, and keeps what is already there', () => {
     const storage = memoryStorage();
-    writeCache(storage, '1.0.0', 'UA', 'svg');
-    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', method: 'svg' });
-    expect(read(storage)).toBe('svg');
+    writeOutcome(storage, '1.0.0', 'UA', 'webgl', 'fail');
+    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { webgl: 'fail' } });
+    writeOutcome(storage, '1.0.0', 'UA', 'svg', 'pass');
+    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { webgl: 'fail', svg: 'pass' } });
+    writeOutcome(storage, '1.0.0', 'UA', 'webgl', 'pass');
+    expect(read(storage)).toEqual({ webgl: 'pass', svg: 'pass' });
+  });
+  test('css is never stored', () => {
+    const storage = memoryStorage();
+    writeOutcome(storage, '1.0.0', 'UA', 'css', 'pass');
+    expect(storage.writes).toBe(0);
   });
   test('uses the key glass-auto-pick', () => {
     expect(AUTO_PICK_CACHE_KEY).toBe('glass-auto-pick');
   });
-  test('junk is a miss', () => {
-    for (const junk of ['', 'not json', 'null', '42', '"svg"', '[]', '{}', '{"v":"1.0.0"}']) {
-      expect(read(memoryStorage(junk))).toBeNull();
+  test('junk and the old single-method format are empty outcomes', () => {
+    for (const junk of ['', 'not json', 'null', '42', '"svg"', '[]', '{}', '{"v":"1.0.0"}', entry('webgl'), entry(null), entry([])]) {
+      expect(read(memoryStorage(junk))).toEqual({});
     }
+    expect(read(memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'UA', method: 'webgl' })))).toEqual({});
   });
-  test('a wrong version or user agent is a miss', () => {
-    expect(read(memoryStorage(JSON.stringify({ v: '0.9.0', ua: 'UA', method: 'svg' })))).toBeNull();
-    expect(read(memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'other', method: 'svg' })))).toBeNull();
+  test('writing over the old format replaces it with the new one', () => {
+    const storage = memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'UA', method: 'webgl' }));
+    writeOutcome(storage, '1.0.0', 'UA', 'svg', 'pass');
+    expect(JSON.parse(storage.value!)).toEqual({ v: '1.0.0', ua: 'UA', outcomes: { svg: 'pass' } });
   });
-  test('an unknown method is a miss', () => {
-    expect(read(memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'UA', method: 'canvas' })))).toBeNull();
-    expect(read(memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'UA', method: 3 })))).toBeNull();
+  test('a wrong version or user agent is empty, and a write starts over', () => {
+    expect(read(memoryStorage(JSON.stringify({ v: '0.9.0', ua: 'UA', outcomes: { svg: 'pass' } })))).toEqual({});
+    expect(read(memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'other', outcomes: { svg: 'pass' } })))).toEqual({});
+    const storage = memoryStorage(JSON.stringify({ v: '0.9.0', ua: 'UA', outcomes: { webgl: 'fail' } }));
+    writeOutcome(storage, '1.0.0', 'UA', 'svg', 'pass');
+    expect(JSON.parse(storage.value!).outcomes).toEqual({ svg: 'pass' });
+  });
+  test('unknown methods and values are dropped', () => {
+    expect(read(memoryStorage(entry({ canvas: 'pass', css: 'pass', svg: 'maybe', webgl: 'fail' })))).toEqual({ webgl: 'fail' });
   });
   test('a missing or throwing storage never throws', () => {
     const throwing: PickStorage = {
@@ -101,18 +142,17 @@ describe('cache', () => {
         throw new Error('full');
       },
     };
-    expect(read(null)).toBeNull();
-    expect(read(throwing)).toBeNull();
-    expect(() => writeCache(throwing, '1.0.0', 'UA', 'svg')).not.toThrow();
-    expect(() => writeCache(null, '1.0.0', 'UA', 'svg')).not.toThrow();
+    expect(read(null)).toEqual({});
+    expect(read(throwing)).toEqual({});
+    expect(() => writeOutcome(throwing, '1.0.0', 'UA', 'svg', 'pass')).not.toThrow();
+    expect(() => writeOutcome(null, '1.0.0', 'UA', 'svg', 'pass')).not.toThrow();
   });
-  test('a cached WebGL on a page that cannot cover it steps down to svg and does not rewrite the cache', () => {
-    const storage = memoryStorage(JSON.stringify({ v: '1.0.0', ua: 'UA', method: 'webgl' }));
-    const cached = read(storage)!;
+  test('a cached WebGL pass on a page that cannot cover it uses svg and does not write', () => {
+    const storage = memoryStorage(entry({ webgl: 'pass', svg: 'pass' }));
     const coverage = computeCoverage([{ inView: true, declared: false }], 0, 16);
     expect(coverage.ok).toBe(false);
-    const method = methodAtOrBelow(LADDER, cached, (name) => name !== 'webgl' || coverage.ok);
-    expect(method).toBe('svg');
+    const plan = planPick(LADDER, read(storage), (name) => name !== 'webgl' || coverage.ok);
+    expect(plan).toEqual({ bench: [], fallback: 'svg' });
     expect(storage.writes).toBe(0);
   });
 });
@@ -229,6 +269,43 @@ describe('watchdog', () => {
     feed(watchdog, 0, 40, 200);
     // 200 frames of 40 ms = 8 s: the first step needs 1.2 s + 2 s, the next 1.2 s + 2 s again.
     expect(steps).toBe(2);
+  });
+  test('slow is true while the held frames are slow and false once they recover or after a reset', () => {
+    const watchdog = new FrameWatchdog(() => {});
+    expect(watchdog.slow).toBe(false);
+    // Slow frames, but not yet 30 of them: the caller must keep sampling so a slow scroll that ends can reach the hold time.
+    let time = feed(watchdog, 0, 40, 10);
+    expect(watchdog.slow).toBe(true);
+    // Fast frames push the slow ones out of the ring (p90 recovers once under 10% of the ring is slow).
+    time = feed(watchdog, time, 16.7, 70);
+    expect(watchdog.slow).toBe(false);
+    feed(watchdog, time, 40, 10);
+    expect(watchdog.slow).toBe(true);
+    watchdog.reset();
+    expect(watchdog.slow).toBe(false);
+  });
+  test('slow stays true until a step down, so sampling goes on after the activity window closed', () => {
+    let steps = 0;
+    const watchdog = new FrameWatchdog(() => steps++);
+    let time = 0;
+    watchdog.frame(time);
+    // A caller that samples exactly while `slow` says so (no input) still reaches the step down.
+    let frames = 0;
+    do {
+      time += 40;
+      watchdog.frame(time);
+      frames++;
+    } while (steps === 0 && watchdog.slow && frames < 1000);
+    expect(steps).toBe(1);
+    // After the step down the ring is empty: nothing slow is left, so sampling stops.
+    expect(watchdog.slow).toBe(false);
+  });
+  test('the same frame fed twice is not a sample', () => {
+    const watchdog = new FrameWatchdog(() => {});
+    watchdog.frame(100);
+    watchdog.frame(116);
+    watchdog.frame(116);
+    expect(watchdog.size).toBe(1);
   });
   test('the caller can never go up: stepDown from css stays css', () => {
     expect(stepDown(LADDER, stepDown(LADDER, 'webgl', all), all)).toBe('css');

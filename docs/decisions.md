@@ -97,3 +97,4 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G11-b | 2026-12-16 | The watchdog steps down only surfaces set to `renderer: auto`. A surface the developer set to `webgl` or `svg` by hand is never changed (Q30). | docs/plan/tasks/G11-auto-pick-and-watchdog.md |
 | G11-c | 2026-12-16 | The benchmark draws on the real page: the page's own `auto` surfaces try each method for about 30 frames. A short flash (about 1 second) on the first visit is accepted. | docs/plan/tasks/G11-auto-pick-and-watchdog.md |
 | G11-d | 2026-12-16 | The coverage check is all or nothing: WebGL is only tried when it can draw every `auto` surface in view. The result also reports how many are covered. | docs/plan/tasks/G11-auto-pick-and-watchdog.md |
+| G11-e | 2026-12-16 | The auto-pick result (method, covered and total count) stays internal. There is no public event or getter for it yet. | docs/plan/tasks/G11-auto-pick-and-watchdog.md |
