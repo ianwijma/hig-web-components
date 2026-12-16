@@ -9,29 +9,103 @@ export type GlassNativeControl = HTMLInputElement | HTMLTextAreaElement | HTMLSe
 export type GlassFormValue = string | File | FormData | null;
 
 /**
- * Public and protected surface of {@link FormAssociatedMixin}.
+ * Public and protected surface of {@link FormOwnerMixin}.
  *
  * This is an ambient class (it emits no code). It exists so the declaration build can
  * describe the mixin's protected members, which a class expression cannot do (TS4094).
  *
  * @attr {string} name - Name of the control in the form data. Read from the host attribute.
  * @attr {boolean} disabled - Disables the control and leaves it out of the form data.
- * @attr {string} value - Default value. The `value` property is the current value (D: Q19).
  */
-export declare abstract class GlassFormAssociated extends GlassElement {
+export declare abstract class GlassFormOwner extends GlassElement {
   static formAssociated: boolean;
   /** Name of the control in the form data. */
   name: string;
   /** True when the `disabled` attribute is set. A disabled `<fieldset>` is covered by {@link formDisabled}. */
   disabled: boolean;
-  /** Default value, set by the `value` attribute. Used until `value` is set, and again after a form reset. */
-  defaultValue: string;
-  /** Current value. The default value until it is set or the user types. */
-  value: string;
   /** The form this control belongs to. */
   readonly form: HTMLFormElement | null;
   /** The `<label>` elements that point at this control. */
   readonly labels: NodeList;
+  /** Called by the browser when the disabled state of the control or its fieldset changes. */
+  formDisabledCallback(disabled: boolean): void;
+  /** True when the control is disabled by its own attribute or by a disabled `<fieldset>`. Also the custom state `disabled`. */
+  protected get formDisabled(): boolean;
+}
+
+/** The mixin result of {@link FormOwnerMixin}: the base class plus the form owner surface. */
+export type FormOwnerConstructor<T extends abstract new (...args: any[]) => GlassElement> = T &
+  (abstract new (...args: any[]) => GlassFormOwner);
+
+/**
+ * Makes an element belong to a plain `<form>`, with `ElementInternals`, and contributes no value.
+ *
+ * It covers `form`, `labels`, `name`, `disabled` (own and fieldset) and the custom state `disabled`.
+ * It never calls `setFormValue`, so the element adds nothing to `new FormData(form)`. A button builds
+ * on this: it sends nothing unless it is the submitter. A value control uses {@link FormAssociatedMixin}.
+ * It uses `this.internals` from {@link GlassElement}, never a second `attachInternals()`.
+ * Using it registers nothing, so it is safe in an `extends` clause (D: Q24).
+ *
+ * @attr {string} name - Name of the control in the form data.
+ * @attr {boolean} disabled - Disables the control and leaves it out of the form data.
+ */
+export function FormOwnerMixin<T extends abstract new (...args: any[]) => GlassElement>(Base: T): FormOwnerConstructor<T> {
+  abstract class FormOwnerElement extends Base {
+    static formAssociated = true;
+
+    #formDisabled = false;
+
+    /** Name of the control in the form data. */
+    @property({ reflect: true })
+    accessor name = '';
+
+    /** Disables the control and leaves it out of the form data. Present means true. */
+    @property({ type: Boolean, reflect: true })
+    accessor disabled = false;
+
+    /** The form this control belongs to. */
+    get form(): HTMLFormElement | null {
+      return this.internals.form;
+    }
+
+    /** The `<label>` elements that point at this control. */
+    get labels(): NodeList {
+      return this.internals.labels;
+    }
+
+    /** Called by the browser when the disabled state of the control or its fieldset changes. */
+    formDisabledCallback(disabled: boolean): void {
+      this.#formDisabled = disabled;
+      this.setCustomState('disabled', this.formDisabled);
+      this.requestUpdate();
+    }
+
+    /** True when the control is disabled by its own attribute or by a disabled `<fieldset>`. Also the custom state `disabled`. */
+    protected get formDisabled(): boolean {
+      return this.#formDisabled || this.disabled;
+    }
+
+    protected override updated(changed: PropertyValues): void {
+      super.updated(changed);
+      this.setCustomState('disabled', this.formDisabled);
+    }
+  }
+  return FormOwnerElement as unknown as FormOwnerConstructor<T>;
+}
+
+/**
+ * Public and protected surface of {@link FormAssociatedMixin}.
+ *
+ * This is an ambient class (it emits no code). It exists so the declaration build can
+ * describe the mixin's protected members, which a class expression cannot do (TS4094).
+ *
+ * @attr {string} value - Default value. The `value` property is the current value (D: Q19).
+ */
+export declare abstract class GlassFormAssociated extends GlassFormOwner {
+  /** Default value, set by the `value` attribute. Used until `value` is set, and again after a form reset. */
+  defaultValue: string;
+  /** Current value. The default value until it is set or the user types. */
+  value: string;
   /** Validity state of the control. */
   readonly validity: ValidityState;
   /** The message the browser shows for the current validity. */
@@ -44,16 +118,18 @@ export declare abstract class GlassFormAssociated extends GlassElement {
   reportValidity(): boolean;
   /** Sets a custom error message. An empty string clears it. */
   setCustomValidity(message: string): void;
-  /** Called by the browser when the disabled state of the control or its fieldset changes. */
-  formDisabledCallback(disabled: boolean): void;
   /** Called by the browser on `form.reset()`. */
   formResetCallback(): void;
   /** Called by the browser when it restores the value (history navigation, autofill). */
   formStateRestoreCallback(state: string | File | FormData | null, mode: 'restore' | 'autocomplete'): void;
-  /** True when the control is disabled by its own attribute or by a disabled `<fieldset>`. Also the custom state `disabled`. */
-  protected get formDisabled(): boolean;
   /** The native control wrapped in the shadow root. `null` when there is none. A subclass overrides this. */
   protected get nativeControl(): GlassNativeControl | null;
+  /**
+   * Hook: runs after the user changed the wrapped control (native `input` or `change`), after `value`
+   * was read from it and before the form value is sent. A subclass reads more state here, for example
+   * `checked` of a checkbox. Default: nothing.
+   */
+  protected readNativeControl(control: GlassNativeControl): void;
   /** The value sent with the form. Default: `value`. A toggle control overrides it. */
   protected formValue(): GlassFormValue;
   /** The value the browser restores later. Default: `value`. */
@@ -93,22 +169,11 @@ export type FormAssociatedConstructor<T extends abstract new (...args: any[]) =>
 export function FormAssociatedMixin<T extends abstract new (...args: any[]) => GlassElement>(
   Base: T,
 ): FormAssociatedConstructor<T> {
-  abstract class FormAssociatedElement extends Base {
-    static formAssociated = true;
-
+  abstract class FormAssociatedElement extends FormOwnerMixin(Base) {
     #value = '';
     #dirty = false;
-    #formDisabled = false;
     #customMessage = '';
     #listening = false;
-
-    /** Name of the control in the form data. */
-    @property({ reflect: true })
-    accessor name = '';
-
-    /** Disables the control and leaves it out of the form data. Present means true. */
-    @property({ type: Boolean, reflect: true })
-    accessor disabled = false;
 
     /** Default value, set by the `value` attribute. Used until `value` is set, and again after a form reset. */
     // The `value` attribute is the default and is not written back from `value`.
@@ -147,16 +212,6 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       this.#syncForm();
     }
 
-    /** The form this control belongs to. */
-    get form(): HTMLFormElement | null {
-      return this.internals.form;
-    }
-
-    /** The `<label>` elements that point at this control. */
-    get labels(): NodeList {
-      return this.internals.labels;
-    }
-
     /** Validity state of the control. */
     get validity(): ValidityState {
       return this.internals.validity;
@@ -189,13 +244,6 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       this.#syncValidity();
     }
 
-    /** Called by the browser when the disabled state of the control or its fieldset changes. */
-    formDisabledCallback(disabled: boolean): void {
-      this.#formDisabled = disabled;
-      this.setCustomState('disabled', this.formDisabled);
-      this.requestUpdate();
-    }
-
     /** Called by the browser on `form.reset()`. */
     formResetCallback(): void {
       const old = this.value;
@@ -210,15 +258,13 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       if (typeof state === 'string') this.value = state;
     }
 
-    /** True when the control is disabled by its own attribute or by a disabled `<fieldset>`. Also the custom state `disabled`. */
-    protected get formDisabled(): boolean {
-      return this.#formDisabled || this.disabled;
-    }
-
     /** The native control wrapped in the shadow root. `null` when there is none. A subclass overrides this. */
     protected get nativeControl(): GlassNativeControl | null {
       return null;
     }
+
+    /** Hook: read more state from the wrapped control after the user changed it. Default: nothing. */
+    protected readNativeControl(_control: GlassNativeControl): void {}
 
     /** The value sent with the form. Default: `value`. A toggle control overrides it. */
     protected formValue(): GlassFormValue {
@@ -250,7 +296,6 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
         // A message set before the first render, or a re-created control, must still carry it.
         control.setCustomValidity(this.#customMessage);
       }
-      this.setCustomState('disabled', this.formDisabled);
       this.#syncForm();
     }
 
@@ -274,6 +319,7 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       const old = this.value;
       this.#value = control.value;
       this.#dirty = true;
+      this.readNativeControl(control);
       this.#syncForm();
       // A subclass that renders from `value` must render again (and sees `changed.has('value')`).
       this.requestUpdate('value', old);
