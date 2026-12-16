@@ -1468,6 +1468,53 @@ for (const [engine, type] of ENGINES) {
       expect((await glow()).opacity).toBe('0');
     });
 
+    /** Presses surface `a` and reports, right after the update, whether the glow still runs and where it is. */
+    const pressNow = () =>
+      page.evaluate(async () => {
+        const el = document.getElementById('a') as GlassSurface;
+        el.pressed = true;
+        await el.updateComplete;
+        const glow = getComputedStyle(el.shadowRoot!.querySelector('.glow')!);
+        return {
+          mode: el.motion.modeFor('press'),
+          running: el.motion.isRunning('press'),
+          current: el.motion.current('--glass-press-glow') ?? -1,
+          opacity: Number(glow.opacity),
+        };
+      });
+
+    test('press glow: `motion="none"` and `motion-press="none"` make it jump, the default fades', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      expect(await pressNow()).toMatchObject({ mode: 'full', running: true });
+      await mount(`<glass-surface id="a" motion="none" style="${SIZE}">Hi</glass-surface>`);
+      expect(await pressNow()).toEqual({ mode: 'none', running: false, current: 1, opacity: 1 });
+      await mount(`<glass-surface id="a" motion-press="none" style="${SIZE}">Hi</glass-surface>`);
+      expect(await pressNow()).toEqual({ mode: 'none', running: false, current: 1, opacity: 1 });
+    });
+
+    test('press glow: Reduce Motion still fades it (a fade is allowed) and ends at full glow', async () => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      expect(await pressNow()).toMatchObject({ mode: 'reduced', running: true });
+      await page.waitForTimeout(700);
+      expect(await page.evaluate(() => getComputedStyle(document.getElementById('a')!.shadowRoot!.querySelector('.glow')!).opacity)).toBe('1');
+    });
+
+    test('Increase Contrast sets the more-contrast custom state on the surface and clears it again', async () => {
+      await mount(`<glass-surface id="a" style="${SIZE}">Hi</glass-surface>`);
+      const state = () =>
+        page.evaluate(async () => {
+          await window.__frames(3);
+          const el = document.getElementById('a')!;
+          return { on: el.matches(':state(more-contrast)'), weight: getComputedStyle(el.shadowRoot!.querySelector('.content')!).fontWeight };
+        });
+      expect(await state()).toEqual({ on: false, weight: '400' });
+      await page.evaluate(() => window.glassSurfaceTest.configure({ contrast: 'more' }));
+      expect(await state()).toEqual({ on: true, weight: '700' });
+      await page.evaluate(() => window.glassSurfaceTest.resetConfig());
+      expect((await state()).on).toBe(false);
+    });
+
     /** What each mode must draw for every level (light scheme). */
     async function expectMode(mode: 'reduced' | 'contrast' | 'both'): Promise<void> {
       for (const level of LEVEL_NAMES) {

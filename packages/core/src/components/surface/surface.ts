@@ -1,6 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { type GlassPreferences, getPreferences, observePreferences } from '../../a11y/preferences';
+import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import type { GlassLevel } from '../../config/settings';
 import { resolveSetting } from '../../config/resolve';
@@ -8,6 +8,8 @@ import { GlassElement } from '../../glass-element';
 import { onDprChange } from '../../glass/dpr';
 import { cancelFrame, requestFlush, requestFrame, type FrameClient } from '../../glass/frame-loop';
 import { onSurfaceRedraw } from '../../glass/redraw';
+import { MotionController } from '../../motion/motion-controller';
+import type { MotionMap } from '../../motion/motion-map';
 import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
 import type {
   GlassRenderer,
@@ -37,6 +39,12 @@ export class GlassSurface extends GlassElement {
   static tagName = 'glass-surface';
 
   static override styles = surfaceStyles;
+
+  /** Only the press glow animates (D: G24a-a). Morph and enter/exit belong to the component that shows the surface. */
+  static motion: MotionMap = { press: { token: 'fade' } };
+
+  /** Runs the press glow. It honours `motion`, `motion-press` and Reduce Motion. */
+  readonly motion = new MotionController(this);
 
   /** Corner radius: `capsule` (the default when unset) or a number in px. A radius above half the shorter side is clamped. */
   @property()
@@ -86,8 +94,8 @@ export class GlassSurface extends GlassElement {
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
   #schemeQuery: MediaQueryList | undefined;
-  #unsubscribePreferences: (() => void) | undefined;
-  #preferences: GlassPreferences | undefined;
+  /** Reduce Transparency and Increase Contrast. Cached, kept current by the controller, and a change updates the surface. */
+  readonly #preferences = new GlassPreferencesController(this);
   #unsubscribeDpr: (() => void) | undefined;
   #unsubscribeRedraw: (() => void) | undefined;
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
@@ -115,14 +123,6 @@ export class GlassSurface extends GlassElement {
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
     this.#schemeQuery?.addEventListener('change', this.#onSchemeChange);
-    // Media queries, config and the root `transparency` / `contrast` attributes (D: Q7).
-    this.#preferences = getPreferences(this);
-    this.#unsubscribePreferences = observePreferences(this, (prefs) => {
-      this.#preferences = prefs;
-      // The auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it must be asked again, on and off.
-      this.#sync();
-      this.#requestFrame();
-    });
     this.#unsubscribeDpr = onDprChange(() => this.#requestFrame());
     // Lets the auto-pick bench draw a still page: one forced `update` in the next frame.
     this.#unsubscribeRedraw = onSurfaceRedraw(this, () => {
@@ -137,9 +137,6 @@ export class GlassSurface extends GlassElement {
     this.#resizeObserver = undefined;
     this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
     this.#schemeQuery = undefined;
-    this.#unsubscribePreferences?.();
-    this.#unsubscribePreferences = undefined;
-    this.#preferences = undefined;
     this.#unsubscribeRenderers?.();
     this.#unsubscribeRenderers = undefined;
     this.#unsubscribeDpr?.();
@@ -175,6 +172,12 @@ export class GlassSurface extends GlassElement {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    // The press glow fades in and out through the motion controller (`motion`, `motion-press`, Reduce Motion).
+    // The first update with `pressed` still false has nothing to run.
+    if (changed.has('pressed') && (this.pressed || changed.get('pressed') === true)) {
+      void this.motion.run('press', { '--glass-press-glow': this.pressed ? 1 : 0 });
+    }
+    // A preference change also lands here: the auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it is asked again.
     this.#sync();
     this.#dirty = true;
     this.#requestFrame();
@@ -290,8 +293,8 @@ export class GlassSurface extends GlassElement {
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
     const dpr = globalThis.devicePixelRatio;
     const level = resolveSetting(this, 'glassLevel');
-    // Cached: `getPreferences` calls `matchMedia`, and a call per frame stalls Firefox. `observePreferences` keeps it current.
-    const { reducedTransparency, moreContrast } = this.#preferences ?? (this.#preferences = getPreferences(this));
+    // Cached by the controller: reading preferences calls `matchMedia`, and a call per frame stalls Firefox.
+    const { reducedTransparency, moreContrast } = this.#preferences.value;
     const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
     const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr, level, press, reducedTransparency, moreContrast };
     const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
@@ -313,7 +316,7 @@ export class GlassSurface extends GlassElement {
       try {
         renderer.update(handle, due.rect, due.params);
         // Increase Contrast makes the slotted text bold and label-coloured (styled in surface.styles.ts).
-        this.renderRoot.querySelector('.content')?.classList.toggle('more-contrast', due.params.moreContrast === true);
+        this.setCustomState('more-contrast', due.params.moreContrast === true);
       } catch (error) {
         markBroken(renderer, error);
         return null;

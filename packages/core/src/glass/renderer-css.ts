@@ -88,16 +88,8 @@ export const cssRenderer: GlassRenderer = {
         color-mix(in srgb, var(--glass-material-rim) 70%, transparent) 0%,
         transparent 70%
       );
-      opacity: 0;
-      transition: opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
-    }
-    .glass.pressed .glow {
-      opacity: 1;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .glass .glow {
-        transition: none;
-      }
+      /* Driven by the surface's motion controller (press), so motion, motion-press and Reduce Motion apply. */
+      opacity: var(--glass-press-glow, 0);
     }
     .glass .rim {
       box-shadow:
