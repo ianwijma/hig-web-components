@@ -37,6 +37,8 @@ export type { GlassImageFit, GlassImageRadius } from './components/image/image';
 export { GlassAvatarBase } from './bases/avatar-base';
 export type { GlassAvatarSize, GlassAvatarTint, GlassAvatarTintName } from './bases/avatar-base';
 export { GlassAvatar } from './components/avatar/avatar';
+export { GlassKbd } from './components/kbd/kbd';
+export type { GlassKbdVariant } from './components/kbd/kbd';
 export { GlassSurface } from './components/surface/surface';
 export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
 export { GlassBackdrop } from './components/backdrop/backdrop';
@@ -218,6 +220,8 @@ export { ModalController, modalStyles } from './overlay/modal';
 export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
 export { NAVIGATION_KEYS, navigationAction, hasPrimaryModifier, isApplePlatform } from './interaction/key-map';
 export type { GlassNavigationAction, GlassOrientation } from './interaction/key-map';
+export { parseKeys, spokenKeys } from './interaction/keys';
+export type { GlassKeyOptions, GlassKeyPart } from './interaction/keys';
 export { setWindowMaterial, clearWindowMaterial } from './native-window/native-window';
 export type {
   ElectronWindowLike,
