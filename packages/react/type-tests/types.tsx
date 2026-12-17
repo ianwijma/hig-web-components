@@ -1,7 +1,17 @@
 // Type fixture of the React wrappers (G25): what an app may write compiles, what it must not write is an error.
 // Every `@ts-expect-error` must be needed: tsc fails when a line below it has no error.
 import { createRef, type FormEvent } from 'react';
-import { GlassButton, GlassSpinner, GlassSwitch, GlassSurface, type GlassButtonElement, type GlassSwitchElement } from '../src/index';
+import {
+  GlassBadge,
+  GlassButton,
+  GlassDisclosureChevron,
+  GlassDisclosureTriangle,
+  GlassSpinner,
+  GlassSwitch,
+  GlassSurface,
+  type GlassButtonElement,
+  type GlassSwitchElement,
+} from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
 
 const buttonRef = createRef<GlassButtonElement>();
@@ -14,8 +24,19 @@ export const fine = (
     <GlassSwitch defaultChecked checked={false} onChange={(e) => e.currentTarget.checked} onInput={() => {}} ref={(el: GlassSwitchElement | null) => void el?.checkValidity()} />
     <GlassSurface radius="capsule" pressOrigin={{ x: 1, y: 2 }} under={null} />
     <GlassSpinner />
+    <GlassBadge count={3} max={9} size="small" variant="plain" label="3 unread messages">
+      <GlassSpinner />
+    </GlassBadge>
+    <GlassDisclosureTriangle open textStyle="headline" scale="small" />
+    <GlassDisclosureChevron open={false} />
   </>
 );
+
+// @ts-expect-error a badge look that does not exist
+export const wrongBadgeVariant = <GlassBadge variant="blue" />;
+
+// @ts-expect-error `open` is a boolean
+export const wrongOpen = <GlassDisclosureChevron open="yes" />;
 
 // @ts-expect-error a variant that does not exist
 export const wrongVariant = <GlassButton variant="nope" />;

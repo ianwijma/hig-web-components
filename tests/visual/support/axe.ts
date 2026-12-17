@@ -4,7 +4,8 @@ import type { Page } from '@playwright/test';
 /** One accepted axe finding: the rule is not checked inside the elements that match `selector`, and nowhere else is it relaxed. */
 export interface AxeException {
   readonly rule: string;
-  readonly selector: string;
+  /** A CSS selector, or a path into shadow roots (`fromShadowDom`: the host selector first, then a selector inside its shadow root). */
+  readonly selector: string | { readonly fromShadowDom: readonly string[] };
 }
 
 /**
@@ -17,17 +18,31 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: 'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"]',
   },
+  // The red badge keeps Apple's red with white text, about 3.5:1 (S05-f, G24b-s, docs/conventions.md section 26).
+  // Only the badge's own box (a path into its shadow root), so slotted content is still checked.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-badge:not([variant="plain"])', '.badge'] },
+  },
+  // The plain badge keeps the secondary label colour, about 3.4:1 on white (S05-j). Only its own text (a path into its
+  // shadow root, so slotted content is still checked), and not under Increase Contrast, where it uses the primary label colour.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-badge[variant="plain"]:not(:state(more-contrast))', '.text'] },
+  },
 ];
 
 /**
  * Axe violations inside `#storybook-root`, as `<rule>: <target>` strings. Empty means clean.
- * Each exception is run as its own pass: all rules but that one over everything, then that one rule
- * with the matching elements excluded.
+ * Each excepted rule is run as its own pass: all rules but those over everything, then that one rule
+ * with the elements of all its exceptions excluded (two entries for one rule must not flag each other's elements).
  */
 export async function axeViolations(page: Page, exceptions: readonly AxeException[] = AXE_EXCEPTIONS): Promise<string[]> {
   const passes = [new AxeBuilder({ page }).include('#storybook-root').disableRules(exceptions.map((exception) => exception.rule))];
-  for (const { rule, selector } of exceptions) {
-    passes.push(new AxeBuilder({ page }).include('#storybook-root').exclude(selector).withRules([rule]));
+  for (const rule of new Set(exceptions.map((exception) => exception.rule))) {
+    const pass = new AxeBuilder({ page }).include('#storybook-root').withRules([rule]);
+    for (const exception of exceptions) if (exception.rule === rule) pass.exclude(typeof exception.selector === 'string' ? exception.selector : ({ fromShadowDom: [...exception.selector.fromShadowDom] } as unknown as string));
+    passes.push(pass);
   }
   const found: string[] = [];
   for (const pass of passes) {

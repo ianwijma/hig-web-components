@@ -9,6 +9,7 @@ import {
   FILL_COLORS,
   GRAY_COLORS,
   LABEL_COLORS,
+  SOLID_COLORS,
   type ColorToken,
   type ColorTuple,
 } from './colors';
@@ -50,10 +51,11 @@ const TOKENS: readonly ColorToken[] = [
   ...FILL_COLORS,
   ...BACKGROUND_COLORS,
   ...TEXT_COLORS,
+  ...SOLID_COLORS,
 ];
 
-/** Tokens with increased-contrast variants (accents and grays). */
-const CONTRAST_TOKENS: readonly ColorToken[] = [...ACCENT_COLORS, ...GRAY_COLORS];
+/** Tokens with increased-contrast variants (accents, grays and solid fills). */
+const CONTRAST_TOKENS: readonly ColorToken[] = [...ACCENT_COLORS, ...GRAY_COLORS, ...SOLID_COLORS];
 
 /** `[r,g,b]` as `rgb(r g b)`, `[r,g,b,a]` as `rgb(r g b / a)`. */
 function formatColor(color: ColorTuple): string {
@@ -183,7 +185,7 @@ function lengthDeclarations(platform: MetricPlatform): string[] {
   return [
     ...SPACING.map((t) => `--glass-space-${t.name}: ${t[platform]}px;`),
     ...RADII.map((t) => `--glass-radius-${t.name}: ${t[platform]}px;`),
-    ...SIZES.map((t) => `--glass-size-${t.name}: ${t[platform]}px;`),
+    ...SIZES.map((t) => `--glass-size-${t.name}: ${t.scales ? textLength(t[platform]) : `${t[platform]}px`};`),
     ...WIDTHS.map((t) => `--glass-width-${t.name}: ${t[platform]}px;`),
   ];
 }

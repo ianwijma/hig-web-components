@@ -90,6 +90,18 @@ export const TEXT_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'red-text', light: [182, 40, 43], dark: RED_DARK_CONTRAST },
 ]);
 
+/** Apple's red (index 0 above), the source of `red-solid`. */
+const RED = ACCENT_COLORS[0]!;
+
+/**
+ * Solid fills under white text (S05-f: the red badge). Increase Contrast must never lower the contrast
+ * of the white text: light takes the darker contrast red (about 4.6:1 instead of 3.6:1), dark keeps the
+ * normal red (about 3.4:1), because the dark contrast red is lighter (about 2.9:1).
+ */
+export const SOLID_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'red-solid', light: RED.light, dark: RED.dark, lightContrast: RED.lightContrast!, darkContrast: RED.dark },
+]);
+
 /** The apple-blue text shade: what `--glass-color-accent-text` is when no custom accent applies. */
 export const ACCENT_TEXT_DEFAULT: ColorToken = {
   name: 'accent-text',

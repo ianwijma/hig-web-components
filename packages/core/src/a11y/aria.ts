@@ -108,3 +108,22 @@ export function setAriaElements(
 export function setAriaActiveDescendant(target: GlassAriaTarget, element: Element | null): void {
   (target as unknown as ElementReflection).ariaActiveDescendantElement = element;
 }
+
+/**
+ * True when assistive technology does not reach the element: it is not rendered (`hidden`, `display: none`,
+ * `visibility: hidden`, also on an ancestor), or it or an ancestor has `aria-hidden="true"` or is `inert`. The
+ * ancestors are the flat tree: through slots and across shadow roots up to the document.
+ */
+export function isHiddenFromAssistiveTech(element: Element): boolean {
+  if (typeof element.checkVisibility === 'function') {
+    if (!element.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) return true;
+  } else if (getComputedStyle(element).visibility !== 'visible') {
+    return true;
+  }
+  let node: Node | null = element;
+  while (node) {
+    if (node instanceof Element && (node.getAttribute('aria-hidden') === 'true' || (node instanceof HTMLElement && node.inert))) return true;
+    node = (node as Element).assignedSlot ?? node.parentNode ?? (node instanceof ShadowRoot ? node.host : null);
+  }
+  return false;
+}

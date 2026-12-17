@@ -39,6 +39,7 @@ export const colorTokenStyles = css`
   --glass-color-background-grouped-secondary: light-dark(rgb(255 255 255), rgb(28 28 30));
   --glass-color-background-grouped-tertiary: light-dark(rgb(242 242 247), rgb(44 44 46));
   --glass-color-red-text: light-dark(rgb(182 40 43), rgb(255 97 101));
+  --glass-color-red-solid: light-dark(rgb(255 56 60), rgb(255 66 69));
   --glass-color-accent: var(--glass-accent, var(--glass-color-blue));
   --glass-accent-text-custom: light-dark(oklch(from var(--glass-accent) min(l, 0.5) c h), oklch(from var(--glass-accent) max(l, 0.75) c h));
   --glass-color-accent-text: var(--glass-accent-text-custom, light-dark(rgb(0 97 182), rgb(92 184 255)));
@@ -63,6 +64,7 @@ export const colorTokenStyles = css`
     --glass-color-gray-4: light-dark(rgb(188 188 192), rgb(68 68 70));
     --glass-color-gray-5: light-dark(rgb(216 216 220), rgb(54 54 56));
     --glass-color-gray-6: light-dark(rgb(235 235 240), rgb(36 36 38));
+    --glass-color-red-solid: light-dark(rgb(233 21 45), rgb(255 66 69));
   }
 }
 `;

@@ -161,6 +161,8 @@ export interface PlatformLength {
   readonly name: string;
   readonly ios: number;
   readonly macos: number;
+  /** The length follows the text settings (`textSizing`, `textScale`), like text: emitted as `calc(n * text unit)` and not as px. */
+  readonly scales?: boolean;
   /** Where the values come from (doc line references). */
   readonly ref: string;
 }
@@ -301,6 +303,23 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'spinner-small', ios: 14, macos: 16, ref: 'D10:129 / D10:352' },
   { name: 'spinner-medium', ios: 20, macos: 24, ref: 'D10:129 / G24b-q' },
   { name: 'spinner-large', ios: 35, macos: 32, ref: 'D10:129 / D10:352' },
+
+  // Badge (S05-c). The kit has one badge, 24 high with 16 text and 7 side padding; the other heights are the
+  // owner's sizes (S05-c). Text, padding and dot are PROVISIONAL (the kit ratio, rounded); the dot is half the height.
+  // The badge has its own `size` attribute, so these are not control aliases.
+  // All of them follow the text settings (Q15, G4b-a: `textSizing` and `textScale`), because a badge is text in a capsule.
+  { name: 'badge-height-small', ios: 16, macos: 14, scales: true, ref: 'S05-c' },
+  { name: 'badge-height-medium', ios: 20, macos: 16, scales: true, ref: 'S05-c' },
+  { name: 'badge-height-large', ios: 24, macos: 20, scales: true, ref: 'S05-c / kit 24' },
+  { name: 'badge-text-small', ios: 11, macos: 10, scales: true, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-text-medium', ios: 13, macos: 11, scales: true, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-text-large', ios: 16, macos: 13, scales: true, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-padding-small', ios: 5, macos: 4, scales: true, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-padding-medium', ios: 6, macos: 5, scales: true, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-padding-large', ios: 7, macos: 6, scales: true, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-dot-small', ios: 8, macos: 7, scales: true, ref: 'PROVISIONAL, half the height' },
+  { name: 'badge-dot-medium', ios: 10, macos: 8, scales: true, ref: 'PROVISIONAL, half the height' },
+  { name: 'badge-dot-large', ios: 12, macos: 10, scales: true, ref: 'PROVISIONAL, half the height' },
 ]);
 
 /**
