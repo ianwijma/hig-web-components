@@ -26,6 +26,7 @@ const stories: ComponentStories = {
     { name: 'tertiary', attributes: { color: 'tertiary' } },
     { name: 'quaternary', attributes: { color: 'quaternary' } },
     { name: 'monospaced', attributes: { monospaced: true } },
+    { name: 'unselectable', attributes: { unselectable: true } },
     { name: 'numeric', attributes: { numeric: true } },
     { name: 'numeric, motion none', attributes: { numeric: true, motion: 'none' } },
     { name: 'line-limit 1', attributes: { 'line-limit': '1', style: 'max-inline-size: 12ch' } },

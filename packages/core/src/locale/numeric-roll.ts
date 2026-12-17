@@ -18,10 +18,11 @@ export function digitValue(character: string): number | undefined {
   return (code - start) % 10;
 }
 
-const symbolCache = new Map<string, { decimal: string; group: string }>();
+let symbolCache: Map<string, { decimal: string; group: string }> | undefined;
 
 /** The decimal and group separator of a locale, such as `,` and `.` for `de`. Empty strings when the locale is unknown. */
 function localeSymbols(locale: string): { decimal: string; group: string } {
+  symbolCache ??= new Map();
   let symbols = symbolCache.get(locale);
   if (!symbols) {
     symbols = { decimal: '', group: '' };

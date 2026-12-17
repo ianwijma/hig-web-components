@@ -40,6 +40,7 @@ Native element: `<span part="base"><slot></slot></span>`. Text stays in light DO
 | `line-limit` / `lineLimit` | number | none | 1 = single line ellipsis; n > 1 = `line-clamp` |
 | `numeric` | boolean | `false` | tabular figures + numeric change animation (Q1) |
 | `monospaced` | boolean | `false` | `--glass-font-mono` |
+| `unselectable` | boolean | `false` | S03-s: turns text selection off (`user-select: none` and `-webkit-user-select: none` on the base, inherited by the slotted text and markup). Absent: selectable. Boolean attributes default to false, so the opt-out is the attribute, not a "selectable" one |
 
 `font-family` inherits (`--glass-font-sans` only on `:host` fallback), so the app font (Q14, Q25) applies.
 
@@ -52,7 +53,7 @@ Native element: `<span part="base"><slot></slot></span>`. Text stays in light DO
 ### 3.3 Behaviour
 
 - Increase Contrast: emphasized weight is used, matching the bold text on surfaces (Q7). Colours follow the contrast tokens.
-- Selectable by default (browser default principle); Apple's not-selectable labels need `user-select: none` from the app.
+- Selectable by default (S03-s); the `unselectable` attribute turns selection off, for slotted text and markup, in Chromium, Firefox and WebKit.
 - Numeric change (registry motion "state (numeric content change)"): only with `numeric`. A `MutationObserver` on the host's light DOM (characterData, childList, subtree) reads old and new text. Strings are aligned at their end (numbers grow at the start). Unchanged characters stay still; changed characters animate per Q1 in a shadow overlay that is `aria-hidden`; the slotted text stays in the tree for assistive tech and is shown again when the animation ends. Direction: up when the new parsed number is larger, down when smaller, using `formatNumber`-safe digit parsing (any `\p{Nd}`). Several changes in one task: only the last one animates from the shown value. A change mid-animation restarts from the currently shown value.
 - Motion: `static motion = { state: { token: 'spring.snappy' } }`. Reduced: the roll becomes a cross-fade (Q12). `none`: instant.
 - No live region; apps add `aria-live` when the number must be spoken.
@@ -159,7 +160,7 @@ No host role. The inner `<img alt>` carries the semantics. Forced colours: place
 | `tint` | `gray` | S03-c: `gray` (Apple grey gradient, same for everyone) or `name` (a system colour picked from the name) |
 
 - Shape: circle only (Apple people images are round; C9-04 is round too).
-- Initials look (S03-c): `gray` = white initials on a grey gradient (light and dark stops as tokens). `name` = a stable hash of the normalised name (NFC, trimmed, lower-cased with the locale) picks one of the system colours `red orange yellow green mint teal cyan blue indigo purple pink brown`; white initials. Contrast: every colour × light, dark, light more-contrast, dark more-contrast must give white text ≥ 4.5:1; a colour that fails uses a darker shade made the G24b-s way (a fixed darker variant per colour token, generated with the colour tokens and checked by a test). No name (or no letter) → grey.
+- Initials look (S03-c): `gray` = white initials on a grey gradient (light and dark stops as tokens). S03-r: light mode is Apple's lighter grey (white initials about 2.3:1, a documented axe exception for the grey avatar); Increase Contrast (media query and setting) uses the darker pair `avatar-gray-contrast-*`; dark mode is unchanged. `name` = a stable hash of the normalised name (NFC, trimmed, lower-cased with the locale) picks one of the system colours `red orange yellow green mint teal cyan blue indigo purple pink brown`; white initials. Contrast: every colour × light, dark, light more-contrast, dark more-contrast must give white text ≥ 4.5:1; a colour that fails uses a darker shade made the G24b-s way (a fixed darker variant per colour token, generated with the colour tokens and checked by a test). No name (or no letter) → grey.
 - Font: inherits the app font, weight `--glass-font-headline-weight`, size 40 % of the circle (`calc()` on the size var), `--glass-color-*` only.
 - Parts: `base` (circle), `image` (exported from glass-image), `initials`. CSS props: `--glass-avatar-size`, `--glass-avatar-background`, `--glass-avatar-color`. States: `initials`, `image`, `more-contrast` (adds a 1 px `--glass-color-label-tertiary` ring so light avatars keep their edge), platform states.
 - Motion: enter = image fade from glass-image; no exit animation (src removal is instant). Registry "enter/exit" met by the fade.
@@ -277,11 +278,11 @@ Menu items using `glass-kbd` (S10), monogram lockup (C9-04), `<picture>` art dir
 
 ## 16. Settled by the lead's defaults
 
-User-visible ones are recorded as S03-i to S03-q in `docs/decisions.md`. Still open: text selection (browser default here; Apple's labels are not selectable) and the light-mode avatar grey (darkened from the picture to reach 4.5:1).
+User-visible ones are recorded as S03-i to S03-s in `docs/decisions.md`. Text selection is decided (S03-s: selectable, `unselectable` turns it off) and so is the light-mode avatar grey (S03-r: Apple's lighter grey, a documented axe exception; Increase Contrast uses the darker grey).
 
 - `glass-text` renders a `<span>`; headings come from the app's own `<h1>`–`<h6>` around it.
 - `glass-text` colour attribute is `color` with `primary`/`secondary`/`tertiary`/`quaternary`, absent = inherit.
-- `glass-text` is selectable (browser default).
+- `glass-text` is selectable; `unselectable` turns it off (S03-s).
 - Increase Contrast makes `glass-text` use the emphasized weight (matches Q7 surfaces).
 - Numeric animation is opt-in with `numeric`; `numeric` also turns on tabular figures.
 - `glass-image` `fit` default `fill`, `loading` default `eager` (browser defaults); `radius` reuses G24a-d names.

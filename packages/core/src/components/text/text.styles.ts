@@ -128,6 +128,11 @@ export const textStyles = css`
   :host([numeric]) .base {
     font-variant-numeric: tabular-nums;
   }
+  /* Selection off: inherited by the slotted text and markup (the flat tree runs through the slot). Safari needs the prefix. */
+  :host([unselectable]) .base {
+    user-select: none;
+    -webkit-user-select: none;
+  }
   /* The slot wrapper adds no box. */
   .text {
     display: contents;

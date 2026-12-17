@@ -112,6 +112,41 @@ test('T3: without color the text inherits the colour of its container', async ()
   expect(await baseStyle('color', 3)).toBe('rgb(0, 0, 255)');
 });
 
+test('S03-s: text is selectable by default and `unselectable` turns selection off, also for slotted markup', async () => {
+  await mount(
+    '<p><glass-text>Alpha</glass-text></p><p><glass-text unselectable>Bravo <b>Charlie</b></glass-text></p>' +
+      '<p><glass-text unselectable numeric>42</glass-text></p>',
+  );
+  // Double click selects a word where selecting is allowed.
+  const selectedAfterDoubleClick = async (index: number, selector?: string) => {
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    const target = page.locator('glass-text').nth(index).locator(selector ?? ':scope');
+    await target.dblclick();
+    return page.evaluate(() => getSelection()!.toString().trim());
+  };
+  expect(await selectedAfterDoubleClick(0)).toBe('Alpha');
+  expect(await selectedAfterDoubleClick(1)).toBe('');
+  expect(await selectedAfterDoubleClick(1, 'b')).toBe('');
+  expect(await selectedAfterDoubleClick(2)).toBe('');
+  // The base carries the declaration (the slotted markup gets it by inheritance; its computed value stays `auto`, the used one is none).
+  const computed = await page.evaluate(() => {
+    const read = (index: number) => {
+      const style = getComputedStyle(document.querySelectorAll('glass-text')[index]!.shadowRoot!.querySelector('[part=base]')!);
+      return style.userSelect || (style as unknown as Record<string, string>).webkitUserSelect;
+    };
+    return { selectable: read(0), unselectable: read(1) };
+  });
+  expect(computed).toEqual({ selectable: 'auto', unselectable: 'none' });
+  // The property reflects to the attribute.
+  const state = await page.evaluate(async () => {
+    const element = document.querySelectorAll('glass-text')[0] as HTMLElement & { unselectable: boolean; updateComplete: Promise<unknown> };
+    element.unselectable = true;
+    await element.updateComplete;
+    return element.hasAttribute('unselectable');
+  });
+  expect(state).toBe(true);
+});
+
 test('T3: forced colours: text without color keeps the colour of its link, a label colour step is CanvasText', async () => {
   await page.emulateMedia({ forcedColors: 'active' });
   await mount('<a href="#link"><glass-text>Link</glass-text></a><glass-text color="primary">Label</glass-text>');

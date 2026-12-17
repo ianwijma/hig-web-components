@@ -65,6 +65,7 @@ function buildColumn(column: RollColumn): Node {
  * @cssprop [--glass-text-color] - Text colour. Overrides the `color` attribute.
  *
  * @attr {'primary' | 'secondary' | 'tertiary' | 'quaternary'} color - Label colour step. Absent: the colour is inherited.
+ * @attr {boolean} unselectable - The text cannot be selected (`user-select: none`, also the slotted markup). Absent: it can.
  * @attr {boolean} numeric - Tabular figures, and the changed digits roll when the text changes.
  */
 export class GlassText extends GlassElement {
@@ -98,6 +99,10 @@ export class GlassText extends GlassElement {
   /** Use the monospaced font. */
   @property({ type: Boolean, reflect: true })
   accessor monospaced = false;
+
+  /** Turns text selection off (labels like Apple's). Absent: the text can be selected and copied, like normal web text (S03-s). */
+  @property({ type: Boolean, reflect: true })
+  accessor unselectable = false;
 
   /** Tabular figures, and a change of the number rolls its changed digits. */
   @property({ type: Boolean, reflect: true })
