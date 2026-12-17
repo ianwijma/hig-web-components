@@ -50,6 +50,15 @@ test('words without a letter are skipped', () => {
   expect(initialsFor('123', 'en')).toBe('');
 });
 
+test('a bracketed group at the end is a title or note, not the last name', () => {
+  expect(initialsFor('Ian Wijma (Dr.)', 'en')).toBe('IW');
+  expect(initialsFor('Ian Wijma (Dr. h.c.)', 'en')).toBe('IW');
+  expect(initialsFor('Ian Wijma [admin]', 'en')).toBe('IW');
+  // Only a trailing group: a leading one is kept, and a name that is only a group still gives a letter.
+  expect(initialsFor('(Ian) Wijma', 'en')).toBe('IW');
+  expect(initialsFor('(Ian)', 'en')).toBe('I');
+});
+
 test('a leading modifier letter (okina) is not the first letter', () => {
   expect(initialsFor('ʻIolani Kamaka', 'en')).toBe('IK');
   expect(initialsFor('ʻIolani', 'en')).toBe('I');
