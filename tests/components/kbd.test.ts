@@ -310,6 +310,70 @@ test('plain keeps the colour of its context', async () => {
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('glass-kbd')!.shadowRoot!.querySelector('[part=base]')!).color)).toBe('rgb(255, 0, 0)');
 });
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`keycap label is readable on its cap whatever colour it inherits (white on an accent fill, ${scheme})`, async () => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mount(
+      '<div style="background: rgb(0, 122, 255); color: rgb(255, 255, 255)"><glass-kbd keys="mod+k" variant="keycap"></glass-kbd></div>' +
+        '<div style="background: rgb(255, 255, 255); color: rgb(0, 0, 0)"><glass-kbd keys="mod+k" variant="keycap"></glass-kbd></div>',
+    );
+    const ratios = await page.evaluate(() => {
+      // Resolves any CSS colour to rgb through a canvas, then the WCAG contrast ratio.
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const rgb = (css: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = '#000';
+        context.fillStyle = css;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data as unknown as number[];
+        return { r: r!, g: g!, b: b!, a: a! };
+      };
+      const luminance = ({ r, g, b }: { r: number; g: number; b: number }) => {
+        const channel = (value: number) => {
+          const s = value / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      return [...document.querySelectorAll('glass-kbd')].map((kbd) => {
+        const key = kbd.shadowRoot!.querySelector('.key')!;
+        const style = getComputedStyle(key);
+        const background = rgb(style.backgroundColor);
+        const label = rgb(style.color);
+        const [light, dark] = [luminance(background), luminance(label)].sort((a, b) => b - a);
+        return { opaque: background.a === 255, ratio: (light! + 0.05) / (dark! + 0.05) };
+      });
+    });
+    for (const { opaque, ratio } of ratios) {
+      expect(opaque).toBe(true);
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
+
+test('forced colours: plain keeps the colour of its link, a keycap label is CanvasText on a Canvas cap', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<a href="#link"><glass-kbd keys="mod+k"></glass-kbd></a><glass-kbd keys="mod+k" variant="keycap"></glass-kbd>');
+  const look = await page.evaluate(() => {
+    const colorOf = (element: Element) => getComputedStyle(element).color;
+    const kbds = [...document.querySelectorAll('glass-kbd')];
+    const probe = document.createElement('span');
+    probe.style.color = 'CanvasText';
+    document.body.append(probe);
+    const canvasText = colorOf(probe);
+    probe.remove();
+    return {
+      link: colorOf(document.querySelector('a')!),
+      plain: colorOf(kbds[0]!.shadowRoot!.querySelector('[part=base]')!),
+      key: colorOf(kbds[1]!.shadowRoot!.querySelector('.key')!),
+      canvasText,
+    };
+  });
+  expect(look.link).not.toBe(look.canvasText);
+  expect(look.plain).toBe(look.link);
+  expect(look.key).toBe(look.canvasText);
+});
+
 test('properties set before the element is defined are applied on upgrade', async () => {
   await page.evaluate(() => {
     const element = document.createElement('glass-kbd') as HTMLElement & Record<string, unknown>;

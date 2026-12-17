@@ -134,7 +134,9 @@ export const kbdStyles = css`
     padding-inline: 0.35em;
     /* Opaque, so the label contrast is the same on any surface (a translucent fill is not resolved by contrast checkers). */
     background: var(--glass-color-background-secondary);
-    border: var(--glass-width-separator) solid var(--glass-color-fill);
+    /* The label colour goes with the opaque cap, not with the context: white text on a filled button would be 1:1 on the cap. */
+    color: var(--glass-color-label);
+    border:var(--glass-width-separator) solid var(--glass-color-fill);
     border-radius: var(--glass-radius-keycap);
   }
   :host([variant='keycap']) .sep {
@@ -145,11 +147,10 @@ export const kbdStyles = css`
   :host([variant='keycap']:state(more-contrast)) .key {
     border-color: var(--glass-color-label-tertiary);
   }
+  /* Forced colours: the plain keys keep the colour they inherit (LinkText in a link, HighlightText on a selection). */
   @media (forced-colors: active) {
-    .base {
-      color: CanvasText;
-    }
     :host([variant='keycap']) .key {
+      color: CanvasText;
       background: Canvas;
       border-color: CanvasText;
     }
