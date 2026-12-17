@@ -22,6 +22,101 @@ export type GlassTextStyleName =
   | 'caption-2';
 
 /**
+ * The icon box styles of {@link GlassIconBase}: size from `text-style` and `scale`, stroke width, the bold stroke under
+ * Increase Contrast and the right-to-left mirror of `.base` (custom states `flip-rtl`, `dir-rtl`, `dir-ltr`,
+ * `more-contrast`). Shared with other glyphs that are sized like an icon (the disclosure glyphs, S05).
+ */
+export const iconBoxStyles = css`
+  :host {
+    --glass-icon-text-size: var(--glass-font-body-size);
+    --glass-icon-stroke-width: var(--glass-font-body-icon-stroke);
+    --glass-icon-scale: var(--glass-icon-scale-medium);
+    --glass-icon-size: calc(var(--glass-icon-text-size) * var(--glass-icon-scale));
+    display: inline-block;
+    box-sizing: border-box;
+    inline-size: var(--glass-icon-size);
+    block-size: var(--glass-icon-size);
+    flex: none;
+    vertical-align: middle;
+    color: inherit;
+  }
+  :host([hidden]) {
+    display: none;
+  }
+  :host([text-style='large-title']) {
+    --glass-icon-text-size: var(--glass-font-large-title-size);
+    --glass-icon-stroke-width: var(--glass-font-large-title-icon-stroke);
+  }
+  :host([text-style='title-1']) {
+    --glass-icon-text-size: var(--glass-font-title-1-size);
+    --glass-icon-stroke-width: var(--glass-font-title-1-icon-stroke);
+  }
+  :host([text-style='title-2']) {
+    --glass-icon-text-size: var(--glass-font-title-2-size);
+    --glass-icon-stroke-width: var(--glass-font-title-2-icon-stroke);
+  }
+  :host([text-style='title-3']) {
+    --glass-icon-text-size: var(--glass-font-title-3-size);
+    --glass-icon-stroke-width: var(--glass-font-title-3-icon-stroke);
+  }
+  :host([text-style='headline']) {
+    --glass-icon-text-size: var(--glass-font-headline-size);
+    --glass-icon-stroke-width: var(--glass-font-headline-icon-stroke);
+  }
+  :host([text-style='callout']) {
+    --glass-icon-text-size: var(--glass-font-callout-size);
+    --glass-icon-stroke-width: var(--glass-font-callout-icon-stroke);
+  }
+  :host([text-style='subheadline']) {
+    --glass-icon-text-size: var(--glass-font-subheadline-size);
+    --glass-icon-stroke-width: var(--glass-font-subheadline-icon-stroke);
+  }
+  :host([text-style='footnote']) {
+    --glass-icon-text-size: var(--glass-font-footnote-size);
+    --glass-icon-stroke-width: var(--glass-font-footnote-icon-stroke);
+  }
+  :host([text-style='caption-1']) {
+    --glass-icon-text-size: var(--glass-font-caption-1-size);
+    --glass-icon-stroke-width: var(--glass-font-caption-1-icon-stroke);
+  }
+  :host([text-style='caption-2']) {
+    --glass-icon-text-size: var(--glass-font-caption-2-size);
+    --glass-icon-stroke-width: var(--glass-font-caption-2-icon-stroke);
+  }
+  :host([scale='small']) {
+    --glass-icon-scale: var(--glass-icon-scale-small);
+  }
+  :host([scale='large']) {
+    --glass-icon-scale: var(--glass-icon-scale-large);
+  }
+  /* Increase Contrast (G24a-c): the bold stroke (2), like the bold text. After the text styles so it wins over them.
+     A \`--glass-icon-stroke-width\` set from outside the shadow root still wins over this. */
+  :host(:state(more-contrast)) {
+    --glass-icon-stroke-width: var(--glass-font-headline-icon-stroke);
+  }
+  .base {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+  /* Right-to-left from the page (:dir) unless the dir setting says ltr, or the dir setting says rtl on an ltr page. */
+  :host(:state(flip-rtl):dir(rtl):not(:state(dir-ltr))) .base,
+  :host(:state(flip-rtl):state(dir-rtl)) .base {
+    transform: scaleX(-1);
+  }
+`;
+
+/**
+ * The explicit `dir` setting (attribute, area, `configure()`), or `undefined` when none is set. The custom states
+ * `dir-rtl` and `dir-ltr` that {@link iconBoxStyles} reads follow it: an explicit setting wins over the page
+ * direction; without one neither state is set and CSS `:dir()` decides, so a later change of the page direction is
+ * followed live. Call it from `willUpdate`.
+ */
+export function explicitDir(element: GlassElement): string | undefined {
+  return isSettingExplicit(element, 'dir') ? resolveSetting(element, 'dir') : undefined;
+}
+
+/**
  * Base class of the icon components (B5, D: P14). One wrapper tag per icon set (D: P15)
  * extends it and draws its icon in {@link renderIcon}.
  *
@@ -48,85 +143,7 @@ export type GlassTextStyleName =
  * @attr {string} label - Accessible name. When set the icon is an image with that name; when empty it is decorative.
  */
 export abstract class GlassIconBase extends GlassElement {
-  static override styles: CSSResultGroup = css`
-    :host {
-      --glass-icon-text-size: var(--glass-font-body-size);
-      --glass-icon-stroke-width: var(--glass-font-body-icon-stroke);
-      --glass-icon-scale: var(--glass-icon-scale-medium);
-      --glass-icon-size: calc(var(--glass-icon-text-size) * var(--glass-icon-scale));
-      display: inline-block;
-      box-sizing: border-box;
-      inline-size: var(--glass-icon-size);
-      block-size: var(--glass-icon-size);
-      flex: none;
-      vertical-align: middle;
-      color: inherit;
-    }
-    :host([hidden]) {
-      display: none;
-    }
-    :host([text-style='large-title']) {
-      --glass-icon-text-size: var(--glass-font-large-title-size);
-      --glass-icon-stroke-width: var(--glass-font-large-title-icon-stroke);
-    }
-    :host([text-style='title-1']) {
-      --glass-icon-text-size: var(--glass-font-title-1-size);
-      --glass-icon-stroke-width: var(--glass-font-title-1-icon-stroke);
-    }
-    :host([text-style='title-2']) {
-      --glass-icon-text-size: var(--glass-font-title-2-size);
-      --glass-icon-stroke-width: var(--glass-font-title-2-icon-stroke);
-    }
-    :host([text-style='title-3']) {
-      --glass-icon-text-size: var(--glass-font-title-3-size);
-      --glass-icon-stroke-width: var(--glass-font-title-3-icon-stroke);
-    }
-    :host([text-style='headline']) {
-      --glass-icon-text-size: var(--glass-font-headline-size);
-      --glass-icon-stroke-width: var(--glass-font-headline-icon-stroke);
-    }
-    :host([text-style='callout']) {
-      --glass-icon-text-size: var(--glass-font-callout-size);
-      --glass-icon-stroke-width: var(--glass-font-callout-icon-stroke);
-    }
-    :host([text-style='subheadline']) {
-      --glass-icon-text-size: var(--glass-font-subheadline-size);
-      --glass-icon-stroke-width: var(--glass-font-subheadline-icon-stroke);
-    }
-    :host([text-style='footnote']) {
-      --glass-icon-text-size: var(--glass-font-footnote-size);
-      --glass-icon-stroke-width: var(--glass-font-footnote-icon-stroke);
-    }
-    :host([text-style='caption-1']) {
-      --glass-icon-text-size: var(--glass-font-caption-1-size);
-      --glass-icon-stroke-width: var(--glass-font-caption-1-icon-stroke);
-    }
-    :host([text-style='caption-2']) {
-      --glass-icon-text-size: var(--glass-font-caption-2-size);
-      --glass-icon-stroke-width: var(--glass-font-caption-2-icon-stroke);
-    }
-    :host([scale='small']) {
-      --glass-icon-scale: var(--glass-icon-scale-small);
-    }
-    :host([scale='large']) {
-      --glass-icon-scale: var(--glass-icon-scale-large);
-    }
-    /* Increase Contrast (G24a-c): the bold stroke (2), like the bold text. After the text styles so it wins over them.
-       A \`--glass-icon-stroke-width\` set from outside the shadow root still wins over this. */
-    :host(:state(more-contrast)) {
-      --glass-icon-stroke-width: var(--glass-font-headline-icon-stroke);
-    }
-    .base {
-      display: block;
-      inline-size: 100%;
-      block-size: 100%;
-    }
-    /* Right-to-left from the page (:dir) unless the dir setting says ltr, or the dir setting says rtl on an ltr page. */
-    :host(:state(flip-rtl):dir(rtl):not(:state(dir-ltr))) .base,
-    :host(:state(flip-rtl):state(dir-rtl)) .base {
-      transform: scaleX(-1);
-    }
-  `;
+  static override styles: CSSResultGroup = iconBoxStyles;
 
   /** Keeps Increase Contrast current: the browser media query and the `contrast` setting, live. */
   readonly #preferences = new GlassPreferencesController(this);
@@ -166,9 +183,7 @@ export abstract class GlassIconBase extends GlassElement {
     super.willUpdate(changed);
     this.setCustomState('flip-rtl', this.resolvedFlipRtl);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
-    // An explicit `dir` setting (attribute, area, `configure()`) wins over the page direction. Without one,
-    // neither state is set and CSS `:dir()` decides, so a later change of the page direction is followed live.
-    const dir = isSettingExplicit(this, 'dir') ? resolveSetting(this, 'dir') : undefined;
+    const dir = explicitDir(this);
     this.setCustomState('dir-rtl', dir === 'rtl');
     this.setCustomState('dir-ltr', dir === 'ltr');
     this.internals.role = this.label ? 'img' : null;

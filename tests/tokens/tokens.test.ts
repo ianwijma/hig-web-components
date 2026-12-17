@@ -7,7 +7,9 @@ import {
   FILL_COLORS,
   GRAY_COLORS,
   LABEL_COLORS,
+  SOLID_COLORS,
   TEXT_COLORS,
+  type ColorTuple,
 } from '../../packages/core/src/tokens/colors';
 import {
   generateColorCss,
@@ -25,7 +27,7 @@ import {
 
 const css = generateColorCss(':host');
 const [base = '', contrast = ''] = css.split('@media (prefers-contrast: more)');
-const allTokens = [...ACCENT_COLORS, ...GRAY_COLORS, ...LABEL_COLORS, ...FILL_COLORS, ...BACKGROUND_COLORS, ...TEXT_COLORS];
+const allTokens = [...ACCENT_COLORS, ...GRAY_COLORS, ...LABEL_COLORS, ...FILL_COLORS, ...BACKGROUND_COLORS, ...TEXT_COLORS, ...SOLID_COLORS];
 
 function count(text: string, needle: string): number {
   return text.split(needle).length - 1;
@@ -53,14 +55,33 @@ test('12 accents x 4 variants', () => {
   }
 });
 
-test('contrast block holds the 12 accents and 6 grays only', () => {
+test('contrast block holds the 12 accents, 6 grays and the solid fills only', () => {
   const declared = contrast.match(/--glass-color-[a-z0-9-]+:/g) ?? [];
-  expect(declared).toHaveLength(18);
-  for (const token of [...ACCENT_COLORS, ...GRAY_COLORS]) expect(contrast).toContain(`--glass-color-${token.name}: light-dark(`);
+  expect(declared).toHaveLength(18 + SOLID_COLORS.length);
+  for (const token of [...ACCENT_COLORS, ...GRAY_COLORS, ...SOLID_COLORS]) expect(contrast).toContain(`--glass-color-${token.name}: light-dark(`);
   expect(contrast).not.toContain('--glass-color-label');
   expect(contrast).not.toContain('--glass-color-fill');
   expect(contrast).not.toContain('--glass-color-background');
   expect(contrast).not.toContain('--glass-color-accent');
+});
+
+/** WCAG contrast of white text on an opaque colour. */
+function whiteContrast([r, g, b]: ColorTuple): number {
+  const channel = (value: number) => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  return 1.05 / (luminance + 0.05);
+}
+
+test('solid fills: Increase Contrast never lowers the contrast of white text, in light and in dark (S05-f)', () => {
+  expect(base).toContain('--glass-color-red-solid: light-dark(rgb(255 56 60), rgb(255 66 69));');
+  expect(contrast).toContain('--glass-color-red-solid: light-dark(rgb(233 21 45), rgb(255 66 69));');
+  for (const token of SOLID_COLORS) {
+    expect(whiteContrast(token.lightContrast!)).toBeGreaterThanOrEqual(whiteContrast(token.light));
+    expect(whiteContrast(token.darkContrast!)).toBeGreaterThanOrEqual(whiteContrast(token.dark));
+  }
 });
 
 test('alpha colours use the slash form', () => {
