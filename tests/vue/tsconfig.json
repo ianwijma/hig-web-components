@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "@hig-design/core": ["../../packages/core/src/index.ts"]
+    }
+  },
+  "include": ["./**/*.vue", "../../packages/core/src/**/*.d.ts"]
+}

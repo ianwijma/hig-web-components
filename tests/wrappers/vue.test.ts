@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { checkPaths, sourceTypeNames } from '../../scripts/wrappers/build';
-import { buildModel } from '../../scripts/wrappers/model';
+import { buildModel, type GeneratedFile } from '../../scripts/wrappers/model';
 import { generator } from '../../scripts/wrappers/vue';
 
 const root = resolve(import.meta.dir, '../..');
@@ -51,7 +51,7 @@ const fixture = {
 };
 
 const model = buildModel(fixture, { packageName: '@x/core', sourceTypes: ['XData', 'XSize'] });
-const run = () => generator.generate(model);
+const run = () => generator.generate(model) as GeneratedFile[]; // the Vue generator is synchronous
 const text = () => run()[0]!.contents;
 /** The text of one component's `defineWrapper` call. */
 const call = (source: string, name: string) => source.slice(source.indexOf(`export const ${name}:`)).split('\n\n')[0]!;
@@ -132,7 +132,8 @@ describe('vue generator (fixture model)', () => {
   });
   test('output is deterministic', () => {
     expect(text()).toBe(text());
-    expect(generator.generate(buildModel(structuredClone(fixture), { packageName: '@x/core', sourceTypes: ['XData', 'XSize'] }))[0]!.contents).toBe(text());
+    const again = generator.generate(buildModel(structuredClone(fixture), { packageName: '@x/core', sourceTypes: ['XData', 'XSize'] })) as GeneratedFile[];
+    expect(again[0]!.contents).toBe(text());
   });
 });
 
@@ -144,7 +145,7 @@ describe('vue generator (real model)', () => {
     expect(analyze.exitCode).toBe(0);
     const name = (JSON.parse(readFileSync(join(core, 'package.json'), 'utf8')) as { name: string }).name;
     const real = buildModel(JSON.parse(readFileSync(join(core, 'custom-elements.json'), 'utf8')), { packageName: name, sourceTypes: sourceTypeNames(join(core, 'src')) });
-    source = generator.generate(real)[0]!.contents;
+    source = (generator.generate(real) as GeneratedFile[])[0]!.contents;
   }, 60_000);
 
   test('glass-switch binds v-model to `checked` and glass-button has a default slot', () => {

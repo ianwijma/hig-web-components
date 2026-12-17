@@ -16,7 +16,7 @@
   "scripts": {
     "generate": "bun ../../scripts/wrappers/build.ts --only vue",
     "build": "bun run generate && tsc -p tsconfig.json",
-    "typecheck": "bun run generate && vue-tsc --noEmit"
+    "typecheck": "bun run generate && vue-tsc --noEmit && vue-tsc --noEmit -p ../../tests/vue/tsconfig.json"
   },
   "dependencies": {
     "@hig-design/core": "workspace:*"

@@ -141,20 +141,17 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
       });
 
       return () => {
-        // Vue's server renderer drops keys that are not plain attribute names, so on the server write plain
-        // attributes and skip properties. The client sets them when it hydrates.
-        const server = typeof document === 'undefined';
+        // Vue's server renderer writes `^attr` as `attr` and leaves `.prop` out, so the same keys work on the
+        // server (tests/vue/ssr.test.ts). The client sets the properties when it hydrates.
         const p = props as Record<string, unknown>;
         const out: Record<string, unknown> = { ref: el };
         for (const [prop, attribute] of Object.entries(spec.attributes)) {
           const serialised = serialiseAttribute(p[prop]);
-          if (serialised !== undefined) out[server ? attribute : `^${attribute}`] = serialised;
+          if (serialised !== undefined) out[`^${attribute}`] = serialised;
         }
-        if (!server) {
-          for (const prop of spec.properties) if (p[prop] !== undefined) out[`.${prop}`] = p[prop];
-        }
+        for (const prop of spec.properties) if (p[prop] !== undefined) out[`.${prop}`] = p[prop];
         if (model) {
-          if (!server && p[MODEL_PROP] !== undefined) out[`.${model.field}`] = p[MODEL_PROP];
+          if (p[MODEL_PROP] !== undefined) out[`.${model.field}`] = p[MODEL_PROP];
           out.onInput = onModelEvent;
           out.onChange = onModelEvent;
         }
