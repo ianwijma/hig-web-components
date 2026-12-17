@@ -754,7 +754,7 @@ test('a guard that prevents cancel keeps the sheet open after a tap on the dimme
   expect(await isOpen()).toBe(true);
 });
 
-for (const value of ['closerequest', 'none']) {
+for (const value of ['closerequest', 'none'] as const) {
   test(`closedby ${value}: a tap on the dimmed page does not close the sheet`, async () => {
     await mount(sheetMarkup(`detents="medium large" closedby="${value}"`));
     await open();
@@ -1103,9 +1103,10 @@ test('Reduce Motion: enter and exit fade without moving, a drag still follows 1:
 
 test('motion none: everything jumps (the first frame has the final box and full opacity)', async () => {
   await mount(sheetMarkup('detents="medium large" motion="none"'));
-  await sampleFrames(300);
+  // A long window: a slow engine can take a while to get the first frame with a box.
+  await sampleFrames(1500);
   await onSheet((el) => el.show());
-  await pause(350);
+  await pause(1550);
   // The frames before the open have no box (top 0). Every frame with a box is already the final one.
   const seen = (await frames()).filter(([top]) => top !== 0);
   expect(seen.length).toBeGreaterThan(3);
@@ -1551,18 +1552,23 @@ test('initial focus: autofocus first, else the first control of the content, els
       while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
       return active?.id || active?.tagName || '';
     });
+  // A plain open: the detent warm-up of open() (seconds in a software renderer, three times here) is a drag matter.
+  const openPlain = async (): Promise<void> => {
+    expect(await onSheet((el) => el.show())).toBe(true);
+    await rest();
+  };
   await mount(sheetMarkup('detents="medium large"', '<button id="first" type="button">First</button><input id="wanted" autofocus>'));
-  await open();
+  await openPlain();
   expect(await focused()).toBe('wanted');
   await onSheet((el) => el.close());
   await closed();
   await mount(sheetMarkup('detents="medium large"', '<p>Text</p><button id="first" type="button">First</button>'));
-  await open();
+  await openPlain();
   expect(await focused()).toBe('first');
   await onSheet((el) => el.close());
   await closed();
   await mount(sheetMarkup('detents="medium large"', '<p>Only text</p>'));
-  await open();
+  await openPlain();
   expect(await focused()).toBe('DIALOG');
 });
 
