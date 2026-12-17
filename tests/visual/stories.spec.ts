@@ -58,7 +58,10 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // the toolbar globals only. Renderer `css` is the default (P4); SVG snapshots run in Chromium only. WebGL snapshots
 // run in Chromium only and only for the stories that declare a backdrop (`glass-backdrop`): without one a surface
 // uses CSS, so the snapshot would repeat the CSS one.
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$/;
+// The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` page: their
+// full-page stories run with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
+const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--(states|sizes|placements|renderers|glass-levels)$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--(states|sizes|placements|renderers|glass-levels)$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
@@ -69,15 +72,25 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
           await openStory(page, story.id, { platform, colorScheme: scheme, renderer });
           if (renderer === 'webgl') {
             // Wait until the surfaces draw with WebGL (their layer holds a canvas), then a few frames for the picture to settle.
-            // The surfaces can sit inside other shadow roots (the sheet draws its own), so every root is searched.
-            await page.waitForFunction(() => {
-              const drawn = (root: Document | ShadowRoot): boolean =>
-                [...root.querySelectorAll('*')].some((element) => {
-                  if (element.localName === 'glass-surface' && element.shadowRoot?.querySelector('.layer canvas')) return true;
-                  return element.shadowRoot ? drawn(element.shadowRoot) : false;
-                });
-              return drawn(document);
-            });
+            if (POPOVER_WEBGL_STORIES.test(story.id)) {
+              // Every surface inside an open popover or tip, one per cell, and all of them drawn by WebGL.
+              await page.waitForFunction(() => {
+                const surfaces = [...document.querySelectorAll('glass-popover, glass-popover-tip')]
+                  .filter((popover) => popover.matches(':popover-open'))
+                  .map((popover) => popover.shadowRoot?.querySelector('glass-surface'));
+                return surfaces.length > 0 && surfaces.every((surface) => surface?.shadowRoot?.querySelector('.layer canvas'));
+              });
+            } else {
+              // The surfaces can sit inside other shadow roots (the sheet draws its own), so every root is searched.
+              await page.waitForFunction(() => {
+                const drawn = (root: Document | ShadowRoot): boolean =>
+                  [...root.querySelectorAll('*')].some((element) => {
+                    if (element.localName === 'glass-surface' && element.shadowRoot?.querySelector('.layer canvas')) return true;
+                    return element.shadowRoot ? drawn(element.shadowRoot) : false;
+                  });
+                return drawn(document);
+              });
+            }
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           }
           expect(await axeViolations(page), 'axe violations').toEqual([]);

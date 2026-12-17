@@ -3,6 +3,7 @@ import { GLASS_LEVELS } from '../../config/settings';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { holdFocus, holdHover, holdPress } from '../../../../../stories/press';
+import { glassPage } from '../../../../../stories/glass-page';
 import { defaultStory, renderComponent, type ComponentStories } from '../../../../../stories/template';
 import { GlassButton } from '../button/button';
 import { GlassSurface } from '../surface/surface';
@@ -88,7 +89,7 @@ function cell(options: Cell): HTMLElement {
 
 /** A page of cells on a backdrop. */
 function page(cells: HTMLElement[], columns = 2): HTMLElement {
-  const root = document.createElement('div');
+  const root = glassPage();
   root.className = 'glass-story';
   // `inline-size: max-content` keeps the backdrop behind every cell, also when the grid is wider than the window.
   root.setAttribute(
