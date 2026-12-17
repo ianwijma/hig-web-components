@@ -8,7 +8,7 @@ const on = ref(true);
 
 <template>
   <form>
-    <GlassSwitch v-model="on" name="wifi" motion="none" class="extra" style="margin-left: 3px" />
+    <GlassSwitch v-model="on" name="wifi" motion="none" :gestures="false" disabled class="extra" style="margin-left: 3px" />
     <GlassTablerIcon :icon="tablerShoppingCart" class="extra" style="color: red" />
     <GlassButton name="action" value="save" class="extra" style="margin-left: 3px">Save</GlassButton>
   </form>

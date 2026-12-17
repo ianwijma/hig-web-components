@@ -71,13 +71,18 @@ test('built: the .d.ts files type-check under moduleResolution nodenext', async 
       'export const parts: [typeof GlassSwitch, typeof GlassButton, WrapperComponent<{}>] = [GlassSwitch, GlassButton, GlassSwitch as never];',
       'export const element = (el: GlassSwitchElement): boolean => el.checked;',
       "export const props: InstanceType<typeof GlassSwitch>['$props'] = { modelValue: true, name: 'wifi', gestures: 'off' };",
+      // `name` is a prop type of the wrapper itself (not from core): a number must be an error, so it is not `any`.
+      '// @ts-expect-error name is a string',
+      "export const badProps: InstanceType<typeof GlassSwitch>['$props'] = { name: 123 };",
       '',
     ].join('\n'),
   );
   const tsc = resolve(root, 'node_modules/.bin/tsc');
   const { out, err } = await run([tsc, '-p', 'tsconfig.json'], app);
-  // Known and not fixed here: the .d.ts files of CORE (packages/core/dist) have extensionless relative imports too
-  // (74 source files), so nodenext reports TS2834 for them. Only the errors of the Vue package and the app count.
+  // Known limit, not fixed here: the .d.ts files of CORE (packages/core/dist) have extensionless relative imports too
+  // (74 source files), so nodenext reports TS2834 for them, and the types that come from core do not resolve yet
+  // (they may be `any` here). The filter below hides those errors, so this test proves nothing about core's types.
+  // It checks the Vue package's .d.ts files and the wrapper's own prop types (the @ts-expect-error line in check.ts).
   const errors = `${out}\n${err}`.split('\n').filter((line) => line.includes('error TS') && !line.includes('packages/core/dist/'));
   expect(errors).toEqual([]);
 }, 120_000);

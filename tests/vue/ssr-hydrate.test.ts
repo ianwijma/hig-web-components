@@ -15,9 +15,26 @@ beforeAll(async () => {
 
 test('B13: the server markup has the attributes and no properties', () => {
   expect(html).toBe(
-    '<form><glass-switch name="wifi" motion="none" class="extra" style="margin-left:3px;"></glass-switch><glass-tabler-icon class="extra" style="color:red;"></glass-tabler-icon><glass-button name="action" value="save" class="extra" style="margin-left:3px;">Save</glass-button></form>',
+    '<form><glass-switch name="wifi" disabled motion="none" gestures="off" class="extra" style="margin-left:3px;"></glass-switch><glass-tabler-icon class="extra" style="color:red;"></glass-tabler-icon><glass-button name="action" value="save" class="extra" style="margin-left:3px;">Save</glass-button></form>',
   );
 });
+
+// Vue does not warn when a `^attr` differs, so compare the host's attributes for the props passed by hand.
+const PROP_ATTRIBUTES = ['name', 'disabled', 'motion', 'gestures'];
+const serverAttributes = (markup: string) =>
+  Object.fromEntries(
+    PROP_ATTRIBUTES.map((name) => {
+      const match = new RegExp(`<glass-switch[^>]*?\\s${name}(?:="([^"]*)"|[\\s>])`).exec(markup);
+      return [name, match ? (match[1] ?? '') : null];
+    }),
+  );
+
+async function hostAttributes() {
+  return h.page.evaluate((names) => {
+    const sw = document.querySelector('glass-switch')!;
+    return Object.fromEntries(names.map((name) => [name, sw.hasAttribute(name) ? sw.getAttribute(name) : null]));
+  }, PROP_ATTRIBUTES);
+}
 
 async function applied() {
   return h.page.evaluate(() => {
@@ -38,6 +55,7 @@ test('B13: the app defined the elements first: no mismatch warning, model and ic
   await h.settle();
   expect(h.messages).toEqual([]);
   expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save' });
+  expect(await hostAttributes()).toEqual(serverAttributes(html));
 });
 
 test('B13: the wrappers register the elements while hydrating: no mismatch warning, model and icon applied', async () => {
@@ -47,4 +65,9 @@ test('B13: the wrappers register the elements while hydrating: no mismatch warni
   expect(await h.page.evaluate(() => window.vueFixture.registered('glass-switch'))).toBe(true);
   expect(h.messages).toEqual([]);
   expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save' });
+  expect(await hostAttributes()).toEqual(serverAttributes(html));
+});
+
+test('B13: the attributes of the props passed are the ones the server wrote', () => {
+  expect(serverAttributes(html)).toEqual({ name: 'wifi', disabled: '', motion: 'none', gestures: 'off' });
 });

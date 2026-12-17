@@ -114,6 +114,8 @@ onMounted(() => (sw.value!.el as GlassSwitchElement).focus());
 
 Each element class is re-exported as `Glass<Name>Element`, for `instanceof` and for typing.
 
+Known limit: with `moduleResolution: "nodenext"`, types that come from `@hig-design/core` do not resolve yet (its `.d.ts` files have extensionless relative imports); `bundler` works.
+
 ## Server rendering
 
 `renderToString` writes the tag, the attribute props and the light-DOM children, and no shadow DOM:
