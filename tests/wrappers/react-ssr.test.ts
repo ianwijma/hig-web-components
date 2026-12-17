@@ -15,6 +15,9 @@ import {
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
   GlassEffectGroup,
+  GlassList,
+  GlassListRow,
+  GlassListSection,
   GlassRadio,
   GlassRadioGroup,
   GlassScrollView,
@@ -189,6 +192,31 @@ test('S07: the toggle components print their defaults as attributes and no funct
   expect(attrs(group.slice(group.indexOf('>') + 1), 'glass-radio')).toEqual({ value: 'a', checked: '' });
   expect(group).toContain('>A</glass-radio></glass-radio-group>');
   expect(customElements.get('glass-chip')).toBeUndefined();
+});
+
+test('GlassList, GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
+  const html = renderToString(
+    createElement(
+      GlassList,
+      { variant: 'inset-grouped', selection: 'multiple', name: 'fruit', required: true, selectedValues: ['a'], 'aria-label': 'Fruit', onChange: () => {}, onInput: () => {} },
+      createElement(
+        GlassListSection,
+        null,
+        createElement('span', { slot: 'header' }, 'Fruit'),
+        createElement(GlassListRow, { value: 'a', selected: true, accessory: 'disclosure', accessoryLabel: 'More' }, 'Apple', createElement('span', { slot: 'subtitle' }, 'Red')),
+        createElement(GlassListRow, { disabled: true }, 'Banana'),
+      ),
+    ),
+  );
+  expect(attrs(html, 'glass-list')).toEqual({ variant: 'inset-grouped', selection: 'multiple', name: 'fruit', required: '', 'aria-label': 'Fruit' });
+  expect(attrs(html, 'glass-list-row')).toEqual({ value: 'a', selected: '', accessory: 'disclosure', 'accessory-label': 'More' });
+  expect(html).toContain('<span slot="header">Fruit</span>');
+  expect(html).toContain('<glass-list-row disabled="">Banana</glass-list-row>');
+  expect(html).not.toContain('onchange');
+  expect(html).not.toContain('[object');
+  expect(renderToString(createElement(GlassList))).toBe('<glass-list></glass-list>');
+  expect(renderToString(createElement(GlassListSection))).toBe('<glass-list-section></glass-list-section>');
+  expect(customElements.get('glass-list')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {

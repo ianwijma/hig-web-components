@@ -1,0 +1,44 @@
+import { GlassListBase } from '../../bases/list-base';
+import { GlassListRow } from '../list-row/list-row';
+import { GlassListSection } from '../list-section/list-section';
+import { listStyles } from './list.styles';
+
+/**
+ * A list of rows (C3-01): plain, grouped or inset grouped, optionally selectable (single or multiple). Put
+ * `glass-list-row` elements in it, directly or in `glass-list-section` groups, and put the list in a
+ * `glass-scroll-view` when it is long: the list itself does not scroll.
+ *
+ * The list style is the `variant` attribute (D: P16). `automatic` is inset grouped on iOS and plain on macOS, like
+ * the SwiftUI automatic list style (S13). Grouped and inset grouped lists look like the grouped boxes of System
+ * Settings on macOS. With `selection="single"` or `"multiple"` the list is a listbox, works in a form with `name`,
+ * and fires native `input` and `change` when the user selects. Everything the list does is documented on
+ * {@link GlassListBase}.
+ *
+ * Native wrapping (D: Q18) is not possible: the rows and sections are light DOM custom elements, so they cannot be
+ * the `<li>` children of a real `<ul>`, nor the `<option>` children of a `<select>`. The roles come from
+ * `ElementInternals`: `list` or `listbox` on the list, `listitem` or `option` on the rows, `group` on the sections.
+ *
+ * @example
+ * // <glass-scroll-view style="block-size: 20rem">
+ * //   <glass-list variant="inset-grouped" selection="single" name="fruit" aria-label="Fruit">
+ * //     <glass-list-section><span slot="header">Citrus</span>
+ * //       <glass-list-row value="lemon">Lemon</glass-list-row>
+ * //     </glass-list-section>
+ * //   </glass-list>
+ * // </glass-scroll-view>
+ *
+ * @tagname glass-list
+ */
+export class GlassList extends GlassListBase {
+  static tagName = 'glass-list';
+
+  static override styles = [listStyles];
+
+  protected override get rowTagName(): string {
+    return GlassListRow.tagName;
+  }
+
+  protected override get sectionTagName(): string {
+    return GlassListSection.tagName;
+  }
+}

@@ -13,6 +13,9 @@ import {
   GlassEffectGroup,
   GlassIconButton,
   GlassLink,
+  GlassList,
+  GlassListRow,
+  GlassListSection,
   GlassRadio,
   GlassRadioGroup,
   GlassScrollView,
@@ -26,6 +29,7 @@ import {
   type GlassEffectGroupElement,
   type GlassIconButtonElement,
   type GlassLinkElement,
+  type GlassListElement,
   type GlassScrollViewElement,
   type GlassSeparatorElement,
   type GlassSwitchElement,
@@ -153,6 +157,49 @@ export const wrongInset = <GlassSeparator inset="middle" />;
 
 // @ts-expect-error a separator has no edge effect
 export const separatorEdges = <GlassSeparator edgeEffect="soft" />;
+
+// The list, its sections and its rows (S13): `input` and `change` are React's own handlers, the style and the selection are typed.
+const listRef = createRef<GlassListElement>();
+export const lists = (
+  <GlassList
+    ref={listRef}
+    variant="inset-grouped"
+    selection="multiple"
+    name="fruit"
+    required
+    aria-label="Fruit"
+    selectedValues={['a']}
+    onChange={(e) => e.currentTarget.selectedValues}
+    onInput={() => {}}
+  >
+    <GlassListSection>
+      <span slot="header">Fruit</span>
+      <GlassListRow value="a" selected accessory="disclosure">
+        Apple
+        <span slot="subtitle">Red</span>
+      </GlassListRow>
+      <GlassListRow disabled accessory="detail" accessoryLabel="More">
+        Banana
+      </GlassListRow>
+    </GlassListSection>
+  </GlassList>
+);
+export const listVariant: 'automatic' | 'plain' | 'grouped' | 'inset-grouped' | undefined = listRef.current?.variant;
+
+// @ts-expect-error a list style that does not exist
+export const wrongListVariant = <GlassList variant="round" />;
+
+// @ts-expect-error a selection that does not exist
+export const wrongSelection = <GlassList selection="many" />;
+
+// @ts-expect-error an accessory that does not exist
+export const wrongAccessory = <GlassListRow accessory="arrow" />;
+
+// @ts-expect-error `selected` is a boolean
+export const wrongSelected = <GlassListRow selected="yes" />;
+
+// @ts-expect-error a section has no selection
+export const sectionSelection = <GlassListSection selection="single" />;
 
 // @ts-expect-error a variant that does not exist
 export const wrongVariant = <GlassButton variant="nope" />;
