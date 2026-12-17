@@ -70,10 +70,27 @@ export function registerModal(modal: ManagedModal): void {
   if (!stack.includes(modal)) stack.push(modal);
 }
 
+/** Called after a modal left the stack. Used by a non-modal dialog that waits for the modals above it to go (see `setModal`). */
+const leaveListeners = new Set<() => void>();
+
+/** Listens for modals that leave the stack. Returns the function that stops listening. */
+export function onModalLeave(listener: () => void): () => void {
+  leaveListeners.add(listener);
+  return () => leaveListeners.delete(listener);
+}
+
+/** Whether a modal is open (a modal in its exit motion counts: it is on the stack until it closed). */
+export function hasModal(): boolean {
+  prune();
+  return stack.length > 0;
+}
+
 /** Takes a modal off the stack, wherever it is. */
 export function unregisterModal(modal: ManagedModal): void {
   const index = stack.indexOf(modal);
-  if (index !== -1) stack.splice(index, 1);
+  if (index === -1) return;
+  stack.splice(index, 1);
+  for (const listener of [...leaveListeners]) listener();
 }
 
 /** The parent in the flat tree: the slot an element is assigned to, else the parent, and from a shadow root the host. */
