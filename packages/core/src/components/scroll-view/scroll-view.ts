@@ -26,6 +26,9 @@ const DEFAULT_EDGES: readonly Edge[] = ['top', 'bottom'];
 /** Pause in ms without a `scroll` event after which a browser without `scrollend` gets one (S04, Q13). */
 const SCROLL_END_IDLE_MS = 100;
 
+/** The tab stop is set a frame after the first measure; where no frame runs (a hidden page) it comes after this many ms. */
+const TAB_STOP_FALLBACK_MS = 100;
+
 /** The five blur steps of the soft band, each an `<i>` (the radii come from the styles). */
 const SOFT_LAYERS = html`<i></i><i></i><i></i><i></i><i></i>`;
 
@@ -142,6 +145,7 @@ export class GlassScrollView extends GlassElement {
   #stopEdges: (() => void) | undefined;
   #resize: ResizeObserver | undefined;
   #pendingTabindex = 0;
+  #pendingTabindexTimer: ReturnType<typeof setTimeout> | undefined;
   /** True while the component writes `tabindex`, so the attribute callback does not take that for the app's. */
   #writingTabindex = false;
   /** The app set `tabindex`: from then on the component never touches it. */
@@ -233,7 +237,15 @@ export class GlassScrollView extends GlassElement {
       // page that is hydrated sees no extra attribute.
       if (first) {
         first = false;
-        this.#pendingTabindex = requestAnimationFrame(() => this.#syncTabindex());
+        // A page that is not visible or focused (WebKit with several windows) runs no frame, so a timer is the backup:
+        // the tab stop must not wait for a frame that may never come.
+        const run = (): void => {
+          cancelAnimationFrame(this.#pendingTabindex);
+          clearTimeout(this.#pendingTabindexTimer);
+          this.#syncTabindex();
+        };
+        this.#pendingTabindex = requestAnimationFrame(run);
+        this.#pendingTabindexTimer = setTimeout(run, TAB_STOP_FALLBACK_MS);
       } else {
         this.#syncTabindex();
       }
@@ -254,6 +266,7 @@ export class GlassScrollView extends GlassElement {
     this.#resize?.disconnect();
     this.#resize = undefined;
     cancelAnimationFrame(this.#pendingTabindex);
+    clearTimeout(this.#pendingTabindexTimer);
     clearTimeout(this.#scrollEndTimer);
     this.#scrollEndTimer = undefined;
     this.removeEventListener('scroll', this.#onScrollForEnd);

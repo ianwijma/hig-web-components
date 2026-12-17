@@ -262,6 +262,26 @@ test('S-4b the tab stop is not there at first paint (no extra attribute for a hy
   await hasTabindex(true);
 });
 
+test('S-4c the tab stop does not wait for a frame: a page that runs none (hidden, unfocused WebKit) still gets it', async () => {
+  const result = await page.evaluate(async (markup) => {
+    const raf = window.requestAnimationFrame;
+    // A page that is not visible runs no animation frame.
+    window.requestAnimationFrame = () => 0;
+    try {
+      window.glassScrollView.defineAll();
+      document.body.innerHTML = markup;
+      const el = document.querySelector('glass-scroll-view') as View;
+      await el.updateComplete;
+      const early = el.hasAttribute('tabindex');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return { early, late: el.getAttribute('tabindex') };
+    } finally {
+      window.requestAnimationFrame = raf;
+    }
+  }, view(rows()));
+  expect(result).toEqual({ early: false, late: '0' });
+});
+
 test('S-5 a view that stops overflowing while focused keeps tabindex and focus until blur', async () => {
   await mount(view(rows()));
   await hasTabindex(true);

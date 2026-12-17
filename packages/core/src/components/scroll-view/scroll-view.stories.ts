@@ -3,6 +3,9 @@ import { configure } from '../../config/store';
 import { define } from '../../define';
 import { defaultStory, type ComponentStories } from '../../../../../stories/template';
 import { holdOverscroll, scrollToState } from '../../../../../stories/scroll';
+import { registerRenderer } from '../../glass/registry';
+import { webglRenderer } from '../../glass/renderer-webgl';
+import { GlassBackdrop } from '../backdrop/backdrop';
 import { GlassSurface } from '../surface/surface';
 import { GlassSeparator } from '../separator/separator';
 import { GlassScrollView } from './scroll-view';
@@ -24,10 +27,27 @@ function register(): void {
   define(GlassScrollView);
   define(GlassSurface);
   define(GlassSeparator);
+  define(GlassBackdrop);
+  // The WebGL renderer registers when the app asks for it, never on import.
+  registerRenderer(webglRenderer);
 }
 
-/** Thirty rows with a separator between them and two glass cards, so every edge has content behind it. */
-const CONTENT = `${Array.from({ length: 30 }, (_, index) => `${index > 0 ? '<glass-separator></glass-separator>' : ''}<div style="padding: 8px 12px; font: var(--glass-font-body-weight) var(--glass-font-footnote-size) / var(--glass-font-footnote-line-height) var(--glass-font-sans); color: var(--glass-color-label);">Row ${index + 1}</div>`).join('')}<glass-surface style="display: block; margin: 8px; padding: 8px;">Card</glass-surface><glass-surface style="display: block; margin: 8px; padding: 8px;">Card</glass-surface>`;
+const GRADIENT = '{"type":"linear","angle":135,"stops":[[0,"#5e5ce6"],[0.5,"#ffd60a"],[1,"#ff375f"]]}';
+
+/**
+ * Thirty rows with a separator between them and glass cards, so every edge has content behind it. The content sits
+ * in a `glass-backdrop` (the page backdrop of the WebGL renderer), so the cards draw with WebGL in the webgl renderer.
+ */
+const CARD = '<glass-surface style="display: block; margin: 8px; padding: 8px;">Card</glass-surface>';
+
+/** A card after every third row (a card at the end too), so one is in the scrollport at any scroll position. */
+const ROWS = Array.from(
+  { length: 30 },
+  (_, index) =>
+    `${index > 0 ? '<glass-separator></glass-separator>' : ''}<div style="padding: 8px 12px; font: var(--glass-font-body-weight) var(--glass-font-footnote-size) / var(--glass-font-footnote-line-height) var(--glass-font-sans); color: var(--glass-color-label);">Row ${index + 1}</div>${index % 3 === 2 ? CARD : ''}`,
+).join('');
+
+const CONTENT = `<glass-backdrop gradient='${GRADIENT}'>${CARD}${ROWS}</glass-backdrop>`;
 
 const stories: ComponentStories = {
   tag: 'glass-scroll-view',
@@ -136,6 +156,9 @@ export const Scrollbars: StoryObj = {
 
 /** Keyboard focus on the scroll view: the focus ring (an overflowing scroll view is a tab stop). */
 export const Focused: StoryObj = {
+  // The story focuses the view itself a few frames after load, so Tab and Shift+Tab would start from different places
+  // (a race with the key presses). The other scroll view stories cover the keyboard.
+  tags: ['keyboard-exempt'],
   render: () =>
     grid([
       {
