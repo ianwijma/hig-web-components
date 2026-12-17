@@ -31,6 +31,8 @@ export { GlassButtonLookBase, buttonLookStyles } from './bases/button-look-base'
 export { GlassButton } from './components/button/button';
 export type { GlassButtonRole, GlassButtonVariant } from './components/button/button';
 export { GlassIconButton } from './components/icon-button/icon-button';
+export { GlassLink } from './components/link/link';
+export type { GlassLinkUnderline } from './components/link/link';
 export { GlassToggleInputBase } from './bases/toggle-input-base';
 export type { GlassToggleInputOptions } from './bases/toggle-input-base';
 export { GlassSwitch } from './components/switch/switch';

@@ -9,6 +9,7 @@ import {
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassIconButton,
+  GlassLink,
   GlassScrollView,
   GlassSeparator,
   GlassSpinner,
@@ -17,6 +18,7 @@ import {
   type GlassButtonElement,
   type GlassEffectGroupElement,
   type GlassIconButtonElement,
+  type GlassLinkElement,
   type GlassScrollViewElement,
   type GlassSeparatorElement,
   type GlassSwitchElement,
@@ -45,6 +47,16 @@ export const fine = (
 export const iconButton = (
   <GlassIconButton ref={createRef<GlassIconButtonElement>()} icon={tablerSettings} label="Settings" variant="glass" buttonRole="primary" controlSize="small" type="button" loading onClick={(e) => e.currentTarget.icon} />
 );
+
+// S06: the link takes the anchor attributes and `underline`; its ref is the element class.
+export const link = (
+  <GlassLink ref={createRef<GlassLinkElement>()} href="/terms" target="_blank" rel="noopener" download="" hreflang="nl" referrerpolicy="no-referrer" underline="hover" onClick={(e) => e.currentTarget.href}>
+    Terms
+  </GlassLink>
+);
+
+// @ts-expect-error an underline that does not exist
+export const wrongUnderline = <GlassLink underline="wavy" />;
 
 // @ts-expect-error an icon button look that does not exist
 export const wrongIconButtonVariant = <GlassIconButton variant="blue" label="x" />;
