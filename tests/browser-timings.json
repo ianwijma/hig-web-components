@@ -30,6 +30,7 @@
     "tests/vue/button.test.ts": 2400,
     "tests/vue/events.test.ts": 2500,
     "tests/vue/slots.test.ts": 2500,
-    "tests/vue/ssr-hydrate.test.ts": 2600
+    "tests/vue/ssr-hydrate.test.ts": 2600,
+    "tests/wrappers/react-browser.test.ts": 12400
   }
 }

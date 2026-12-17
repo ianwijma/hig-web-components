@@ -1,9 +1,14 @@
 {
+  // Editor and Bun (tests): `@hig-design/core` is its source, so nothing needs a build first.
+  // The build and CI typecheck use tsconfig.build.json and type-tests/tsconfig.json, which read core through its built types.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist",
-    "declaration": true
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "paths": {
+      "@hig-design/core": ["../core/src/index.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "type-tests", "../core/src/**/*.d.ts"]
 }

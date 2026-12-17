@@ -2,6 +2,7 @@
 // every framework generator found next to this file (scripts/wrappers/<name>.ts, exporting `generator`).
 //   bun scripts/wrappers/build.ts [--only react,vue] [--manifest path]   writes the generated files
 //   bun scripts/wrappers/build.ts --check                                 exits 1 when a file is missing or out of date, writes nothing
+// A module that exports no `generator` is a shared helper and is skipped; a malformed `generator` is an error.
 // A generator may write only under packages/<its name>/. Generated files are gitignored, like the Tabler icons.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -12,12 +13,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const SKIP = new Set(['model.ts', 'build.ts']);
 
-/** Loads every generator module in `dir`, sorted by name. A module without `generator` is an error. */
+/**
+ * Loads every generator module in `dir`, sorted by name. A module without a `generator` export is a helper that
+ * generators share and is skipped; one whose `generator` is not a `WrapperGenerator` is an error.
+ */
 export async function discoverGenerators(dir: string): Promise<WrapperGenerator[]> {
   const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts') && !SKIP.has(f));
   const generators: WrapperGenerator[] = [];
   for (const file of files) {
     const mod = (await import(pathToFileURL(join(dir, file)).href)) as { generator?: WrapperGenerator };
+    if (!('generator' in mod)) continue;
     if (!mod.generator || typeof mod.generator.generate !== 'function' || !mod.generator.name) {
       throw new Error(`wrappers/generator: ${file} must export \`generator: WrapperGenerator\``);
     }

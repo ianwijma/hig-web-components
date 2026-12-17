@@ -136,3 +136,10 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G26-c | 2026-12-17 | Vue: the component keeps the core name (`GlassSwitch`); the element type is exported as `GlassSwitchElement`. | docs/plan/specs/G26-vue-wrappers.md |
 | G26-d | 2026-12-17 | Vue: when the app refuses a `v-model` change, the control flips back to the app's value. | docs/plan/specs/G26-vue-wrappers.md |
 | G26-e | 2026-12-17 | Whole library: registering a component also registers the parts it is made of. `define(GlassSwitch)` registers `glass-surface` too. Importing still registers nothing (G1-b). | docs/conventions.md |
+| G25-a | 2026-12-17 | React wrappers keep the plain name (`GlassButton`); the element type behind them is exported as `GlassButtonElement`. | scripts/wrappers/react.ts |
+| G25-b | 2026-12-17 | Settings that exist only as attributes are camelCase props in React (`colorScheme`); the wrapper maps them to the attribute. | scripts/wrappers/react.ts |
+| G25-c | 2026-12-17 | A controlled value in React is enforced: if the app does not accept a change, the control goes back to the app's value, like a React checkbox. `defaultChecked` lets the control keep its own state. | scripts/wrappers/react.ts |
+| G25-d | 2026-12-17 | Custom events keep their full name as React props: `glass-detent-change` is `onGlassDetentChange`. | scripts/wrappers/react.ts |
+| G25-e | 2026-12-17 | Named slots in React are filled with a child that has `slot="icon"`. The wrappers add no slot props. | scripts/wrappers/react.ts |
+| G25-f | 2026-12-17 | A React wrapper registers its own element on first use, in the browser only, so the app does not call `define()`. Importing alone registers nothing. Same as Vue. | scripts/wrappers/react.ts |
+| G25-g | 2026-12-17 | A React wrapper also registers the elements its component uses inside (`GlassButton` registers `GlassSurface` and `GlassSpinner`). Core `define()` does this for the whole library (G26). | packages/core/src/define.ts, scripts/wrappers/react.ts |

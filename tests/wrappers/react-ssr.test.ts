@@ -1,0 +1,103 @@
+// The React wrappers on the server (G25): no DOM. Importing the package must not throw, and renderToString
+// must give attributes React 19 can hydrate: primitives become attributes named as the wrapper chose them,
+// objects and functions are dropped, no `onglass` junk.
+// Needs `bun scripts/wrappers/build.ts --only react` first (postinstall and the package build do that).
+import { expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { tablerHome } from '../../packages/core/src/icons/tabler';
+import { GlassBackdrop, GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
+
+/** Opening tag text of the first element called `tag`, lower-cased like an HTML parser does with attribute names. */
+function attrs(html: string, tag: string): Record<string, string> {
+  const open = new RegExp(`<${tag}([^>]*)>`).exec(html);
+  if (!open) throw new Error(`no <${tag}> in ${html}`);
+  const out: Record<string, string> = {};
+  for (const m of open[1]!.matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) out[m[1]!.toLowerCase()] = m[2] ?? '';
+  return out;
+}
+
+test('there is no DOM in this process', () => {
+  expect(typeof document).toBe('undefined');
+  expect(typeof window).toBe('undefined');
+});
+
+test('the server never registers an element (Lit gives the server a `customElements` shim, so a guard on it is not enough)', () => {
+  expect(typeof customElements).toBe('object'); // the Lit shim, installed by importing core
+  renderToString(createElement(GlassSpinner));
+  expect(customElements.get('glass-spinner')).toBeUndefined();
+});
+
+test('importing the package does not throw and exports the wrappers', () => {
+  for (const w of [GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon]) expect(typeof w).toBe('function');
+  expect(GlassButton.displayName).toBe('GlassButton');
+});
+
+test('GlassButton: properties with an attribute are attributes, a slot child stays a child', () => {
+  const html = renderToString(
+    createElement(
+      GlassButton,
+      { variant: 'glass', controlSize: 'small', colorScheme: 'dark', form: 'f1', gestures: true, disabled: false, 'aria-label': 'Go' },
+      createElement(GlassTablerIcon, { slot: 'icon', icon: tablerHome }),
+      'Save',
+    ),
+  );
+  const a = attrs(html, 'glass-button');
+  expect(a.variant).toBe('glass');
+  expect(a['control-size']).toBe('small');
+  expect(a['color-scheme']).toBe('dark');
+  expect(a.gestures).toBe('');
+  expect(a.form).toBe('f1');
+  expect(a['aria-label']).toBe('Go');
+  expect('disabled' in a).toBe(false);
+  // the clash key is upper case in the string, an HTML parser lower-cases it
+  expect(html).toContain('FORM="f1"');
+  expect(html).toMatch(/<glass-tabler-icon slot="icon"><\/glass-tabler-icon>Save<\/glass-button>/);
+  expect(html).not.toContain('icon="');
+  expect(html).not.toContain('onglass');
+  expect(html).not.toContain('[object');
+});
+
+test('GlassButton: gestures is an attribute-only boolean that is on by default: false prints "off", true prints "", unset prints nothing', () => {
+  expect(attrs(renderToString(createElement(GlassButton, { gestures: false })), 'glass-button').gestures).toBe('off');
+  expect(attrs(renderToString(createElement(GlassButton, { gestures: true })), 'glass-button').gestures).toBe('');
+  expect('gestures' in attrs(renderToString(createElement(GlassButton)), 'glass-button')).toBe(false);
+});
+
+test('GlassSwitch: defaultChecked is the checked attribute, controlled checked prints the same', () => {
+  const uncontrolled = renderToString(createElement(GlassSwitch, { defaultChecked: true, name: 'n' }));
+  expect(attrs(uncontrolled, 'glass-switch')).toEqual({ checked: '', name: 'n' });
+  expect(uncontrolled).toContain('CHECKED=""');
+  const off = renderToString(createElement(GlassSwitch, { defaultChecked: false }));
+  expect(attrs(off, 'glass-switch')).toEqual({});
+  const controlled = renderToString(createElement(GlassSwitch, { checked: true, onChange: () => {} }));
+  expect(attrs(controlled, 'glass-switch')).toEqual({ checked: '' });
+  expect(controlled).not.toContain('CHECKED');
+  const value = renderToString(createElement(GlassSwitch, { defaultValue: 'on' }));
+  expect(attrs(value, 'glass-switch')).toEqual({ value: 'on' });
+});
+
+test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {
+  const under = { nodeType: 1 };
+  const html = renderToString(createElement(GlassSurface, { radius: 'capsule', pressOrigin: { x: 1, y: 2 }, under: under as never, pressed: true }));
+  expect(attrs(html, 'glass-surface')).toEqual({ radius: 'capsule', pressed: '' });
+  expect(html).not.toContain('[object');
+  expect(html).not.toContain('pressorigin');
+});
+
+test('GlassBackdrop: an object value of a property that has an attribute (gradient) is not printed as "[object Object]"', () => {
+  const gradient = { type: 'linear', angle: 135, stops: [[0, 'red'], [1, 'blue']] } as const;
+  const html = renderToString(createElement(GlassBackdrop, { gradient: gradient as never }));
+  expect(html).not.toContain('[object');
+  expect(attrs(html, 'glass-backdrop')).toEqual({});
+});
+
+test('GlassTablerIcon: the icon object is not in the HTML', () => {
+  const html = renderToString(createElement(GlassTablerIcon, { icon: tablerHome, textStyle: 'body' }));
+  expect(attrs(html, 'glass-tabler-icon')).toEqual({ 'text-style': 'body' });
+});
+
+test('function props (events) are not in the HTML', () => {
+  const html = renderToString(createElement(GlassSwitch, { onClick: () => {}, onChange: () => {}, onInput: () => {} }));
+  expect(html).toBe('<glass-switch></glass-switch>');
+});
