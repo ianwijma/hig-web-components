@@ -195,7 +195,9 @@ export const scrollViewStyles = css`
     position: absolute;
     inset: 0;
     --_fade: calc(100% - var(--_step) * 20%);
+    -webkit-backdrop-filter: blur(var(--_radius));
     backdrop-filter: blur(var(--_radius));
+    -webkit-mask-image: linear-gradient(var(--_inner), black 0%, transparent var(--_fade));
     mask-image: linear-gradient(var(--_inner), black 0%, transparent var(--_fade));
   }
   .edge i:nth-child(1) {
@@ -219,11 +221,9 @@ export const scrollViewStyles = css`
     --_radius: var(--glass-material-scroll-edge-soft-blur);
   }
 
-  /* Soft also fades the fill of the hard band out toward the inner side, with no blur of its own. The blur layers above
-     need backdrop-filter, which the headless WebKit and Firefox builds that make the screenshot baselines do not draw
-     at all (a backdrop-filter of invert(1) changes no pixel there, a plain filter does). The fade is what shows there,
-     and in a real browser it adds a light wash that makes the text under the band easier to leave. */
-  @media (forced-colors: none) {
+  /* Soft is the masked blur and nothing else (no wash). Only where the browser has no backdrop-filter at all, the blur
+     layers show nothing, so the fill of the hard band fades out toward the inner side instead. */
+  @supports not ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0))) {
     :host(:not(:state(reduced-transparency))) .edges[data-style='soft'] .edge::before {
       display: block;
       backdrop-filter: none;
@@ -241,6 +241,7 @@ export const scrollViewStyles = css`
   }
   .edge::before {
     inset: 0;
+    -webkit-backdrop-filter: blur(var(--_blur));
     backdrop-filter: blur(var(--_blur));
     background: var(--_fill);
   }
@@ -290,6 +291,7 @@ export const scrollViewStyles = css`
     display: block;
   }
   :host(:state(reduced-transparency)) .edges[data-style='soft'] .edge::before {
+    -webkit-mask-image: linear-gradient(var(--_inner), black 0%, transparent 100%);
     mask-image: linear-gradient(var(--_inner), black 0%, transparent 100%);
   }
 

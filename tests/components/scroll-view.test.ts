@@ -780,7 +780,7 @@ interface Band {
   present: boolean;
   style: string | null;
   layers: { blur: string; mask: string; display: string }[];
-  before: { display: string; blur: string; fill: string; mask: string };
+  before: { display: string; blur: string; fill: string; mask: string; image: string };
   line: { width: string; colour: string };
   anyBackdrop: boolean;
 }
@@ -801,7 +801,7 @@ function describeBand(edge: string, side = edge === 'top' ? 'Bottom' : 'Top'): P
           present: false,
           style: overlay?.getAttribute('data-style') ?? null,
           layers: [],
-          before: { display: '', blur: '', fill: '', mask: '' },
+          before: { display: '', blur: '', fill: '', mask: '', image: '' },
           line: { width: '', colour: '' },
           anyBackdrop,
         };
@@ -815,7 +815,7 @@ function describeBand(edge: string, side = edge === 'top' ? 'Bottom' : 'Top'): P
           const style = getComputedStyle(layer);
           return { blur: style.backdropFilter, mask: style.maskImage, display: style.display };
         }),
-        before: { display: before.display, blur: before.backdropFilter, fill: before.backgroundColor, mask: before.maskImage },
+        before: { display: before.display, blur: before.backdropFilter, fill: before.backgroundColor, mask: before.maskImage, image: before.backgroundImage },
         line: {
           width: after.getPropertyValue(`border-${border!.toLowerCase()}-width`),
           colour: after.getPropertyValue(`border-${border!.toLowerCase()}-color`),
@@ -856,17 +856,20 @@ async function mountMiddle(attributes: string, renderer: string): Promise<void> 
 }
 
 for (const renderer of RENDERERS) {
-  test(`S-10 soft: five blur layers with masks and a fade layer without blur, in the ${renderer} tier`, async () => {
+  test(`S-10 soft: five blur layers with masks and no fill layer, in the ${renderer} tier`, async () => {
     await mountMiddle('edge-effect="soft"', renderer);
     for (const edge of ['top', 'bottom']) {
       const band = await describeBand(edge);
       expect(band.style).toBe('soft');
       expect(band.layers.map((layer) => layer.blur)).toEqual(BLURS);
       for (const layer of band.layers) expect(layer.mask).toContain('linear-gradient');
-      // The fade layer is a gradient (background-image) and takes no blur: it is what shows where backdrop-filter is not drawn.
-      expect(band.before.display).toBe('block');
-      expect(band.before.blur).toBe('none');
-      expectColour(band.before.fill, [0, 0, 0, 0]);
+      // No fill layer (no wash). Only a browser with no backdrop-filter at all gets a fade layer, a gradient without blur.
+      const supported = await page.evaluate(`(${SUPPORTS_BACKDROP.toString()})()`);
+      expect(band.before.display).toBe(supported ? 'none' : 'block');
+      if (!supported) {
+        expect(band.before.blur).toBe('none');
+        expectColour(band.before.fill, [0, 0, 0, 0]);
+      }
       expect(band.line.width).toBe('0px');
     }
     // The layers fade out toward the inner side: the top band's mask runs the other way than the bottom band's.
@@ -932,11 +935,75 @@ async function changedShare(a: Buffer, b: Buffer): Promise<number> {
   );
 }
 
+/**
+ * Whether this engine really draws backdrop-filter: a plain element with `backdrop-filter: invert(1)` over stripes must change
+ * pixels. The headless WebKit and Firefox builds do not (0 pixels change, while `filter: invert(1)` does), so there the
+ * soft band shows no blur and the pixel tests of it have to read computed styles instead. Replaces the page body.
+ */
+async function drawsBackdropFilter(): Promise<boolean> {
+  const shoot = async (filter: string): Promise<Buffer> => {
+    await page.evaluate((value) => {
+      document.body.style.cssText = 'margin:0;background:repeating-linear-gradient(45deg,#5e5ce6 0 14px,#ffd60a 14px 28px)';
+      document.body.innerHTML = `<div style="position:absolute;inset:0 auto auto 0;inline-size:100px;block-size:60px;backdrop-filter:${value}"></div>`;
+    }, filter);
+    await frames(3);
+    return page.screenshot({ clip: { x: 0, y: 0, width: 100, height: 60 } });
+  };
+  return (await changedShare(await shoot('none'), await shoot('invert(1)'))) > 0.1;
+}
+
+/** Soft with no wash: where the browser draws backdrop-filter, the `::before` fade of the fallback must not exist. */
+const SUPPORTS_BACKDROP = (): boolean => CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)');
+
+for (const renderer of RENDERERS) {
+  test(`S-29b the soft band carries no wash: over a flat colour it equals none, in the ${renderer} tier`, async () => {
+    const draws = await drawsBackdropFilter();
+    await prepare(renderer);
+    await page.evaluate(() => {
+      document.body.style.cssText = 'margin:0;background:#5e5ce6';
+    });
+    const flat = '<div style="block-size:900px;background:#5e5ce6"></div>';
+    const shoot = async (mode: string): Promise<{ top: Buffer; bottom: Buffer }> => {
+      await mount(view(flat, `renderer="${renderer}" edge-effect="${mode}"`));
+      await scrollTo(200);
+      if (mode !== 'none') {
+        await bandAt('top', 1);
+        await bandAt('bottom', 1);
+      }
+      await frames(10);
+      return {
+        top: await page.screenshot({ clip: { x: 0, y: 0, width: 280, height: 40 } }),
+        bottom: await page.screenshot({ clip: { x: 0, y: 160, width: 280, height: 40 } }),
+      };
+    };
+    const none = await shoot('none');
+    const soft = await shoot('soft');
+    if (draws) {
+      // Pixels: a blur of one flat colour is the same colour, so any difference is an added wash.
+      expect(soft.top.equals(none.top)).toBe(true);
+      expect(soft.bottom.equals(none.bottom)).toBe(true);
+    }
+    // Computed styles, in every engine (where backdrop-filter is not drawn this is all there is to read): the fade layer of
+    // the fallback exists only in a browser that has no backdrop-filter at all.
+    const supported = await page.evaluate(`(${SUPPORTS_BACKDROP.toString()})()`);
+    for (const edge of ['top', 'bottom']) {
+      const band = await describeBand(edge);
+      expect(band.layers.length).toBe(5);
+      if (supported) {
+        expect(band.before.display).toBe('none');
+        expect(band.before.image).toBe('none');
+      }
+    }
+  });
+}
+
 for (const renderer of RENDERERS) {
   for (const effect of ['soft', 'hard'] as const) {
     test(`S-29 the ${effect} band changes the pixels of the band and nothing in the middle, in the ${renderer} tier`, async () => {
-      // Row text on a striped page: a band that draws nothing leaves the pixels as they are. Headless WebKit and Firefox draw no
-      // backdrop-filter at all, so the soft band must show there through its fade (see the styles).
+      // Row text on a striped page: a band that draws nothing leaves the pixels as they are. Where backdrop-filter is not drawn
+      // (headless WebKit and Firefox) the soft band has no blur to show: only its middle is compared there (the computed
+      // styles of its layers are in S-10).
+      const draws = await drawsBackdropFilter();
       await prepare(renderer);
       await page.evaluate(() => {
         document.body.style.cssText = 'margin:0;background:repeating-linear-gradient(45deg,#5e5ce6 0 14px,#ffd60a 14px 28px,#ff375f 28px 42px)';
@@ -958,8 +1025,10 @@ for (const renderer of RENDERERS) {
       };
       const none = await shoot('none');
       const shown = await shoot(effect);
-      expect(await changedShare(none.top, shown.top)).toBeGreaterThan(0.05);
-      expect(await changedShare(none.bottom, shown.bottom)).toBeGreaterThan(0.05);
+      if (effect === 'hard' || draws) {
+        expect(await changedShare(none.top, shown.top)).toBeGreaterThan(0.05);
+        expect(await changedShare(none.bottom, shown.bottom)).toBeGreaterThan(0.05);
+      }
       expect(shown.middle.equals(none.middle)).toBe(true);
     });
   }
