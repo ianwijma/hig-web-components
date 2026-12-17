@@ -698,6 +698,117 @@ for (const value of ['closerequest', 'none']) {
   });
 }
 
+// glass-detent-settle
+
+/** Logs `glass-detent-change` and `glass-detent-settle` in order; a settle also notes the height of the box at that moment. */
+async function recordSettle(): Promise<void> {
+  await page.evaluate(() => {
+    const el = document.getElementById('s')!;
+    const dialog = el.shadowRoot!.querySelector('dialog')!;
+    const log: string[] = [];
+    (window as unknown as { __settle: string[] }).__settle = log;
+    el.addEventListener('glass-detent-change', (event) => log.push(`change:${(event as CustomEvent).detail.detent}`));
+    el.addEventListener('glass-detent-settle', (event) => {
+      const e = event as CustomEvent<{ detent: string }>;
+      log.push(`settle:${e.detail.detent}:${Math.round(dialog.getBoundingClientRect().height)}:${e.bubbles}:${e.composed}:${e.cancelable}`);
+    });
+  });
+}
+const settleLog = (): Promise<string[]> => page.evaluate(() => [...(window as unknown as { __settle: string[] }).__settle]);
+
+test('glass-detent-settle fires once after glass-detent-change, when the spring stands still at the detent', async () => {
+  await mount();
+  await open();
+  await recordSettle();
+  await focusGrabber();
+  await page.keyboard.press('Enter');
+  // The change is at once, the settle is later: the spring still runs.
+  expect(await settleLog()).toEqual(['change:large']);
+  await page.waitForFunction(() => (window as unknown as { __settle: string[] }).__settle.length === 2);
+  expect(await settleLog()).toEqual(['change:large', `settle:large:${Math.round(LARGE)}:true:true:false`]);
+  await pause(300);
+  expect(await settleLog()).toHaveLength(2);
+});
+
+test('glass-detent-settle after a drag release fires when the sheet has come to rest', async () => {
+  await mount();
+  await open();
+  await recordSettle();
+  const g = await grabberPoint();
+  await mouseDrag(g, g.y - 250);
+  await pause(150);
+  expect(await settleLog()).toEqual([]);
+  await page.mouse.up();
+  await page.waitForFunction(() => (window as unknown as { __settle: string[] }).__settle.length === 2);
+  expect(await settleLog()).toEqual(['change:large', `settle:large:${Math.round(LARGE)}:true:true:false`]);
+});
+
+test('glass-detent-settle is not fired for a settle that a new change interrupts, only for the last one', async () => {
+  await mount();
+  await open();
+  await recordSettle();
+  // Two grabber clicks in a row: large, and at once back to medium, before the first spring is at rest.
+  await onSheet(async (el) => {
+    const grabber = el.shadowRoot!.querySelector('[part~="grabber"]') as HTMLElement;
+    grabber.click();
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    grabber.click();
+  });
+  await page.waitForFunction(() => (window as unknown as { __settle: string[] }).__settle.some((entry) => entry.startsWith('settle')));
+  await rest();
+  await pause(300);
+  const seen = await settleLog();
+  expect(seen.filter((entry) => entry.startsWith('change'))).toEqual(['change:large', 'change:medium']);
+  expect(seen.filter((entry) => entry.startsWith('settle'))).toEqual([`settle:medium:${Math.round(MEDIUM)}:true:true:false`]);
+});
+
+test('glass-detent-settle is not fired when a new drag takes the sheet during the settle', async () => {
+  await mount();
+  await open();
+  await recordSettle();
+  await focusGrabber();
+  await page.keyboard.press('Enter');
+  // A drag starts in the middle of the settle and ends where it started: the first settle never completes.
+  const g = await grabberPoint();
+  await page.mouse.move(g.x, g.y);
+  await page.mouse.down();
+  await page.mouse.move(g.x, g.y - 20, { steps: 3 });
+  const early = await settleLog();
+  expect(early.some((entry) => entry.startsWith('settle'))).toBe(false);
+  await pause(400);
+  expect((await settleLog()).some((entry) => entry.startsWith('settle'))).toBe(false);
+  await page.mouse.up();
+  await rest();
+});
+
+test('glass-detent-settle is not fired for a change of the detent from code, nor for opening', async () => {
+  await mount();
+  await recordSettle();
+  await open();
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(300);
+  expect(await settleLog()).toEqual([]);
+});
+
+for (const [name, options, markup] of [
+  ['Reduce Motion', { ...PHONE, reducedMotion: 'reduce' as const }, 'detents="medium large"'],
+  ['motion none', PHONE, 'detents="medium large" motion="none"'],
+] as const) {
+  test(`glass-detent-settle fires under ${name}, right after the jump`, async () => {
+    await openPage(options);
+    await mount(sheetMarkup(markup));
+    await open();
+    await recordSettle();
+    await focusGrabber();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => (window as unknown as { __settle: string[] }).__settle.length === 2);
+    expect(await settleLog()).toEqual(['change:large', `settle:large:${Math.round(LARGE)}:true:true:false`]);
+  });
+}
+
 test('a drag down from large stops at medium when it is not far enough to dismiss (no dismissal above the smallest detent)', async () => {
   await mount(sheetMarkup('detents="medium large" detent="large"'));
   await open();

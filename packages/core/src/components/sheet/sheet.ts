@@ -50,6 +50,12 @@ export interface GlassDetentChangeDetail {
   previousDetent: string;
 }
 
+/** What `glass-detent-settle` reports. */
+export interface GlassDetentSettleDetail {
+  /** The detent the sheet stands still at, as written in `detents`. */
+  detent: string;
+}
+
 /** How the grabber is shown (`grabber` attribute). */
 export type GlassSheetGrabber = 'auto' | 'visible' | 'hidden';
 
@@ -122,6 +128,7 @@ export type GlassSheetGrabber = 'auto' | 'visible' | 'hidden';
  * @attr {string} motion-drag - Motion override of the detent change after a drag (setting).
  *
  * @fires glass-detent-change - No native event reports a changed sheet detent; change would mix with change events of form controls in the content. Fires when the user chose a detent (the release of a drag, the grabber, its keys), with `detail.detent` and `detail.previousDetent`. Not cancelable. A change of `detent` from code fires nothing.
+ * @fires glass-detent-settle - No native event reports that the sheet came to rest; the settle is a JS spring, so transitionend and animationend never fire. Fires after `glass-detent-change`, when the sheet stands still at the chosen detent (right after the jump under Reduce Motion or `motion="none"`), with `detail.detent`. Not fired when a new drag, key or change of `detent` interrupts the settle, nor for a change from code.
  *
  * @cssprop [--glass-sheet-max-inline-size] - The widest the sheet gets in a wide window. Default `--glass-size-sheet-max-inline-size` (640px).
  */
@@ -620,7 +627,7 @@ export class GlassSheet extends GlassDialogBase {
   /** The user chose a detent (the release of a drag): the sheet moves there and the app hears of it once. */
   #choose(entry: ResolvedDetent, velocity: number, how: 'release' | 'user' = 'release'): void {
     const previous = this.#target;
-    void this.#goTo(entry, how, velocity);
+    const moving = this.#goTo(entry, how, velocity);
     this.detent = entry.id;
     if (previous && previous !== entry) {
       this.dispatchEvent(
@@ -630,6 +637,13 @@ export class GlassSheet extends GlassDialogBase {
           composed: true,
         }),
       );
+      // The run ends with `true` when the sheet came to rest, with `false` when something took over (a new drag, key or change).
+      void moving.then((rested) => {
+        if (!rested || this.#target !== entry || this.#dragging || !this.isConnected) return;
+        this.dispatchEvent(
+          new CustomEvent<GlassDetentSettleDetail>('glass-detent-settle', { detail: { detent: entry.id }, bubbles: true, composed: true }),
+        );
+      });
     }
     this.requestUpdate();
   }
