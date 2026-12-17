@@ -146,6 +146,8 @@ export abstract class GlassPopoverBase extends GlassElement {
 
   /** The tail that is drawn now, or `null`. */
   #tail: GlassSurfaceTail | null = null;
+  /** The shadow token the surface was last drawn with. */
+  #shadowToken = '';
   /** `requestAnimationFrame` id of the measuring loop, or 0. */
   #frame = 0;
   /** Whether the open popover is a sheet (read at each open, for the surface radius). */
@@ -346,6 +348,20 @@ export abstract class GlassPopoverBase extends GlassElement {
   /** Reads the rectangles of the host and the anchor and works out the tail. Writes only when it changed. */
   #measure(): void {
     this.#setTail(this.#computeTail());
+    this.#followShadowToken();
+  }
+
+  /**
+   * The tail draws its own shadow from `--glass-material-shadow` of the surface. A platform on an ancestor changes that
+   * token without any event the surface hears, so the open popover looks at it each frame and asks the surface to draw again.
+   */
+  #followShadowToken(): void {
+    const surface = this.renderRoot?.querySelector<HTMLElement & { requestUpdate?: () => void }>('glass-surface');
+    if (!surface) return;
+    const token = getComputedStyle(surface).getPropertyValue('--glass-material-shadow');
+    if (token === this.#shadowToken) return;
+    this.#shadowToken = token;
+    surface.requestUpdate?.();
   }
 
   #computeTail(): GlassSurfaceTail | null {

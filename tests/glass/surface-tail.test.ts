@@ -288,6 +288,21 @@ describe(ENGINE_NAME, () => {
     expect(distance(here!, BACKDROP)).toBeGreaterThan(40);
   });
 
+  test('the tail shadow follows a shadow token that changes after the first draw (a platform switch moves it, the size does not)', async () => {
+    await mount('css', { side: 'top', offset: 80 }, '0 10px 80px rgb(0 0 0 / 0.9)');
+    const count = () =>
+      page.evaluate(() => (document.getElementById('s') as GlassSurface).renderRoot.querySelectorAll('.tail-shadow').length);
+    expect(await count()).toBe(1);
+    await page.evaluate(async () => {
+      const surface = document.getElementById('s') as GlassSurface;
+      // The token as the other platform resolves it; the platform attribute is the change the surface is told about.
+      surface.style.setProperty('--glass-material-shadow', '0 8px 15px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.5)');
+      surface.setAttribute('platform', 'macos');
+      await window.__frames(8);
+    });
+    expect(await count()).toBe(2);
+  });
+
   test('svg: the displacement map follows the tail (a new map for a tail, and for an offset a pixel away)', async () => {
     if (ENGINE_NAME !== 'chromium') return;
     await mount('svg', null);

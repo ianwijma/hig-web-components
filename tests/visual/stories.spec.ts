@@ -60,6 +60,7 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // uses CSS, so the snapshot would repeat the CSS one.
 // The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` page: their
 // full-page stories run with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
+const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip)--/;
 const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--(states|sizes|placements|renderers|glass-levels)$/;
 const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--(states|sizes|placements|renderers|glass-levels)$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
@@ -73,10 +74,10 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
           if (renderer === 'webgl') {
             // Wait until the surfaces draw with WebGL (their layer holds a canvas), then a few frames for the picture to settle.
             if (POPOVER_WEBGL_STORIES.test(story.id)) {
-              // Every surface inside an open popover or tip, one per cell, and all of them drawn by WebGL.
+              // Every surface inside an open popover or tip that follows the toolbar (or asks for WebGL itself), all drawn by WebGL.
               await page.waitForFunction(() => {
                 const surfaces = [...document.querySelectorAll('glass-popover, glass-popover-tip')]
-                  .filter((popover) => popover.matches(':popover-open'))
+                  .filter((popover) => popover.matches(':popover-open') && [null, 'webgl'].includes(popover.getAttribute('renderer')))
                   .map((popover) => popover.shadowRoot?.querySelector('glass-surface'));
                 return surfaces.length > 0 && surfaces.every((surface) => surface?.shadowRoot?.querySelector('.layer canvas'));
               });
@@ -92,6 +93,57 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               });
             }
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          }
+          if (renderer !== 'webgl' && /^components-popover(-tip)?--renderers$/.test(story.id)) {
+            // The story has a cell that asks for WebGL itself: let it draw before the snapshot. An engine without WebGL keeps the CSS drawing.
+            await page
+              .waitForFunction(
+                () =>
+                  [...document.querySelectorAll('glass-popover[renderer="webgl"], glass-popover-tip[renderer="webgl"]')].every((popover) =>
+                    popover.shadowRoot?.querySelector('glass-surface')?.shadowRoot?.querySelector('.layer canvas'),
+                  ),
+                undefined,
+                { timeout: 5000 },
+              )
+              .catch(() => undefined);
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          }
+          if (OVERLAY_STORIES.test(story.id)) {
+            // A popover fades and scales in when it opens: take the picture once every animation, also in shadow roots, has ended.
+            await page.waitForFunction(() => {
+              const running = (animation: Animation) => animation.pending || animation.playState === 'running';
+              const scan = (root: Document | ShadowRoot): boolean => {
+                if (root.getAnimations().some(running)) return false;
+                return [...root.querySelectorAll('*')].every((element) => !element.shadowRoot || scan(element.shadowRoot));
+              };
+              return scan(document);
+            });
+            // The arrow and the glass follow the box of the popover a frame behind (the surface is resized by an observer, and
+            // the arrow is measured each frame): take the picture once the boxes and the drawn outline stopped changing.
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) => {
+                  const read = () =>
+                    [...document.querySelectorAll('glass-popover, glass-popover-tip')]
+                      .map((popover) => {
+                        const surface = popover.shadowRoot?.querySelector('glass-surface');
+                        const layer = surface?.shadowRoot?.querySelector<HTMLElement>('.layer');
+                        const box = (element?: Element | null) => JSON.stringify(element?.getBoundingClientRect());
+                        return [box(popover), box(surface), layer?.getAttribute('style') ?? ''].join('|');
+                      })
+                      .join('\n');
+                  let last = '';
+                  let stable = 0;
+                  const step = () => {
+                    const now = read();
+                    stable = now === last ? stable + 1 : 0;
+                    last = now;
+                    if (stable >= 10) resolve();
+                    else requestAnimationFrame(step);
+                  };
+                  step();
+                }),
+            );
           }
           expect(await axeViolations(page), 'axe violations').toEqual([]);
           await expect(page).toHaveScreenshot(`${story.id}--${platform}-${scheme}-${renderer}.png`, { fullPage: true });

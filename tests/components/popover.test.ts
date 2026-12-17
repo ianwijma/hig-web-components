@@ -292,6 +292,25 @@ test('right-to-left: the surface grows out of the side of the arrow, in ltr and 
   }
 });
 
+test('the arrow shadow follows the shadow token when it changes while the popover is open (a platform change on an ancestor)', async () => {
+  await mount(basic({ popover: 'popover="manual"' }));
+  await openByClick();
+  const layers = () =>
+    page.evaluate(() => document.getElementById('p')!.shadowRoot!.querySelector('glass-surface')!.shadowRoot!.querySelectorAll('.tail-shadow').length);
+  const before = await layers();
+  expect(before).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    // The token as another platform resolves it, with no event the surface hears (the surface declares its platform tokens itself, so it is set there).
+    const surface = document.getElementById('p')!.shadowRoot!.querySelector('glass-surface') as HTMLElement;
+    surface.style.setProperty('--glass-material-shadow', '0 4px 8px rgb(0 0 0 / 0.5), 0 2px 4px rgb(0 0 0 / 0.4), 0 1px 2px rgb(0 0 0 / 0.3)');
+  });
+  await page.waitForFunction(
+    (count) => document.getElementById('p')!.shadowRoot!.querySelector('glass-surface')!.shadowRoot!.querySelectorAll('.tail-shadow').length === count,
+    3,
+  );
+  expect(await layers()).toBe(3);
+});
+
 test('the arrow goes away when the anchor is removed while the popover is open', async () => {
   await mount(basic({ popover: 'popover="manual"' }));
   await openByClick();

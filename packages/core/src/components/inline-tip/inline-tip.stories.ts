@@ -24,6 +24,10 @@ const LONG_MESSAGE =
 
 type Hold = 'hover' | 'press' | 'focus';
 
+/** The plain page of the story, like `.glass-story` of the template (which only the template stories get): its own background and text colour, so the dark scheme reads. */
+const PAGE =
+  'padding: var(--glass-space-content); background: var(--glass-color-background); color: var(--glass-color-label); font: var(--glass-font-body-weight) var(--glass-font-footnote-size) / var(--glass-font-footnote-line-height) var(--glass-font-sans);';
+
 /** What a tip shows. A part that is `false` is left out, so its slot is empty. */
 interface TipContent {
   icon?: boolean;
@@ -81,7 +85,8 @@ function cell(options: Cell): HTMLElement {
   label.textContent = options.label;
   label.style.marginBlockEnd = 'calc(var(--glass-space-content) / 2)';
   // Each tip is a landmark named by its title, and landmarks of one kind need different names on a page.
-  const tip = buildTip(options.attributes ?? {}, { title: `${TITLE} (${options.label})`, ...options.content });
+  const given = options.content?.title;
+  const tip = buildTip(options.attributes ?? {}, { ...options.content, title: given === false ? false : `${given ?? TITLE} (${options.label})` });
   root.append(label, tip);
   if (options.hold) holdClose(tip, options.hold);
   return root;
@@ -92,7 +97,7 @@ function page(cells: HTMLElement[], columns = 2): HTMLElement {
   register();
   const root = document.createElement('div');
   root.className = 'glass-story';
-  root.setAttribute('style', `display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); align-items: start;`);
+  root.setAttribute('style', `${PAGE} display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); align-items: start;`);
   root.append(tipCloseHoldStyle(), ...cells);
   return root;
 }
@@ -105,7 +110,7 @@ export const Default: StoryObj = {
     register();
     const root = document.createElement('div');
     root.className = 'glass-story';
-    root.setAttribute('style', 'inline-size: 360px;');
+    root.setAttribute('style', `${PAGE} inline-size: 360px;`);
     const tip = buildTip({ 'close-label': String(args.closeLabel) });
     const show = renderComponent('glass-button', { variant: 'bordered', type: 'button', 'control-size': 'small' }, 'Show the tip again');
     show.addEventListener('click', () => tip.show());

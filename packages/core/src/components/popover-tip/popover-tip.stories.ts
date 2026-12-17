@@ -90,7 +90,7 @@ interface Cell {
 }
 
 /** Wide enough for a tip (up to 340px) on either side of the anchor, so no tip reaches into its neighbour. */
-const CELL_STYLE = 'position: relative; inline-size: 480px; flex: none;';
+const CELL_STYLE = 'position: relative; inline-size: var(--tip-cell); flex: none;';
 
 /** One labelled cell: an anchor button and a tip opened on it. */
 function cell(options: Cell): HTMLElement {
@@ -102,7 +102,7 @@ function cell(options: Cell): HTMLElement {
   label.className = 'glass-story-label';
   label.textContent = options.label;
   const anchor = renderComponent('glass-button', { variant: 'glass', type: 'button' }, 'Anchor');
-  anchor.setAttribute('style', `position: absolute; ${options.at ?? 'inset-block-start: 20px; inset-inline-start: 205px;'}`);
+  anchor.setAttribute('style', `position: absolute; ${options.at ?? 'inset-block-start: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);'}`);
   const tip = buildTip(options.attributes ?? {}, options.content);
   root.append(label, anchor, tip);
   openOn(tip, anchor);
@@ -111,13 +111,16 @@ function cell(options: Cell): HTMLElement {
 }
 
 /** A page of cells on a backdrop. */
-function page(cells: HTMLElement[], columns = 2): HTMLElement {
+function page(cells: HTMLElement[], columns = 3): HTMLElement {
   const root = glassPage();
   root.className = 'glass-story';
+  // Three columns of 380px (a tip is 375px wide) fit the 1280px window; with two columns a side placement has room too.
+  // Every cell stays within two rows, so a tip near the bottom of the window never flips over its neighbour.
+  const cellWidth = columns >= 3 ? '380px' : '480px';
   // `inline-size: max-content` keeps the backdrop behind every cell, also when the grid is wider than the window.
   root.setAttribute(
     'style',
-    `${BACKDROP} display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
+    `${BACKDROP} --tip-cell: ${cellWidth}; display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
   );
   root.append(tipCloseHoldStyle(), ...cells);
   return root;
@@ -188,7 +191,7 @@ export const Placements: StoryObj = {
     page(
       [
         cell({ label: 'bottom', attributes: { placement: 'bottom' } }),
-        cell({ label: 'top', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: 205px;' }),
+        cell({ label: 'top', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);' }),
         cell({ label: 'end', attributes: { placement: 'end' }, at: 'inset-block-start: 60px; inset-inline-start: 20px;' }),
         cell({ label: 'start', attributes: { placement: 'start' }, at: 'inset-block-start: 60px; inset-inline-end: 20px;' }),
       ],
@@ -246,7 +249,7 @@ export const RTL: StoryObj = {
         cell({ label: 'bottom', dir: 'rtl', content }),
         cell({ label: 'start (right)', dir: 'rtl', content, attributes: { placement: 'start' }, at: 'inset-block-start: 60px; inset-inline-end: 20px;' }),
         cell({ label: 'end (left)', dir: 'rtl', content, attributes: { placement: 'end' }, at: 'inset-block-start: 60px; inset-inline-start: 20px;' }),
-        cell({ label: 'top', dir: 'rtl', content, attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: 205px;' }),
+        cell({ label: 'top', dir: 'rtl', content, attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);' }),
       ],
       2,
     );
@@ -282,14 +285,15 @@ function accessibility(settings: Parameters<typeof configure>[0]): StoryObj {
     render: () => {
       register();
       configure(settings);
-      return page([cell({ label: 'bottom' }), cell({ label: 'top', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: 205px;' })], 2);
+      return page([cell({ label: 'bottom' }), cell({ label: 'top', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);' })], 2);
     },
   };
 }
 
-export const AccessibilityReduceTransparency = accessibility({ transparency: 'reduced' });
-export const AccessibilityIncreaseContrast = accessibility({ contrast: 'more' });
-export const AccessibilityReduceMotion = accessibility({ motion: 'reduced' });
+// The tags are written here, not inside `accessibility()`: Storybook reads them from the export, not from a function result.
+export const AccessibilityReduceTransparency: StoryObj = { ...accessibility({ transparency: 'reduced' }), tags: ['keyboard-exempt'] };
+export const AccessibilityIncreaseContrast: StoryObj = { ...accessibility({ contrast: 'more' }), tags: ['keyboard-exempt'] };
+export const AccessibilityReduceMotion: StoryObj = { ...accessibility({ motion: 'reduced' }), tags: ['keyboard-exempt'] };
 
 /** Forced colours cannot be set from a story. The panel is `Canvas` with a 1px `CanvasText` border and has no arrow; the browser test checks it. */
 export const AccessibilityForcedColours: StoryObj = {

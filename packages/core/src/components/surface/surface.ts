@@ -320,9 +320,10 @@ export class GlassSurface extends GlassElement {
 
   protected override configChanged(): void {
     super.configChanged();
-    // The platform can change here, and with it a named radius.
+    // The platform can change here, and with it a named radius and the shadow token (the tail draws its own shadow from it).
     this.#radiusStale = true;
     this.#refreshShapeTokens();
+    this.#dirty = true;
     this.#sync();
     this.#requestFrame();
   }
@@ -332,6 +333,7 @@ export class GlassSurface extends GlassElement {
     // The colour scheme attribute is a CSS setting: it does not go through `configChanged`. A `platform` attribute moves a named radius.
     this.#radiusStale = true;
     this.#refreshShapeTokens();
+    this.#dirty = true;
     this.#requestFrame();
   }
 
