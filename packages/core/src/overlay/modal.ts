@@ -14,6 +14,11 @@
  * - `cancel` and `close` on the host. Native ones do not bubble and stop at the shadow root, so the controller
  *   dispatches plain `Event`s of the same shape on the host (not bubbling, not composed). `preventDefault()` on the
  *   host event keeps the modal open. There is no `glass-` event.
+ * - `beforetoggle` and `toggle` on the host, as `ToggleEvent`s forwarded from the dialog (the native ones stop at the shadow
+ *   root too). `beforetoggle` of an open is cancelable like the native one: preventing it makes `show()` resolve `false`.
+ *   An engine without dialog toggle events (probed once at the first `show()`) gets the same events from the controller,
+ *   at the same points.
+ * - `exitMotion`: a component with motion of its own (a spring) hands it over, and the exit waits for it too.
  * - Where a browser lacks it: `closedby` (a pointer fallback for `any`, a prevented `cancel` for `none`) and
  *   `requestClose()` (a synthetic cancelable `cancel`). Autofocus inside slotted content or a nested shadow root is
  *   normalised, because Firefox and WebKit pick the first focusable instead.
@@ -41,6 +46,12 @@ export interface ModalControllerOptions {
   scrollLock?: boolean;
   /** Where focus goes on close when the element that opened the modal is gone or cannot take focus. Default: leave it to the browser. */
   returnFocus?: () => HTMLElement | null | undefined;
+  /**
+   * Motion that the exit waits for besides the CSS transitions of the dialog (a spring that carries a drag velocity,
+   * for example). Called once when the exit starts, after `data-closing` is set. The exit waits for it and for
+   * `getAnimations()` together, at most 2 seconds. A rejection counts as done. Default: nothing.
+   */
+  exitMotion?: () => Promise<unknown>;
 }
 
 /** Attribute that is set while the exit motion runs. */
@@ -54,6 +65,27 @@ const INSTANT_ATTRIBUTE = 'data-glass-instant';
 
 /** The longest the exit motion is waited for, in milliseconds. */
 const EXIT_TIMEOUT_MS = 2000;
+
+/** Whether the engine fires `beforetoggle` and `toggle` on a dialog. `undefined` until the first `show()` probes it. */
+let nativeDialogToggle: boolean | undefined;
+
+/**
+ * Probes an engine for the toggle events of a dialog: a hidden dialog is opened and removed again, and `beforetoggle`
+ * (which comes in the same task, `toggle` follows in a later one) tells. The two ship together, so one probe answers both.
+ */
+function probeDialogToggle(): boolean {
+  const probe = document.createElement('dialog');
+  let fired = false;
+  probe.hidden = true;
+  probe.addEventListener('beforetoggle', () => (fired = true));
+  document.documentElement.append(probe);
+  try {
+    probe.show();
+  } finally {
+    probe.remove();
+  }
+  return fired;
+}
 
 /** What a close request that is under way remembers. */
 interface Attempt {
@@ -112,6 +144,12 @@ export class ModalController implements ReactiveController {
   #pressedBackdrop = false;
   #returnValue = '';
   readonly #managed: ManagedModal;
+  /** The dialog that the toggle forwarding listeners are on. */
+  #toggleDialog: HTMLDialogElement | null = null;
+  /** The host refused `beforetoggle` of the open that is under way. */
+  #refused = false;
+  /** Without native toggle events: `beforetoggle` of this close went to the host already. */
+  #closeAnnounced = false;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: ModalControllerOptions) {
     this.#host = host;
@@ -239,8 +277,7 @@ export class ModalController implements ReactiveController {
     if (this.#state !== ('closed' as string)) return this.open;
     if (!this.#host.isConnected || this.#options.dialog() !== dialog) return false;
     if (inClosedDialog(this.#host)) return false;
-    this.#open(dialog, opener);
-    return true;
+    return this.#open(dialog, opener);
   }
 
   /**
@@ -321,7 +358,8 @@ export class ModalController implements ReactiveController {
     for (const resolve of waiters) resolve(closed);
   }
 
-  #open(dialog: HTMLDialogElement, opener: Element | null): void {
+  /** Opens the dialog. `false` when the host refused it in its `beforetoggle` listener (nothing changed then). */
+  #open(dialog: HTMLDialogElement, opener: Element | null): boolean {
     // A dialog that was open when its host was removed keeps `open` but is not modal: `showModal()` would throw.
     if (dialog.hasAttribute('open') && !dialog.matches(':modal')) dialog.removeAttribute('open');
     this.#instantIfUnpainted(dialog);
@@ -331,7 +369,20 @@ export class ModalController implements ReactiveController {
     // The previous value goes now, not when the modal closed, so the host can read it after `close`.
     dialog.returnValue = '';
     this.#returnValue = '';
+    // Probed here, not at import (D: Q24): whether the engine fires `beforetoggle` and `toggle` on a dialog.
+    nativeDialogToggle ??= probeDialogToggle();
+    this.#refused = false;
+    this.#closeAnnounced = false;
+    this.#listenToToggle(dialog);
+    // Without native events the host gets the same ones from here, at the same points.
+    if (!nativeDialogToggle && this.#dispatchToggle('beforetoggle', 'closed', 'open')) return false;
     dialog.showModal();
+    // A refusal that the engine could not honour (a `beforetoggle` that is not cancelable) is undone.
+    if (this.#refused || !dialog.open) {
+      if (dialog.open) dialog.close();
+      return false;
+    }
+    if (!nativeDialogToggle) this.#queueToggle('closed', 'open');
     this.#dialog = dialog;
     this.#opener = opener;
     this.#state = 'open';
@@ -355,6 +406,56 @@ export class ModalController implements ReactiveController {
     this.#observer = new MutationObserver(() => this.#checkDialog());
     this.#observer.observe(dialog.getRootNode(), { childList: true, subtree: true });
     focusAutofocus(dialog);
+    return true;
+  }
+
+  /** Puts the forwarding listeners on the dialog (once per dialog; they stay, because the native `toggle` of a close comes after it). */
+  #listenToToggle(dialog: HTMLDialogElement): void {
+    if (this.#toggleDialog === dialog) return;
+    this.#toggleDialog?.removeEventListener('beforetoggle', this.#onBeforeToggle);
+    this.#toggleDialog?.removeEventListener('toggle', this.#onToggle);
+    dialog.addEventListener('beforetoggle', this.#onBeforeToggle);
+    dialog.addEventListener('toggle', this.#onToggle);
+    this.#toggleDialog = dialog;
+  }
+
+  /**
+   * Dispatches `beforetoggle` or `toggle` on the host as a `ToggleEvent` (not bubbling, like `cancel` and `close`). Only
+   * the `beforetoggle` of an open is cancelable, like the native one. Returns whether the host prevented it.
+   */
+  #dispatchToggle(type: 'beforetoggle' | 'toggle', oldState: string, newState: string): boolean {
+    const forwarded = new ToggleEvent(type, { oldState, newState, cancelable: type === 'beforetoggle' && newState === 'open' });
+    this.#host.dispatchEvent(forwarded);
+    return forwarded.defaultPrevented;
+  }
+
+  /** The native `beforetoggle` of the dialog: forwarded; when the host prevents it, the native one is prevented (the dialog stays closed). */
+  readonly #onBeforeToggle = (event: Event): void => {
+    if (event.target !== this.#toggleDialog) return;
+    const { oldState, newState } = event as ToggleEvent;
+    if (this.#dispatchToggle('beforetoggle', oldState, newState)) {
+      this.#refused = true;
+      if (event.cancelable) event.preventDefault();
+    }
+  };
+
+  /** The native `toggle` of the dialog: forwarded. */
+  readonly #onToggle = (event: Event): void => {
+    if (event.target !== this.#toggleDialog) return;
+    const { oldState, newState } = event as ToggleEvent;
+    this.#dispatchToggle('toggle', oldState, newState);
+  };
+
+  /** Without native toggle events: the `toggle` event of a state, in a later task like the native one. */
+  #queueToggle(oldState: string, newState: string): void {
+    setTimeout(() => this.#dispatchToggle('toggle', oldState, newState), 0);
+  }
+
+  /** Without native toggle events: `beforetoggle` of a close, once, right before the dialog closes. */
+  #synthesiseBeforeClose(): void {
+    if (nativeDialogToggle !== false || this.#closeAnnounced) return;
+    this.#closeAnnounced = true;
+    this.#dispatchToggle('beforetoggle', 'open', 'closed');
   }
 
   /** Mirrors the `closedBy` option to the `closedby` attribute, where the browser has it. */
@@ -402,11 +503,14 @@ export class ModalController implements ReactiveController {
   }
 
   async #exit(dialog: HTMLDialogElement, token: number, returnValue: string | undefined): Promise<void> {
-    await motionDone(dialog);
+    await motionDone(dialog, this.#options.exitMotion);
     if (token !== this.#token) return;
     // The native `close` event comes in a later task. Finish now, so the state is `closed` when this returns and a
     // `show()` in between opens a new session; `#onClose` ignores the stale event of this one.
-    if (dialog.open) dialog.close(returnValue);
+    if (dialog.open) {
+      this.#synthesiseBeforeClose();
+      dialog.close(returnValue);
+    }
     this.#finish(dialog);
   }
 
@@ -424,7 +528,10 @@ export class ModalController implements ReactiveController {
     if (this.#state === 'closed') return;
     const opener = this.#opener;
     this.#returnValue = dialog.returnValue;
+    // Without native toggle events: a close that the browser made (Esc, a form) was not announced before it.
+    this.#synthesiseBeforeClose();
     this.#cleanup();
+    if (nativeDialogToggle === false) this.#queueToggle('open', 'closed');
     this.#host.dispatchEvent(new Event('close'));
     this.#restoreFocus(dialog, opener);
     this.#settle(true);
@@ -617,18 +724,27 @@ function onBackdrop(dialog: HTMLDialogElement | null, event: PointerEvent): bool
 }
 
 /**
- * Resolves when the transitions of the dialog and its backdrop are done, or after {@link EXIT_TIMEOUT_MS}. Only
- * transitions of the dialog itself count: an animation that never ends inside it (a spinner) must not hold it open.
+ * Resolves when the transitions of the dialog and its backdrop are done and the `exitMotion` of the component (if any)
+ * has settled, or after {@link EXIT_TIMEOUT_MS}. Only transitions of the dialog itself count: an animation that never
+ * ends inside it (a spinner) must not hold it open.
  */
-async function motionDone(dialog: HTMLDialogElement): Promise<void> {
+async function motionDone(dialog: HTMLDialogElement, exitMotion?: () => Promise<unknown>): Promise<void> {
   // `getAnimations()` updates the style, so the transitions that `data-closing` started are listed.
-  const running = dialog
+  const running: Array<Promise<unknown>> = dialog
     .getAnimations({ subtree: true })
-    .filter((animation) => animation instanceof CSSTransition && (animation.effect as KeyframeEffect | null)?.target === dialog);
+    .filter((animation) => animation instanceof CSSTransition && (animation.effect as KeyframeEffect | null)?.target === dialog)
+    .map((animation) => animation.finished);
+  if (exitMotion) {
+    try {
+      running.push(Promise.resolve(exitMotion()));
+    } catch {
+      // A component that throws has no motion to wait for.
+    }
+  }
   if (running.length === 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
-    Promise.allSettled(running.map((animation) => animation.finished)),
+    Promise.allSettled(running),
     new Promise<void>((resolve) => {
       timer = setTimeout(resolve, EXIT_TIMEOUT_MS);
     }),
@@ -667,8 +783,7 @@ export const modalStyles = css`
   }
 
   dialog::backdrop {
-    /* glass-allow-value: a scrim is black in light and dark mode, there is no token for it yet */
-    background: var(--glass-modal-scrim, rgb(0 0 0 / 0.3));
+    background: var(--glass-modal-scrim, var(--glass-color-scrim));
     overflow: hidden;
     overscroll-behavior: contain;
     opacity: 0;
