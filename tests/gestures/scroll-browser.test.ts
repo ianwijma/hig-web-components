@@ -633,6 +633,39 @@ test('observeScrollEdges: content that grows without a scroll is measured again'
   await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
 });
 
+test('observeScrollEdges: a watched wrapper in the shadow tree sees text grow in place under a display: contents child', async () => {
+  // The only light child has no box (`display: contents`), so nothing that is watched by default changes size.
+  const setup = (watch: boolean): Promise<void> =>
+    page.evaluate((useWatch) => {
+      const host = document.createElement('div');
+      host.id = 'host';
+      host.setAttribute('style', 'display:block;overflow:auto;scrollbar-width:none;width:100px;height:100px');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<div id="wrapper"><slot></slot></div>';
+      host.innerHTML = '<span id="contents" style="display:contents">one</span>';
+      document.body.replaceChildren(host);
+      const log = window as unknown as { __log: Edges[]; __stop: () => void };
+      log.__log = [];
+      log.__stop = window.glassScroll.observeScrollEdges(host, (edges) => log.__log.push({ ...edges }), useWatch ? [root.getElementById('wrapper')!] : []);
+    }, watch);
+  const grow = (): Promise<void> =>
+    page.evaluate(() => {
+      document.getElementById('contents')!.innerHTML = 'line<br>'.repeat(30);
+    });
+  const bottom = (): Promise<boolean | undefined> => page.evaluate(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom);
+
+  await setup(false);
+  await grow();
+  await page.waitForTimeout(150);
+  expect(await bottom()).toBe(false); // without the wrapper the growth is not seen
+
+  await setup(true);
+  expect(await bottom()).toBe(false);
+  await grow();
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
+  await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+});
+
 test('ios: an outer scroller that is still pulled springs back when an inner iOS scroller bounces for the next wheel', async () => {
   await mount(IOS);
   await page.evaluate(async () => {
