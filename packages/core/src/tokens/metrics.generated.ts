@@ -134,6 +134,8 @@ export const metricTokenStyles = css`
   --glass-size-menu-item-height: 40px;
   --glass-size-field-height: 44px;
   --glass-size-alert-width: 300px;
+  --glass-size-scroll-edge: 48px;
+  --glass-size-scrollbar-thin: 8px;
   --glass-size-switch-track-width-small: 44px;
   --glass-size-switch-track-width-medium: 64px;
   --glass-size-switch-track-width-large: 80px;
@@ -318,6 +320,8 @@ export const metricTokenStyles = css`
   --glass-size-menu-item-height: 24px;
   --glass-size-field-height: 24px;
   --glass-size-alert-width: 260px;
+  --glass-size-scroll-edge: 48px;
+  --glass-size-scrollbar-thin: 8px;
   --glass-size-switch-track-width-small: 44px;
   --glass-size-switch-track-width-medium: 54px;
   --glass-size-switch-track-width-large: 64px;

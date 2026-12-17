@@ -535,6 +535,81 @@ test('ios: an inner scroller that can still scroll takes the wheel, the outer on
   expect(await waitOverscroll('y', (value) => value > 0)).toBeGreaterThan(0);
 });
 
+/** Adds a non-passive listener for `type` on a target: `prevent` calls preventDefault, `stop` stops the propagation. */
+async function guard(
+  where: 'content' | 'body-capture' | 'body-bubble',
+  type: 'wheel' | 'touchmove',
+  options: { prevent: boolean; stop: boolean },
+): Promise<void> {
+  await page.evaluate(
+    ([place, eventType, opts]) => {
+      const target = place === 'content' ? (document.getElementById('el') as El).content : document.body;
+      target.addEventListener(
+        eventType,
+        (event) => {
+          if (opts.prevent) event.preventDefault();
+          if (opts.stop) event.stopPropagation();
+        },
+        { capture: place === 'body-capture', passive: false },
+      );
+    },
+    [where, type, options] as const,
+  );
+}
+
+test('ios: a wheel that a descendant prevents does not bounce (an ancestor that stops it hides it from the window)', async () => {
+  await mount(IOS);
+  await guard('content', 'wheel', { prevent: true, stop: false });
+  await guard('body-bubble', 'wheel', { prevent: false, stop: true });
+  await wheel(0, -100);
+  expect(await sampleMax('y', 300)).toBe(0);
+});
+
+test('ios: a wheel that a capture-phase ancestor prevents does not bounce', async () => {
+  await mount(IOS);
+  await guard('body-capture', 'wheel', { prevent: true, stop: false });
+  await guard('body-bubble', 'wheel', { prevent: false, stop: true });
+  await wheel(0, -100);
+  expect(await sampleMax('y', 300)).toBe(0);
+});
+
+test('ios: a wheel that a bubble-phase ancestor prevents (after the scroller) is taken back, nothing bounces', async () => {
+  await mount(IOS);
+  await guard('body-bubble', 'wheel', { prevent: true, stop: false });
+  await wheel(0, -100);
+  expect(await sampleMax('y', 300)).toBe(0);
+});
+
+test('ios touch: a touchmove that a descendant prevents does not bounce', async () => {
+  await mount(IOS);
+  await guard('content', 'touchmove', { prevent: true, stop: false });
+  await guard('body-bubble', 'touchmove', { prevent: false, stop: true });
+  const { send } = await touchSession();
+  await pullDown(send, 100);
+  expect((await overscroll()).y).toBe(0);
+  await send('touchEnd', []);
+});
+
+test('ios touch: a touchmove that a bubble-phase ancestor prevents (after the scroller) is taken back', async () => {
+  await mount(IOS);
+  await guard('body-bubble', 'touchmove', { prevent: true, stop: false });
+  const { send } = await touchSession();
+  await pullDown(send, 100);
+  expect((await overscroll()).y).toBe(0);
+  await send('touchEnd', []);
+});
+
+test('ios: an axis with overflow hidden never bounces, the other axis still does', async () => {
+  await mount(IOS);
+  await page.evaluate(() => {
+    (document.getElementById('el') as El).scroller.style.overflowX = 'hidden';
+  });
+  await wheel(-100, 0); // past the left edge: the x axis is hidden
+  expect(await sampleMax('x', 300)).toBe(0);
+  await wheel(0, -100); // past the top edge: y still bounces
+  expect(await waitOverscroll('y', (value) => value > 0)).toBeGreaterThan(0);
+});
+
 test('ios: a scroll by another input (keyboard, scrollbar) during the spring back is not pinned to the edge', async () => {
   await mount(IOS);
   await wheel(0, -100);

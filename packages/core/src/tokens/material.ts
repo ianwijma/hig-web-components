@@ -159,6 +159,9 @@ export const MATERIAL_VALUE_TOKENS: readonly MaterialValueToken[] = Object.freez
     value: 'inset 0 6px 8px -6px color-mix(in srgb, var(--glass-material-rim) 35%, transparent)',
   },
   { name: '--glass-material-edge', value: 'rgb(0 0 0 / 0.04)' },
+  // Scroll edge effect blur (S04, hig/10:593-594): soft 10px, hard 6px.
+  { name: '--glass-material-scroll-edge-soft-blur', value: '10px' },
+  { name: '--glass-material-scroll-edge-hard-blur', value: '6px' },
   {
     name: '--glass-material-shadow',
     value: '0 10px 30px var(--_glass-material-shadow-1), 0 2px 6px var(--_glass-material-shadow-2)',
@@ -175,6 +178,9 @@ export const MATERIAL_COLOR_TOKENS: readonly MaterialColorToken[] = Object.freez
   { name: '--glass-material-tint-large', light: 'rgb(255 255 255 / 0.34)', dark: 'rgb(24 24 28 / 0.5)' },
   { name: '--glass-material-rim', light: 'rgb(255 255 255 / 0.8)', dark: 'rgb(255 255 255 / 0.55)' },
   { name: '--glass-material-rim-faint', light: 'rgb(255 255 255 / 0.22)', dark: 'rgb(255 255 255 / 0.15)' },
+  // Scroll edge effect, hard style (S04, hig/10:593-594).
+  { name: '--glass-material-scroll-edge-hard-fill', light: 'rgb(255 255 255 / 0.85)', dark: 'rgb(0 0 0 / 0.55)' },
+  { name: '--glass-material-scroll-edge-hard-stroke', light: 'rgb(0 0 0 / 0.05)', dark: 'rgb(0 0 0 / 0.1)' },
   { name: '--_glass-material-shadow-1', light: 'rgb(0 0 0 / 0.16)', dark: 'rgb(0 0 0 / 0.42)' },
   { name: '--_glass-material-shadow-2', light: 'rgb(0 0 0 / 0.088)', dark: 'rgb(0 0 0 / 0.231)' },
 ]);

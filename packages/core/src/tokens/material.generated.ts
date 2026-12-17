@@ -44,6 +44,8 @@ export const materialTokenStyles = css`
   --glass-material-rim-width: 1.5px;
   --glass-material-rim-glow: inset 0 6px 8px -6px color-mix(in srgb, var(--glass-material-rim) 35%, transparent);
   --glass-material-edge: rgb(0 0 0 / 0.04);
+  --glass-material-scroll-edge-soft-blur: 10px;
+  --glass-material-scroll-edge-hard-blur: 6px;
   --glass-material-shadow: 0 10px 30px var(--_glass-material-shadow-1), 0 2px 6px var(--_glass-material-shadow-2);
   --glass-material-frosted-tint: light-dark(rgb(255 255 255 / 0.92), rgb(24 24 28 / 0.92));
   --glass-material-frosted-tint-contrast: light-dark(rgb(255 255 255 / 1), rgb(24 24 28 / 1));
@@ -71,6 +73,8 @@ export const materialTokenStyles = css`
   --glass-material-tint-large: light-dark(rgb(255 255 255 / 0.34), rgb(24 24 28 / 0.5));
   --glass-material-rim: light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.55));
   --glass-material-rim-faint: light-dark(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.15));
+  --glass-material-scroll-edge-hard-fill: light-dark(rgb(255 255 255 / 0.85), rgb(0 0 0 / 0.55));
+  --glass-material-scroll-edge-hard-stroke: light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.1));
   --_glass-material-shadow-1: light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.42));
   --_glass-material-shadow-2: light-dark(rgb(0 0 0 / 0.088), rgb(0 0 0 / 0.231));
 }

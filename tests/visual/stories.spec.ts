@@ -58,7 +58,7 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // the toolbar globals only. Renderer `css` is the default (P4); SVG snapshots run in Chromium only. WebGL snapshots
 // run in Chromium only and only for the stories that declare a backdrop (`glass-backdrop`): without one a surface
 // uses CSS, so the snapshot would repeat the CSS one.
-const WEBGL_STORIES = /^components-backdrop--/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
