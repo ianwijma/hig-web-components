@@ -850,6 +850,89 @@ test('on touch the hit target is at least the hit-target size, the look keeps it
   expect(result.hit).toBeGreaterThanOrEqual(44);
 });
 
+// commandfor and command
+
+const popoverOpen = (id: string) => page.evaluate((i) => document.getElementById(i)!.matches(':popover-open'), id);
+
+test('commandfor and command: a click toggles a popover, and the command source is the glass-button host', async () => {
+  await mount('<glass-button id="b" commandfor="p" command="toggle-popover">Open</glass-button><div id="p" popover>Hi</div>');
+  await page.evaluate(() => {
+    const w = window as unknown as { source: string | null };
+    document.getElementById('p')!.addEventListener('beforetoggle', (event) => {
+      w.source = ((event as unknown as { source: Element | null }).source as Element | null)?.id ?? null;
+    });
+  });
+  await page.click('glass-button');
+  expect(await popoverOpen('p')).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { source: string | null }).source)).toBe('b');
+  await page.click('glass-button');
+  expect(await popoverOpen('p')).toBe(false);
+  // The keyboard works too, through the inner button.
+  await page.focus('glass-button');
+  await page.keyboard.press('Enter');
+  expect(await popoverOpen('p')).toBe(true);
+});
+
+test('commandfor: the target may come later, and a changed id or a removed attribute re-points the button', async () => {
+  await mount('<glass-button commandfor="late" command="toggle-popover">Open</glass-button>');
+  // `click()` has no pointer events before it and no update in between: only the look-again at click time can find it.
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="late" popover>A</div><div id="other" popover>B</div>');
+    document.querySelector<HTMLElement>('glass-button')!.click();
+  });
+  expect(await popoverOpen('late')).toBe(true);
+  await page.evaluate(async () => {
+    const button = document.querySelector('glass-button') as HTMLElement & { updateComplete: Promise<unknown> };
+    document.getElementById('late')!.hidePopover();
+    button.setAttribute('commandfor', 'other');
+    await button.updateComplete;
+  });
+  await page.click('glass-button');
+  expect(await popoverOpen('other')).toBe(true);
+  expect(await popoverOpen('late')).toBe(false);
+  await page.evaluate(async () => {
+    const button = document.querySelector('glass-button') as HTMLElement & { updateComplete: Promise<unknown> };
+    document.getElementById('other')!.hidePopover();
+    button.removeAttribute('commandfor');
+    await button.updateComplete;
+  });
+  await page.click('glass-button');
+  expect(await popoverOpen('other')).toBe(false);
+});
+
+test('commandfor: a `--custom` command reaches the target, a disabled button invokes nothing', async () => {
+  await mount('<glass-button commandfor="t" command="--ping">Ping</glass-button><glass-button id="d" disabled commandfor="p" command="toggle-popover">No</glass-button><div id="t"></div><div id="p" popover>Hi</div>');
+  await page.evaluate(() => {
+    const w = window as unknown as { commands: string[] };
+    w.commands = [];
+    document.getElementById('t')!.addEventListener('command', (event) => w.commands.push((event as unknown as { command: string }).command));
+  });
+  await page.locator('glass-button').first().click();
+  expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).toEqual(['--ping']);
+  await page.locator('#d').click({ force: true });
+  await frames();
+  expect(await popoverOpen('p')).toBe(false);
+});
+
+test('commandfor: the id is looked up in the root of the glass-button, a shadow root too', async () => {
+  await mount('<div id="host"></div>');
+  await page.evaluate(async () => {
+    const root = document.getElementById('host')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<glass-button commandfor="p" command="toggle-popover">Open</glass-button><div id="p" popover>Hi</div>';
+    await (root.querySelector('glass-button') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete;
+  });
+  await page.locator('glass-button').click();
+  expect(await page.evaluate(() => document.getElementById('host')!.shadowRoot!.getElementById('p')!.matches(':popover-open'))).toBe(true);
+});
+
+test('commandfor: a glass-button in a form invokes, it does not submit', async () => {
+  await mount('<form><glass-button commandfor="p" command="toggle-popover">Open</glass-button></form><div id="p" popover>Hi</div>');
+  await listen();
+  await page.click('glass-button');
+  expect(await popoverOpen('p')).toBe(true);
+  expect((await counts()).submits).toBe(0);
+});
+
 // Contract
 
 test('no glass-* event, and no member is named like a setting', async () => {
