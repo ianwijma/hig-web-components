@@ -275,15 +275,22 @@ export abstract class GlassElement extends LitElement {
     this.#syncMotionStates();
   }
 
+  /**
+   * The custom states, held for the life of the element. WebKit keeps the members of a `CustomStateSet` in its JS wrapper:
+   * once nothing holds the wrapper it can be collected, and the next `internals.states` is a new, empty set (`has()` says
+   * false while `:state()` still matches). Holding it keeps one wrapper.
+   */
+  readonly #states: CustomStateSet = this.#internals.states;
+
   /** Adds or removes a custom state, visible as `:state(name)` in CSS. */
   protected setCustomState(name: string, on: boolean): void {
-    if (on) this.#internals.states.add(name);
-    else this.#internals.states.delete(name);
+    if (on) this.#states.add(name);
+    else this.#states.delete(name);
   }
 
   /** True when the custom state is set. */
   protected hasCustomState(name: string): boolean {
-    return this.#internals.states.has(name);
+    return this.#states.has(name);
   }
 
   /**
