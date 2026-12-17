@@ -58,19 +58,27 @@ const stories: ComponentStories = {
 };
 
 /** A scroll view on the backdrop, from attributes. */
-function make(attributes: Record<string, string | boolean>): HTMLElement {
+function make(attributes: Record<string, string | boolean>, content = CONTENT): HTMLElement {
   const view = document.createElement('glass-scroll-view');
   view.setAttribute('style', `${BOX} ${BACKDROP}`);
   for (const [name, value] of Object.entries(attributes)) {
     if (value === false) continue;
     view.setAttribute(name, value === true ? '' : value);
   }
-  view.innerHTML = CONTENT;
+  view.innerHTML = content;
   return view;
 }
 
+/** One row of the grid: a caption, the attributes of the view, its content (default: the rows) and what to do with it. */
+interface GridRow {
+  name: string;
+  attributes: Record<string, string | boolean>;
+  content?: string;
+  after?: (view: HTMLElement) => void;
+}
+
 /** A labelled grid of scroll views. */
-function grid(rows: { name: string; attributes: Record<string, string | boolean>; after?: (view: HTMLElement) => void }[]): HTMLElement {
+function grid(rows: GridRow[]): HTMLElement {
   register();
   const root = document.createElement('div');
   root.setAttribute(
@@ -81,7 +89,7 @@ function grid(rows: { name: string; attributes: Record<string, string | boolean>
     const cell = document.createElement('div');
     const caption = document.createElement('div');
     caption.textContent = row.name;
-    const view = make(row.attributes);
+    const view = make(row.attributes, row.content);
     cell.append(caption, view);
     root.append(cell);
     if (row.after) row.after(view);
@@ -134,12 +142,14 @@ export const Sizes: StoryObj = {
 export const Edges: StoryObj = {
   render: () => {
     const toMiddle = (view: HTMLElement): void => void scrollToState(view, { top: 200, inline: 60 });
+    // Wider than the view, so there is content past the leading and trailing edges too.
+    const content = `<div style="inline-size: 600px;">${CONTENT}</div>`;
     return grid([
-      { name: 'top bottom', attributes: { edges: 'top bottom' }, after: toMiddle },
-      { name: 'top', attributes: { edges: 'top' }, after: toMiddle },
-      { name: 'leading trailing', attributes: { edges: 'leading trailing' }, after: toMiddle },
-      { name: 'all', attributes: { edges: 'all' }, after: toMiddle },
-      { name: 'all, RTL', attributes: { edges: 'all', dir: 'rtl' }, after: toMiddle },
+      { name: 'top bottom', attributes: { edges: 'top bottom' }, content, after: toMiddle },
+      { name: 'top', attributes: { edges: 'top' }, content, after: toMiddle },
+      { name: 'leading trailing', attributes: { edges: 'leading trailing' }, content, after: toMiddle },
+      { name: 'all', attributes: { edges: 'all' }, content, after: toMiddle },
+      { name: 'all, RTL', attributes: { edges: 'all', dir: 'rtl' }, content, after: toMiddle },
     ]);
   },
 };
@@ -180,10 +190,11 @@ export const Focused: StoryObj = {
 export const Overscrolled: StoryObj = {
   render: () =>
     grid([
-      { name: 'past the top', attributes: { platform: 'ios' }, after: (view) => void holdOverscroll(view, 0, -60) },
+      // `scrolling="ios"` turns the rubber band on; without it the wheel push does nothing.
+      { name: 'past the top', attributes: { platform: 'ios', scrolling: 'ios' }, after: (view) => void holdOverscroll(view, 0, -60) },
       {
         name: 'past the end',
-        attributes: { platform: 'ios' },
+        attributes: { platform: 'ios', scrolling: 'ios' },
         after: (view) =>
           void scrollToState(view, { top: 100000 }).then(() => holdOverscroll(view, 0, 60)),
       },

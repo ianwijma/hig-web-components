@@ -323,6 +323,103 @@ test('S-6 a tabindex of the app is never changed: set at connect, or set after t
   expect(await tabindex()).toBe('3');
 });
 
+test('S-6b an app that sets the same tabindex="0" while the component\'s own is there keeps it', async () => {
+  await mount(view(rows()));
+  await hasTabindex(true);
+  expect(await tabindex()).toBe('0');
+  // Same value as the component's own: the attribute does not change, but the app owns it from now on.
+  await page.evaluate(() => document.querySelector('glass-scroll-view')!.setAttribute('tabindex', '0'));
+  await page.evaluate(() => {
+    const el = document.querySelector('glass-scroll-view')!;
+    while (el.children.length > 2) el.lastElementChild!.remove();
+  });
+  await page.waitForFunction(() => !document.querySelector('glass-scroll-view')!.matches(':state(overflowing)'));
+  await frames(5);
+  expect(await tabindex()).toBe('0');
+  // And while it is focused when the content stops overflowing: still kept at the blur.
+  await mount(view(rows()));
+  await hasTabindex(true);
+  await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('glass-scroll-view')!;
+    el.focus();
+    el.setAttribute('tabindex', '0');
+    while (el.children.length > 2) el.lastElementChild!.remove();
+  });
+  await page.waitForFunction(() => !document.querySelector('glass-scroll-view')!.matches(':state(overflowing)'));
+  await page.evaluate(() => document.querySelector<HTMLElement>('glass-scroll-view')!.blur());
+  await frames(5);
+  expect(await tabindex()).toBe('0');
+});
+
+/** Waits until the first view has stopped moving (a focus scroll can be animated): the position is the same for 6 ticks of 30 ms (timers, not frames: WebKit runs no frame in a page that is not focused). */
+function scrollSettled(): Promise<void> {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const view = document.querySelector('glass-scroll-view')!;
+        let last = '';
+        let same = 0;
+        const step = () => {
+          const now = `${view.scrollLeft},${view.scrollTop}`;
+          same = now === last ? same + 1 : 0;
+          last = now;
+          if (same >= 4) resolve();
+          else setTimeout(step, 25);
+        };
+        step();
+      }),
+  );
+}
+
+/** Fits the view: a row of text. */
+const SHORT = 'Short';
+const LINES = 'line<br>'.repeat(30);
+
+test('S-6c text that grows in place and a display: contents child update the overflow states and the tab stop, also after a reconnect', async () => {
+  // A child with no box: nothing in the content has a size to watch except the wrapper in the shadow tree.
+  await mount(view(`<div id="c" style="display:contents">${SHORT}</div>`));
+  await frames(5);
+  expect(await states()).toEqual([]);
+  expect(await tabindex()).toBe(null);
+  await page.evaluate((lines) => (document.getElementById('c')!.innerHTML = lines), LINES);
+  await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-bottom)'));
+  await hasTabindex(true);
+  await page.evaluate((short) => (document.getElementById('c')!.textContent = short), SHORT);
+  await page.waitForFunction(() => !document.querySelector('glass-scroll-view')!.matches(':state(overflowing)'));
+  await hasTabindex(false);
+
+  // Disconnected and connected again: the observer is back.
+  await page.evaluate(() => {
+    const el = document.querySelector('glass-scroll-view')!;
+    el.remove();
+    document.body.append(el);
+  });
+  await page.evaluate((lines) => (document.getElementById('c')!.innerHTML = lines), LINES);
+  await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-bottom)'));
+  await hasTabindex(true);
+
+  // Growth while it is out of the document is picked up when it comes back.
+  await page.evaluate((short) => {
+    document.getElementById('c')!.textContent = short;
+  }, SHORT);
+  await page.waitForFunction(() => !document.querySelector('glass-scroll-view')!.matches(':state(overflowing)'));
+  await page.evaluate((lines) => {
+    const el = document.querySelector('glass-scroll-view')!;
+    el.remove();
+    el.querySelector('#c')!.innerHTML = lines;
+    document.body.append(el);
+  }, LINES);
+  await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-bottom)'));
+
+  // Plain text straight in the view, no element at all.
+  await mount(view(SHORT));
+  await page.evaluate(() => (document.querySelector<HTMLElement>('glass-scroll-view')!.style.whiteSpace = 'pre-line'));
+  await frames(5);
+  expect(await states()).toEqual([]);
+  await page.evaluate(() => (document.querySelector('glass-scroll-view')!.firstChild!.nodeValue = 'line\n'.repeat(30)));
+  await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-bottom)'));
+});
+
 test('S-7 keyboard: the focused view scrolls with arrows, page keys, Home, End and Space', async () => {
   await mount(view(rows()));
   await hasTabindex(true);
@@ -449,6 +546,233 @@ test('S-12 the overlay holds still after scrolling far on both axes', async () =
   for (const key of Object.keys(start)) expect(Math.abs(end[key]! - start[key]!)).toBeLessThanOrEqual(1);
 });
 
+/** A 300x200 view with padding on every side, different on each, in the given direction. */
+const padded = (content: string, dir: 'ltr' | 'rtl', attributes = ''): string =>
+  `<glass-scroll-view id="v" aria-label="List" platform="ios" dir="${dir}" ${attributes} style="block-size:200px;inline-size:300px;padding:10px 20px 30px 40px">${content}</glass-scroll-view>`;
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  test(`S-30 padding on the host (${dir}): fitting content makes no overflow, no tab stop, and the content gets the width inside the padding`, async () => {
+    await mount(padded('<div id="c" style="block-size:100px">Fits</div>', dir, 'edges="all"'));
+    await frames(8);
+    const metrics = await page.evaluate(() => {
+      const el = document.querySelector('glass-scroll-view')!;
+      return {
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        content: document.getElementById('c')!.getBoundingClientRect().width,
+        tabindex: el.getAttribute('tabindex'),
+      };
+    });
+    expect(metrics.scrollWidth).toBe(metrics.clientWidth);
+    expect(metrics.scrollHeight).toBe(metrics.clientHeight);
+    expect(metrics.content).toBe(300 - 20 - 40);
+    expect(metrics.tabindex).toBe(null);
+    expect(await states()).toEqual([]);
+  });
+
+  test(`S-31 padding on the host (${dir}): the bands sit on the outer edges at the start, in the middle and at the end`, async () => {
+    await mount(padded('<div style="inline-size:4000px;block-size:4000px;background:linear-gradient(90deg,#fa0,#08f)">Huge</div>', dir, 'edges="all"'));
+    const sign = dir === 'rtl' ? -1 : 1;
+    const measure = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('glass-scroll-view')!;
+        const host = el.getBoundingClientRect();
+        const out: Record<string, number> = {};
+        for (const name of ['top', 'bottom', 'leading', 'trailing']) {
+          const r = el.shadowRoot!.querySelector(`.edge.${name}`)!.getBoundingClientRect();
+          out[`${name}Left`] = r.left - host.left;
+          out[`${name}Top`] = r.top - host.top;
+          out[`${name}Right`] = host.right - r.right;
+          out[`${name}Bottom`] = host.bottom - r.bottom;
+        }
+        out.scrollHeight = el.scrollHeight;
+        out.scrollWidth = el.scrollWidth;
+        return out;
+      });
+    const onTheEdges = (m: Record<string, number>): void => {
+      const near = (value: number | undefined) => expect(Math.abs(value!)).toBeLessThanOrEqual(1);
+      // The top band spans the whole width and touches the top; the bottom band the same at the bottom.
+      near(m.topTop);
+      near(m.topLeft);
+      near(m.topRight);
+      near(m.bottomBottom);
+      near(m.bottomLeft);
+      near(m.bottomRight);
+      // The leading band is on the left in ltr and the right in rtl; the trailing band on the other side.
+      near(dir === 'rtl' ? m.leadingRight : m.leadingLeft);
+      near(dir === 'rtl' ? m.trailingLeft : m.trailingRight);
+      near(m.leadingTop);
+      near(m.leadingBottom);
+      near(m.trailingTop);
+      near(m.trailingBottom);
+    };
+    const start = await measure();
+    onTheEdges(start);
+    await scrollTo(2000, sign * 2000);
+    await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-start):state(overflow-top)'));
+    const middle = await measure();
+    onTheEdges(middle);
+    await scrollTo(100000, sign * 100000);
+    await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-start):state(overflow-top):not(:state(overflow-end)):not(:state(overflow-bottom))'));
+    const end = await measure();
+    onTheEdges(end);
+    // The overlay adds no scrollable size.
+    expect(middle.scrollHeight).toBe(start.scrollHeight);
+    expect(end.scrollWidth).toBe(start.scrollWidth);
+  });
+}
+
+test('S-32 scroll padding keeps one band depth clear on the edges that can show a band; the app\'s own scroll-padding wins', async () => {
+  const padding = async (attributes: string, style = ''): Promise<number[]> => {
+    await mount(
+      `<glass-scroll-view id="v" aria-label="List" platform="ios" ${attributes} style="block-size:200px;inline-size:300px;${style}">${WIDE}</glass-scroll-view>`,
+    );
+    return page.evaluate(() => {
+      const css = getComputedStyle(document.querySelector('glass-scroll-view')!);
+      return [css.scrollPaddingTop, css.scrollPaddingRight, css.scrollPaddingBottom, css.scrollPaddingLeft].map((value) => (value === 'auto' ? 0 : parseFloat(value)));
+    });
+  };
+  // top, right, bottom, left
+  expect(await padding('')).toEqual([48, 0, 48, 0]);
+  expect(await padding('edges="top"')).toEqual([48, 0, 0, 0]);
+  expect(await padding('edges="all"')).toEqual([48, 48, 48, 48]);
+  expect(await padding('edges="all" edge-effect="none"')).toEqual([0, 0, 0, 0]);
+  // Right to left: leading is the right side, trailing the left.
+  expect(await padding('edges="leading" dir="rtl"')).toEqual([0, 48, 0, 0]);
+  expect(await padding('edges="trailing" dir="rtl"')).toEqual([0, 0, 0, 48]);
+  expect(await padding('edges="leading"')).toEqual([0, 0, 0, 48]);
+  // The depth follows the setting of the band.
+  expect(await padding('', '--glass-scroll-view-edge-size:20px')).toEqual([20, 0, 20, 0]);
+  // The app's own scroll-padding wins, all of it or one side.
+  expect(await padding('edges="all"', 'scroll-padding:5px')).toEqual([5, 5, 5, 5]);
+  expect(await padding('', 'scroll-padding-bottom:0px')).toEqual([48, 0, 0, 0]);
+  // The change is live.
+  await page.evaluate(() => document.querySelector('glass-scroll-view')!.setAttribute('edge-effect', 'none'));
+  await frames(3);
+  expect(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('glass-scroll-view')!).scrollPaddingTop) || 0)).toBe(0);
+});
+
+test('S-33 real Tab: a focused link stops clear of the bands, going down and going up', async () => {
+  const links = Array.from(
+    { length: 40 },
+    (_, index) => `<a href="#r${index}" id="a${index}" style="display:block;block-size:30px;inline-size:100px">Row ${index}</a>`,
+  ).join('');
+  await mount(`<button id="before">before</button>${view(links)}`);
+  await hasTabindex(true);
+  // Where the focused link is, and whether a band is there (content hidden past that edge).
+  const where = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('glass-scroll-view')!;
+      const host = view.getBoundingClientRect();
+      const link = document.activeElement!.getBoundingClientRect();
+      return {
+        id: document.activeElement!.id,
+        above: link.top - host.top,
+        below: host.bottom - link.bottom,
+        // From the scroll position, not the states: those follow the next scroll event.
+        topBand: view.scrollTop > 1,
+        bottomBand: view.scrollTop < view.scrollHeight - view.clientHeight - 1,
+      };
+    });
+  // Every stop, in both directions: a link next to an edge with a band is not under that band.
+  const check = async (): Promise<void> => {
+    await scrollSettled();
+    const now = await where();
+    if (now.bottomBand) expect(now.below).toBeGreaterThanOrEqual(47);
+    if (now.topBand) expect(now.above).toBeGreaterThanOrEqual(47);
+  };
+  await page.evaluate(() => document.getElementById('before')!.focus());
+  await page.keyboard.press('Tab'); // the view itself
+  for (let index = 0; index <= 14; index++) {
+    await page.keyboard.press('Tab');
+    await check();
+  }
+  expect((await where()).id).toBe('a14');
+  for (let index = 14; index > 0; index--) {
+    await page.keyboard.press('Shift+Tab');
+    await check();
+  }
+  expect((await where()).id).toBe('a0');
+}, 30_000);
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  test(`S-33c scrollIntoView of a child stops clear of the bands on all four sides (${dir}), in every engine`, async () => {
+    const cells = Array.from(
+      { length: 40 },
+      (_, row) => `<div style="display:flex">${Array.from({ length: 40 }, (_, column) => `<a href="#" id="c${row}-${column}" style="flex:none;inline-size:60px;block-size:30px">${column}</a>`).join('')}</div>`,
+    ).join('');
+    await mount(view(cells, `dir="${dir}" edges="all"`));
+    const gaps = (id: string) =>
+      page.evaluate((target) => {
+        const view = document.querySelector('glass-scroll-view')!;
+        const host = view.getBoundingClientRect();
+        const rtl = getComputedStyle(view).direction === 'rtl';
+        const link = document.getElementById(target)!;
+        link.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const r = link.getBoundingClientRect();
+        return { above: r.top - host.top, below: host.bottom - r.bottom, fromStart: rtl ? host.right - r.right : r.left - host.left, fromEnd: rtl ? r.left - host.left : host.right - r.right };
+      }, id);
+    // Far past the end on both axes, then far back past the start.
+    const far = await gaps('c30-30');
+    expect(far.below).toBeGreaterThanOrEqual(47);
+    expect(far.fromEnd).toBeGreaterThanOrEqual(47);
+    const back = await gaps('c3-3');
+    expect(back.above).toBeGreaterThanOrEqual(47);
+    expect(back.fromStart).toBeGreaterThanOrEqual(47);
+  });
+}
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  test(`S-33b real Tab sideways (${dir}): a focused link stops clear of the bands on the inline sides (WebKit)`, async () => {
+    // Chromium and Firefox ignore the inline scroll-padding when Tab moves focus: a link that is fully inside the scrollport
+    // does not scroll, and one that does is moved to the edge or the centre (also on a plain div with `scroll-padding`).
+    // WebKit honours it. S-33c covers the engines that do not, through `scrollIntoView`.
+    if (engineName !== 'webkit') return;
+    const links = Array.from(
+      { length: 40 },
+      (_, index) => `<a href="#r${index}" id="a${index}" style="display:inline-block;inline-size:60px;block-size:20px">${index}</a>`,
+    ).join('');
+    await mount(`<button id="before">before</button>${view(`<div style="white-space:nowrap">${links}</div>`, `dir="${dir}" edges="all"`)}`);
+    await hasTabindex(true);
+    const where = () =>
+      page.evaluate(() => {
+        const view = document.querySelector('glass-scroll-view')!;
+        const host = view.getBoundingClientRect();
+        const link = document.activeElement!.getBoundingClientRect();
+        // Distance from the link to the inline-start and inline-end side of the view, and whether a band is there.
+        const rtl = getComputedStyle(view).direction === 'rtl';
+        return {
+          id: document.activeElement!.id,
+          fromStart: rtl ? host.right - link.right : link.left - host.left,
+          fromEnd: rtl ? link.left - host.left : host.right - link.right,
+          // From the scroll position, not the states: those follow the next scroll event.
+          startBand: Math.abs(view.scrollLeft) > 1,
+          endBand: Math.abs(view.scrollLeft) < view.scrollWidth - view.clientWidth - 1,
+        };
+      });
+    const check = async (): Promise<void> => {
+      await scrollSettled();
+      const now = await where();
+      if (now.endBand) expect(now.fromEnd).toBeGreaterThanOrEqual(47);
+      if (now.startBand) expect(now.fromStart).toBeGreaterThanOrEqual(47);
+    };
+    await page.evaluate(() => document.getElementById('before')!.focus());
+    await page.keyboard.press('Tab'); // the view itself
+    for (let index = 0; index <= 14; index++) {
+      await page.keyboard.press('Tab');
+      await check();
+    }
+    expect((await where()).id).toBe('a14');
+    for (let index = 14; index > 0; index--) {
+      await page.keyboard.press('Shift+Tab');
+      await check();
+    }
+    expect((await where()).id).toBe('a0');
+  }, 30_000);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Looks: the styles, the modes, per renderer
 
@@ -532,14 +856,17 @@ async function mountMiddle(attributes: string, renderer: string): Promise<void> 
 }
 
 for (const renderer of RENDERERS) {
-  test(`S-10 soft: five blur layers with masks, no fill, in the ${renderer} tier`, async () => {
+  test(`S-10 soft: five blur layers with masks and a fade layer without blur, in the ${renderer} tier`, async () => {
     await mountMiddle('edge-effect="soft"', renderer);
     for (const edge of ['top', 'bottom']) {
       const band = await describeBand(edge);
       expect(band.style).toBe('soft');
       expect(band.layers.map((layer) => layer.blur)).toEqual(BLURS);
       for (const layer of band.layers) expect(layer.mask).toContain('linear-gradient');
-      expect(band.before.display).toBe('none');
+      // The fade layer is a gradient (background-image) and takes no blur: it is what shows where backdrop-filter is not drawn.
+      expect(band.before.display).toBe('block');
+      expect(band.before.blur).toBe('none');
+      expectColour(band.before.fill, [0, 0, 0, 0]);
       expect(band.line.width).toBe('0px');
     }
     // The layers fade out toward the inner side: the top band's mask runs the other way than the bottom band's.
@@ -576,6 +903,66 @@ for (const renderer of RENDERERS) {
     // The states still report the hidden content.
     expect(await states()).toEqual(['overflowing', 'overflow-top', 'overflow-bottom']);
   });
+}
+
+/** How different two PNG screenshots are: the share of pixels that differ clearly, over the whole picture. */
+async function changedShare(a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(
+    async ([x, y]) => {
+      const load = async (data: string): Promise<Uint8ClampedArray> => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const [p, q] = await Promise.all([load(x!), load(y!)]);
+      let changed = 0;
+      for (let index = 0; index < p.length; index += 4) {
+        const distance = Math.abs(p[index]! - q[index]!) + Math.abs(p[index + 1]! - q[index + 1]!) + Math.abs(p[index + 2]! - q[index + 2]!);
+        if (distance > 12) changed++;
+      }
+      return changed / (p.length / 4);
+    },
+    [a.toString('base64'), b.toString('base64')] as const,
+  );
+}
+
+for (const renderer of RENDERERS) {
+  for (const effect of ['soft', 'hard'] as const) {
+    test(`S-29 the ${effect} band changes the pixels of the band and nothing in the middle, in the ${renderer} tier`, async () => {
+      // Row text on a striped page: a band that draws nothing leaves the pixels as they are. Headless WebKit and Firefox draw no
+      // backdrop-filter at all, so the soft band must show there through its fade (see the styles).
+      await prepare(renderer);
+      await page.evaluate(() => {
+        document.body.style.cssText = 'margin:0;background:repeating-linear-gradient(45deg,#5e5ce6 0 14px,#ffd60a 14px 28px,#ff375f 28px 42px)';
+      });
+      const shoot = async (mode: string): Promise<{ top: Buffer; middle: Buffer; bottom: Buffer }> => {
+        await mount(view(rows(), `renderer="${renderer}" edge-effect="${mode}"`));
+        await scrollTo(200);
+        if (mode !== 'none') {
+          await bandAt('top', 1);
+          await bandAt('bottom', 1);
+        }
+        await frames(10);
+        const clip = (y: number, height: number) => ({ x: 0, y, width: 280, height });
+        return {
+          top: await page.screenshot({ clip: clip(0, 40) }),
+          middle: await page.screenshot({ clip: clip(70, 60) }),
+          bottom: await page.screenshot({ clip: clip(160, 40) }),
+        };
+      };
+      const none = await shoot('none');
+      const shown = await shoot(effect);
+      expect(await changedShare(none.top, shown.top)).toBeGreaterThan(0.05);
+      expect(await changedShare(none.bottom, shown.bottom)).toBeGreaterThan(0.05);
+      expect(shown.middle.equals(none.middle)).toBe(true);
+    });
+  }
 }
 
 test('S-10 automatic is soft on iOS and hard on macOS', async () => {

@@ -81,6 +81,10 @@ function parseEdges(value: string): ReadonlySet<Edge> {
  * @cssstate overflow-bottom - Content is hidden below the visible area.
  * @cssstate overflow-start - Content is hidden past the inline-start edge.
  * @cssstate overflow-end - Content is hidden past the inline-end edge.
+ * @cssstate edge-top - A band can show on the top edge (`edges` includes it and `edge-effect` is not `none`). The view keeps one band depth of scroll padding there, unless the app sets its own `scroll-padding`.
+ * @cssstate edge-bottom - A band can show on the bottom edge. Same scroll padding rule.
+ * @cssstate edge-leading - A band can show on the inline-start edge. Same scroll padding rule.
+ * @cssstate edge-trailing - A band can show on the inline-end edge. Same scroll padding rule.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting). The bands get a strong line.
  * @cssstate reduced-transparency - Reduce Transparency is on (media query or the `transparency` setting). The bands are near-solid.
  * @cssstate platform-ios - The resolved platform is iOS.
@@ -168,8 +172,12 @@ export class GlassScrollView extends GlassElement {
 
   override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
     super.attributeChangedCallback(name, old, value);
-    if (name === 'tabindex' && !this.#writingTabindex && old !== value) this.#appTabindex = true;
-    else if ((name === 'aria-label' || name === 'aria-labelledby') && old !== value) this.requestUpdate();
+    if (name === 'tabindex' && !this.#writingTabindex) {
+      // Also the same value as ours: an app that sets tabindex="0" while ours is there takes it over.
+      this.#appTabindex = true;
+      this.#ownTabindex = false;
+      this.#removeOnBlur = false;
+    } else if ((name === 'aria-label' || name === 'aria-labelledby') && old !== value) this.requestUpdate();
   }
 
   override connectedCallback(): void {
@@ -193,6 +201,9 @@ export class GlassScrollView extends GlassElement {
     const { moreContrast, reducedTransparency } = this.#preferences.value;
     this.setCustomState('more-contrast', moreContrast);
     this.setCustomState('reduced-transparency', reducedTransparency);
+    // The edges that can show a band: the styles keep that much scroll padding there.
+    const shown = this.#effect() === 'none' ? new Set<Edge>() : parseEdges(this.edges);
+    for (const edge of EDGES) this.setCustomState(`edge-${edge}`, shown.has(edge));
     // A group once it has a name. The app's own `role` attribute wins over this.
     this.internals.role = this.hasAttribute('aria-label') || this.hasAttribute('aria-labelledby') ? 'group' : null;
   }
@@ -205,17 +216,16 @@ export class GlassScrollView extends GlassElement {
   protected override render(): TemplateResult {
     const effect = this.#effect();
     const edges = parseEdges(this.edges);
-    return html`<div class="stage">
-      <div class="edges" part="edges" aria-hidden="true" data-style=${effect === 'none' ? nothing : effect}>
-        ${effect === 'none'
-          ? nothing
-          : EDGES.filter((edge) => edges.has(edge)).map(
-              (edge) =>
-                html`<div class="edge ${edge}" part="edge edge-${edge}">${effect === 'soft' ? SOFT_LAYERS : nothing}</div>`,
-            )}
-      </div>
-      <div class="content" part="content"><slot></slot></div>
-    </div>`;
+    // No white space between the tags: with `white-space: pre-line` on the host (it is inherited), a text node between
+    // two blocks would become a line of its own and make the view scroll.
+    const bands =
+      effect === 'none'
+        ? nothing
+        : EDGES.filter((edge) => edges.has(edge)).map(
+            (edge) =>
+              html`<div class="edge ${edge}" part="edge edge-${edge}">${effect === 'soft' ? SOFT_LAYERS : nothing}</div>`,
+          );
+    return html`<div class="stage"><div class="edges" part="edges" aria-hidden="true" data-style=${effect === 'none' ? nothing : effect}>${bands}</div><div class="content" part="content"><slot></slot></div></div>`;
   }
 
   /** The overlay that holds the bands. Only there after the first render. */
@@ -231,6 +241,9 @@ export class GlassScrollView extends GlassElement {
   #observe(): void {
     if (this.#stopEdges) return;
     let first = true;
+    // The content wrapper of the shadow tree is watched as well: text that grows in place, or a child with
+    // `display: contents`, has no box of its own that changes size.
+    const content = this.renderRoot.querySelector('.content');
     this.#stopEdges = observeScrollEdges(this, (edges) => {
       this.#applyEdges(edges);
       // The first report comes in the task of the first render. The tab stop waits for the next frame, so a server-rendered
@@ -249,7 +262,7 @@ export class GlassScrollView extends GlassElement {
       } else {
         this.#syncTabindex();
       }
-    });
+    }, content ? [content] : []);
     if (typeof ResizeObserver === 'function') {
       this.#resize = new ResizeObserver(() => this.#measure());
       this.#resize.observe(this);
@@ -272,14 +285,24 @@ export class GlassScrollView extends GlassElement {
     this.removeEventListener('scroll', this.#onScrollForEnd);
   }
 
-  /** Writes the size of the scrollport on the overlay. */
+  /**
+   * Writes the size of the scrollport on the overlay, and the padding of the host (the overlay covers the padding, the
+   * content does not: see the styles). `clientWidth` and `clientHeight` include the padding.
+   */
   #measure(): void {
     const overlay = this.#overlay;
     if (!overlay) return;
+    const style = getComputedStyle(this);
     // glass-allow-value: the overlay is as big as the scrollport, a measured size in px that no token can hold
     overlay.style.setProperty('--_vw', `${this.clientWidth}px`);
     // glass-allow-value: same measured size, the other axis
     overlay.style.setProperty('--_vh', `${this.clientHeight}px`);
+    // glass-allow-value: the padding of the host, measured in px
+    overlay.style.setProperty('--_pt', style.paddingBlockStart);
+    // glass-allow-value: same, the inline start side (the right in right-to-left text)
+    overlay.style.setProperty('--_ps', style.paddingInlineStart);
+    // glass-allow-value: same, the inline end side
+    overlay.style.setProperty('--_pe', style.paddingInlineEnd);
   }
 
   #applyEdges(edges: ScrollEdges): void {

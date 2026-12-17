@@ -38,6 +38,22 @@ export const scrollViewStyles = css`
     display: none;
   }
 
+  /* A focused or scrolled-to element must not stop under a band: the scroll position keeps one band depth clear on every
+     edge that can show a band (WCAG 2.4.11). These are normal :host rules, so a scroll-padding the app sets on the
+     element wins. */
+  :host(:state(edge-top)) {
+    scroll-padding-block-start: var(--_edge);
+  }
+  :host(:state(edge-bottom)) {
+    scroll-padding-block-end: var(--_edge);
+  }
+  :host(:state(edge-leading)) {
+    scroll-padding-inline-start: var(--_edge);
+  }
+  :host(:state(edge-trailing)) {
+    scroll-padding-inline-end: var(--_edge);
+  }
+
   /* Scrollbars (S04-g). Overflow stays auto in every case: keyboard, wheel, touch and the tab stop keep working. */
   :host([scrollbar='auto']) {
     scrollbar-width: auto;
@@ -103,12 +119,26 @@ export const scrollViewStyles = css`
 
   /* The overlay: the size of the scrollport, stuck to its corner, above the content, never in the way of a pointer. */
   .edges {
+    /* glass-allow-value: until the component has measured the host, there is no padding to pull out of */
+    --_pt: 0px;
+    /* glass-allow-value: same, the inline start side */
+    --_ps: 0px;
+    /* glass-allow-value: same, the inline end side */
+    --_pe: 0px;
     position: sticky;
-    inset-block-start: 0;
-    inset-inline-start: 0;
+    inset-block-start: calc(-1 * var(--_pt));
+    inset-inline-start: calc(-1 * var(--_ps));
     inline-size: var(--_vw);
     block-size: var(--_vh);
-    margin-block-end: calc(-1 * var(--_vh));
+    /* The stage sits inside the padding of the host, the overlay covers the whole scrollport. The negative margins pull
+       it out over the padding (--_pt, --_ps, --_pe are the padding of the host), so its margin box fits the stage: no
+       scrollable overflow of its own, and the bands sit on the outer edges. The block margin box has no height. A sticky
+       offset is measured from the content box of the scroller (Chromium, WebKit and Firefox agree), so the offsets are
+       negative padding too. */
+    margin-block-start: calc(-1 * var(--_pt));
+    margin-block-end: calc(var(--_pt) - var(--_vh));
+    margin-inline-start: calc(-1 * var(--_ps));
+    margin-inline-end: calc(-1 * var(--_pe));
     pointer-events: none;
     z-index: 1;
   }
@@ -187,6 +217,18 @@ export const scrollViewStyles = css`
   .edge i:nth-child(5) {
     --_step: 4;
     --_radius: var(--glass-material-scroll-edge-soft-blur);
+  }
+
+  /* Soft also fades the fill of the hard band out toward the inner side, with no blur of its own. The blur layers above
+     need backdrop-filter, which the headless WebKit and Firefox builds that make the screenshot baselines do not draw
+     at all (a backdrop-filter of invert(1) changes no pixel there, a plain filter does). The fade is what shows there,
+     and in a real browser it adds a light wash that makes the text under the band easier to leave. */
+  @media (forced-colors: none) {
+    :host(:not(:state(reduced-transparency))) .edges[data-style='soft'] .edge::before {
+      display: block;
+      backdrop-filter: none;
+      background: linear-gradient(var(--_inner), color-mix(in srgb, var(--_fill) 30%, transparent), transparent);
+    }
   }
 
   /* The layer of hard and of Reduce Transparency, and the line on the inner side. Off until a mode asks for them. */
