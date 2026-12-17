@@ -3,18 +3,20 @@
   "version": "0.0.0",
   "description": "Vue components for @hig-design/core.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": "./dist/index.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit"
+    "generate": "bun ../../scripts/wrappers/build.ts --only vue",
+    "build": "bun run generate && tsc -p tsconfig.json",
+    "typecheck": "bun run generate && vue-tsc --noEmit"
   },
   "dependencies": {
     "@hig-design/core": "workspace:*"
@@ -23,6 +25,9 @@
     "vue": ">=3.4"
   },
   "devDependencies": {
-    "vue": "^3.5.47"
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "~5.9",
+    "vue": "^3.5.47",
+    "vue-tsc": "^3.4.2"
   }
 }
