@@ -6,12 +6,14 @@ import {
   GlassButton,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
+  GlassEffectGroup,
   GlassScrollView,
   GlassSeparator,
   GlassSpinner,
   GlassSwitch,
   GlassSurface,
   type GlassButtonElement,
+  type GlassEffectGroupElement,
   type GlassScrollViewElement,
   type GlassSeparatorElement,
   type GlassSwitchElement,
@@ -38,6 +40,18 @@ export const fine = (
 
 // @ts-expect-error a badge look that does not exist
 export const wrongBadgeVariant = <GlassBadge variant="blue" />;
+
+// S01: the group takes `spacing` (a number or null) and children, and its ref is the element class.
+export const effectGroup = (
+  <GlassEffectGroup spacing={16} ref={createRef<GlassEffectGroupElement>()}>
+    <GlassButton variant="glass">Cut</GlassButton>
+    <GlassButton variant="glass">Copy</GlassButton>
+  </GlassEffectGroup>
+);
+export const effectGroupDefault = <GlassEffectGroup spacing={null} />;
+
+// @ts-expect-error `spacing` is a number
+export const wrongSpacing = <GlassEffectGroup spacing="wide" />;
 
 // @ts-expect-error `open` is a boolean
 export const wrongOpen = <GlassDisclosureChevron open="yes" />;

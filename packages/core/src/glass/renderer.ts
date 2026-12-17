@@ -1,5 +1,6 @@
 import type { CSSResult } from 'lit';
 import { DEFAULT_GLASS_LEVEL, type GlassLevel } from '../config/settings';
+import type { GlassShape } from './shape';
 
 /** A glass renderer by name. */
 export type GlassRendererName = 'css' | 'svg' | 'webgl';
@@ -45,6 +46,10 @@ export interface GlassSurfaceParams {
   readonly dark: boolean;
   /** `devicePixelRatio` at update time. */
   readonly dpr: number;
+  /** A merged shape drawn instead of the rounded rect (`radius` is ignored then). Default: `null`. */
+  readonly shape?: GlassShape | null;
+  /** The surface is a member of a `glass-effect-group`: it draws only its press glow, the group draws the glass. Default: `false`. */
+  readonly member?: boolean;
 }
 
 /** {@link GlassSurfaceParams} with the optional fields filled in. The one place the defaults live. */
@@ -58,8 +63,13 @@ export function resolveSurfaceParams(params: GlassSurfaceParams): ResolvedGlassS
     press: params.press ?? null,
     reducedTransparency: params.reducedTransparency ?? false,
     moreContrast: params.moreContrast ?? false,
+    shape: params.shape ?? null,
+    member: params.member ?? false,
   };
 }
+
+/** Most rects a shape can hold on the WebGL renderer (uniform array size). Here, so the renderer imports no shape code. */
+export const MAX_SHAPE_RECTS = 32;
 
 /** A way to draw glass. */
 export interface GlassRenderer {

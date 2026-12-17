@@ -5,14 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 
-async function bundle(fixture: string): Promise<string> {
+async function bundle(fixture: string, minify = false): Promise<string> {
   const output = await build({
     configFile: false,
     logLevel: 'silent',
     plugins: [babelDecorators()],
     build: {
       write: false,
-      minify: false,
+      minify,
       lib: { entry: fileURLToPath(new URL(fixture, import.meta.url)), formats: ['es'], fileName: 'out' },
       rolldownOptions: { external: [/^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//] },
     },
@@ -36,6 +36,23 @@ test('an app that uses the surface and the backdrop API but not the WebGL render
   const code = await bundle('./tree-shake-glass.ts');
   expect(code).toContain('setGlassBackdrop');
   for (const marker of MARKERS) expect(code).not.toContain(marker);
+});
+
+// The shape code (S01): only a page that installs the shape support, as a glass-effect-group does, ships it. String literals survive minifying.
+const SHAPE_MARKERS = ['glass-outline-', 'rim-clear-start', 'path(evenodd'];
+
+test('an app that uses the surface but no group ships none of the shape code', async () => {
+  const code = await bundle('./tree-shake-glass.ts', true);
+  expect(code).toContain('setGlassBackdrop');
+  for (const marker of SHAPE_MARKERS) expect(code).not.toContain(marker);
+  console.log(`[tree-shake] surface, no group, minified: ${code.length} bytes`);
+});
+
+test('an app that installs the shape support ships the shape code', async () => {
+  const withShape = await bundle('./tree-shake-shape.ts', true);
+  for (const marker of SHAPE_MARKERS) expect(withShape).toContain(marker);
+  const without = await bundle('./tree-shake-glass.ts', true);
+  console.log(`[tree-shake] with shape support, minified: ${withShape.length} bytes (surface only: ${without.length})`);
 });
 
 // The auto-pick helper (D: G11-a) is reached only from `configure` and `resetConfig`.

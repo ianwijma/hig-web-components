@@ -25,6 +25,7 @@ import {
 } from './auto-pick-logic';
 import { onBackdropChange } from './backdrop';
 import { onFrameTick } from './frame-loop';
+import { GROUP_JOINED } from './group-link';
 import { supportsHtmlInCanvas } from './html-in-canvas';
 import { getConnectedSurfaces, onSurfaceConnection, requestRedraw } from './redraw';
 import { RENDERER_LADDER, getRenderer, isAvailable, setAutoPicker } from './registry';
@@ -111,6 +112,7 @@ interface Bench {
  * Returns a function that stops everything: auto surfaces go back to css.
  */
 export function startAutoPick(): () => void {
+  const joined = (surface: Element): boolean => (surface as unknown as Record<symbol, unknown>)[GROUP_JOINED] === true;
   const hosts = new Set<Element>();
   const controller = new AbortController();
   const watchdog = new FrameWatchdog(onSlow);
@@ -162,7 +164,7 @@ export function startAutoPick(): () => void {
   /** Watches exactly the hosts that matter now: new ones are observed, ones that stopped being `auto` or `webgl` are let go. */
   function syncObserved(): void {
     const wanted = new Set<Element>(hosts);
-    for (const surface of getConnectedSurfaces()) if (resolveSetting(surface, 'renderer') === 'webgl') wanted.add(surface);
+    for (const surface of getConnectedSurfaces()) if (!joined(surface) && resolveSetting(surface, 'renderer') === 'webgl') wanted.add(surface);
     for (const host of observed.keys()) if (!wanted.has(host)) unobserve(host);
     for (const host of wanted) observe(host);
   }
@@ -176,7 +178,8 @@ export function startAutoPick(): () => void {
 
   /** Drops hosts that left the page or whose resolved renderer is not `auto` any more (area, `configure()`, attribute). */
   function pruneHosts(): void {
-    for (const host of hosts) if (!host.isConnected || resolveSetting(host, 'renderer') !== 'auto') hosts.delete(host);
+    // A group member (adopted after it drew its own glass) is drawn by the group: it counts for neither coverage nor the cap.
+    for (const host of hosts) if (!host.isConnected || joined(host) || resolveSetting(host, 'renderer') !== 'auto') hosts.delete(host);
     syncObserved();
   }
 
@@ -192,7 +195,7 @@ export function startAutoPick(): () => void {
     // Surfaces set to webgl by hand and in view use slots too: counted from the surfaces themselves, whatever sets them.
     let otherWebgl = 0;
     for (const surface of getConnectedSurfaces()) {
-      if (hosts.has(surface) || resolveSetting(surface, 'renderer') !== 'webgl') continue;
+      if (hosts.has(surface) || joined(surface) || resolveSetting(surface, 'renderer') !== 'webgl') continue;
       const view = webglCountsInView(surface);
       if (view === undefined) pending = true;
       else if (view) otherWebgl++;
@@ -208,6 +211,8 @@ export function startAutoPick(): () => void {
       unobserve(host);
       return 'css';
     }
+    // A member that still shows its own glass until its group has drawn is answered, but never tracked.
+    if (joined(host)) return pick;
     if (!hosts.has(host)) {
       hosts.add(host);
       observe(host);

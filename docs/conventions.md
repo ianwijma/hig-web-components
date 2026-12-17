@@ -535,3 +535,90 @@ Record the result in the PR.
 - Failed image (D: S03-b): `fallback="text"` (default) shows the alt text, `fallback="icon"` the icon; no alt text always gives the icon. Only the inner `<img alt>` is announced; the visible copy is `aria-hidden`.
 - Avatars: `GlassAvatarBase` (`src/bases/avatar-base.ts`) owns `src`, `name`, `initials`, `label`, `size`, `tint` and the initials rules (`locale/initials.ts`); C9-04 extends it. Initials sit under a `glass-image`, whose fallback is hidden. `tint="name"` uses `--glass-color-<name>-avatar`, darkened where needed for 4.5:1 white text (`tests/tokens/avatar-colors.test.ts`).
 - Shortcuts (D: S03-e..h): `glass-kbd keys="mod+shift+k"`. `mod` is Command on Apple devices and Control elsewhere. Apple order ⌃⌥⇧⌘, PC order Ctrl+Alt+Shift+Win. The `keyStyle` setting (`auto`, `apple`, `pc`) forces a style; the global `keyNames` setting replaces the built-in English key names used for speech and PC words.
+
+## 29. Glass effect group (S01)
+
+`glass-effect-group` merges the glass of the shapes inside it, like SwiftUI's `GlassEffectContainer`. Layout stays the app's: the group is `display: block` and never moves a member.
+
+Usage:
+
+```html
+<glass-effect-group spacing="16" style="display:flex; gap:8px">
+  <glass-button variant="glass">Cut</glass-button>
+  <glass-button variant="glass">Copy</glass-button>
+</glass-effect-group>
+```
+
+| Part of the API | Value |
+|---|---|
+| Tag, class | `glass-effect-group`, `GlassEffectGroup` (no native element, not form associated) |
+| `spacing` | px, attribute and property. The distance at which shapes start to merge. Unset is the token `--glass-space-effect-group` (16px on iOS and macOS, S01-a). Fixed px, it does not grow with the text scale (S01-h) |
+| Slot | default: the members and any other content |
+| Parts, events, methods | none |
+| Settings | `motion` and `motion-morph` of the group itself. `renderer`, `glass-level`, `color-scheme`, `transparency` and `contrast` come from each member. The group is not an area for its light children |
+
+### The member contract (for S06, toolbars and other owners)
+
+A `glass-surface` S is a member of group G when, walking the flattened ancestors of S (at each element its `assignedSlot` first, else its `parentNode`; from a shadow root to its host; the group's own template slot is skipped):
+
+1. G is the first `glass-effect-group` reached;
+2. no other `glass-surface` is passed first (glass over glass stays separate);
+3. no `[popover]` and no `dialog` is passed first (overlays never merge);
+4. S is not a shape surface of G and has not opted out.
+
+`glass/group-link.ts` is internal (not exported from `index.ts`); `findGroup(surface)` has the rules.
+
+| | |
+|---|---|
+| Handed over | The group measures the surface box (`getBoundingClientRect`, so transforms count) and reads the radius, level, tint, colour scheme and renderer setting through `memberInfo()`. It draws the glass. A member's own `platform` setting (beyond the radius it resolves) and its `under` are not handed over: the shape surface follows the group's values |
+| What the member draws | Only its press glow, with the `css` renderer (class `member` on its layer: `.lens`, `.dim` and `.rim` are hidden). It is never a WebGL record and never an auto-pick host (the helper skips a joined surface, also one that drew its own glass before the group adopted it). Released, it draws its own glass again. A group that leaves the page releases its members; one whose host is still connected (slotted through a component) looks for a group again, an outer one or none |
+| What the member keeps | Focus and focus ring, its own hit area (the neck between two members hits the group, not a member), pointer and key handling, `pressed`, text and colour states, events, ARIA. The group adds no role and no tab stop |
+| Told to the group | `GROUP_CHANGED` when the look changes (pressed, level, tint, radius, renderer setting, colour scheme) |
+| Opt-out | The owner sets `surface[GROUP_OPT_OUT] = true` before the surface connects. `glass-switch` does it for its thumb lens (a lens over its own track is not a group shape). Popovers, menus and dialogs use the same flag |
+| Late group | A group that connects after its surfaces adopts the surfaces in `getConnectedSurfaces()` that pass the rules. It switches their opt-out off and on, so they look for a group again. A member that had drawn its own glass keeps it until the shape surface that replaces it has drawn a shape that holds it (no frame without glass, at most 30 frames) |
+| Slotted members | A toolbar can render `<glass-effect-group><slot></slot></glass-effect-group>` in its shadow root with the buttons in its light DOM. The path runs through the slots (`path` holds the `slot` elements; nested slots too). The slide target is the element assigned to the slot, never the slot itself (`display: contents` cannot move). The group watches `slotchange` on the slots of every member path and on its own subtree, and the light DOM of the host that fills such a slot (add, remove, reorder, attributes). A member whose slot assignment moves it out of the group, or into another, is released; one that stays gets its new path; a surface a slot moves into the group is adopted. Surfaces without a group watch nothing |
+| S06 and toolbars | A toolbar puts its glass buttons (or its own `glass-surface`) inside a group and lays them out. Nothing else is needed. A component that owns a surface it does not want merged opts it out |
+
+The group draws one internal `glass-surface` (a "shape surface") per cluster in its shadow root: `aria-hidden`, `inert`, never focusable, `pointer-events: none`, behind the members (`z-index: -1`, the group is `isolation: isolate`). It sizes each to the cluster box (the bounding box of its members, no larger: the shape never leaves it, and a larger box would change what the lens blurs at its edge, so a member alone in a group looks like the same member without one). Text and non-glass children (a plain button, a `span`) sit above the glass and keep their clicks.
+
+### Merging
+
+- Members merge only with members that share the key (renderer setting, glass level, tint, colour scheme) and sit within `2 x spacing` of each other (edge gap, through other members too). Each cluster is one shape surface.
+- The shape is a signed distance field with a smooth minimum, `k = 2 x spacing`. Two shapes touch exactly when their gap equals the spacing. The field is continuous, so a cluster never forms or splits with a jump. The neck cap is `max(union, envelope)`; the envelope holds the members and one **rounded** bridge box per close pair (radius `min(r_i, r_j)`, at most half the shorter side), so where the cap falls back to a bridge box (rects that overlap or nearly touch) the end of the shape is round, never square.
+- A cluster whose members share one effective opacity draws its shape surface at that opacity (the opacity is part of the merge key, so members that fade differently never merge). `visibility: hidden` and opacity 0 (on a member or any element of its path) are not drawn, and do not morph. The style is read on a mutation, on `transitionrun`, `transitionend`, `transitioncancel`, `animationstart`, `animationend`, `animationcancel`, and every frame while an animation runs; an idle group reads none.
+- The group may scroll itself (`overflow: auto` on the host, RTL too): the shapes are placed from the content origin (`scrollLeft` and `scrollTop` count) and scroll with the content. A zoom or a scale above the group is divided out (measured rect over layout size).
+- No frame without glass: a shape surface that no cluster uses any more (the clusters merged) stays, drawing its old shape, until every surface that took its members over has drawn a shape made after the merge (at most 30 frames); a member that joins late with its own glass keeps it until a shape surface drew it. A split is not covered: the second half's surface draws one or two frames later.
+- Per renderer (`glass/shape-render.ts`): css and svg clip the lens, dim and glow with `clip-path: path(evenodd, ...)` (never on an ancestor of the lens: that makes a Backdrop Root); webgl gets the union in its shader; rim, shadow and the Increase Contrast border come from one SVG outline.
+- Increase Contrast keeps the merged shape with one border along the outline (S01-c). Reduce Transparency keeps the shape and makes the tint frostier. Reduce Motion keeps the merge and makes motion jump (S01-i).
+
+### Limits
+
+| Limit | Why |
+|---|---|
+| A member scrolled out of a scroller between the group and the member leaves the shape. A member that is cut by the scroller edge is drawn as its visible part | The group clips the member box to the padding box of every path element whose `overflow` is not `visible` (read when a member joins and when the tree changes). The corners of the visible part keep the radius |
+| More than 32 members in one cluster draw with css in WebGL | The shader holds 32 rects (`MAX_SHAPE_RECTS`). The record steps down by itself |
+| Never merged: different level, tint, renderer or colour scheme; nested groups (inner and outer never merge); overlays, popovers and dialogs; glass inside glass | Apple: glass in different containers does not interact (S01-f, S01-g). The merge key holds only renderer, level, tint, colour scheme and opacity: members that differ in their own `platform` or `under` still merge, and the shape uses the group's values |
+| A button's `glass-prominent` fill stays per member | The fill is not glass; it is a rounded rect inside the member |
+| No union and no ID (`glassEffectUnion`, `glassEffectID`) | Left out for now (S01-j). A `union` attribute on a member or an `effect-id` can be added later without a break |
+| The shape surfaces draw one frame after the measure: a member that moves every frame is followed by its glass one frame later | The frame loop starts a client that asks inside a frame in the next frame. Box and outline always arrive together: the group hands the box to the shape surface with the shape (`GROUP_BOX`), and the surface writes it in its next write phase (never in a read) and draws with the rect it derives from the old box and the new one, so a member that stands still never sees its outline shifted by a moving cluster box |
+| The host is a containing block (`position: relative`) and a stacking context (`isolation: isolate`) | A non-popover dropdown, tooltip or menu inside a group is clipped by the group's stacking and by a scrolling group's overflow, and sits below content outside it. Use a popover (top layer) for anything that must leave the group |
+| A member moved by slot reassignment into a slot of a component that sits inside the group, from outside any group, is picked up at the next connect | `slotchange` does not leave the shadow root of that component. A move into a slot in the group's own tree, or out of any slot in a member path, is seen |
+| Only a member's own content or size change slides its neighbours | A host that resizes (flex members in a resized pane), a font-size change on the group, a web font that finishes loading, a window resize and a setting change record places without a slide. A change of the group's `style` or `class` that resizes members is the host's, not the member's: no slide. A style or class change on a member in a frame where the host changed its size, as it did in the frame before (a width transition, a drag), is not checked for a size change: the members follow the host |
+| While a shape moves it has no drop shadow and no inner light | Their filters blur and erode the whole box again for every new path: with the svg renderer a p90 frame was 750 ms against 83 ms without them (68 members, software GL, `perf-ab.mjs`). They fade back in at rest (`motion` fade token). Rim and edge stay |
+| Opacity per member: same effective opacity merges, a different one never does | Members at 0.5 and 1 draw two shapes that overlap, not one blended shape |
+
+### Motion (S01-b, S01-d, S01-e)
+
+| Case | What happens |
+|---|---|
+| First layout | Nothing animates. Members that show up later appear. A group (or an ancestor) that goes `display: none` and comes back is a first layout again: no member appears or leaves |
+| A member appears or leaves (it joins, leaves, shows or hides) | A neighbour within the spacing (Apple `matchedGeometry`): the shape keeps its own height and radius; along the neighbour's axis its size goes from `2r` (a capsule tucked in the neighbour at its facing edge) to full size, and its outer end moves out from that edge (RTL and vertical stacks: along the axis of the neighbour). The outer end is always the member's own rounded end, never a point or a bevel. No neighbour: it grows from and shrinks to its own centre (`materialize`): the final rect scaled by the progress, radius included, so its end is round at every frame. The content of an appearing member fades in over the same time (an `opacity` animation on the slide target; skipped when the app fades or dims that element, and under Reduce Motion or `motion-morph="none"`). Runs `morph` (`spring.smooth`, no bounce) on the channel `--glass-effect-group-progress` of a pooled hidden element, so a member that comes back mid-exit keeps the velocity |
+| Members move (a transition, a drag, press scale) | The glass follows every frame: the group measures transformed boxes |
+| A member joins or leaves, the DOM order changes, or a member's own content or size changes (a text change, its own `style` or `class`) | The members that moved slide (FLIP): `translate` from the old place to 0 with `composite: 'add'`, on the light-DOM child of the group that holds the surface, with the settle time and easing of the `morph` token. A slide that is cut short starts from where the target is drawn |
+| First layout, page scroll, window resize, host resize, font change, text scale, any setting change | Places are recorded without a slide |
+| The app already animates the move itself (a running animation or transition on a movement property of the slide target) | The group does not add a slide |
+| Reduce Motion, `motion-morph="none"` | No slide, and appear and leave jump (the progress channel is `movement`) |
+
+### Wake and idle
+
+The group is a `FrameClient`. It asks for a frame on: a change in its subtree or in the light DOM of the host of a slot in a member path (`childList`, `characterData`, and the attributes `style`, `class`, `hidden`, `dir`), `slotchange`, a resize of the host or of a member, the animation and transition events (start, end, cancel) and `scroll` (capture) on the host, a web font that loaded, the member link (`GROUP_CHANGED`, join, leave), `spacing` and a settings change. The tokens `--glass-space-effect-group` and the shadow tokens of the outline may be in `px`, `rem`, `em` or `calc()`: they are resolved by the browser on a probe, and read again on a settings, platform, theme, colour scheme or glass level change. It stops after 2 frames in a row without a change, without a spring or ghost, and without a running animation on any element of any member's path (`element.getAnimations()`; an animation inside a member's shadow root is seen only that way). An idle group asks for no frames (test: `pendingFrameClients() === 0`). While frames run the outline is sampled every 4px; one pass at 2px follows when it settles.

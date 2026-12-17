@@ -21,6 +21,8 @@ import { getInView, observeInView } from './in-view';
 import { backdropUsable, overTargetBox, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
 import { createDimAndGlow, cssRenderer, readRefraction } from './renderer-css';
+import { MAX_SHAPE_RECTS } from './renderer';
+import { getShapeSupport } from './shape-support';
 import { acquireSharedGl, isSharedGlLost, probeWebgl2, releaseSharedGl, type SharedGl } from './webgl-context';
 
 /**
@@ -61,6 +63,15 @@ uniform vec4 u_tint;
 uniform vec4 u_under;
 uniform vec4 u_underBox;
 uniform float u_underRadius;
+// A merged group shape (S01): u_count rounded rects (x, y, width, height in surface px from its top-left, and a radius), joined by u_k. 0 = the surface's own rounded rect.
+uniform int u_count;
+uniform vec4 u_rects[${MAX_SHAPE_RECTS}];
+uniform float u_radii[${MAX_SHAPE_RECTS}];
+uniform float u_k;
+// The bridge boxes (x, y, width, height) between members closer than u_k, and their corner radii (four to a vec4).
+uniform int u_bridgeCount;
+uniform vec4 u_bridges[${MAX_SHAPE_RECTS * 2}];
+uniform vec4 u_bridgeRadii[${MAX_SHAPE_RECTS / 2}];
 out vec4 o;
 
 // How much of the "under" element covers a viewport point (0 without one: its alpha is 0 then).
@@ -77,7 +88,40 @@ vec2 mirrorIn(vec2 t) {
   return min(m, 2.0 - m);
 }
 
+// The smooth minimum of shape.ts: two shapes join when their edges are closer than u_k / 2.
+float smin(float a, float b, float k) {
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+
+// p is centred on the surface. The union is evaluated in surface px from the top-left, as shape.ts does.
 float sd(vec2 p) {
+  if (u_count > 0) {
+    vec2 l = p + u_size * 0.5;
+    float d = 1e9;
+    for (int i = 0; i < ${MAX_SHAPE_RECTS}; i++) {
+      if (i >= u_count) break;
+      vec2 hs = u_rects[i].zw * 0.5;
+      vec2 q = abs(l - u_rects[i].xy - hs) - hs + u_radii[i];
+      d = smin(d, min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - u_radii[i], u_k);
+    }
+    // The envelope of shape.ts: the union never grows past the members or the bridge boxes (the necks do not swell).
+    float e = 1e9;
+    for (int i = 0; i < ${MAX_SHAPE_RECTS}; i++) {
+      if (i >= u_count) break;
+      vec2 hs = u_rects[i].zw * 0.5;
+      vec2 q = abs(l - u_rects[i].xy - hs) - hs + u_radii[i];
+      e = min(e, min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - u_radii[i]);
+    }
+    for (int i = 0; i < ${MAX_SHAPE_RECTS * 2}; i++) {
+      if (i >= u_bridgeCount) break;
+      vec2 hs = u_bridges[i].zw * 0.5;
+      float br = u_bridgeRadii[i / 4][i - (i / 4) * 4];
+      vec2 q = abs(l - u_bridges[i].xy - hs) - hs + br;
+      e = min(e, min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - br);
+    }
+    return max(d, e);
+  }
   vec2 q = abs(p) - u_size * 0.5 + u_radius;
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - u_radius;
 }
@@ -132,7 +176,20 @@ const UNIFORMS = [
   'u_under',
   'u_underBox',
   'u_underRadius',
+  'u_count',
+  'u_rects',
+  'u_radii',
+  'u_k',
+  'u_bridgeCount',
+  'u_bridges',
+  'u_bridgeRadii',
 ] as const;
+
+/** The shape uniforms, filled per surface (one buffer: surfaces are drawn one after the other). Created on first use. */
+let shapeRects: Float32Array | undefined;
+let shapeRadii: Float32Array | undefined;
+let shapeBridges: Float32Array | undefined;
+let shapeBridgeRadii: Float32Array | undefined;
 
 interface Resources {
   program: WebGLProgram;
@@ -386,6 +443,8 @@ function usable(current: World, entry: BackdropEntry, kind: SourceKind): boolean
 /** Whether a surface may be drawn with WebGL at all, before the cap and the view are looked at. Other glass surfaces over it never matter (D: G10-c). */
 function eligible(current: World, rec: Rec): boolean {
   if (!rec.entry || !rec.rect || !rec.params || !rec.material || !rec.context) return false;
+  // A shape with more rects than the shader holds, and a member (it draws no glass itself), use CSS, silently like the surface cap.
+  if (rec.params.member || (rec.params.shape && rec.params.shape.rects.length > MAX_SHAPE_RECTS)) return false;
   const kind = sourceKind(rec);
   return !!kind && usable(current, rec.entry, kind) && current.targets.has(rec.entry);
 }
@@ -421,6 +480,9 @@ function setMode(rec: Rec, mode: GlassWebglMode): void {
   }
   if (from === 'css') {
     cssRenderer.detach(rec.handle);
+    // The dim and glow are reused: a clip-path from an earlier shape must not stay on them.
+    rec.dim.style.removeProperty('clip-path');
+    rec.glow.style.removeProperty('clip-path');
     layer.classList.add('glass');
     layer.append(rec.canvas, rec.dim, rec.glow, rec.rim);
     applyParams(rec);
@@ -686,6 +748,29 @@ function draw(shared: SharedGl, resources: Resources, rec: Rec, tex: Tex, target
   gl.uniform2f(u.u_uvScale, mapping.scale[0], mapping.scale[1]);
   gl.uniform2f(u.u_uvOffset, mapping.offset[0], mapping.offset[1]);
   gl.uniform1f(u.u_radius, params.radius);
+  const shape = params.shape ?? null;
+  const count = shape ? shape.rects.length : 0;
+  gl.uniform1i(u.u_count, count);
+  if (shape) {
+    const rects = (shapeRects ??= new Float32Array(MAX_SHAPE_RECTS * 4));
+    const radii = (shapeRadii ??= new Float32Array(MAX_SHAPE_RECTS));
+    shape.rects.forEach((shapeRect, index) => {
+      rects.set([shapeRect.x, shapeRect.y, shapeRect.w, shapeRect.h], index * 4);
+      radii[index] = shapeRect.r;
+    });
+    gl.uniform4fv(u.u_rects, rects);
+    gl.uniform1fv(u.u_radii, radii);
+    gl.uniform1f(u.u_k, shape.k);
+    const bridges = (shapeBridges ??= new Float32Array(MAX_SHAPE_RECTS * 8));
+    const bridgeRadii = (shapeBridgeRadii ??= new Float32Array(MAX_SHAPE_RECTS * 2));
+    shape.bridges.forEach((box, index) => {
+      bridges.set([box.x, box.y, box.w, box.h], index * 4);
+      bridgeRadii[index] = box.r;
+    });
+    gl.uniform1i(u.u_bridgeCount, shape.bridges.length);
+    gl.uniform4fv(u.u_bridges, bridges);
+    gl.uniform4fv(u.u_bridgeRadii, bridgeRadii);
+  }
   gl.uniform1f(u.u_depth, Math.max(1, Math.min(material.depth, Math.min(rect.width, rect.height) / 2)));
   gl.uniform1f(u.u_shift, material.shift);
   gl.uniform1f(u.u_blur, material.blur);
@@ -854,6 +939,10 @@ export const webglRenderer: GlassRenderer = {
     .glass canvas[hidden] {
       display: none;
     }
+    /* A shaped surface: the shader's mask is the outline, so the canvas has no corner radius of its own. */
+    .glass.shaped canvas {
+      border-radius: 0;
+    }
     /* While the canvas is not shown (before its first frame, or paused) the dim and the glow have nothing to sit on. */
     .glass canvas[hidden] ~ .dim,
     .glass canvas[hidden] ~ .glow {
@@ -939,12 +1028,14 @@ export const webglRenderer: GlassRenderer = {
       old.width !== rect.width ||
       old.height !== rect.height ||
       oldParams.radius !== params.radius ||
-      oldParams.dpr !== params.dpr
+      oldParams.dpr !== params.dpr ||
+      (oldParams.shape?.key ?? null) !== ((getShapeSupport() ? params.shape : null)?.key ?? null)
     ) {
       rec.dirty = true;
     }
     rec.rect = rect;
-    rec.params = params;
+    // Without shape support (no group on the page) the shape is ignored, as the css part does: the plain surface.
+    rec.params = params.shape && !getShapeSupport() ? { ...params, shape: null } : params;
   },
 
   detach(surface: GlassSurfaceHandle): void {

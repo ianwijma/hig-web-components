@@ -6,8 +6,9 @@
 //    other name is a native one. The reason of a custom event is its `description` (the text
 //    after `@fires glass-x - `). An event with no name (a dynamic name) is left unmarked; the
 //    manifest check reports it.
-// 2. Keeps internal members out of the manifest: names that start with `_` and members
-//    decorated with `@state()`. They are not public API, so docs and wrappers must not see them.
+// 2. Keeps internal members out of the manifest: names that start with `_`, members keyed by a
+//    symbol (`[GROUP_OPT_OUT]`) and members decorated with `@state()`. They are not public API,
+//    so docs and wrappers must not see them.
 // 3. Drops the false "definition" the analyzer reports for the define() helper.
 //
 // Plain JavaScript so the analyzer config and the tests can both load it.
@@ -41,7 +42,8 @@ function hasStateDecorator(ts, node) {
 export function glassEventsPlugin() {
   // Owner name -> names of its `@state()` members.
   const stateMembers = new Map();
-  const isInternal = (owner, name) => name.startsWith('_') || stateMembers.get(owner)?.has(name) === true;
+  // A name in brackets is a member keyed by a symbol (`[GROUP_OPT_OUT]`): the internal links between glass components, never API.
+  const isInternal = (owner, name) => name.startsWith('_') || name.startsWith('[') || stateMembers.get(owner)?.has(name) === true;
 
   return {
     name: 'glass-events',

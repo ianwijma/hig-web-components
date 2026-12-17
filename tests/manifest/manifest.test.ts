@@ -104,6 +104,8 @@ describe('manifest of the test element', () => {
     expect(names(element.members)).not.toContain('pending');
     expect(names(element.members)).not.toContain('_cache');
     expect(names(element.members)).not.toContain('_refresh');
+    // A member keyed by a symbol is not API either: wrappers would turn it into a prop.
+    expect((element.members ?? []).filter((m) => m.name?.startsWith('['))).toEqual([]);
     expect(names(element.attributes)).not.toContain('pending');
     expect(names(element.slots)).toEqual(['', 'icon']);
     expect(names(element.cssParts)).toEqual(['base', 'label']);

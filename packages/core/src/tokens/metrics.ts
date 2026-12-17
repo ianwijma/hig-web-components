@@ -220,10 +220,14 @@ export interface FixedLength {
   readonly ref: string;
 }
 
-/** Spacing between targets (`--glass-space-target-gap-*`), platform independent (D1:192). */
+/**
+ * Spacing between targets (`--glass-space-target-gap-*`), platform independent (D1:192), and the distance at which glass
+ * shapes of a `glass-effect-group` start to merge (`--glass-space-effect-group`, S01-a: Apple documents no default; fixed px, iOS and macOS the same).
+ */
 export const TARGET_GAPS: readonly FixedLength[] = Object.freeze([
   { name: 'target-gap-bezeled', value: 12, ref: 'D1:192' },
   { name: 'target-gap-unbezeled', value: 24, ref: 'D1:192' },
+  { name: 'effect-group', value: 16, ref: 'S01-a' },
 ]);
 
 /**

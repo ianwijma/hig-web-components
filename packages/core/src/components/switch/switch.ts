@@ -1,5 +1,7 @@
 import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { ref } from 'lit/directives/ref.js';
 import { GlassToggleInputBase } from '../../bases/toggle-input-base';
+import { GROUP_OPT_OUT } from '../../glass/group-link';
 import { DragTracker, type DragState } from '../../gestures/drag-tracker';
 import { DEFAULT_COMMIT_VELOCITY } from '../../gestures/thresholds';
 import { focusRingStyles } from '../../interaction/focus-ring';
@@ -114,13 +116,18 @@ export class GlassSwitch extends GlassToggleInputBase {
     return this.hasUpdated ? this.renderRoot.querySelector('.track') : null;
   }
 
+  /** Opts the thumb lens out of any glass-effect-group: a lens over its own track is never a group shape (S01). */
+  readonly #optOutLens = (surface: Element | undefined): void => {
+    if (surface) (surface as GlassSurface)[GROUP_OPT_OUT] = true;
+  };
+
   protected override render(): TemplateResult {
     return html`<span class="base" part="base">
       <span class="track" part="track"><span class="mark mark-on"></span><span class="mark mark-off"></span></span>
       <span class="thumb" part="thumb"
         ><span class="fill"></span
         >${this.#lens
-          ? html`<glass-surface class="lens" part="surface" radius="capsule" .under=${this.#track}></glass-surface>`
+          ? html`<glass-surface class="lens" part="surface" radius="capsule" .under=${this.#track} ${ref(this.#optOutLens)}></glass-surface>`
           : nothing}</span
       >
       <span class="ruler"></span>
