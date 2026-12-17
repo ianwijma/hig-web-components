@@ -285,57 +285,37 @@ test('S-4c the tab stop does not wait for a frame: a page that runs none (hidden
   expect(result).toEqual({ early: false, late: '0' });
 });
 
-test('S-4d the tab stop survives a garbage collection (WebKit forgets a collected CustomStateSet wrapper)', async () => {
+test('S-4d the tab stop survives a forgotten states set (WebKit forgets a collected CustomStateSet wrapper)', async () => {
   // WebKit keeps the members of `internals.states` in its JS wrapper. Once nothing holds that wrapper it can be collected,
   // and the next `internals.states` is a new, empty set: `has()` says false while `:state()` still matches. The view then
   // read "not overflowing" when its deferred tab stop ran, and set none (Shift+Tab in the Scrollbars story missed a view).
-  const result = await page.evaluate(async ([markup, collect]) => {
-    const { requestAnimationFrame: raf, setTimeout: timeout } = window;
-    // No frame (a page that runs none) and the fallback timer held back: the collection happens before the tab stop is set.
-    const held: (() => void)[] = [];
-    window.requestAnimationFrame = () => 0;
-    window.setTimeout = ((callback: () => void, ms?: number) => {
-      if (ms === 100) {
-        held.push(callback);
-        return 0;
-      }
-      return timeout(callback, ms);
-    }) as typeof window.setTimeout;
+  // A real collection cannot be forced on time (CI did not collect in 8 s), so the test acts it out in every engine: only
+  // the first read of `states` gives the real set, each later read a new, empty one. An element that holds the first set
+  // does not notice.
+  const result = await page.evaluate(async (markup) => {
+    const descriptor = Object.getOwnPropertyDescriptor(ElementInternals.prototype, 'states')!;
+    const read = new WeakSet<ElementInternals>();
+    Object.defineProperty(ElementInternals.prototype, 'states', {
+      configurable: true,
+      get(this: ElementInternals) {
+        if (read.has(this)) return new Set<string>();
+        read.add(this);
+        return descriptor.get!.call(this);
+      },
+    });
     try {
       window.glassScrollView.defineAll();
-      // A canary: the states set of another element, made with the view's, so as old. Once it is collected, a set
-      // nothing holds is gone too.
-      customElements.define('canary-element', class extends HTMLElement {});
-      const canary = document.createElement('canary-element');
       document.body.innerHTML = markup;
-      document.body.append(canary);
-      const ref = new WeakRef(canary.attachInternals().states);
       const el = document.querySelector('glass-scroll-view') as View;
       await el.updateComplete;
-      const started = performance.now();
-      // Big buffers push the engine to a full collection. Only in WebKit: Chromium and Firefox keep the states outside the
-      // wrapper, and Chromium runs out of memory before it lets the canary go.
-      while (collect && ref.deref() && performance.now() - started < 8000) {
-        let junk: ArrayBuffer[] = [];
-        for (let index = 0; index < 8; index++) junk.push(new ArrayBuffer(16 * 1024 * 1024));
-        junk = [];
-        await new Promise((resolve) => timeout(resolve, 0));
-      }
-      const collected = !ref.deref();
-      for (const callback of held) callback();
-      return { collected, overflowing: el.matches(':state(overflowing)'), tabindex: el.getAttribute('tabindex') };
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return { overflowing: el.matches(':state(overflowing)'), tabindex: el.getAttribute('tabindex') };
     } finally {
-      window.requestAnimationFrame = raf;
-      window.setTimeout = timeout;
+      Object.defineProperty(ElementInternals.prototype, 'states', descriptor);
     }
-  }, [view(rows()), engineName === 'webkit'] as const);
-  // In WebKit the canary must have gone, or the run proved nothing.
-  expect({ ...result, collected: engineName === 'webkit' ? result.collected : true }).toEqual({
-    collected: true,
-    overflowing: true,
-    tabindex: '0',
-  });
-}, 20_000);
+  }, view(rows()));
+  expect(result).toEqual({ overflowing: true, tabindex: '0' });
+});
 
 test('S-5 a view that stops overflowing while focused keeps tabindex and focus until blur', async () => {
   await mount(view(rows()));
