@@ -2,9 +2,10 @@ import { css, unsafeCSS } from 'lit';
 import { GLASS_LENS_MAP_MAX, GLASS_LENS_OVERSCAN } from '../tokens/material';
 import { detectEngine } from './engine';
 import { createDimAndGlow, cssRenderer, readRefraction, updateCssLayer } from './renderer-css';
-import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
+import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceTail } from './renderer';
 import { getShapeSupport } from './shape-support';
 import type { GlassShape } from './shape';
+import { surfaceDistance } from './surface-tail';
 
 /** The signed distance (negative inside) of a merged shape at a point in the surface's local px. */
 type DistanceField = (x: number, y: number) => number;
@@ -69,14 +70,18 @@ function drawMap(
   height: number,
   radius: number,
   depth: number,
-  field?: DistanceField,
+  field: DistanceField | undefined,
+  tail: GlassSurfaceTail | null,
 ): string | null {
   try {
-    return paintMap(canvas, width, height, radius, depth, field);
+    return paintMap(canvas, width, height, radius, depth, field, tail);
   } catch {
     return null;
   }
 }
+
+/** Half a px: the step of the numeric gradient that gives the direction towards the outside of a tailed shape. */
+const GRADIENT_STEP = 0.5;
 
 function paintMap(
   canvas: HTMLCanvasElement,
@@ -84,7 +89,8 @@ function paintMap(
   height: number,
   radius: number,
   depth: number,
-  field?: DistanceField,
+  field: DistanceField | undefined,
+  tail: GlassSurfaceTail | null,
 ): string | null {
   const totalX = width + 2 * GLASS_LENS_OVERSCAN;
   const totalY = height + 2 * GLASS_LENS_OVERSCAN;
@@ -120,7 +126,17 @@ function paintMap(
       let distance: number;
       let outX: number;
       let outY: number;
-      if (field) {
+      if (tail) {
+        // A tail has no closed form for the direction: it is the normalised gradient of the distance.
+        const x = px + halfX;
+        const y = py + halfY;
+        distance = surfaceDistance(x, y, width, height, radius, tail);
+        const gradX = surfaceDistance(x + GRADIENT_STEP, y, width, height, radius, tail) - surfaceDistance(x - GRADIENT_STEP, y, width, height, radius, tail);
+        const gradY = surfaceDistance(x, y + GRADIENT_STEP, width, height, radius, tail) - surfaceDistance(x, y - GRADIENT_STEP, width, height, radius, tail);
+        const length = Math.hypot(gradX, gradY);
+        outX = length > 1e-6 ? gradX / length : 0;
+        outY = length > 1e-6 ? gradY / length : 0;
+      } else if (field) {
         // The field's own local px: the surface's top-left is the origin. Its gradient is the direction towards the outside, only needed in the bezel.
         const x = px + halfX;
         const y = py + halfY;
@@ -212,10 +228,11 @@ function buildMap(
   radius: number,
   depth: number,
   shape: GlassShape | null,
+  tail: GlassSurfaceTail | null,
 ): void {
   const canvas = (state.canvas ??= document.createElement('canvas'));
   const support = getShapeSupport();
-  const href = drawMap(canvas, width, height, radius, depth, shape && support ? (x, y) => support.shapeField(shape, x, y) : undefined);
+  const href = drawMap(canvas, width, height, radius, depth, shape && support ? (x, y) => support.shapeField(shape, x, y) : undefined, tail);
   if (href === null) {
     // No map for this surface: it shows the plain CSS look until the next size change.
     removeMap(surface, state);
@@ -268,6 +285,13 @@ export const svgRenderer: GlassRenderer = {
       inset: 0;
       border-radius: inherit;
       overflow: hidden;
+    }
+    /* A tail: the outline clips the lens itself (its own box starts one overscan outside the surface). A clip-path on .clip breaks the backdrop filter. */
+    .glass.tailed .clip {
+      border-radius: 0;
+    }
+    .glass.tailed .clip .lens {
+      clip-path: var(--_glass-tail-lens);
     }
     .glass .clip .lens {
       inset: calc(${OVERSCAN} * -1);
@@ -359,7 +383,13 @@ export const svgRenderer: GlassRenderer = {
     // A merged shape has its own map: the key holds the shape's key.
     // Without shape support (no group on the page) the shape is ignored: the plain map.
     const shape = getShapeSupport() ? (params.shape ?? null) : null;
-    const key = shape ? `${width}|${height}|${radius}|${depth}|${shape.key}` : `${width}|${height}|${radius}|${depth}`;
+    // The tail is part of the key (its offset to 1 px, so a moving arrow does not redraw the map every frame). A tail wins over a shape.
+    const tail = params.tail ? { ...params.tail, offset: Math.round(params.tail.offset) } : null;
+    const key = tail
+      ? `${width}|${height}|${radius}|${depth}|${tail.side}|${tail.offset}|${tail.width}|${tail.height}`
+      : shape
+        ? `${width}|${height}|${radius}|${depth}|${shape.key}`
+        : `${width}|${height}|${radius}|${depth}`;
     if (key === state.mapKey) return;
     // A map made at no size (mounted hidden) is not worth keeping: it would only stretch to nothing.
     const hadSize = state.mapWidth !== undefined && state.mapWidth > 0 && state.mapHeight !== undefined && state.mapHeight > 0;
@@ -385,11 +415,11 @@ export const svgRenderer: GlassRenderer = {
       const token = state.token;
       state.timer = setTimeout(() => {
         state.timer = undefined;
-        if (state.token === token) buildMap(surface, state, key, width, height, radius, depth, shape);
+        if (state.token === token) buildMap(surface, state, key, width, height, radius, depth, shape, tail);
       }, MAP_SETTLE_MS);
       return;
     }
-    buildMap(surface, state, key, width, height, radius, depth, shape);
+    buildMap(surface, state, key, width, height, radius, depth, shape, tail);
   },
 
   detach(surface: GlassSurfaceHandle): void {

@@ -34,6 +34,7 @@ import type {
   GlassRendererSetting,
   GlassSurfaceHandle,
   GlassSurfaceParams,
+  GlassSurfaceTail,
 } from '../../glass/renderer';
 import { RADIUS_NAMES, type GlassRadiusName } from '../../tokens/radius';
 import { surfaceStyles } from './surface.styles';
@@ -129,6 +130,16 @@ export class GlassSurface extends GlassElement {
    */
   @property({ attribute: false })
   accessor under: Element | null = null;
+
+  /**
+   * The tail (arrow) of the surface, or `null` (the default) for a plain rounded box. A property only: it is an object.
+   * `side` is the physical edge of the surface box the tail sticks out of; `offset` is the px from the left (`top`, `bottom`)
+   * or the top (`left`, `right`) edge to the centre of the tail; `width` and `height` are the size of the tail. The box includes
+   * the tail strip, so the body is the box minus `height` on `side`; the content is not moved, the host decides its padding.
+   * All three renderers draw it. Without a tail the surface renders exactly as before.
+   */
+  @property({ attribute: false })
+  accessor tail: GlassSurfaceTail | null = null;
 
   #layer: HTMLElement | undefined;
   #handle: GlassSurfaceHandle | undefined;
@@ -514,6 +525,7 @@ export class GlassSurface extends GlassElement {
     // Cached by the controller: reading preferences calls `matchMedia`, and a call per frame stalls Firefox.
     const { reducedTransparency, moreContrast } = this.#preferences.value;
     const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
+    const tail = this.tail;
     const params: GlassSurfaceParams = {
       width,
       height,
@@ -527,9 +539,11 @@ export class GlassSurface extends GlassElement {
       moreContrast,
       shape: this.#shape,
       member: this.#grouped,
+      // A surface without a tail passes no `tail` key, and its key is unchanged.
+      ...(tail ? { tail } : {}),
     };
     if (this.#group) this.#notifyGroup(radius, level, dark);
-    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}${tail ? `|${tail.side},${tail.offset},${tail.width},${tail.height}` : ''}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;
       this.#dirty = false;

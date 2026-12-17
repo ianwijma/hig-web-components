@@ -1,8 +1,11 @@
 import { css } from 'lit';
+import { GLASS_LENS_OVERSCAN } from '../tokens/material';
 import { resolveSurfaceParams } from './renderer';
+import { surfacePath } from './surface-tail';
 import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams, ResolvedGlassSurfaceParams } from './renderer';
 import { devWarn } from '../config/dev';
 import { getShapeSupport } from './shape-support';
+
 const TINT_PROPERTY = '--_glass-tint';
 const BLUR_PROPERTY = '--_glass-blur';
 const DIM_PROPERTY = '--_glass-dim';
@@ -11,7 +14,17 @@ const PRESS_X_PROPERTY = '--_glass-press-x';
 const PRESS_Y_PROPERTY = '--_glass-press-y';
 const REFRACT_DEPTH_PROPERTY = '--_glass-refract-depth';
 const REFRACT_SHIFT_PROPERTY = '--_glass-refract-shift';
+/** The outline of a surface with a tail as a `clip-path` value; the shadow's cut-out (the same outline inside a big box, even-odd); the shadow's shape (a pixel smaller). */
+const TAIL_CLIP_PROPERTY = '--_glass-tail-clip';
+const TAIL_CUT_PROPERTY = '--_glass-tail-cut';
+const TAIL_INNER_PROPERTY = '--_glass-tail-inner';
+/** The outline for the lens of the svg renderer, which is larger than the box by the overscan on every side. */
+const TAIL_LENS_PROPERTY = '--_glass-tail-lens';
+const TAIL_PROPERTIES = [TAIL_CLIP_PROPERTY, TAIL_CUT_PROPERTY, TAIL_INNER_PROPERTY, TAIL_LENS_PROPERTY];
 const PROPERTIES = [
+  ...TAIL_PROPERTIES,
+  TAIL_CUT_PROPERTY,
+  TAIL_INNER_PROPERTY,
   TINT_PROPERTY,
   BLUR_PROPERTY,
   DIM_PROPERTY,
@@ -21,7 +34,104 @@ const PROPERTIES = [
   REFRACT_DEPTH_PROPERTY,
   REFRACT_SHIFT_PROPERTY,
 ];
-const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed', 'shaped', 'member'];
+const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed', 'shaped', 'member', 'tailed'];
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** How far the shadow of a tailed surface reaches past the box, in px: the cut-out is this much bigger than the box on every side. */
+const TAIL_SHADOW_REACH = 400;
+
+/** Counter for the gradient id of every tailed rim. */
+let nextTailId = 0;
+
+/** What the css renderer keeps for the tail of a surface in `surface.state`. Nothing exists until the first tail. */
+interface TailState {
+  /** What the nodes were built for. `''` is no tail. */
+  tailKey?: string;
+  tailNodes?: { shadows: HTMLElement[]; rim: SVGSVGElement; paths: SVGPathElement[]; gradient: SVGLinearGradientElement };
+}
+
+function removeTail(surface: GlassSurfaceHandle): void {
+  const state = surface.state as TailState;
+  state.tailNodes?.shadows.forEach((node) => node.remove());
+  state.tailNodes?.rim.remove();
+  state.tailNodes = undefined;
+  surface.layer.classList.remove('tailed');
+  for (const name of TAIL_PROPERTIES) surface.layer.style.removeProperty(name);
+}
+
+function createTail(surface: GlassSurfaceHandle): NonNullable<TailState['tailNodes']> {
+  // Two shadows, like the two of `--glass-material-shadow`. Each is a shape with a drop shadow, cut away inside the outline, so the shadow never shows through the glass.
+  const shadows = ['near', 'far'].map((name) => {
+    const shadow = document.createElement('div');
+    shadow.className = `tail-shadow ${name}`;
+    shadow.append(Object.assign(document.createElement('div'), { className: 'tail-shadow-shape' }));
+    return shadow;
+  });
+  const rim = document.createElementNS(SVG_NS, 'svg');
+  rim.setAttribute('class', 'tail-rim');
+  rim.setAttribute('aria-hidden', 'true');
+  const id = `glass-tail-rim-${nextTailId++}`;
+  const gradient = document.createElementNS(SVG_NS, 'linearGradient');
+  gradient.id = id;
+  gradient.setAttribute('gradientUnits', 'userSpaceOnUse');
+  // The specular edge of the css rim: bright at the two corners it faces, nothing in between.
+  for (const [offset, opacity] of [['0', '1'], ['0.32', '0'], ['0.62', '0'], ['1', '0.8']] as const) {
+    const stop = document.createElementNS(SVG_NS, 'stop');
+    stop.setAttribute('offset', offset);
+    stop.setAttribute('class', 'tail-stop');
+    stop.setAttribute('stop-opacity', opacity);
+    gradient.append(stop);
+  }
+  const paths = ['tail-faint', 'tail-spec', 'tail-edge'].map((name) => {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('class', name);
+    path.setAttribute('fill', 'none');
+    return path;
+  });
+  paths[1]!.setAttribute('stroke', `url(#${id})`);
+  rim.append(gradient, ...paths);
+  (surface.state.rim as HTMLElement | undefined)?.after(rim);
+  if (!rim.isConnected) surface.layer.append(rim);
+  surface.layer.prepend(...shadows);
+  return { shadows, rim, paths, gradient };
+}
+
+/**
+ * Draws the tail of the surface (`params.tail`), or takes it away. Shared by the three renderers, because the css look is
+ * their floor. A surface that never had a tail does nothing here (no node, no property, no class).
+ *
+ * The lens, dim and glow are clipped to the outline with `clip-path` (set where they are, never on an ancestor of the lens:
+ * a `clip-path` on an ancestor isolates `backdrop-filter`). The rectangular rim and box shadow cannot follow the tail, so
+ * they are replaced: an SVG overlay strokes the outline, and two blurred copies of the outline, cut away inside it, make the shadow.
+ */
+export function applyTail(surface: GlassSurfaceHandle, params: ResolvedGlassSurfaceParams): void {
+  const state = surface.state as TailState;
+  const { tail } = params;
+  const key = tail ? [tail.side, Math.round(tail.offset), tail.width, tail.height, params.width, params.height, params.radius].join('|') : '';
+  if ((state.tailKey ?? '') === key) return;
+  state.tailKey = key;  if (!tail) {
+    removeTail(surface);
+    return;
+  }
+  const { layer } = surface;
+  const nodes = (state.tailNodes ??= createTail(surface));
+  const { width, height, radius } = params;
+  const placed = { ...tail, offset: Math.round(tail.offset) };
+  const outline = surfacePath(width, height, radius, placed);
+  // One pixel smaller on every side: the shape that casts the shadow must lie inside the cut-out, or its anti-aliased edge would leave a dark hairline.
+  const inner = surfacePath(width - 2, height - 2, Math.max(0, radius - 1), { ...placed, offset: placed.offset - 1, height: Math.max(0, placed.height - 1) });
+  const reach = TAIL_SHADOW_REACH;
+  layer.style.setProperty(TAIL_CLIP_PROPERTY, `path("${outline}")`);
+  layer.style.setProperty(TAIL_INNER_PROPERTY, `path("${inner}")`);
+  layer.style.setProperty(TAIL_LENS_PROPERTY, `path("${surfacePath(width, height, radius, placed, GLASS_LENS_OVERSCAN)}")`);
+  layer.style.setProperty(
+    TAIL_CUT_PROPERTY,
+    `path(evenodd, "M${-reach},${-reach}H${width + reach}V${height + reach}H${-reach}Z${outline}")`,
+  );
+  nodes.gradient.setAttribute('x2', String(width));
+  nodes.gradient.setAttribute('y2', String(height));
+  for (const path of nodes.paths) path.setAttribute('d', outline);
+  layer.classList.add('tailed');
+}
 
 /**
  * The token for the tint, blur and dim of a level in the current modes (D: G8b-a..d, Q7).
@@ -116,6 +226,7 @@ export function updateCssLayer(surface: GlassSurfaceHandle, input: GlassSurfaceP
   layer.classList.toggle('reduced-transparency', params.reducedTransparency);
   layer.classList.toggle('more-contrast', params.moreContrast);
   applyShape(surface, params, lensOffset);
+  applyTail(surface, params);
 }
 
 /**
@@ -221,6 +332,85 @@ export const cssRenderer: GlassRenderer = {
     .glass.more-contrast .rim::before {
       display: none;
     }
+    /* A surface with a tail (the arrow of a popover). The clip is on each drawn layer, never on an ancestor of the lens: an ancestor clip-path isolates backdrop-filter. */
+    .glass.tailed {
+      box-shadow: none;
+    }
+    .glass.tailed .lens,
+    .glass.tailed .dim,
+    .glass.tailed .glow {
+      clip-path: var(--_glass-tail-clip);
+    }
+    .glass.tailed .rim,
+    .glass.tailed.more-contrast .rim {
+      box-shadow: none;
+      border: none;
+    }
+    .glass.tailed .rim::before {
+      display: none;
+    }
+    /* The shadow: the outline, blurred and offset, with the inside cut away (it is cut after the filter, so the glass shows no shadow). */
+    .glass .tail-shadow {
+      position: absolute;
+      inset: 0;
+      clip-path: var(--_glass-tail-cut);
+    }
+    .glass .tail-shadow-shape {
+      position: absolute;
+      /* glass-allow-value: one pixel smaller than the cut-out on every side, so the shape's anti-aliased edge never shows */
+      inset: 1px;
+      clip-path: var(--_glass-tail-inner);
+      /* glass-allow-value: an opaque shape; the drop shadow takes its colour from the shadow tokens */
+      background: black;
+    }
+    /* The two shadows of \`--glass-material-shadow\`, as drop shadows (a drop shadow blur is a sigma: half of a box shadow blur). */
+    .glass .tail-shadow.far {
+      /* glass-allow-value: half of the 0 10px 30px of --glass-material-shadow */
+      filter: drop-shadow(0 10px 15px var(--_glass-material-shadow-1));
+    }
+    .glass .tail-shadow.near {
+      /* glass-allow-value: half of the 0 2px 6px of --glass-material-shadow */
+      filter: drop-shadow(0 2px 3px var(--_glass-material-shadow-2));
+    }
+    .glass.more-contrast .tail-shadow {
+      display: none;
+    }
+    /* The rim of the tail: the faint ring, the specular edge and the outer edge, stroked along the outline and clipped to the inside (so half of each stroke shows). */
+    .glass .tail-rim {
+      position: absolute;
+      inset: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      overflow: visible;
+      clip-path: var(--_glass-tail-clip);
+    }
+    .glass .tail-faint {
+      stroke: var(--glass-material-rim-faint);
+      stroke-width: calc(var(--glass-width-separator) * 2);
+    }
+    .glass .tail-spec {
+      stroke-width: calc(var(--glass-material-rim-width) * 2);
+    }
+    .glass .tail-stop {
+      stop-color: var(--glass-material-rim);
+    }
+    .glass .tail-edge {
+      stroke: var(--glass-material-edge);
+      stroke-width: calc(var(--glass-width-separator) * 2);
+    }
+    .glass.more-contrast .tail-faint,
+    .glass.more-contrast .tail-spec {
+      display: none;
+    }
+    .glass.more-contrast .tail-edge {
+      stroke: var(--glass-material-contrast-border);
+      stroke-width: calc(var(--glass-material-contrast-border-width) * 2);
+    }
+    @media (forced-colors: active) {
+      .glass.more-contrast .tail-edge {
+        stroke: CanvasText;
+      }
+    }
   `,
 
   probe: () => CSS.supports('backdrop-filter', 'blur(1px)'),
@@ -235,6 +425,9 @@ export const cssRenderer: GlassRenderer = {
     surface.layer.append(lens, dim, glow, rim);
     surface.state.lens = lens;
     surface.state.rim = rim;
+    // The layer was emptied (the webgl renderer does that when it leaves GL), so the tail nodes are gone.
+    (surface.state as TailState).tailKey = undefined;
+    (surface.state as TailState).tailNodes = undefined;
   },
 
   update(surface, _rect, input): void {

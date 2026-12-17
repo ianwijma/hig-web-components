@@ -24,6 +24,21 @@ export interface GlassSurfaceHandle {
   state: Record<string, unknown>;
 }
 
+/**
+ * The tail of a surface: the arrow of a popover. The surface box includes the tail strip, so the body is the box minus
+ * `height` on `side`. `side` is physical (not start or end). All numbers are CSS px.
+ */
+export interface GlassSurfaceTail {
+  /** The edge of the box the tail sticks out of. */
+  readonly side: 'top' | 'right' | 'bottom' | 'left';
+  /** From the left edge (`top`, `bottom`) or the top edge (`left`, `right`) of the box to the centre of the tail. Clamped so the tail clears the corners. */
+  readonly offset: number;
+  /** Width of the tail at its base, along the edge. */
+  readonly width: number;
+  /** How far the tail sticks out of the body. */
+  readonly height: number;
+}
+
 /** Computed by the surface. */
 export interface GlassSurfaceParams {
   /** The surface's own layout width in CSS px (`offsetWidth`). Not affected by transforms, unlike the on-screen `rect`. */
@@ -50,6 +65,8 @@ export interface GlassSurfaceParams {
   readonly shape?: GlassShape | null;
   /** The surface is a member of a `glass-effect-group`: it draws only its press glow, the group draws the glass. Default: `false`. */
   readonly member?: boolean;
+  /** The tail (arrow) of the surface, or `null` (the default) for a plain rounded box. A surface without a tail renders exactly as before. */
+  readonly tail?: GlassSurfaceTail | null;
 }
 
 /** {@link GlassSurfaceParams} with the optional fields filled in. The one place the defaults live. */
@@ -65,6 +82,7 @@ export function resolveSurfaceParams(params: GlassSurfaceParams): ResolvedGlassS
     moreContrast: params.moreContrast ?? false,
     shape: params.shape ?? null,
     member: params.member ?? false,
+    tail: params.tail ?? null,
   };
 }
 
