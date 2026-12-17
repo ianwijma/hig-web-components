@@ -31,17 +31,28 @@ export function Example() {
 Importing `@hig-design/react` registers nothing (it is side-effect free, so unused wrappers are tree-shaken),
 and server rendering registers nothing either.
 
+**Next.js App Router.** Every module of the package starts with `'use client'`, so server components can import the
+wrappers (a client component renders them; the server HTML is the same). Plain Node ignores the directive: a bundler must read it.
+
 ## The rules
 
 1. **Names.** The wrapper is `GlassButton`; the element class is the type `GlassButtonElement` (use it for `ref`).
 2. **Settings are camelCase props.** An attribute-only setting such as `color-scheme` is the prop `colorScheme`
    and becomes the attribute `color-scheme`. Properties keep their name (`controlSize`).
 3. **Controlled values work like `<input>`.** `checked={on}` with `onChange` is enforced: if your handler does not
-   accept the change, the element goes back to the prop. `defaultChecked` makes it uncontrolled.
+   accept the change, the element goes back to the prop. `defaultChecked` makes it uncontrolled. A controlled
+   value also survives `form.reset()` (and the reset React 19 does after a form `action`): the element is put back
+   to the prop, unless a handler cancelled the reset. An uncontrolled one resets to its default.
 4. **Custom events are `onGlass...` props** (camelCase of the full event name): `glass-detent-change` is
    `onGlassDetentChange`, called with the `CustomEvent`. Native events (`onClick`, `onInput`, `onChange`,
    `onSubmit`) are React's own.
-5. **Named slots are children with `slot="name"`**, as in plain HTML: `<GlassTablerIcon slot="icon" ... />`.
+5. **Events that do not bubble work too, with the native event.** React listens to `onInvalid`, `onToggle`,
+   `onBeforeToggle`, `onClose`, `onCancel`, `onLoad`, `onError` and the media events (`onPlay`, `onCanPlay`...) only
+   on its own tags, so on a custom element they would never fire. The wrappers listen themselves. Their handlers get
+   the native DOM event, not a React synthetic event: a `ToggleEvent` for `onToggle` and `onBeforeToggle`, an `Event`
+   for the others (`e.nativeEvent` does not exist). Like React does for a `<div onLoad>`, the handler also runs for
+   such an event of a child (an `<img>` inside). `onScroll`, `onScrollEnd` and the `...Capture` variants are React's own.
+6. **Named slots are children with `slot="name"`**, as in plain HTML: `<GlassTablerIcon slot="icon" ... />`.
    There are no slot props.
 
 Read-only properties (`resolvedPlatform`) are not props; reach them through a `ref`.

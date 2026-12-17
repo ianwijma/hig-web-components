@@ -524,6 +524,344 @@ describe.each([false, true])('custom events from a generated wrapper, StrictMode
   });
 });
 
+// React 19 listens to its non-delegated events (they do not bubble) only on built-in tags (react-dom
+// `setInitialProperties`): on a custom element `onInvalid`, `onToggle`, `onLoad`... are dead, and the wrapper listens itself.
+// The list is React's `nonDelegatedEvents` and `mediaEventTypes`. `scroll` and `scrollend` are the exception: React
+// does attach those on a custom element (`setPropOnCustomElement`), so the wrapper leaves them to React.
+const NON_DELEGATED: [prop: string, event: string][] = [
+  ['onInvalid', 'invalid'],
+  ['onToggle', 'toggle'],
+  ['onBeforeToggle', 'beforetoggle'],
+  ['onClose', 'close'],
+  ['onCancel', 'cancel'],
+  ['onLoad', 'load'],
+  ['onError', 'error'],
+  ['onAbort', 'abort'],
+  ['onCanPlay', 'canplay'],
+  ['onCanPlayThrough', 'canplaythrough'],
+  ['onDurationChange', 'durationchange'],
+  ['onEmptied', 'emptied'],
+  ['onEncrypted', 'encrypted'],
+  ['onEnded', 'ended'],
+  ['onLoadedData', 'loadeddata'],
+  ['onLoadedMetadata', 'loadedmetadata'],
+  ['onLoadStart', 'loadstart'],
+  ['onPause', 'pause'],
+  ['onPlay', 'play'],
+  ['onPlaying', 'playing'],
+  ['onProgress', 'progress'],
+  ['onRateChange', 'ratechange'],
+  ['onResize', 'resize'],
+  ['onSeeked', 'seeked'],
+  ['onSeeking', 'seeking'],
+  ['onStalled', 'stalled'],
+  ['onSuspend', 'suspend'],
+  ['onTimeUpdate', 'timeupdate'],
+  ['onVolumeChange', 'volumechange'],
+  ['onWaiting', 'waiting'],
+  ['onScroll', 'scroll'],
+  ['onScrollEnd', 'scrollend'],
+];
+
+describe('non-delegated events (invalid, toggle, load, media...) on a wrapper', () => {
+  const dispatch = (name: string, id = 'sw') =>
+    page.evaluate(
+      ([n, i]) => {
+        const toggle = n === 'toggle' || n === 'beforetoggle';
+        document.getElementById(i!)!.dispatchEvent(toggle ? new ToggleEvent(n!, { oldState: 'closed', newState: 'open' }) : new Event(n!));
+      },
+      [name, id],
+    );
+
+  test.each(NON_DELEGATED)('%s fires once, its Capture variant once, a new handler replaces the old one, removing it stops it', async (prop, event) => {
+    await mount('nd', { on: [prop], capture: [prop] });
+    await dispatch(event);
+    await wait(10);
+    expect(await counts()).toEqual({ [`${prop}:0`]: 1, [`${prop}Capture`]: 1 });
+    await page.evaluate(() => window.reactFixture.update({ gen: 1 }));
+    await dispatch(event);
+    await wait(10);
+    expect(await counts()).toEqual({ [`${prop}:0`]: 1, [`${prop}:1`]: 1, [`${prop}Capture`]: 2 });
+    await page.evaluate(() => window.reactFixture.update({ on: [] }));
+    await dispatch(event);
+    await wait(10);
+    expect(await counts()).toEqual({ [`${prop}:0`]: 1, [`${prop}:1`]: 1, [`${prop}Capture`]: 3 });
+    expect(reported()).toEqual([]);
+  });
+
+  test('a handler added after the first render works', async () => {
+    await mount('nd', { on: [] });
+    await page.evaluate(() => window.reactFixture.update({ on: ['onToggle'] }));
+    await dispatch('toggle');
+    expect(await counts()).toEqual({ 'onToggle:0': 1 });
+  });
+
+  test('the handler gets the native event: a ToggleEvent for toggle, the target is the element, not a React synthetic event', async () => {
+    await mount('nd', { on: ['onToggle', 'onBeforeToggle', 'onLoad'] });
+    await dispatch('toggle');
+    await dispatch('beforetoggle');
+    await dispatch('load');
+    const r = await page.evaluate(() => {
+      const seen = window.reactFixture.seen as Record<string, { event: Event & { newState?: string; nativeEvent?: unknown }; target: EventTarget }>;
+      const sw = document.getElementById('sw');
+      return ['onToggle:0', 'onBeforeToggle:0', 'onLoad:0'].map((k) => ({
+        k,
+        toggle: seen[k]!.event instanceof ToggleEvent,
+        newState: seen[k]!.event.newState ?? null,
+        target: seen[k]!.target === sw,
+        synthetic: 'nativeEvent' in seen[k]!.event,
+      }));
+    });
+    expect(r).toEqual([
+      { k: 'onToggle:0', toggle: true, newState: 'open', target: true, synthetic: false },
+      { k: 'onBeforeToggle:0', toggle: true, newState: 'open', target: true, synthetic: false },
+      { k: 'onLoad:0', toggle: false, newState: null, target: true, synthetic: false },
+    ]);
+  });
+
+  test('onInvalid: checkValidity of a required switch fires it once (and onInvalidCapture once); a valid switch fires nothing', async () => {
+    await mount('nd', { on: ['onInvalid'], capture: ['onInvalid'], required: true });
+    expect(await page.evaluate(() => (document.getElementById('f') as HTMLFormElement).checkValidity())).toBe(false);
+    expect(await counts()).toEqual({ 'onInvalid:0': 1, onInvalidCapture: 1 });
+    await page.evaluate(() => (document.getElementById('f') as HTMLFormElement).requestSubmit());
+    expect(await counts()).toEqual({ 'onInvalid:0': 2, onInvalidCapture: 2 });
+    await page.click('#sw'); // now valid
+    await wait();
+    expect(await page.evaluate(() => (document.getElementById('f') as HTMLFormElement).checkValidity())).toBe(true);
+    expect(await counts()).toEqual({ 'onInvalid:0': 2, onInvalidCapture: 2 });
+  });
+
+  test('onToggle and onBeforeToggle: a real popover fires each once', async () => {
+    await mount('nd', { on: ['onToggle', 'onBeforeToggle'], capture: ['onToggle'] });
+    await page.evaluate(() => {
+      const sw = document.getElementById('sw') as HTMLElement;
+      sw.setAttribute('popover', 'manual');
+      sw.showPopover();
+    });
+    await wait(60);
+    expect(await counts()).toEqual({ 'onToggle:0': 1, 'onBeforeToggle:0': 1, onToggleCapture: 1 });
+  });
+
+  describe.each([false, true])('StrictMode %p', (strict) => {
+    test('each handler is called once', async () => {
+      await mount('nd', { strict, on: ['onInvalid', 'onLoad', 'onPlay'], capture: ['onInvalid'] });
+      await dispatch('invalid');
+      await dispatch('load');
+      await dispatch('play');
+      expect(await counts()).toEqual({ 'onInvalid:0': 1, onInvalidCapture: 1, 'onLoad:0': 1, 'onPlay:0': 1 });
+    });
+  });
+
+  test('after hydration of server HTML every one of them works, once, with its Capture variant', async () => {
+    const { NonDelegatedApp } = await import('./react-app');
+    const on = NON_DELEGATED.map(([prop]) => prop);
+    const html = renderToString(createElement(NonDelegatedApp, { on, capture: on, bump: () => {} }));
+    expect(html).not.toContain('onload');
+    await page.evaluate(
+      async ([h, list]) => {
+        document.getElementById('root')!.innerHTML = h as string;
+        window.reactFixture.hydrateApp('nd', { on: list as string[], capture: list as string[] });
+        await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+      },
+      [html, on] as const,
+    );
+    await wait(100);
+    for (const [, event] of NON_DELEGATED) await dispatch(event);
+    const want: Record<string, number> = {};
+    for (const [prop] of NON_DELEGATED) {
+      want[`${prop}:0`] = 1;
+      want[`${prop}Capture`] = 1;
+    }
+    expect(await counts()).toEqual(want);
+    expect(reported()).toEqual([]);
+  });
+
+  describe('events of children: the handler on the wrapper fires exactly as often as the one on a native <div> in the same place', () => {
+    const KIDS: [id: string, event: string][] = [
+      ['img', 'error'],
+      ['details', 'toggle'],
+      ['dialog', 'close'],
+      ['dialog', 'cancel'],
+      ['video', 'play'],
+    ];
+
+    test('a real image load, and events dispatched on an <img>, <details>, <dialog> and <video> child', async () => {
+      await mount('children');
+      await page.waitForFunction(() => window.reactFixture.counts['nat:load'] && window.reactFixture.counts['host:load']);
+      for (const [kid, event] of KIDS) {
+        await page.evaluate(([k, e]) => {
+          for (const id of ['nat', 'host']) document.getElementById(`${id}-${k}`)!.dispatchEvent(new Event(e!));
+        }, [kid, event]);
+      }
+      await wait();
+      const all = await counts();
+      const pick = (id: string) => Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(`${id}:`)).map(([k, v]) => [k.slice(id.length + 1), v]));
+      expect(pick('nat')).toEqual({ load: 1, error: 1, toggle: 1, close: 1, cancel: 1, play: 1 });
+      expect(pick('host')).toEqual(pick('nat'));
+    });
+
+    test('a wrapper inside a wrapper: both onLoad handlers see the image load, once each', async () => {
+      await mount('nested');
+      await page.waitForFunction(() => window.reactFixture.counts['inner:load']);
+      await wait();
+      expect(await counts()).toEqual({ 'inner:load': 1, 'outer:load': 1 });
+    });
+  });
+});
+
+// form.reset() on a controlled control: the element resets itself (formResetCallback) to its default, a native
+// `<input checked={on}>` does not, because React keeps its `checked` attribute equal to the prop. The wrapper does the same.
+describe('form.reset()', () => {
+  const read = () =>
+    page.evaluate(() => ({
+      sw: (document.getElementById('sw') as HTMLElement & { checked: boolean }).checked,
+      nat: (document.getElementById('nat') as HTMLInputElement | null)?.checked ?? null,
+    }));
+  const reset = async () => {
+    await page.evaluate(() => (document.getElementById('f') as HTMLFormElement).reset());
+    await wait();
+  };
+
+  describe.each([false, true])('StrictMode %p', (strict) => {
+    test('controlled: the native checkbox keeps the app value, and so does the switch', async () => {
+      await mount('reset', { strict, controlled: true });
+      expect(await read()).toEqual({ sw: true, nat: true });
+      await reset();
+      expect(await read()).toEqual({ sw: true, nat: true });
+      expect(await counts()).toEqual({ reset: 1 });
+    });
+
+    test('controlled, the app value is off: reset keeps it off (a native checkbox goes back to the value it was mounted with, which is worse)', async () => {
+      await mount('reset', { strict, controlled: true });
+      await page.click('#sw'); // accepted by the app: state off
+      await wait();
+      expect(await read()).toEqual({ sw: false, nat: false });
+      await reset();
+      expect((await read()).sw).toBe(false);
+    });
+
+    test('uncontrolled (defaultChecked): reset gives the default back, whatever the user did', async () => {
+      await mount('reset', { strict, controlled: false });
+      await page.click('#sw');
+      await wait();
+      expect((await read()).sw).toBe(false);
+      await reset();
+      expect((await read()).sw).toBe(true);
+    });
+
+    test('the reset button: at the next frame (before it is painted) the switch has the app value', async () => {
+      await mount('reset', { strict, controlled: true });
+      // A listener on the window runs after the one of the wrapper (document, capture), so the frame callback it asks
+      // for runs after the one of the wrapper: it sees what the frame would paint.
+      await page.evaluate(() => {
+        const sw = document.getElementById('sw') as HTMLElement & { checked: boolean };
+        const w = window as unknown as { __samples: boolean[] };
+        w.__samples = [];
+        window.addEventListener('reset', () => requestAnimationFrame(() => w.__samples.push(sw.checked)));
+      });
+      for (let i = 0; i < 6; i++) await page.click('#rs');
+      await wait();
+      const samples = await page.evaluate(() => (window as unknown as { __samples: boolean[] }).__samples);
+      expect(samples).toEqual([true, true, true, true, true, true]);
+      expect(await read()).toEqual({ sw: true, nat: true });
+      expect(await counts()).toEqual({ reset: 6 });
+    });
+  });
+
+  test('a reset that is prevented changes nothing, and nothing is enforced either', async () => {
+    await mount('reset', { controlled: true, prevent: true });
+    await page.evaluate(() => ((document.getElementById('sw') as HTMLElement & { checked: boolean }).checked = false)); // not through the app
+    await reset();
+    expect(await counts()).toEqual({ reset: 1 });
+    expect((await read()).sw).toBe(false); // no reset happened, so the wrapper has nothing to put back
+  });
+
+  test('the element follows its form: moved to another form it ignores the reset of the first, and obeys the second', async () => {
+    await mount('reset', { controlled: true });
+    await page.evaluate(() => document.getElementById('f2')!.append(document.getElementById('sw')!));
+    await page.evaluate(() => ((document.getElementById('sw') as HTMLElement & { checked: boolean }).checked = false));
+    await reset(); // the first form no longer has the switch
+    expect((await read()).sw).toBe(false);
+    await page.evaluate(() => (document.getElementById('f2') as HTMLFormElement).reset());
+    await wait();
+    expect((await read()).sw).toBe(true); // the second form resets it, and the wrapper puts the prop back
+  });
+
+  test('server HTML hydrated: a controlled switch behaves as on the client', async () => {
+    const { ResetApp } = await import('./react-app');
+    const html = renderToString(createElement(ResetApp, { controlled: true, prevent: false, bump: () => {} }));
+    await page.evaluate(
+      async (h) => {
+        document.getElementById('root')!.innerHTML = h;
+        window.reactFixture.hydrateApp('reset', { controlled: true });
+        await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+      },
+      html,
+    );
+    await wait(100);
+    expect(await read()).toEqual({ sw: true, nat: true });
+    await reset();
+    expect(await read()).toEqual({ sw: true, nat: true });
+    // The server printed `checked` (what `checked={true}` can say), so the element's default is on: only the wrapper
+    // keeps a later app value of off across a reset.
+    await page.click('#sw');
+    await wait();
+    expect((await read()).sw).toBe(false);
+    await reset();
+    expect((await read()).sw).toBe(false);
+    expect(reported()).toEqual([]);
+  });
+});
+
+describe('React features around a wrapper', () => {
+  const checked = () => page.evaluate(() => (document.getElementById('sw') as HTMLElement & { checked: boolean }).checked);
+
+  test('createPortal: the element is registered, its events fire once, a controlled value that is refused goes back', async () => {
+    await mount('portal');
+    expect(await page.evaluate(() => customElements.get('glass-switch') !== undefined && document.getElementById('sw')!.parentElement === document.getElementById('under-target'))).toBe(true);
+    await page.click('#sw');
+    await wait();
+    await page.evaluate(() => {
+      const sw = document.getElementById('sw')!;
+      sw.dispatchEvent(new ToggleEvent('toggle', { oldState: 'closed', newState: 'open' }));
+      sw.dispatchEvent(new Event('load'));
+    });
+    expect(await counts()).toEqual({ change: 1, toggle: 1, load: 1 });
+    expect(await checked()).toBe(false);
+    expect(reported()).toEqual([]);
+  });
+
+  test('a form action: React resets the form when it is done, the controlled switch keeps the app value; useFormStatus still works', async () => {
+    await mount('action');
+    expect(await checked()).toBe(true);
+    await page.evaluate(() => (document.getElementById('f') as HTMLFormElement).requestSubmit());
+    await page.waitForFunction(() => window.reactFixture.counts.action);
+    await wait(250); // the action takes 30 ms; React resets the form after it
+    expect(await page.evaluate(() => window.reactFixture.seen.submitted)).toEqual([['n', 'on']]);
+    expect((await counts()).pending).toBeGreaterThan(0);
+    expect(await checked()).toBe(true);
+    expect(reported()).toEqual([]);
+  });
+
+  test('Activity: hidden and shown again, the state is kept, the listeners are back, nothing fires twice', async () => {
+    await mount('activity');
+    await page.click('#sw');
+    await wait();
+    expect(await checked()).toBe(true);
+    await page.evaluate(() => window.reactFixture.update({ hidden: true }));
+    await wait();
+    await page.evaluate(() => window.reactFixture.update({ hidden: false }));
+    await wait();
+    expect(await checked()).toBe(true); // the app state was kept
+    await page.evaluate(() => document.getElementById('sw')!.dispatchEvent(new ToggleEvent('toggle', { oldState: 'closed', newState: 'open' })));
+    expect(await counts()).toEqual({ toggle: 1 });
+    await page.click('#sw'); // the change handler works again: the app state follows
+    await wait();
+    expect(await checked()).toBe(false);
+    expect(reported()).toEqual([]);
+  });
+});
+
 describe('slots', () => {
   test('a child with slot="icon" lands in the icon slot, other children in the default slot', async () => {
     await mount('slots');

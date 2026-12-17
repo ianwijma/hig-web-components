@@ -1,13 +1,13 @@
 // The page side of the React wrapper browser test (G25). Real React 19 (react-dom/client) renders the generated
 // wrappers; each scenario is a small app the test mounts with `reactFixture.mount(name, options)` and then
 // drives with real clicks and keys. Counters and values the apps observe are on `reactFixture`.
-import { createRef, startTransition, StrictMode, useState, type ReactNode } from 'react';
+import { Activity, createRef, startTransition, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
 import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
-import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, SuspenseApp, TextApp } from './react-app';
+import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
   strict?: boolean;
@@ -26,8 +26,10 @@ const fixture = {
   /** Rerenders the mounted scenario with these options merged in. */
   update(_patch: Record<string, unknown>): void {},
   root: null as Root | null,
-  bump(name: string): void {
+  bump(name: string, event?: unknown): void {
     fixture.counts[name] = (fixture.counts[name] ?? 0) + 1;
+    // the target is read now: the browser clears it when the dispatch is over (it does for some events)
+    if (event !== undefined) fixture.seen[name] = { event, target: (event as Event).target };
   },
   mount(name: string, options: MountOptions = {}): void {
     fixture.unmount();
@@ -48,13 +50,25 @@ const fixture = {
     fixture.root = hydrateRoot(document.getElementById('root')!, options.strict ? <StrictMode>{app}</StrictMode> : app);
   },
   /** Hydrates server HTML already in #root with a named app of react-app.tsx. */
-  hydrateApp(name: 'conflict' | 'suspense' | 'text' | 'gradient', options: { label?: string } = {}): void {
+  hydrateApp(name: 'conflict' | 'suspense' | 'text' | 'gradient' | 'nd' | 'reset', options: { label?: string; on?: string[]; capture?: string[]; controlled?: boolean } = {}): void {
     fixture.unmount(false);
     fixture.counts = {};
     fixture.seen = { recoverable: [] as string[] };
     if (name === 'suspense') closeGate();
     const app =
-      name === 'conflict' ? <ConflictApp /> : name === 'gradient' ? <GradientApp /> : name === 'text' ? <TextApp label={options.label ?? ''} /> : <SuspenseApp onLateClick={() => bump('late-click')} />;
+      name === 'conflict' ? (
+        <ConflictApp />
+      ) : name === 'gradient' ? (
+        <GradientApp />
+      ) : name === 'text' ? (
+        <TextApp label={options.label ?? ''} />
+      ) : name === 'reset' ? (
+        <ResetApp controlled={!!options.controlled} prevent={false} bump={fixture.bump} />
+      ) : name === 'nd' ? (
+        <NonDelegatedApp on={options.on ?? []} capture={options.capture ?? []} bump={fixture.bump} />
+      ) : (
+        <SuspenseApp onLateClick={() => bump('late-click')} />
+      );
     fixture.root = hydrateRoot(document.getElementById('root')!, app, {
       onRecoverableError: (error) => (fixture.seen.recoverable as string[]).push(String((error as Error).message).slice(0, 80)),
     });
@@ -79,6 +93,7 @@ function Host({ scenario, initial }: { scenario: string; initial: MountOptions }
 }
 
 const bump = fixture.bump;
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 function Controlled({ mode }: { mode: string }) {
   const [on, setOn] = useState(false);
@@ -123,6 +138,48 @@ function Controlled({ mode }: { mode: string }) {
     );
   }
   return <GlassSwitch id="sw" defaultChecked onChange={() => bump('change')} />;
+}
+
+/** A switch rendered through a portal into #under-target: registration, events and the controlled revert must work there. */
+function Portaled() {
+  const [on, setOn] = useState(false);
+  return createPortal(
+    <GlassSwitch id="sw" checked={on} onChange={() => bump('change')} onToggle={() => bump('toggle')} onLoad={() => bump('load')} />,
+    document.getElementById('under-target')!,
+  );
+}
+
+/** A form with an action (React 19 resets the form when the action is done), a controlled switch and useFormStatus. */
+function PendingNote() {
+  const { pending } = useFormStatus();
+  if (pending) bump('pending');
+  return null;
+}
+function ActionForm() {
+  const [on, setOn] = useState(true);
+  return (
+    <form
+      id="f"
+      action={async (data) => {
+        bump('action');
+        fixture.seen.submitted = [...data.entries()];
+        await new Promise((r) => setTimeout(r, 30));
+      }}
+    >
+      <GlassSwitch id="sw" name="n" checked={on} onChange={(e) => setOn(e.currentTarget.checked)} />
+      <PendingNote />
+    </form>
+  );
+}
+
+/** Activity: a controlled switch with a native-event handler, hidden and shown again. */
+function Hideable({ hidden }: { hidden: boolean }) {
+  const [on, setOn] = useState(false);
+  return (
+    <Activity mode={hidden ? 'hidden' : 'visible'}>
+      <GlassSwitch id="sw" checked={on} onChange={(e) => setOn(e.currentTarget.checked)} onToggle={() => bump('toggle')} />
+    </Activity>
+  );
 }
 
 /** A controlled text field of the synthetic wrapper: `accept` takes what is typed, `revert` ignores it. */
@@ -198,6 +255,55 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
     </form>
   ),
   controlled: (o) => <Controlled mode={o.mode as string} />,
+  portal: () => <Portaled />,
+  action: () => <ActionForm />,
+  activity: (o) => <Hideable hidden={!!o.hidden} />,
+  reset: (o) => <ResetApp controlled={!!o.controlled} prevent={!!o.prevent} bump={bump} />,
+  // non-delegated events (invalid, toggle, load, media...) on a switch in a form
+  nd: (o) => (
+    <form id="f">
+      <GlassSwitch id="sw" name="n" required={!!o.required} {...nonDelegatedProps((o.on as string[]) ?? [], (o.capture as string[]) ?? [], (o.gen as number) ?? 0, bump)} />
+    </form>
+  ),
+  // the same children under a native <div> and under a wrapper: the handlers of the parent must see the same child events
+  children: () => {
+    const on = (id: string) => ({
+      onLoad: () => bump(`${id}:load`),
+      onError: () => bump(`${id}:error`),
+      onToggle: () => bump(`${id}:toggle`),
+      onClose: () => bump(`${id}:close`),
+      onCancel: () => bump(`${id}:cancel`),
+      onPlay: () => bump(`${id}:play`),
+    });
+    const kids = (id: string) => (
+      <>
+        <img id={`${id}-img`} src={PIXEL} alt="" />
+        <details id={`${id}-details`}>
+          <summary>s</summary>
+        </details>
+        <dialog id={`${id}-dialog`} />
+        <video id={`${id}-video`} />
+      </>
+    );
+    return (
+      <div>
+        <div id="nat" {...on('nat')}>
+          {kids('nat')}
+        </div>
+        <GlassButton id="host" {...on('host')}>
+          {kids('host')}
+        </GlassButton>
+      </div>
+    );
+  },
+  // a wrapper inside a wrapper, both with onLoad; the inner one holds the image
+  nested: () => (
+    <GlassButton id="outer" onLoad={() => bump('outer:load')}>
+      <GlassSurface id="inner" onLoad={() => bump('inner:load')}>
+        <img id="img" src={PIXEL} alt="" />
+      </GlassSurface>
+    </GlassButton>
+  ),
   refs: () => (
     <div>
       <GlassSwitch id="sw" ref={objectRef} />

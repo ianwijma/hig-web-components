@@ -3,7 +3,7 @@
 // package and in core. The other wrapper tests read ../src and cannot catch this.
 // Needs `bun run build` first (CI: `bun run test:dist` right after the build).
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -55,6 +55,31 @@ describe('the built package in plain Node ESM', () => {
     expect(out).not.toMatch(/ERR_MODULE_NOT_FOUND|Cannot find/);
     expect(code).toBe(0);
     expect(out.trim().split('\n')).toEqual(['<glass-button variant="glass">Save</glass-button>', '<glass-switch CHECKED=""></glass-switch>']);
+  });
+});
+
+// Next.js App Router: a server component may import the package only when its modules are marked client code,
+// because they use hooks. The mark is the "use client" directive as the first statement of the module.
+describe('"use client" (React Server Components)', () => {
+  const dist = join(root, 'packages/react/dist');
+  const files = (): string[] => readdirSync(dist).filter((f) => f.endsWith('.js'));
+
+  test('every JavaScript file of the build starts with the directive (the entry, the components and the runtime)', () => {
+    expect(files().sort()).toEqual(['components.js', 'index.js', 'runtime.js']);
+    for (const file of files()) {
+      const text = readFileSync(join(dist, file), 'utf8');
+      expect([file, text.split('\n')[0]]).toEqual([file, "'use client';"]);
+    }
+  });
+
+  // What this cannot be: `node --conditions=react-server -e "import('@hig-design/react')"` still fails here with
+  // "Named export 'useEffect' not found". Plain Node ignores the directive and loads the react-server build of `react`,
+  // which has no hooks. Next.js (webpack and Turbopack) reads the directive and swaps the module for a client
+  // reference in the server graph, so React itself is never loaded there. The directive is the whole contract.
+  test('plain Node with the react-server condition still cannot load it (the directive is for bundlers, not for Node)', () => {
+    const { code, out } = run(['node', '--conditions=react-server', '-e', "import('@hig-design/react').then(() => console.log('loaded'), (e) => console.log(e.message))"]);
+    expect(code).toBe(0);
+    expect(out).toContain("Named export 'useEffect' not found");
   });
 });
 

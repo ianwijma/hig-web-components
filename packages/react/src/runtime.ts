@@ -1,3 +1,4 @@
+'use client';
 // The shared React logic of the generated wrappers (G25). It knows no component: `createWrapper` gets a
 // small config per element (tag, element class, prop -> attribute maps, event names, form value) from
 // scripts/wrappers/react.ts. Every rule here exists because of how React 19 treats custom elements, and is
@@ -54,11 +55,57 @@ export interface WrapperConfig {
   value: { property: string; event: string; deferred: boolean } | null;
 }
 
-/** The base of every generated props interface: the React HTML attributes without the keys the wrapper declares
- *  itself, plus the React 19 `ref` prop. `children` comes with the HTML attributes. */
-export type WrapperProps<El extends HTMLElement, Own extends PropertyKey = never> = Omit<HTMLAttributes<El>, Own> & {
-  ref?: Ref<El>;
+/** The React props whose events do not bubble (React's `nonDelegatedEvents` and `mediaEventTypes`, react-dom) -> the DOM
+ *  event. React listens to them only on built-in tags, so on a custom element they never fire: the wrapper listens
+ *  itself, for every wrapper, whether or not the element declares the event. `scroll` and `scrollend` are not here:
+ *  React does attach those on a custom element. */
+export const NON_DELEGATED_EVENTS = {
+  onInvalid: 'invalid',
+  onToggle: 'toggle',
+  onBeforeToggle: 'beforetoggle',
+  onClose: 'close',
+  onCancel: 'cancel',
+  onLoad: 'load',
+  onError: 'error',
+  onAbort: 'abort',
+  onCanPlay: 'canplay',
+  onCanPlayThrough: 'canplaythrough',
+  onDurationChange: 'durationchange',
+  onEmptied: 'emptied',
+  onEncrypted: 'encrypted',
+  onEnded: 'ended',
+  onLoadedData: 'loadeddata',
+  onLoadedMetadata: 'loadedmetadata',
+  onLoadStart: 'loadstart',
+  onPause: 'pause',
+  onPlay: 'play',
+  onPlaying: 'playing',
+  onProgress: 'progress',
+  onRateChange: 'ratechange',
+  onResize: 'resize',
+  onSeeked: 'seeked',
+  onSeeking: 'seeking',
+  onStalled: 'stalled',
+  onSuspend: 'suspend',
+  onTimeUpdate: 'timeupdate',
+  onVolumeChange: 'volumechange',
+  onWaiting: 'waiting',
+} as const;
+
+type NonDelegatedProp = keyof typeof NON_DELEGATED_EVENTS;
+
+/** These props get the native DOM event (a `ToggleEvent` for the toggle events), not a React synthetic event. */
+export type NonDelegatedHandlers = {
+  [K in NonDelegatedProp]?: (event: (typeof NON_DELEGATED_EVENTS)[K] extends 'toggle' | 'beforetoggle' ? ToggleEvent : Event) => void;
 };
+
+/** The base of every generated props interface: the React HTML attributes without the keys the wrapper declares
+ *  itself, plus the React 19 `ref` prop. `children` comes with the HTML attributes. The non-delegated event
+ *  props are typed with the native event (see `NON_DELEGATED_EVENTS`). */
+export type WrapperProps<El extends HTMLElement, Own extends PropertyKey = never> = Omit<HTMLAttributes<El>, Own | NonDelegatedProp> &
+  NonDelegatedHandlers & {
+    ref?: Ref<El>;
+  };
 
 type Bag = Record<string, unknown>;
 
@@ -87,7 +134,7 @@ function hostProps(config: WrapperConfig, props: Bag, wasSet: ReadonlySet<string
       out[attribute != null && isPrimitive(value) ? attribute : key] = value;
     } else if (has(config.attributes, key)) {
       out[config.attributes[key]!] = value === false && config.offWhenFalse.includes(key) ? 'off' : value;
-    } else if (!has(config.events, key)) out[key] = value; // custom event props are not for React (see Wrapper)
+    } else if (!has(config.events, key) && !has(NON_DELEGATED_EVENTS, key)) out[key] = value; // event props of the wrapper are not for React (see Wrapper)
   }
   return out;
 }
@@ -184,6 +231,27 @@ export function createWrapper<El extends HTMLElement, P extends { ref?: Ref<El> 
       return () => stops.forEach((stop) => stop());
     }, []);
 
+    // The non-delegated events (`onInvalid`, `onToggle`, `onLoad`, media...) are never attached by React on a custom
+    // element, so they are listened to here too, only for the props that have a handler. The listener is in the capture
+    // phase: these events do not bubble, and React calls such a handler of a native parent also for the events of its
+    // children (an <img> in a <div onLoad>), which a capture listener on the host sees as well, the host's own included.
+    // The Capture variants (`onInvalidCapture`) stay React's: its root listener handles them, once.
+    const present = Object.keys(NON_DELEGATED_EVENTS).filter((prop) => typeof bag[prop] === 'function').join(' ');
+    useLayoutEffect(() => {
+      const el = own.current as unknown as EventTarget | null;
+      if (!el || !present) return;
+      const stops = present.split(' ').map((prop) => {
+        const name = NON_DELEGATED_EVENTS[prop as NonDelegatedProp];
+        const listener = (event: Event) => {
+          const handler = latest.current[prop];
+          if (typeof handler === 'function') handler(event);
+        };
+        el.addEventListener(name, listener, true);
+        return () => el.removeEventListener(name, listener, true);
+      });
+      return () => stops.forEach((stop) => stop());
+    }, [present]);
+
     useEffect(() => {
       const el = own.current as unknown as (Bag & EventTarget) | null;
       if (!controlled || !control || !el) return;
@@ -201,7 +269,35 @@ export function createWrapper<El extends HTMLElement, P extends { ref?: Ref<El> 
       };
       const enforce = () => (control.deferred ? void setTimeout(apply) : queueMicrotask(apply));
       el.addEventListener(control.event, enforce);
-      return () => el.removeEventListener(control.event, enforce);
+
+      // `form.reset()` (or a reset button) makes the element go back to its default (`formResetCallback`), which is not
+      // the app's value: a controlled value stays what the app says, so it is put back. The element gets no event for
+      // a reset, so the `reset` event of the form is the signal. It is heard on the document in the capture phase, so the
+      // form it is fired at is read when it happens (`el.form`: the element may have moved to another form since the
+      // effect ran). A document is enough: `reset` does not cross a shadow root, so inside one the root is listened to too.
+      // The reset itself happens after the event, and only when no handler cancelled it, so the check is made later:
+      //  - a microtask is late enough for `form.reset()` (the event and the reset are inside the call),
+      //  - but the reset button resets after the click handlers, which a microtask is not late enough for: a frame
+      //    callback runs before the next paint, a timer covers a hidden page that has no frames.
+      // All run `apply`, which does nothing when the element already has the value.
+      const onReset = (event: Event) => {
+        if (event.target !== el.form) return; // the form the element belongs to now
+        const restore = () => {
+          if (!event.defaultPrevented) apply();
+        };
+        queueMicrotask(restore);
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
+        setTimeout(restore);
+      };
+      const node = el as unknown as Node;
+      const root = node.getRootNode();
+      const listening: EventTarget[] = [node.ownerDocument!];
+      if (root !== node.ownerDocument && 'host' in root) listening.push(root);
+      for (const target of listening) target.addEventListener('reset', onReset, true);
+      return () => {
+        el.removeEventListener(control.event, enforce);
+        for (const target of listening) target.removeEventListener('reset', onReset, true);
+      };
     }, [controlled, control]);
 
     // No `suppressHydrationWarning` here: it would also make React accept a wrong text child and keep the

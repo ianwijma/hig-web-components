@@ -1,6 +1,6 @@
 // The app of the hydration test (G25). It runs on the server (renderToString in the test process, no DOM) and in
 // the page (hydrateRoot, from react-fixture.tsx), so both render the same tree.
-import { Suspense, use } from 'react';
+import { Suspense, use, useState } from 'react';
 import type { TablerIconData } from '../../packages/core/src/index';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
 import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
@@ -16,6 +16,52 @@ export interface HydrationAppProps {
 /** A switch whose server HTML says on (`defaultChecked`) while its controlled value says off. */
 export function ConflictApp() {
   return <GlassSwitch id="sw" defaultChecked checked={false} onChange={() => {}} />;
+}
+
+/** A switch with the non-delegated event props named in `on` (and their Capture variants named in `capture`); each handler
+ *  counts `<prop>:<gen>`, a capture handler `<prop>Capture`. Used by the client scenario and the hydration test. */
+export function nonDelegatedProps(on: string[], capture: string[], gen: number, bump: (name: string, event?: unknown) => void): object {
+  const props: Record<string, (e: unknown) => void> = {};
+  for (const p of on) props[p] = (e) => bump(`${p}:${gen}`, e);
+  for (const p of capture) props[`${p}Capture`] = (e) => bump(`${p}Capture`, e);
+  return props;
+}
+export function NonDelegatedApp({ on, capture, bump }: { on: string[]; capture: string[]; bump: (name: string, event?: unknown) => void }) {
+  return (
+    <form id="f">
+      <GlassSwitch id="sw" name="n" {...nonDelegatedProps(on, capture, 0, bump)} />
+    </form>
+  );
+}
+
+/** A form with a switch and a native checkbox, both on, and a reset button. `controlled`: both follow the state `on`;
+ *  otherwise the switch is uncontrolled (`defaultChecked`). `prevent`: the form's onReset cancels the reset. */
+export function ResetApp({ controlled, prevent, bump }: { controlled: boolean; prevent: boolean; bump: (name: string) => void }) {
+  const [on, setOn] = useState(true);
+  return (
+    <>
+      <form
+        id="f"
+        onReset={(e) => {
+          bump('reset');
+          if (prevent) e.preventDefault();
+        }}
+      >
+        {controlled ? (
+          <>
+            <GlassSwitch id="sw" name="n" checked={on} onChange={(e) => setOn(e.currentTarget.checked)} />
+            <input id="nat" type="checkbox" checked={on} onChange={(e) => setOn(e.currentTarget.checked)} />
+          </>
+        ) : (
+          <GlassSwitch id="sw" name="n" defaultChecked />
+        )}
+        <button id="rs" type="reset">
+          Reset
+        </button>
+      </form>
+      <form id="f2" />
+    </>
+  );
 }
 
 /** The Suspense test: the content of the boundary waits for `gate` in the browser (the server does not wait). */

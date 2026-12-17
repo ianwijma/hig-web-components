@@ -1,6 +1,6 @@
 // Type fixture of the React wrappers (G25): what an app may write compiles, what it must not write is an error.
 // Every `@ts-expect-error` must be needed: tsc fails when a line below it has no error.
-import { createRef } from 'react';
+import { createRef, type FormEvent } from 'react';
 import { GlassButton, GlassSpinner, GlassSwitch, GlassSurface, type GlassButtonElement, type GlassSwitchElement } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
 
@@ -46,3 +46,27 @@ export const eventOk = <Foo onGlassFoo={(e) => e.detail.toFixed()} />;
 
 // @ts-expect-error the handler is typed with the detail of the event
 export const wrongEvent = <Foo onGlassFoo={(e: CustomEvent<string>) => e.detail} />;
+
+// The events that do not bubble (invalid, toggle, load, media...) are called with the native DOM event: a ToggleEvent
+// for toggle and beforetoggle, an Event for the others. Their Capture variants stay React's.
+export const nativeEvents = (
+  <GlassSwitch
+    onInvalid={(e) => e.type}
+    onToggle={(e) => e.newState}
+    onBeforeToggle={(e) => e.oldState}
+    onClose={(e: Event) => e.target}
+    onLoad={(e) => e.target}
+    onPlay={(e) => e.timeStamp}
+    onInvalidCapture={(e) => e.currentTarget.checked}
+    onScroll={(e) => e.currentTarget.scrollTop}
+  />
+);
+
+// @ts-expect-error not a React synthetic event
+export const syntheticInvalid = <GlassSwitch onInvalid={(e: FormEvent<GlassSwitchElement>) => e.nativeEvent} />;
+
+// @ts-expect-error toggle is a ToggleEvent, its handler cannot ask for a MouseEvent
+export const wrongToggle = <GlassSwitch onToggle={(e: MouseEvent) => e.clientX} />;
+
+// @ts-expect-error an Event is not a ToggleEvent: the handler of a plain event cannot read newState
+export const plainEvent = <GlassSwitch onLoad={(e) => e.newState} />;
