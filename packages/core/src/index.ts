@@ -13,7 +13,8 @@ export type {
 } from './mixins/form-associated';
 export { GlassConfig } from './components/config/config';
 export { GlassIconBase } from './bases/icon-base';
-export type { GlassIconScale, GlassTextStyleName } from './bases/icon-base';
+export type { GlassIconScale } from './bases/icon-base';
+export type { GlassTextStyleName } from './tokens/metrics';
 export { GlassTablerIcon } from './components/tabler-icon/tabler-icon';
 export { GlassSvgIcon } from './components/svg-icon/svg-icon';
 export { GlassSpinner } from './components/spinner/spinner';
@@ -22,6 +23,8 @@ export type { GlassBadgeSize, GlassBadgeVariant } from './components/badge/badge
 export { GlassDisclosureGlyphBase } from './bases/disclosure-glyph-base';
 export { GlassDisclosureTriangle } from './components/disclosure-triangle/disclosure-triangle';
 export { GlassDisclosureChevron } from './components/disclosure-chevron/disclosure-chevron';
+export { GlassText } from './components/text/text';
+export type { GlassTextColor } from './components/text/text';
 export { GlassButtonBase, buttonBaseStyles } from './bases/button-base';
 export type { GlassButtonType } from './bases/button-base';
 export { GlassButton } from './components/button/button';

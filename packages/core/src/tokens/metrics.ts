@@ -26,6 +26,20 @@ export interface TextMetrics {
   readonly tracking: number;
 }
 
+/** Name of a text style (`--glass-font-<name>-*`), see {@link TEXT_STYLES}. */
+export type GlassTextStyleName =
+  | 'large-title'
+  | 'title-1'
+  | 'title-2'
+  | 'title-3'
+  | 'headline'
+  | 'body'
+  | 'callout'
+  | 'subheadline'
+  | 'footnote'
+  | 'caption-1'
+  | 'caption-2';
+
 /** One text style with its iOS and macOS metrics. */
 export interface TextStyle {
   /** Name without the `--glass-font-` prefix. */

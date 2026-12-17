@@ -3,23 +3,13 @@ import { property } from 'lit/decorators.js';
 import { GlassPreferencesController } from '../a11y/preferences';
 import { isSettingExplicit, resolveSetting } from '../config/resolve';
 import { GlassElement } from '../glass-element';
+import type { GlassTextStyleName } from '../tokens/metrics';
 
 /** Icon scale step (decision G5-2): small 0.8, medium 1, large 1.25 times the text style's font size. */
 export type GlassIconScale = 'small' | 'medium' | 'large';
 
-/** Name of a text style (`--glass-font-<name>-*`), see `TEXT_STYLES` in `tokens/metrics.ts`. */
-export type GlassTextStyleName =
-  | 'large-title'
-  | 'title-1'
-  | 'title-2'
-  | 'title-3'
-  | 'headline'
-  | 'body'
-  | 'callout'
-  | 'subheadline'
-  | 'footnote'
-  | 'caption-1'
-  | 'caption-2';
+// The type lives with the token data. Re-exported so imports from here keep working.
+export type { GlassTextStyleName };
 
 /**
  * The icon box styles of {@link GlassIconBase}: size from `text-style` and `scale`, stroke width, the bold stroke under
