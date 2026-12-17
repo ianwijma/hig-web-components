@@ -26,7 +26,11 @@ export interface Cluster {
   readonly key: string;
   /** Indexes into the items that were clustered, ascending. */
   readonly items: readonly number[];
-  /** The shape surface box: the bounding box of the items grown by `spacing / 2` on every side. Same px space as the items. */
+  /**
+   * The shape surface box: the bounding box of the items, no more. The merged shape never leaves it (the neck is capped by the
+   * members' joint box), and a larger box would change what `backdrop-filter` blurs at its edge (the blur reads the box, so a
+   * member alone in a group would look different from the same member without one). Same px space as the items.
+   */
   readonly box: LocalRect;
   /** The items as shape rects in the local px of `box`. */
   readonly rects: readonly GlassShapeRect[];
@@ -88,7 +92,6 @@ export function clusterItems(items: readonly ClusterItem[], spacing: number): Cl
     if (list) list.push(index);
     else groups.set(root, [index]);
   });
-  const pad = reach / 4;
   return [...groups.values()].map((indexes) => {
     let left = Infinity;
     let top = Infinity;
@@ -101,7 +104,7 @@ export function clusterItems(items: readonly ClusterItem[], spacing: number): Cl
       right = Math.max(right, item.x + item.w);
       bottom = Math.max(bottom, item.y + item.h);
     }
-    const box: LocalRect = { x: left - pad, y: top - pad, w: right - left + 2 * pad, h: bottom - top + 2 * pad };
+    const box: LocalRect = { x: left, y: top, w: right - left, h: bottom - top };
     const rects = indexes.map((index) => {
       const item = items[index]!;
       return { x: item.x - box.x, y: item.y - box.y, w: item.w, h: item.h, r: item.r };
@@ -140,25 +143,32 @@ export function nearestWithin(target: LocalRect, others: readonly LocalRect[], s
 
 /**
  * The rect of a shape that appears (`progress` 0 to 1) or leaves (1 to 0), S01-d.
- * With a `neighbour` within the spacing (`matchedGeometry`) it grows out of the neighbour's facing edge: zero width and the
- * same height when the two sit side by side (zero height and the same width when stacked). Without one (`materialize`)
- * it grows from its own centre. At 1 it is `final`. The radius never exceeds half the shorter side.
+ * The final rect is scaled by `progress` about an anchor: the middle of the facing edge of the `neighbour` within the spacing
+ * (`matchedGeometry`, the shape grows out of it), or the shape's own centre without one (`materialize`). Width, height and
+ * radius scale together, so the radius is always `progress x r`: every frame is a smaller copy of the final shape, and its
+ * outer end is round (a zero-width edge with radius 0 was square). At 1 it is `final`; at 0 it has no size.
+ *
+ * The rect never starts inside the neighbour with the same height: two rounded rects that share an edge and a corner swell
+ * that corner square in the smooth minimum (and the neck cap then fills it to the joint box), so a rect that moves through
+ * the neighbour's edge would show a square end for a moment. A smaller copy has no corner near the neighbour's corner.
  */
 export function appearRect(final: ClusterItem, neighbour: LocalRect | null, progress: number): ClusterItem {
   const p = Math.min(Math.max(progress, 0), 1);
-  let start: LocalRect;
-  if (!neighbour) {
-    start = { x: final.x + final.w / 2, y: final.y + final.h / 2, w: 0, h: 0 };
-  } else if (horizontalGap(final, neighbour) >= verticalGap(final, neighbour)) {
-    const right = final.x + final.w / 2 >= neighbour.x + neighbour.w / 2;
-    start = { x: right ? neighbour.x + neighbour.w : neighbour.x, y: final.y, w: 0, h: final.h };
-  } else {
-    const below = final.y + final.h / 2 >= neighbour.y + neighbour.h / 2;
-    start = { x: final.x, y: below ? neighbour.y + neighbour.h : neighbour.y, w: final.w, h: 0 };
+  let ax = final.x + final.w / 2;
+  let ay = final.y + final.h / 2;
+  if (neighbour) {
+    if (horizontalGap(final, neighbour) >= verticalGap(final, neighbour)) {
+      ax = final.x + final.w / 2 >= neighbour.x + neighbour.w / 2 ? neighbour.x + neighbour.w : neighbour.x;
+    } else {
+      ay = final.y + final.h / 2 >= neighbour.y + neighbour.h / 2 ? neighbour.y + neighbour.h : neighbour.y;
+    }
   }
-  const x = start.x + (final.x - start.x) * p;
-  const y = start.y + (final.y - start.y) * p;
-  const w = start.w + (final.w - start.w) * p;
-  const h = start.h + (final.h - start.h) * p;
-  return { x, y, w, h, r: Math.min(final.r, Math.min(w, h) / 2), key: final.key };
+  return {
+    x: ax + (final.x - ax) * p,
+    y: ay + (final.y - ay) * p,
+    w: final.w * p,
+    h: final.h * p,
+    r: final.r * p,
+    key: final.key,
+  };
 }

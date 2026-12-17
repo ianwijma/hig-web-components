@@ -12,6 +12,8 @@ interface ShadowLayer {
   readonly x: number;
   readonly y: number;
   readonly blur: number;
+  /** The spread in px: an inset shadow with a negative spread draws a thinner band (the hole grows), a positive one a thicker band. */
+  readonly spread: number;
   readonly color: string;
 }
 
@@ -71,20 +73,29 @@ function parseShadows(value: string): ShadowLayer[] {
     const lengths = tokens.filter((token) => LENGTH.test(token)).map(Number.parseFloat);
     const color = tokens.filter((token) => token !== 'inset' && !LENGTH.test(token)).join(' ');
     if (lengths.length < 2 || !color) continue;
-    layers.push({ inset: tokens.includes('inset'), x: lengths[0]!, y: lengths[1]!, blur: Math.max(0, lengths[2] ?? 0), color });
+    layers.push({ inset: tokens.includes('inset'), x: lengths[0]!, y: lengths[1]!, blur: Math.max(0, lengths[2] ?? 0), spread: lengths[3] ?? 0, color });
   }
   return layers;
 }
 
-/** The blurred, offset, coloured copies of the shape alpha, one per shadow layer, merged. A `box-shadow` blur of B is a Gaussian of B / 2. */
+/**
+ * The grown or shrunk, blurred, offset, coloured copies of the source alpha, one per shadow layer, merged. A `box-shadow` blur of B
+ * is a Gaussian of B / 2. A positive spread grows the alpha (`dilate`), a negative one shrinks it (`erode`). The source is the
+ * shape for a drop shadow, and the area outside the shape for an inset layer (the band of light along the edge).
+ */
 function buildShadowFilter(filter: SVGFilterElement, layers: readonly ShadowLayer[]): void {
   const merge = make('feMerge');
   const nodes: SVGElement[] = [];
   layers.forEach((layer, index) => {
     const flood = make('feFlood', { result: `f${index}` });
     flood.style.setProperty('flood-color', layer.color);
+    let source = 'SourceAlpha';
+    if (layer.spread !== 0) {
+      nodes.push(make('feMorphology', { in: source, operator: layer.spread > 0 ? 'dilate' : 'erode', radius: String(Math.abs(layer.spread)), result: `m${index}` }));
+      source = `m${index}`;
+    }
     nodes.push(
-      make('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: String(layer.blur / 2), result: `b${index}` }),
+      make('feGaussianBlur', { in: source, stdDeviation: String(layer.blur / 2), result: `b${index}` }),
       make('feOffset', { in: `b${index}`, dx: String(layer.x), dy: String(layer.y), result: `o${index}` }),
       flood,
       make('feComposite', { in: `f${index}`, in2: `o${index}`, operator: 'in', result: `s${index}` }),
@@ -99,19 +110,28 @@ function readTokens(node: SVGSVGElement, state: OutlineState): void {
   const style = getComputedStyle(node);
   const shadows = parseShadows(style.getPropertyValue('--glass-material-shadow')).filter((layer) => !layer.inset);
   const glow = parseShadows(style.getPropertyValue('--glass-material-rim-glow')).find((layer) => layer.inset);
-  if (shadows.length === 0 && !glow) return;
+  // The two light crescents of the css `.rim` (an inset shadow moved toward the corner, so the edge is lit on one side): the top
+  // left one in the rim colour, the bottom right one in 70% of it. Same sizes as the css rule: the rim width and the separator.
+  const rimWidth = Number.parseFloat(style.getPropertyValue('--glass-material-rim-width')) || 0;
+  const separator = Number.parseFloat(style.getPropertyValue('--glass-width-separator')) || 0;
+  const rim = 'var(--glass-material-rim)';
+  const lights: ShadowLayer[] = [];
+  if (glow) lights.push(glow);
+  if (rimWidth > 0 && separator > 0) {
+    lights.push(
+      { inset: true, x: rimWidth, y: rimWidth, blur: separator, spread: -separator, color: rim },
+      { inset: true, x: -rimWidth, y: -rimWidth, blur: separator, spread: -separator, color: `color-mix(in srgb, ${rim} 70%, transparent)` },
+    );
+  }
+  if (shadows.length === 0 && lights.length === 0) return;
   state.tokensRead = true;
   buildShadowFilter(state.shadowFilter, shadows);
   state.shadowPath.style.display = shadows.length > 0 ? '' : 'none';
-  if (glow) {
-    state.glowPath.style.stroke = glow.color;
-    state.glowPath.setAttribute('stroke-width', String(glow.blur * 2));
-    state.glowPath.setAttribute('transform', `translate(${glow.x} ${glow.y})`);
-    state.glowFilter.replaceChildren(make('feGaussianBlur', { stdDeviation: String(glow.blur / 2) }));
-  }
-  state.glowPath.style.display = glow ? '' : 'none';
-  const reaches = shadows.map((layer) => Math.max(Math.abs(layer.x), Math.abs(layer.y)) + layer.blur * 1.5);
-  if (glow) reaches.push(Math.max(Math.abs(glow.x), Math.abs(glow.y)) + glow.blur * 1.5);
+  // An inset layer is the area outside the shape (the path is the box and the shape, even-odd), so the same filter draws it.
+  // The clip keeps the part inside the shape.
+  buildShadowFilter(state.glowFilter, lights);
+  state.glowPath.style.display = lights.length > 0 ? '' : 'none';
+  const reaches = [...shadows, ...lights].map((layer) => Math.max(Math.abs(layer.x), Math.abs(layer.y)) + layer.blur * 1.5 + Math.abs(layer.spread));
   state.reach = Math.ceil(Math.max(0, ...reaches)) + 2;
   state.geometry = '';
 }
@@ -158,7 +178,8 @@ export function createOutline(): SVGSVGElement {
 
   svg.append(defs, shadow, clipped);
   (states ??= new WeakMap()).set(svg, {
-    paths: [insidePath, shadowPath, edgePath, glowPath, faintPath, rimPath, contrastPath],
+    // The glow path is not here: it holds the outside of the shape (see `updateOutline`).
+    paths: [insidePath, shadowPath, edgePath, faintPath, rimPath, contrastPath],
     gradient,
     outsidePath,
     shadowFilter,
@@ -195,7 +216,10 @@ export function updateOutline(node: SVGSVGElement, d: string, width: number, hei
     state.glowFilter.setAttribute(name, String(value));
   }
   // The box of the filter region, then the shape: under the even-odd rule the clip is the box without the shape.
-  state.outsidePath.setAttribute('d', `M${region.x} ${region.y}h${region.width}v${region.height}h${-region.width}Z${d}`);
+  const outside = `M${region.x} ${region.y}h${region.width}v${region.height}h${-region.width}Z${d}`;
+  state.outsidePath.setAttribute('d', outside);
+  state.glowPath.setAttribute('d', outside);
+  state.glowPath.setAttribute('fill-rule', 'evenodd');
 }
 
 /**
@@ -214,15 +238,18 @@ export const outlineStyles = css`
   .outline path {
     fill: none;
   }
-  .outline .shadow-path {
+  .outline .shadow-path,
+  .outline .glow-path {
     fill: black;
   }
   .outline .rim-start {
     stop-color: var(--glass-material-rim);
   }
+  /* Clear in the rim colour, not in \`transparent\`: an svg gradient interpolates without premultiplying, so a stop of transparent black would darken the rim between the bright stops (a css gradient premultiplies). */
   .outline .rim-clear-start,
   .outline .rim-clear-end {
-    stop-color: transparent;
+    stop-color: var(--glass-material-rim);
+    stop-opacity: 0;
   }
   .outline .rim-end {
     stop-color: color-mix(in srgb, var(--glass-material-rim) 80%, transparent);

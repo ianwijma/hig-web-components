@@ -160,8 +160,11 @@ describe(ENGINE_NAME, () => {
       const handle = t.attach('css', box);
       t.update('css', handle, { shape: t.twoRects(8, 32) });
       const outline = handle.layer.querySelector('svg.outline')!;
-      // All paths that draw the shape itself (the clip that keeps the shadow outside adds a box to its path).
-      const paths = [...outline.querySelectorAll('path')].filter((path) => !path.parentElement!.id.endsWith('-out')).map((path) => path.getAttribute('d') ?? '');
+      // All paths that draw the shape itself (the clip that keeps the shadow outside adds a box to its path, and so does the
+      // inner light: it is the area outside the shape).
+      const paths = [...outline.querySelectorAll('path')]
+        .filter((path) => !path.parentElement!.id.endsWith('-out') && !path.classList.contains('glow-path'))
+        .map((path) => path.getAttribute('d') ?? '');
       return {
         paths: paths.length,
         allSame: new Set(paths).size === 1,
@@ -174,8 +177,9 @@ describe(ENGINE_NAME, () => {
     expect(result.paths).toBeGreaterThan(5);
     expect(result.allSame).toBe(true);
     expect(result.started).toBe(true);
-    // `--glass-material-shadow` holds two layers; the filter has one offset per layer.
-    expect(result.shadowLayers).toBe(2);
+    // `--glass-material-shadow` holds two layers, and the inner light has three (the top glow and the two rim crescents of the
+    // css `.rim`); each filter has one offset per layer.
+    expect(result.shadowLayers).toBe(5);
     expect(result.stops).toBe(4);
     // Twice the `--glass-material-rim-width` (1.5px): the outline is clipped to the inside, so half of it shows.
     expect(parseFloat(result.rimStroke)).toBeCloseTo(3, 1);

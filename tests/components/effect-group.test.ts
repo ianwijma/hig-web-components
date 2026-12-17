@@ -210,11 +210,11 @@ test('hand over: a member draws only its press glow (css, lens hidden); one shap
   const [shape, ...rest] = await shapes();
   expect(rest).toEqual([]);
   expect(shape).toMatchObject({ ariaHidden: 'true', inert: true, loops: 1 });
-  // The shape covers the three buttons and the room for the neck: the box of the row grown by half the spacing.
+  // The shape surface is the box of the row, no larger (a larger box changes what the lens blurs at its edge).
   const group = await box('#b0');
   const last = await box('#b2');
-  expect(shape!.x).toBeCloseTo(group.x - 8, 0);
-  expect(shape!.x + shape!.w).toBeCloseTo(last.x + last.width + 8, 0);
+  expect(shape!.x).toBeCloseTo(group.x, 0);
+  expect(shape!.x + shape!.w).toBeCloseTo(last.x + last.width, 0);
 });
 
 test('keep: Tab reaches each member, click and pressed work, the group has no role, axe is clean', async () => {
@@ -343,8 +343,8 @@ test('the shapes follow RTL and a bigger text scale: the shape surface grows wit
   const last = await box('#b2');
   const left = Math.min(first.x, last.x);
   const right = Math.max(first.x + first.width, last.x + last.width);
-  expect(after[0]!.x).toBeCloseTo(left - 8, 0);
-  expect(after[0]!.x + after[0]!.w).toBeCloseTo(right + 8, 0);
+  expect(after[0]!.x).toBeCloseTo(left, 0);
+  expect(after[0]!.x + after[0]!.w).toBeCloseTo(right, 0);
 });
 
 test('properties set before the first render: spacing before append, and in the same task as the append', async () => {
@@ -420,6 +420,111 @@ chromiumOnly('webgl (declared backdrop): one record per cluster, merged at gap 0
   }
   expect(errors).toEqual([]);
 }, 90_000);
+
+// ---------------------------------------------------------------------------------------------------------------- one member looks like no group
+
+const GRADIENT = '{"type":"linear","angle":115,"stops":[[0,"#ffd60a"],[0.2,"#ff375f"],[0.4,"#5e5ce6"],[0.55,"#0a84ff"],[0.7,"#30d158"],[0.85,"#ff9f0a"],[1,"#bf5af2"]]}';
+
+/** A button on a colourful backdrop, alone or as the only member of a group, at the same place. */
+const lookScene = (grouped: boolean) => {
+  const button = '<glass-button id="b" type="button" variant="glass">Copy</glass-button>';
+  const inner = grouped
+    ? `<glass-effect-group id="g" spacing="16" style="display:flex; inline-size:max-content">${button}</glass-effect-group>`
+    : `<div style="display:flex; inline-size:max-content">${button}</div>`;
+  return `<glass-backdrop id="scene" gradient='${GRADIENT}' style="display:block; padding:40px 60px; inline-size:240px; box-sizing:border-box">${inner}</glass-backdrop>`;
+};
+
+/** Mounts the scene, waits until its glass is drawn (WebGL: mode `gl`) and returns a picture of the backdrop element. */
+async function lookShot(grouped: boolean, renderer: 'css' | 'svg' | 'webgl'): Promise<string> {
+  await mount(lookScene(grouped));
+  if (renderer === 'webgl') {
+    await until(() => {
+      const group = document.getElementById('g');
+      const surfaces = group
+        ? [...group.shadowRoot!.querySelectorAll('.shapes > glass-surface')]
+        : [document.getElementById('b')!.shadowRoot!.querySelector('glass-surface')!];
+      return surfaces.length === 1 && surfaces.every((el) => window.glassGroup.getWebglSurfaceMode(el) === 'gl');
+    });
+  }
+  await settle();
+  return (await page.locator('#scene').screenshot()).toString('base64');
+}
+
+/**
+ * Compares two pictures of the same scene around the button: the mean and the largest difference per channel (0..255) inside the
+ * shape (more than 5px from its edge), the mean on the rim (the 5px inside the edge) and the mean of the shadow (30px outside).
+ */
+const compareLooks = (a: string, b: string, rect: { x: number; y: number; w: number; h: number; r: number }, scale: number) =>
+  page.evaluate(
+    async ({ a, b, rect, scale }) => {
+      const draw = async (src: string) => {
+        const img = new Image();
+        await new Promise((resolve) => {
+          img.onload = resolve;
+          img.src = `data:image/png;base64,${src}`;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(img, 0, 0);
+        return context.getImageData(0, 0, img.width, img.height);
+      };
+      const [first, second] = [await draw(a), await draw(b)];
+      const cx = (rect.x + rect.w / 2) * scale;
+      const cy = (rect.y + rect.h / 2) * scale;
+      const r = Math.min(rect.r, rect.w / 2, rect.h / 2) * scale;
+      const stats = { inside: { n: 0, sum: 0, max: 0 }, rim: { n: 0, sum: 0, max: 0 }, shadow: { n: 0, sum: 0, max: 0 } };
+      for (let y = 0; y < first.height; y++) {
+        for (let x = 0; x < first.width; x++) {
+          // Signed distance of the pixel centre to the rounded rect, in css px (below 0 inside).
+          const qx = Math.abs(x + 0.5 - cx) - (rect.w / 2) * scale + r;
+          const qy = Math.abs(y + 0.5 - cy) - (rect.h / 2) * scale + r;
+          const d = (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r) / scale;
+          const key = d < -5 ? 'inside' : d < 0 ? 'rim' : d < 30 ? 'shadow' : null;
+          if (!key) continue;
+          const i = (y * first.width + x) * 4;
+          let delta = 0;
+          for (let channel = 0; channel < 3; channel++) delta = Math.max(delta, Math.abs(first.data[i + channel]! - second.data[i + channel]!));
+          const entry = stats[key];
+          entry.n++;
+          entry.sum += delta;
+          entry.max = Math.max(entry.max, delta);
+        }
+      }
+      const out = (entry: { n: number; sum: number; max: number }) => ({ mean: entry.sum / entry.n, max: entry.max });
+      return { inside: out(stats.inside), rim: out(stats.rim), shadow: out(stats.shadow) };
+    },
+    { a, b, rect, scale },
+  );
+
+for (const renderer of ['css', 'svg', 'webgl'] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    chromiumOnly(`one member in a group looks like the same button without a group (${renderer}, ${scheme}): inside, rim and shadow`, async () => {
+      await context.close();
+      await open({ deviceScaleFactor: 2 });
+      if (renderer === 'webgl') await page.evaluate(() => window.glassGroup.useWebgl());
+      await page.evaluate(({ name, colorScheme }) => window.glassGroup.configure({ renderer: name, colorScheme }), { name: renderer, colorScheme: scheme });
+      const plain = await lookShot(false, renderer);
+      const rect = await page.evaluate(() => {
+        const scene = document.getElementById('scene')!.getBoundingClientRect();
+        const button = document.getElementById('b')!.getBoundingClientRect();
+        const surface = document.getElementById('b')!.shadowRoot!.querySelector('glass-surface')!;
+        return { x: button.x - scene.x, y: button.y - scene.y, w: button.width, h: button.height, r: Number.parseFloat(getComputedStyle(surface).borderRadius) };
+      });
+      const grouped = await lookShot(true, renderer);
+      const result = await compareLooks(plain, grouped, rect, 2);
+      // The glass colour: the same within 4/255 on average and 10/255 at most (a group box larger than its members, the dim or
+      // the glow drawn as a band, were 16 to 26 on average). The rim is drawn by a path, not a box shadow: 12/255 on average.
+      expect(result.inside.mean).toBeLessThan(4);
+      expect(result.inside.max).toBeLessThanOrEqual(10);
+      expect(result.rim.mean).toBeLessThan(12);
+      // The shadow outside is the same drop shadow.
+      expect(result.shadow.mean).toBeLessThan(2);
+      expect(errors).toEqual([]);
+    }, 120_000);
+  }
+}
 
 // ---------------------------------------------------------------------------------------------------------------- accounting
 
@@ -516,7 +621,7 @@ test('appear: a member that joins later grows out of its neighbour with the morp
   expect(widths.filter((width) => width > first.w + 1 && width < final - 1).length).toBeGreaterThan(2);
   for (let index = 1; index < widths.length; index++) expect(widths[index]!).toBeGreaterThanOrEqual(widths[index - 1]! - 0.6);
   const last = await box('#b2');
-  expect((await shapes())[0]!.x + final).toBeCloseTo(last.x + last.width + 8, 0);
+  expect((await shapes())[0]!.x + final).toBeCloseTo(last.x + last.width, 0);
 });
 
 test('disappear: a member that leaves shrinks into its neighbour, then the ghost is gone', async () => {
@@ -545,6 +650,109 @@ test('Reduce Motion and motion-morph="none": appear and leave show the end in th
   }
 });
 
+/**
+ * Runs `action` (it adds `#b2`, source text) and samples `#b2` on every frame until its fade ended: the number of opacity animations
+ * on it, its computed opacity, whether the fade was the group's (0 to 1), and the focused element after `focus()` during the fade.
+ */
+const watchFade = (action: () => void | Promise<void>, frameCount = 90) =>
+  page.evaluate(
+    async ({ source, count }) => {
+      new Function(`return (${source})`)()();
+      const el = document.getElementById('b2')!;
+      const fading = () => el.getAnimations().filter((animation) => (animation.effect as KeyframeEffect).getKeyframes().some((keyframe) => 'opacity' in keyframe));
+      const samples: { count: number; opacity: number }[] = [];
+      let focusedDuring: string | undefined;
+      let duration = 0;
+      let keyframes: string[] = [];
+      for (let frame = 0; frame < count; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const list = fading();
+        samples.push({ count: list.length, opacity: Number(getComputedStyle(el).opacity) });
+        if (list.length > 0 && focusedDuring === undefined) {
+          duration = Number(list[0]!.effect!.getTiming().duration);
+          keyframes = (list[0]!.effect as KeyframeEffect).getKeyframes().map((keyframe) => String(keyframe.opacity));
+          el.focus();
+          focusedDuring = document.activeElement?.id ?? '';
+        }
+        if (focusedDuring !== undefined && list.length === 0) break;
+      }
+      return { samples, focusedDuring, duration, keyframes };
+    },
+    { source: action.toString(), count: frameCount },
+  );
+
+test('fade: the content of an appearing member fades in with the glass (opacity 0 to 1, the morph settle), and stays focusable', async () => {
+  await mount(row(2, 4));
+  const { samples, focusedDuring, duration, keyframes } = await watchFade(ADD);
+  // Fails without the fade: no opacity animation on the member.
+  expect(samples.some((sample) => sample.count > 0)).toBe(true);
+  expect(keyframes).toEqual(['0', '1']);
+  // `spring.smooth` settles in 0.73 s, the same time as the glass spring.
+  expect(duration).toBeGreaterThan(600);
+  expect(duration).toBeLessThan(900);
+  // The label is not at full opacity right after the append, and is at the end.
+  const faded = samples.filter((sample) => sample.count > 0);
+  expect(faded[0]!.opacity).toBeLessThan(0.6);
+  expect(samples[samples.length - 1]!.opacity).toBe(1);
+  expect(samples[samples.length - 1]!.count).toBe(0);
+  // The member is focusable and clickable during the fade; no aria change, no inert.
+  expect(focusedDuring).toBe('b2');
+  expect(await page.evaluate(() => [document.getElementById('b2')!.hasAttribute('inert'), document.getElementById('b2')!.getAttribute('aria-hidden')])).toEqual([false, null]);
+});
+
+test('fade: a click during the fade reaches the member', async () => {
+  await mount(row(2, 4));
+  await page.evaluate((source) => {
+    (window as unknown as { __clicks: number }).__clicks = 0;
+    document.getElementById('g')!.addEventListener('click', (event) => {
+      if ((event.target as Element).id === 'b2') (window as unknown as { __clicks: number }).__clicks++;
+    });
+    new Function(`return (${source})`)()();
+  }, ADD.toString());
+  await until(() => (document.getElementById('b2')?.getAnimations().length ?? 0) > 0);
+  const { x, y, width, height } = await box('#b2');
+  await page.mouse.click(x + width / 2, y + height / 2);
+  expect(await page.evaluate(() => (window as unknown as { __clicks: number }).__clicks)).toBe(1);
+});
+
+test('fade: Reduce Motion and motion-morph="none" show the content at once (no opacity animation)', async () => {
+  for (const setup of ['reduced', 'none']) {
+    await page.evaluate(() => (document.body.innerHTML = ''));
+    await mount(row(2, 4, setup === 'none' ? 'motion-morph="none"' : ''));
+    if (setup === 'reduced') await page.evaluate(() => window.glassGroup.configure({ motion: 'reduced' }));
+    const { samples } = await watchFade(ADD, 20);
+    expect(samples.every((sample) => sample.count === 0 && sample.opacity === 1)).toBe(true);
+    await page.evaluate(() => window.glassGroup.resetConfig());
+  }
+});
+
+test('fade: an opacity animation or a dimmed target of the app means the group adds no fade', async () => {
+  await mount(row(2, 4));
+  // The app fades the new member itself.
+  const own = await watchFade(() => {
+    const button = document.createElement('glass-button');
+    button.id = 'b2';
+    button.setAttribute('variant', 'glass');
+    button.textContent = 'B2';
+    document.getElementById('g')!.append(button);
+    button.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 400 });
+  }, 40);
+  // Only the app's own animation was ever there.
+  expect(Math.max(...own.samples.map((sample) => sample.count))).toBe(1);
+  await page.evaluate(() => (document.body.innerHTML = ''));
+  await mount(row(2, 4));
+  // The app dims the new member (opacity below 1, no animation).
+  const dimmed = await watchFade(() => {
+    const button = document.createElement('glass-button');
+    button.id = 'b2';
+    button.setAttribute('variant', 'glass');
+    button.textContent = 'B2';
+    button.style.opacity = '0.5';
+    document.getElementById('g')!.append(button);
+  }, 20);
+  expect(dimmed.samples.every((sample) => sample.count === 0 && sample.opacity === 0.5)).toBe(true);
+});
+
 test('first layout: nothing appears or slides', async () => {
   await mount(row(3, 8));
   expect(await slides()).toEqual([]);
@@ -561,8 +769,8 @@ test('FLIP: a reorder slides the members that moved (translate, added to their o
   expect(list).toHaveLength(1);
   const first = await box('#b1');
   const last = await box('#b0');
-  expect(list[0]!.x).toBeCloseTo(first.x - 8, 0);
-  expect(list[0]!.x + list[0]!.w).toBeCloseTo(last.x + last.width + 8, 0);
+  expect(list[0]!.x).toBeCloseTo(first.x, 0);
+  expect(list[0]!.x + list[0]!.w).toBeCloseTo(last.x + last.width, 0);
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('b0')!).translate)).toBe('none');
 });
 
@@ -652,7 +860,7 @@ test('a scroller between the group and its members clips the shapes; a member sc
   );
   const scroller = () => page.evaluate(() => document.getElementById('sc')!.getBoundingClientRect().toJSON() as { left: number; right: number });
   const edges = await scroller();
-  const inside = (list: ShapeInfo[]) => list.every((shape) => shape.x >= edges.left - 8.5 && shape.x + shape.w <= edges.right + 8.5);
+  const inside = (list: ShapeInfo[]) => list.every((shape) => shape.x >= edges.left - 0.5 && shape.x + shape.w <= edges.right + 0.5);
   const before = await shapes();
   expect(before).toHaveLength(3);
   expect(inside(before)).toBe(true);
@@ -970,8 +1178,8 @@ for (const renderer of ['svg', 'webgl'] as const) {
     expect(after[0]!.w).toBeGreaterThan(before[0]!.w * 1.15);
     const first = await box('#b0');
     const last = await box('#b2');
-    expect(after[0]!.x).toBeCloseTo(Math.min(first.x, last.x) - 8, 0);
-    expect(after[0]!.x + after[0]!.w).toBeCloseTo(Math.max(first.x + first.width, last.x + last.width) + 8, 0);
+    expect(after[0]!.x).toBeCloseTo(Math.min(first.x, last.x), 0);
+    expect(after[0]!.x + after[0]!.w).toBeCloseTo(Math.max(first.x + first.width, last.x + last.width), 0);
 
     await page.evaluate(() => (document.body.innerHTML = ''));
     await page.evaluate(() => {

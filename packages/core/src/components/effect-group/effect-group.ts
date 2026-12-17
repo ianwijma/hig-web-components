@@ -47,6 +47,8 @@ const MIN_SIZE = 0.5;
 const SEP = '\u0001';
 /** The properties that move an element: a running animation or transition on one of them on a slide target means the app animates the move. */
 const MOVEMENT = /^(translate|transform|scale|rotate|offset|inset|left|top|right|bottom|margin)/i;
+/** The properties that fade an element: a running animation or transition on one of them on a fade target means the app fades it. */
+const FADING = /^(opacity|all)$/i;
 /** Used when the token cannot be read (the group is not styled yet). The same value as the token `--glass-space-effect-group`. */
 // glass-allow-value: fallback of the token read, same number as the token (S01-a)
 const FALLBACK_SPACING = 16;
@@ -136,6 +138,8 @@ interface FrameEvent {
   readonly type: 'appear' | 'disappear';
   readonly member: GroupMember;
   readonly final: ClusterItem | null;
+  /** An appearing member: the target whose content fades in with the glass, when it may (see `#planFades`). */
+  fade?: HTMLElement;
 }
 
 interface Shown {
@@ -179,6 +183,13 @@ function movesElement(animation: Animation): boolean {
   return keyframes.some((keyframe) => Object.keys(keyframe).some((name) => MOVEMENT.test(name)));
 }
 
+/** True when the animation fades the element (an opacity animation or a transition of `opacity`). */
+function fadesElement(animation: Animation): boolean {
+  if ('transitionProperty' in animation) return FADING.test((animation as CSSTransition).transitionProperty);
+  const keyframes = (animation.effect as KeyframeEffect | null)?.getKeyframes?.() ?? [];
+  return keyframes.some((keyframe) => 'opacity' in keyframe);
+}
+
 /**
  * Merges the glass of the shapes inside it, the way SwiftUI's `GlassEffectContainer` does (S01). Glass surfaces in the default
  * slot (a `glass-button` with `variant="glass"` has one) become members: they stop drawing their own glass, and the group
@@ -194,7 +205,8 @@ function movesElement(animation: Animation): boolean {
  * The group follows its members: when they move (a transition, a drag, a press scale) the glass moves with them. A member that
  * joins or leaves grows out of or shrinks into its neighbour (within the spacing) or its own centre, with `morph`
  * (`spring.smooth`). Members that move because one joined, left, changed order or changed size slide to the new place, so
- * content and glass move together; a move the app animates itself is left alone. Reduce Motion and `motion-morph="none"`
+ * content and glass move together; a move the app animates itself is left alone. The content of an appearing member fades in
+ * with the glass (an `opacity` animation, skipped when the app fades or dims that element). Reduce Motion and `motion-morph="none"`
  * show the end at once. Nothing animates on the first layout. An idle group asks for no frames.
  *
  * @example
@@ -241,6 +253,8 @@ export class GlassEffectGroup extends GlassElement {
   readonly #limbo = new Map<GroupMember, Entry>();
   readonly #ghosts = new Map<GroupMember, Ghost>();
   readonly #slides = new Map<HTMLElement, SlideRecord>();
+  /** The opacity animation that fades in the content of an appearing member, by slide target. */
+  readonly #fades = new Map<HTMLElement, Animation>();
   readonly #pool: HTMLElement[] = [];
   #slots: Slot[] = [];
   /** Every element of every member's `path`, for the running-animation check. `null` when it must be built again. */
@@ -327,6 +341,8 @@ export class GlassEffectGroup extends GlassElement {
     this.#frame = null;
     for (const record of this.#slides.values()) record.anim?.cancel();
     this.#slides.clear();
+    for (const fade of this.#fades.values()) fade.cancel();
+    this.#fades.clear();
     // The members disconnect on their own (they are inside this element) and call `GROUP_RELEASE`, which is ignored from here on.
     this.#entries.clear();
     this.#limbo.clear();
@@ -543,6 +559,7 @@ export class GlassEffectGroup extends GlassElement {
     this.#limbo.clear();
 
     this.#planSlides(frame, armed && this.#ready, originX, originY, sx, sy);
+    this.#planFades(frame);
 
     // What keeps the loop going: a spring, a ghost, or a running animation on the surface or any ancestor up to the group.
     const pathStarted = performance.now();
@@ -614,6 +631,30 @@ export class GlassEffectGroup extends GlassElement {
     }
   }
 
+  /**
+   * Finds the appearing members whose content fades in with the glass (the content must not show over the bare background before
+   * the glass arrives). The fade is an animation of `opacity` on the slide target, so the app is never fought: no fade when the app
+   * fades the target (a running animation or transition of `opacity`) or has it dimmed (computed opacity below 1), when the target
+   * also holds a member that is not appearing, and under Reduce Motion or `motion-morph="none"`.
+   */
+  #planFades(frame: Frame): void {
+    if (this.#motion.modeFor('morph') !== 'full') return;
+    const appearing = new Set<GroupMember>();
+    for (const event of frame.events) if (event.type === 'appear') appearing.add(event.member);
+    for (const event of frame.events) {
+      if (event.type !== 'appear') continue;
+      const target = this.#entries.get(event.member)?.target;
+      if (!target) continue;
+      const own = this.#fades.get(target);
+      if (own && isPlaying(own)) continue;
+      let shared = false;
+      for (const other of this.#entries.values()) if (other.target === target && !appearing.has(other.member)) shared = true;
+      if (shared || getComputedStyle(target).opacity !== '1') continue;
+      if (target.getAnimations().some((animation) => animation !== own && isPlaying(animation) && fadesElement(animation))) continue;
+      event.fade = target;
+    }
+  }
+
   /** Write phase: no layout reads. Slides, ghosts, then the shape surfaces. */
   #write(): null {
     const frame = this.#frame;
@@ -635,6 +676,7 @@ export class GlassEffectGroup extends GlassElement {
     this.#dropFinishedGhosts();
 
     // Every shape the group draws: the shown members (an appearing one at its progress) and the leaving ghosts.
+    const reach = clusterReach(frame.spacing);
     const items: ClusterItem[] = [];
     const refs: unknown[] = [];
     const present = new Set<GroupMember>();
@@ -654,7 +696,6 @@ export class GlassEffectGroup extends GlassElement {
       refs.push(member);
     }
 
-    const reach = clusterReach(frame.spacing);
     const clusters = clusterItems(items, frame.spacing);
     const changed = this.#reconcile(
       clusters,
@@ -687,6 +728,28 @@ export class GlassEffectGroup extends GlassElement {
     shifts.set(plan.target, { x: plan.shiftX, y: plan.shiftY });
   }
 
+  /** Fades the content of an appearing member in over the settle time of `morph`, the same as the glass spring (token easing, no hard-coded time). */
+  #fadeIn(target: HTMLElement): void {
+    const data = MOTION_TOKEN_DATA[this.#motion.tokenFor('morph') as MotionTokenName];
+    if (!data) return;
+    this.#stopFade(target);
+    const fade = target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: data.settle * 1000, easing: data.easing });
+    this.#fades.set(target, fade);
+    void fade.finished.then(
+      () => {
+        if (this.#fades.get(target) === fade) this.#fades.delete(target);
+      },
+      () => undefined,
+    );
+  }
+
+  /** Stops the fade-in of a target (the member leaves again before it ended): its content shows at once. */
+  #stopFade(target: HTMLElement | null | undefined): void {
+    if (!target) return;
+    this.#fades.get(target)?.cancel();
+    this.#fades.delete(target);
+  }
+
   /** The 0..1 progress of a ghost's spring. Before the first sample (or without a channel) it is the end of its direction. */
   #progress(ghost: Ghost): number {
     const value = this.#motion.current(PROGRESS, ghost.el);
@@ -706,6 +769,8 @@ export class GlassEffectGroup extends GlassElement {
   #ghostEvent(event: FrameEvent, shown: readonly Shown[], spacing: number): void {
     const { member } = event;
     const direction = event.type === 'appear' ? 'in' : 'out';
+    if (event.fade) this.#fadeIn(event.fade);
+    else if (direction === 'out') this.#stopFade(this.#entries.get(member)?.target);
     let ghost = this.#ghosts.get(member);
     let from: number | undefined;
     if (!ghost) {
