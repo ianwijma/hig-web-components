@@ -293,6 +293,52 @@ test('global-only settings ignore areas and components and warn', async () => {
   expect(warnings.filter((w) => w.includes('focusRing')).length).toBe(2);
 });
 
+test('keyStyle: default auto, global, area, component, invalid value falls through (S03-f)', async () => {
+  await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as TestElement;
+    const area = document.getElementById('area')!;
+    const out: Record<string, unknown> = { default: el.resolve('keyStyle') };
+    window.glassTest.configure({ keyStyle: 'pc' });
+    out.global = el.resolve('keyStyle');
+    area.setAttribute('key-style', 'apple');
+    out.area = el.resolve('keyStyle');
+    el.setAttribute('key-style', 'auto');
+    out.component = el.resolve('keyStyle');
+    el.setAttribute('key-style', 'windows');
+    out.invalid = el.resolve('keyStyle'); // falls through to the area
+    return out;
+  });
+  expect(result).toEqual({ default: 'auto', global: 'pc', area: 'apple', component: 'auto', invalid: 'apple' });
+});
+
+test('keyNames: global only, default empty, keeps known keys with text, ignores area and component attributes (S03-h)', async () => {
+  await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as TestElement;
+    const out: Record<string, unknown> = { default: el.resolve('keyNames') };
+    window.glassTest.configure({ keyNames: { shift: 'Umschalt', command: '  ', bogus: 'x', tab: 5 } as never });
+    out.global = el.resolve('keyNames');
+    window.glassTest.configure({ keyNames: 'shift' as never });
+    out.invalid = el.resolve('keyNames'); // a string is not a map: the last good map stays
+    document.getElementById('area')!.setAttribute('key-names', '{"tab":"x"}');
+    el.setAttribute('key-names', '{"tab":"x"}');
+    out.attributesIgnored = el.resolve('keyNames');
+    window.glassTest.configure({ keyNames: undefined });
+    out.removed = el.resolve('keyNames');
+    return out;
+  });
+  expect(result).toEqual({
+    default: {},
+    global: { shift: 'Umschalt' },
+    invalid: { shift: 'Umschalt' },
+    attributesIgnored: { shift: 'Umschalt' },
+    removed: {},
+  });
+  // The area and the component attribute each warn as global only.
+  expect(warnings.filter((w) => w.includes('key-names')).length).toBe(2);
+});
+
 test('live update: configure, area attribute, removal, reset, disconnect', async () => {
   await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
   const result = await page.evaluate(async () => {

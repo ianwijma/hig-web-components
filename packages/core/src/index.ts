@@ -59,8 +59,11 @@ export {
   TRANSPARENCY_VALUES,
   CONTRAST_VALUES,
   DEFAULT_WEBGL_MAX_SURFACES,
+  GLASS_KEY_NAMES,
+  KEY_STYLE_VALUES,
 } from './config/settings';
 export type {
+  GlassKeyName,
   GlassLevel,
   GlassSettings,
   GlassSettingName,

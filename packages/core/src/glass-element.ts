@@ -118,6 +118,7 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.
  * @attr {'browser' | 'apple'} context-menu - Native menu or the Apple long-press menu.
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
+ * @attr {'auto' | 'apple' | 'pc'} key-style - How `glass-kbd` shows keys: Apple glyphs, PC words, or `auto` (follow the device).
  * @attr {boolean} [gestures=true] - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
  */
 export abstract class GlassElement extends LitElement {

@@ -3,6 +3,8 @@ import {
   ACCENT_TEXT_BOUNDS,
   ACCENT_TEXT_DEFAULT,
   ACCENT_TOKEN,
+  AVATAR_COLORS,
+  AVATAR_GRAY_COLORS,
   TEXT_COLORS,
   BACKGROUND_COLORS,
   DEFAULT_ACCENT_COLOR,
@@ -52,10 +54,12 @@ const TOKENS: readonly ColorToken[] = [
   ...BACKGROUND_COLORS,
   ...TEXT_COLORS,
   ...SOLID_COLORS,
+  ...AVATAR_COLORS,
+  ...AVATAR_GRAY_COLORS,
 ];
 
-/** Tokens with increased-contrast variants (accents, grays and solid fills). */
-const CONTRAST_TOKENS: readonly ColorToken[] = [...ACCENT_COLORS, ...GRAY_COLORS, ...SOLID_COLORS];
+/** Tokens with increased-contrast variants (accents, grays, solid fills and the avatar fills). */
+const CONTRAST_TOKENS: readonly ColorToken[] = [...ACCENT_COLORS, ...GRAY_COLORS, ...SOLID_COLORS, ...AVATAR_COLORS];
 
 /** `[r,g,b]` as `rgb(r g b)`, `[r,g,b,a]` as `rgb(r g b / a)`. */
 function formatColor(color: ColorTuple): string {

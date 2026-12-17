@@ -244,6 +244,8 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'large', ios: 38, macos: 20, ref: 'G24a-e' },
   // The kit has no iOS focus ring radius: iOS uses the macOS kit value (decision G4b-b).
   { name: 'focus-ring', ios: 6, macos: 6, ref: 'iOS not in kit, macOS value per G4b-b / D10:341' },
+  // Our own value, no kit value (S03-e).
+  { name: 'keycap', ios: 6, macos: 4, ref: 'S03-e, own value' },
 ]);
 
 /** A radius derived from an outer radius and the padding inside it (concentric corners). */
@@ -334,6 +336,10 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'badge-dot-small', ios: 8, macos: 7, scales: true, ref: 'PROVISIONAL, half the height' },
   { name: 'badge-dot-medium', ios: 10, macos: 8, scales: true, ref: 'PROVISIONAL, half the height' },
   { name: 'badge-dot-large', ios: 12, macos: 10, scales: true, ref: 'PROVISIONAL, half the height' },
+  // Avatar circle (S03-d): the owner's picks, not in the kit.
+  { name: 'avatar-small', ios: 30, macos: 20, ref: 'S03-d' },
+  { name: 'avatar-medium', ios: 42, macos: 28, ref: 'S03-d' },
+  { name: 'avatar-large', ios: 60, macos: 40, ref: 'S03-d' },
 ]);
 
 /**

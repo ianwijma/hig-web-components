@@ -40,6 +40,20 @@ export const colorTokenStyles = css`
   --glass-color-background-grouped-tertiary: light-dark(rgb(242 242 247), rgb(44 44 46));
   --glass-color-red-text: light-dark(rgb(182 40 43), rgb(255 97 101));
   --glass-color-red-solid: light-dark(rgb(255 56 60), rgb(255 66 69));
+  --glass-color-red-avatar: light-dark(rgb(222 47 51), rgb(217 55 57));
+  --glass-color-orange-avatar: light-dark(rgb(177 96 24), rgb(174 98 29));
+  --glass-color-yellow-avatar: light-dark(rgb(143 113 0), rgb(139 115 0));
+  --glass-color-green-avatar: light-dark(rgb(32 134 58), rgb(27 134 54));
+  --glass-color-mint-avatar: light-dark(rgb(0 132 118), rgb(0 132 118));
+  --glass-color-teal-avatar: light-dark(rgb(0 130 138), rgb(0 130 138));
+  --glass-color-cyan-avatar: light-dark(rgb(0 128 155), rgb(32 127 154));
+  --glass-color-blue-avatar: light-dark(rgb(0 116 220), rgb(0 118 210));
+  --glass-color-indigo-avatar: light-dark(rgb(97 85 245), rgb(93 106 220));
+  --glass-color-purple-avatar: light-dark(rgb(192 45 211), rgb(192 44 213));
+  --glass-color-pink-avatar: light-dark(rgb(224 38 74), rgb(220 46 81));
+  --glass-color-brown-avatar: light-dark(rgb(148 109 80), rgb(146 109 80));
+  --glass-color-avatar-gray-top: light-dark(rgb(114 118 128), rgb(112 112 118));
+  --glass-color-avatar-gray-bottom: light-dark(rgb(88 92 104), rgb(80 80 86));
   --glass-color-accent: var(--glass-accent, var(--glass-color-blue));
   --glass-accent-text-custom: light-dark(oklch(from var(--glass-accent) min(l, 0.5) c h), oklch(from var(--glass-accent) max(l, 0.75) c h));
   --glass-color-accent-text: var(--glass-accent-text-custom, light-dark(rgb(0 97 182), rgb(92 184 255)));
@@ -65,6 +79,18 @@ export const colorTokenStyles = css`
     --glass-color-gray-5: light-dark(rgb(216 216 220), rgb(54 54 56));
     --glass-color-gray-6: light-dark(rgb(235 235 240), rgb(36 36 38));
     --glass-color-red-solid: light-dark(rgb(233 21 45), rgb(255 66 69));
+    --glass-color-red-avatar: light-dark(rgb(233 21 45), rgb(200 74 78));
+    --glass-color-orange-avatar: light-dark(rgb(197 83 0), rgb(165 102 53));
+    --glass-color-yellow-avatar: light-dark(rgb(161 106 0), rgb(134 116 31));
+    --glass-color-green-avatar: light-dark(rgb(0 137 50), rgb(42 133 61));
+    --glass-color-mint-avatar: light-dark(rgb(0 133 117), rgb(45 130 117));
+    --glass-color-teal-avatar: light-dark(rgb(0 129 152), rgb(30 129 138));
+    --glass-color-cyan-avatar: light-dark(rgb(0 126 174), rgb(60 125 148));
+    --glass-color-blue-avatar: light-dark(rgb(30 110 244), rgb(59 122 171));
+    --glass-color-indigo-avatar: light-dark(rgb(86 74 222), rgb(110 112 170));
+    --glass-color-purple-avatar: light-dark(rgb(176 47 194), rgb(156 92 171));
+    --glass-color-pink-avatar: light-dark(rgb(231 18 77), rgb(171 91 131));
+    --glass-color-brown-avatar: light-dark(rgb(149 109 81), rgb(146 109 79));
   }
 }
 `;
