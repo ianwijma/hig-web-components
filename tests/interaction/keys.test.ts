@@ -73,6 +73,13 @@ test('the plus alias shows + and is spoken as Plus', () => {
   expect(spokenKeys(parseKeys('mod++', apple))).toBe('Command Plus');
 });
 
+test('keyNames can replace the spoken name of the plus key (the symbol stays)', () => {
+  const names = { names: { plus: 'Plus-Taste' } };
+  expect(spokenKeys(parseKeys('mod+plus', { ...apple, ...names }))).toBe('Command Plus-Taste');
+  expect(spokenKeys(parseKeys('ctrl++', { ...pc, ...names }))).toBe('Control Plus-Taste');
+  expect(labels('ctrl++', { ...pc, ...names })).toEqual(['Ctrl', '+']);
+});
+
 test('spoken text uses the full English names', () => {
   expect(spokenKeys(parseKeys('mod+shift+k', apple))).toBe('Shift Command K');
   expect(spokenKeys(parseKeys('ctrl+alt+shift+cmd+enter', apple))).toBe('Control Option Shift Command Return');

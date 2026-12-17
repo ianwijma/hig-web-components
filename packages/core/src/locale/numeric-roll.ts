@@ -40,17 +40,48 @@ function localeSymbols(locale: string): { decimal: string; group: string } {
 }
 
 /**
+ * True when the group separators of a text sit where the locale puts them: between groups of three digits (the first
+ * group has one to three digits and does not start with 0) and not after the decimal separator. A text without a
+ * group separator fits. "1,5" and "1.5" do not fit `de` (the group is one digit), so they are plain numbers there.
+ */
+function fitsLocale(text: string, symbols: { decimal: string; group: string }): boolean {
+  const spaceGroup = /^\s$/u.test(symbols.group);
+  const groups: number[] = [0];
+  let leadingZero = false;
+  let seenDecimal = false;
+  for (const character of text) {
+    const value = digitValue(character);
+    if (value !== undefined) {
+      if (seenDecimal) continue;
+      if (groups.length === 1 && groups[0] === 0) leadingZero = value === 0;
+      groups[groups.length - 1]! += 1;
+    } else if (character === symbols.decimal) {
+      if (seenDecimal) return false;
+      seenDecimal = true;
+    } else if (symbols.group !== '' && (spaceGroup ? /^\s$/u.test(character) : character === symbols.group)) {
+      if (seenDecimal) return false;
+      groups.push(0);
+    } else if (character === '.' || character === ',') return false; // a separator the locale does not use
+  }
+  if (groups.length === 1) return true;
+  if (leadingZero || groups[0]! > 3) return false;
+  return groups.slice(1).every((size) => size === 3);
+}
+
+/**
  * Reads the number in a text, with digits of any script, a leading minus (`-` or U+2212) and one decimal separator.
  *
  * With a `locale` the separators are the ones of that locale ("1.234,5" is 1234.5 in `de`, "1,234.5" in `en`, and
- * "1.234" is 1234 in `de` but 1.234 in `en`). Without one (or when the locale has no separators) the text is guessed:
+ * "1.234" is 1234 in `de` but 1.234 in `en`), as long as the text fits the format of the locale. A text that does not
+ * (plain JS numbers in a `de` page: "1.5" has a group of one digit) is read as a plain number, like the guess below.
+ * Without a locale (or when the locale has no separators) the text is guessed:
  * a last `.` or `,` followed by exactly three digits counts as a group separator, unless an earlier one of the other
  * kind is there or the number before it is 0 ("1,234" is 1234, "1,234.567" is 1234.567, "0.125" is 0.125).
  * Returns `NaN` when there is no digit.
  */
 export function parseRollNumber(text: string, locale?: string): number {
   const symbols = locale ? localeSymbols(locale) : { decimal: '', group: '' };
-  const known = symbols.decimal !== '';
+  const known = symbols.decimal !== '' && fitsLocale(text, symbols);
   const isSeparator = (character: string): boolean =>
     known ? character === symbols.decimal : character === '.' || character === ',';
   let digits = '';

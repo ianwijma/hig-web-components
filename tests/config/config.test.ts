@@ -317,7 +317,7 @@ test('keyNames: global only, default empty, keeps known keys with text, ignores 
   const result = await page.evaluate(() => {
     const el = document.getElementById('el') as TestElement;
     const out: Record<string, unknown> = { default: el.resolve('keyNames') };
-    window.glassTest.configure({ keyNames: { shift: 'Umschalt', command: '  ', bogus: 'x', tab: 5 } as never });
+    window.glassTest.configure({ keyNames: { shift: 'Umschalt', command: '  ', bogus: 'x', tab: 5, plus: 'Plus-Taste' } as never });
     out.global = el.resolve('keyNames');
     window.glassTest.configure({ keyNames: 'shift' as never });
     out.invalid = el.resolve('keyNames'); // a string is not a map: the last good map stays
@@ -330,9 +330,9 @@ test('keyNames: global only, default empty, keeps known keys with text, ignores 
   });
   expect(result).toEqual({
     default: {},
-    global: { shift: 'Umschalt' },
-    invalid: { shift: 'Umschalt' },
-    attributesIgnored: { shift: 'Umschalt' },
+    global: { shift: 'Umschalt', plus: 'Plus-Taste' },
+    invalid: { shift: 'Umschalt', plus: 'Plus-Taste' },
+    attributesIgnored: { shift: 'Umschalt', plus: 'Plus-Taste' },
     removed: {},
   });
   // The area and the component attribute each warn as global only.

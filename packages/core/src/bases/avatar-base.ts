@@ -60,6 +60,7 @@ export function tintForName(name: string, locale: string): GlassAvatarTintName |
  * @csspart initials - The initials, or the person glyph.
  * @cssstate initials - Initials letters are shown under the picture (not the person glyph).
  * @cssstate image - A `src` or `srcset` is set.
+ * @cssstate tinted - A colour picked from the name fills the circle (not the grey gradient).
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting). A 1 px ring keeps light avatars visible.
  * @cssstate platform-ios - The resolved platform is iOS. The size names use the iOS values.
  * @cssstate platform-macos - The resolved platform is macOS. The size names use the macOS values.
@@ -228,6 +229,7 @@ export abstract class GlassAvatarBase extends GlassElement {
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
     this.setCustomState('initials', this.resolvedInitials !== '');
     this.setCustomState('image', Boolean(this.src || this.srcset));
+    this.setCustomState('tinted', this.resolvedTint !== undefined);
     const accessibleName = this.label || this.name;
     if (accessibleName) {
       this.internals.role = 'img';

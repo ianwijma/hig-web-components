@@ -49,6 +49,7 @@ export const GLASS_KEY_NAMES = [
   'end',
   'pageup',
   'pagedown',
+  'plus',
 ] as const;
 
 /** Name of a key that `keyNames` can replace. */

@@ -14,6 +14,14 @@ import { textStyles } from './text.styles';
 /** Label colour steps of the `color` attribute. Absent means the colour is inherited. */
 export type GlassTextColor = 'primary' | 'secondary' | 'tertiary' | 'quaternary';
 
+/**
+ * Characters that can change the order in which a text shows: right-to-left letters and Arabic-Indic digits (the Hebrew,
+ * Arabic, Syriac, Thaana, N'Ko... blocks and the presentation forms), the marks LRM, RLM and ALM, and the bidi controls
+ * (embeddings, overrides, isolates). In left-to-right text without any of them the order is the written order, so the
+ * measuring copy in `#readsInOrder` is not needed.
+ */
+const MAY_REORDER = /[֐-ࣿ‎‏‪-‮⁦-⁩יִ-﷿ﹰ-﻿\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+
 /** One column of the roll as DOM: a still character, or a clipped column with the old and the new character. */
 function buildColumn(column: RollColumn): Node {
   if (column.from === column.to) {
@@ -192,6 +200,11 @@ export class GlassText extends GlassElement {
     return false;
   }
 
+  /** True when the resolved direction of this element is right to left. */
+  get #rtl(): boolean {
+    return getComputedStyle(this).direction === 'rtl';
+  }
+
   /**
    * True when the characters of a text show left to right in the order they are written, in the direction of this
    * element. The roll draws its columns in that order (the overlay is forced left to right), so it only looks like the
@@ -199,6 +212,7 @@ export class GlassText extends GlassElement {
    * with a hidden copy of the text, so the answer is the browser's own bidi result, not a guess.
    */
   #readsInOrder(text: string): boolean {
+    if (!MAY_REORDER.test(text) && !this.#rtl) return true;
     const base = this.renderRoot.querySelector<HTMLElement>('.base');
     if (!base) return false;
     const probe = document.createElement('span');

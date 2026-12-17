@@ -721,6 +721,39 @@ for (const [dir, from, to] of [
   });
 }
 
+/** Changes the text and counts the hidden measuring copies the element puts in its shadow root while it does. */
+async function probesFor(dir: 'ltr' | 'rtl', from: string, to: string): Promise<number> {
+  await mountNumeric(`<div dir="${dir}" style="width:240px"><glass-text numeric>${from}</glass-text></div>`);
+  return page.evaluate(
+    async ([next]) => {
+      const el = document.querySelector('glass-text')!;
+      const base = el.shadowRoot!.querySelector('.base')!;
+      let probes = 0;
+      const count = (records: MutationRecord[]) => {
+        for (const record of records) for (const node of record.addedNodes) if ((node as HTMLElement).getAttribute?.('aria-hidden') === 'true' && (node as HTMLElement).style.visibility === 'hidden') probes += 1;
+      };
+      const observer = new MutationObserver(count);
+      observer.observe(base, { childList: true });
+      el.textContent = next as string;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      count(observer.takeRecords());
+      observer.disconnect();
+      return probes;
+    },
+    [to] as const,
+  );
+}
+
+test('T5: left-to-right text without right-to-left characters rolls without a measuring copy', async () => {
+  expect(await probesFor('ltr', '129', '130')).toBe(0);
+});
+
+test('T5: the measuring copy is used in right-to-left text and for right-to-left characters', async () => {
+  expect(await probesFor('rtl', '129', '130')).toBeGreaterThan(0);
+  expect(await probesFor('ltr', '٢٣٤', '٢٥٤')).toBeGreaterThan(0);
+  expect(await probesFor('ltr', '12 ‫x‬', '13 ‫x‬')).toBeGreaterThan(0);
+});
+
 for (const [dir, from, to] of [
   // A leading sign rests on the other side in right to left text, and words in a right to left script reorder the numbers.
   ['rtl', '-5', '-6'],

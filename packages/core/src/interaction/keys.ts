@@ -165,7 +165,7 @@ export function parseKeys(input: string, options: GlassKeyOptions = {}): GlassKe
     }
     const id = KEY_ALIASES[lower] ?? lower;
     const definition = NAMED_KEYS[id];
-    if (id === '+') keys.push({ id, label: '+', spoken: 'Plus', modifier: false });
+    if (id === '+') keys.push({ id, label: '+', spoken: options.names?.plus ?? 'Plus', modifier: false });
     else if (definition) keys.push(named(definition, id, false, apple, options.names));
     else if (FUNCTION_KEY.test(id)) keys.push({ id, label: id.toUpperCase(), spoken: id.toUpperCase(), modifier: false });
     else {

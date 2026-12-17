@@ -65,3 +65,26 @@ test('separators follow the locale when one is given', () => {
   expect(rollsUp('1,234.5', '1,234.25', 'en')).toBe(false);
   expect(rollsUp('1.234,5', '1.234,25', 'de')).toBe(false);
 });
+
+test('a text that does not fit the locale format is read as a plain number', () => {
+  // Plain JS numbers in a German page: "1.5" has a group of one digit, so it is 1.5, not 15.
+  expect(parseRollNumber('1.5', 'de')).toBe(1.5);
+  expect(parseRollNumber('1.25', 'de')).toBe(1.25);
+  expect(parseRollNumber('1.2345', 'de')).toBe(1.2345);
+  expect(parseRollNumber('0.125', 'de')).toBe(0.125);
+  expect(parseRollNumber('1234.5', 'de')).toBe(1234.5);
+  expect(rollsUp('1.5', '1.25', 'de')).toBe(false);
+  expect(rollsUp('1.25', '1.5', 'de')).toBe(true);
+  // Text in the locale format keeps the locale reading.
+  expect(parseRollNumber('1.234', 'de')).toBe(1234);
+  expect(parseRollNumber('12.345.678,9', 'de')).toBe(12345678.9);
+  expect(parseRollNumber('1,5', 'de')).toBe(1.5);
+  // English and French.
+  expect(parseRollNumber('1,5', 'en')).toBe(1.5);
+  expect(parseRollNumber('1,234', 'en')).toBe(1234);
+  expect(parseRollNumber('12,34', 'en')).toBe(12.34);
+  expect(parseRollNumber('1 234,5', 'fr')).toBe(1234.5);
+  expect(parseRollNumber('1 234,5', 'fr')).toBe(1234.5);
+  expect(parseRollNumber('1.5', 'fr')).toBe(1.5);
+  expect(parseRollNumber('1,5', 'fr')).toBe(1.5);
+});

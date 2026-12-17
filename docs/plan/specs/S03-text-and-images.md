@@ -173,7 +173,7 @@ Native element: `<kbd part="base">`, one inner `<kbd part="key">` per key (HTML 
 ### 7.1 API (S03-g)
 
 - Key style (S03-f): new setting `keyStyle` = `auto` (follow `isApplePlatform()`), `apple`, `pc`; on all levels (attribute `key-style`, `<glass-config>`, `configure()`), like other per-component settings. State `apple-keys` when glyphs show.
-- Key names (S03-h): built-in English names (`Command`, `Option`, `Control`, `Shift`, `Function`, `Return`/`Enter`, `Escape`, `Tab`, `Delete`, `Forward Delete`, `Space`, `Up Arrow`...), used for the spoken text and for non-Apple words. Global setting `keyNames` (partial map, `configure({ keyNames: { shift: 'Umschalt' } })`) replaces any of them.
+- Key names (S03-h): built-in English names (`Command`, `Option`, `Control`, `Shift`, `Function`, `Return`/`Enter`, `Escape`, `Tab`, `Delete`, `Forward Delete`, `Space`, `Up Arrow`, `Plus`...), used for the spoken text and for non-Apple words. Global setting `keyNames` (partial map, `configure({ keyNames: { shift: 'Umschalt' } })`) replaces any of them.
 
 | Attribute | Default | Notes |
 |---|---|---|
