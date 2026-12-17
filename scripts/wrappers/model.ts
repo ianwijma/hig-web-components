@@ -251,7 +251,13 @@ export function buildModel(
           inheritedFrom: inherited(a),
         }));
 
-      const events: EventModel[] = dedupe(decl.events ?? [], (e) => e.name!, (e) => !e.inheritedFrom).map((e) => {
+      // An event without a literal name (a dynamic `dispatchEvent(new Event(name))`) cannot become a prop: report it.
+      const namedEvents = (decl.events ?? []).filter((e) => {
+        if (typeof e.name === 'string' && e.name) return true;
+        problems.push({ where: tag, message: 'an event has no name in the manifest (dynamic event names are not allowed, D: P6)' });
+        return false;
+      });
+      const events: EventModel[] = dedupe(namedEvents, (e) => e.name!, (e) => !e.inheritedFrom).map((e) => {
         const kind = e.glassKind === 'custom' || e.glassKind === 'native' ? e.glassKind : e.name!.startsWith('glass-') ? 'custom' : 'native';
         const raw = text(e.type?.text) || (kind === 'custom' ? 'CustomEvent' : 'Event');
         const detail = kind === 'custom' ? customEventDetail(raw) : null;

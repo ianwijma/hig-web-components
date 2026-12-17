@@ -112,6 +112,11 @@ describe('events and slots', () => {
     expect(c.events[2]).toMatchObject({ detail: null });
     expect(c.events[2]!.type.text).toBe('CustomEvent');
   });
+  test('an event without a name is a problem that names the component, not a crash', () => {
+    const m = buildModel(manifest([el({ events: [{ description: 'dynamic' }, { name: 'change' }] })], ['XEl']), { packageName: PKG });
+    expect(m.components[0]!.events.map((e) => e.name)).toEqual(['change']);
+    expect(m.problems).toEqual([{ where: 'x-el', message: 'an event has no name in the manifest (dynamic event names are not allowed, D: P6)' }]);
+  });
   test('slots keep the default slot as an empty name', () => {
     const c = one(el({ slots: [{ name: '' }, { description: 'x' }, { name: 'icon', description: ' I ' }] }));
     expect(c.slots).toEqual([{ name: '', description: '' }, { name: '', description: 'x' }, { name: 'icon', description: 'I' }]);
