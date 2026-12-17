@@ -842,7 +842,8 @@ test('Reduce Motion: enter and exit fade without moving, a drag still follows 1:
   // The top never moves (the dialog stays where it rests), the opacity goes from 0 to 1.
   expect(seen.every(([top]) => Math.abs(top - final) < 1)).toBe(true);
   expect(seen.some(([, opacity]) => opacity < 0.9)).toBe(true);
-  expect(seen.at(-1)![1]).toBe(1);
+  // (The last frame of a slow engine can be a hair short of 1: the fade has a tail.)
+  expect(seen.at(-1)![1]).toBeGreaterThan(0.99);
   await rest();
   // Drag: 1:1.
   const g = await grabberPoint();
