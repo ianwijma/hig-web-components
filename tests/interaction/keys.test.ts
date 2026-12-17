@@ -65,6 +65,14 @@ test('aliases, function keys, the plus key and unknown tokens', () => {
   expect(labels('  mod + K ', apple)).toEqual(['⌘', 'K']);
 });
 
+test('the plus alias shows + and is spoken as Plus', () => {
+  expect(labels('mod+plus', apple)).toEqual(['⌘', '+']);
+  expect(labels('ctrl+PLUS', pc)).toEqual(['Ctrl', '+']);
+  expect(parseKeys('mod+plus', apple).map((part) => part.id)).toEqual(['meta', '+']);
+  expect(spokenKeys(parseKeys('mod+plus', apple))).toBe('Command Plus');
+  expect(spokenKeys(parseKeys('mod++', apple))).toBe('Command Plus');
+});
+
 test('spoken text uses the full English names', () => {
   expect(spokenKeys(parseKeys('mod+shift+k', apple))).toBe('Shift Command K');
   expect(spokenKeys(parseKeys('ctrl+alt+shift+cmd+enter', apple))).toBe('Control Option Shift Command Return');
