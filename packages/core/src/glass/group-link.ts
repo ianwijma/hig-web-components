@@ -17,6 +17,9 @@ export const GROUP_OPT_OUT = Symbol('glass.group.optOut');
 /** `surface[GROUP_SHAPE] = shape`: a group's shape surface draws this merged shape. A surface with a shape is never a member. */
 export const GROUP_SHAPE = Symbol('glass.group.shape');
 
+/** `surface[GROUP_JOINED]`: true while the surface is a member of a group (the group draws its glass, so it is no auto-pick host and uses no WebGL slot). */
+export const GROUP_JOINED = Symbol('glass.group.joined');
+
 /**
  * `surface[GROUP_DRAWN]`: the shape this surface last handed to its renderer (a group's shape surface), or `null` (none yet, or a
  * plain surface). The group reads it to keep the old glass until the new glass has been drawn.

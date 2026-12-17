@@ -758,6 +758,32 @@ test('first layout: nothing appears or slides', async () => {
   expect(await slides()).toEqual([]);
 });
 
+test('first layout again: a group (or an ancestor) that goes display none and comes back shows its members at once, with no morph and no fade', async () => {
+  // Fails when the return counts as a join: every member morphs in from its neighbour and its content fades in.
+  await mount(`<div id="panel">${row(3, 8)}</div>`);
+  const final = (await shapes())[0]!.w;
+  await page.evaluate(() => (document.getElementById('panel')!.style.display = 'none'));
+  await frames(3);
+  await settle();
+  expect(await shapes()).toHaveLength(0);
+  const trace = await page.evaluate(async () => {
+    const widths: number[] = [];
+    let animations = 0;
+    document.getElementById('panel')!.style.display = '';
+    for (let frame = 0; frame < 40; frame++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const shape = document.getElementById('g')!.shadowRoot!.querySelector('.shapes > glass-surface');
+      if (shape) widths.push(shape.getBoundingClientRect().width);
+      for (const id of ['b0', 'b1', 'b2']) animations += document.getElementById(id)!.getAnimations().length;
+    }
+    return { widths, animations };
+  });
+  expect(trace.widths.length).toBeGreaterThan(0);
+  for (const width of trace.widths) expect(Math.abs(width - final)).toBeLessThan(1);
+  expect(trace.animations).toBe(0);
+  expect(await slides()).toEqual([]);
+});
+
 test('FLIP: a reorder slides the members that moved (translate, added to their own), and ends in place', async () => {
   await mount(row(3, 8));
   await page.evaluate(() => document.getElementById('g')!.append(document.getElementById('b0')!));
@@ -1296,6 +1322,63 @@ test('slotted: a child added to the slotted light DOM appears with the morph, an
   expect(shrunk.filter((width) => width < final - 1 && width > shrunk[shrunk.length - 1]! + 1).length).toBeGreaterThan(2);
 });
 
+test('slotted: a group taken out of the shadow root releases its members: they draw their own glass again, and are adopted by the group they are moved into', async () => {
+  // Fails when the group only forgets its members: they stay connected (they are in the light DOM of the host) and draw only a press glow.
+  await mount(slotted(3));
+  expect(await memberLook('b1')).toMatchObject({ member: true });
+  await page.evaluate(() => {
+    const root = document.getElementById('h')!.shadowRoot!;
+    const old = root.getElementById('sg')!;
+    // The slot goes with the group, so the buttons are no longer assigned to anything inside a group.
+    (window as unknown as { __slot: HTMLSlotElement }).__slot = old.querySelector('slot')!;
+    old.remove();
+  });
+  await settle();
+  for (const id of ['b0', 'b1', 'b2']) {
+    expect(await memberLook(id)).toMatchObject({ member: false, renderer: 'css' });
+    expect((await memberLook(id)).lens).not.toBe('none');
+  }
+  // Moved into another group (its slot comes along): the members are adopted there, and it draws one merged shape.
+  await page.evaluate(() => {
+    const root = document.getElementById('h')!.shadowRoot!;
+    const next = document.createElement('glass-effect-group');
+    next.id = 'sg2';
+    next.setAttribute('style', 'display:flex; gap:8px; padding:20px; inline-size:max-content');
+    next.append((window as unknown as { __slot: HTMLSlotElement }).__slot);
+    root.append(next);
+  });
+  await settle();
+  for (const id of ['b0', 'b1', 'b2']) expect(await memberLook(id)).toMatchObject({ member: true });
+  expect(await page.evaluate(() => document.getElementById('h')!.shadowRoot!.getElementById('sg2')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length)).toBe(1);
+});
+
+test('slotted: a host whose members all left is no longer watched: a change in its light DOM starts no slide', async () => {
+  // `slot-nest-test` renders its own slot inside `slot-host-test`, next to the member `bp`. Its light DOM (`b0`) is watched apart.
+  await mount(`<slot-nest-test id="n"><glass-button id="b0" variant="glass">B0</glass-button></slot-nest-test>`);
+  expect(
+    await page.evaluate(() =>
+      document.getElementById('n')!.shadowRoot!.getElementById('inner')!.shadowRoot!.getElementById('sg')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length,
+    ),
+  ).toBe(1);
+  // The only member from the light DOM of `n` leaves. `bp` stays in the group.
+  await page.evaluate(() => document.getElementById('b0')!.remove());
+  await frames(3);
+  await settle();
+  // (`bp` slid to fill the place of the member that left.)
+  const before = (await slides()).length;
+  // A child added to `n` is flattened into the group in front of `bp` and moves it. `n` is not watched any more: no slide.
+  const left = (await box('#bp')).x;
+  await page.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'width:80px; height:20px';
+    document.getElementById('n')!.append(spacer);
+  });
+  await frames(3);
+  await settle();
+  expect(await page.evaluate(() => document.getElementById('n')!.shadowRoot!.getElementById('bp')!.getBoundingClientRect().x)).toBeGreaterThan(left + 40);
+  expect((await slides()).length).toBe(before);
+});
+
 // ---------------------------------------------------------------------------------------------------------------- scroll, zoom, scale
 
 /** The one merged shape of group `g` against the span of the members `b0` .. `b<last>` (viewport px). */
@@ -1413,17 +1496,55 @@ test('no frame without glass: members that drew their own glass when the group i
   expect(await shapes()).toHaveLength(1);
 });
 
-chromiumOnly('no frame without glass: the member area has pixels of glass in the merged state (neck and members)', async () => {
-  await mount(`<div style="background:rgb(200,40,40); padding:10px">${row(2, 8)}</div>`);
-  const first = await box('#b0');
-  const second = await box('#b1');
-  const clip = { x: first.x + first.width - 2, y: first.y + 4, width: second.x - first.x - first.width + 4, height: first.height - 8 };
-  const withGlass = await page.screenshot({ clip });
-  await page.evaluate(() => (document.getElementById('g')!.shadowRoot!.querySelector<HTMLElement>('.shapes')!.style.display = 'none'));
+chromiumOnly('no frame without glass: every painted frame of a late group has glass on the members and in the neck (screencast of the pixels)', async () => {
+  // Fails when a joining member drops its own glass at once: a painted frame then shows the bare red background on the member.
+  await mount(`<div style="background:rgb(200,40,40); padding:10px">${row(2, 8)}</div>`, { define: 'members' });
+  const spots = await page.evaluate(() => {
+    const first = document.getElementById('b0')!.getBoundingClientRect();
+    const second = document.getElementById('b1')!.getBoundingClientRect();
+    const middle = first.y + first.height / 2;
+    // Inside the first member, left of its text, and in the neck between the two (where only the merged shape has glass).
+    return { member: [first.x + 6, middle], neck: [(first.right + second.x) / 2, middle] };
+  });
+  const cdp = await context.newCDPSession(page);
+  const painted: string[] = [];
+  cdp.on('Page.screencastFrame', (event: { data: string; sessionId: number }) => {
+    painted.push(event.data);
+    void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId });
+  });
+  await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+  // The glass of the first state (own glass, nothing in the neck) is in the first frame; then the group is defined and the members join.
   await frames(2);
-  const without = await page.screenshot({ clip });
-  // The neck between two members holds glass: it is not the bare background.
-  expect(Buffer.compare(withGlass, without)).not.toBe(0);
+  await page.evaluate(() => window.glassGroup.defineGroup());
+  await settle();
+  await frames(10);
+  await cdp.send('Page.stopScreencast');
+  const verdict = await page.evaluate(
+    async ({ images, member, neck }) => {
+      const bare = [200, 40, 40];
+      const differs = (data: Uint8ClampedArray): boolean => Math.abs(data[0]! - bare[0]!) + Math.abs(data[1]! - bare[1]!) + Math.abs(data[2]! - bare[2]!) > 2;
+      const results: { member: boolean; neck: boolean }[] = [];
+      for (const data of images) {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context2d = canvas.getContext('2d')!;
+        context2d.drawImage(image, 0, 0);
+        const scale = image.naturalWidth / window.innerWidth;
+        const read = ([x, y]: number[]) => differs(context2d.getImageData(Math.round(x! * scale), Math.round(y! * scale), 1, 1).data);
+        results.push({ member: read(member!), neck: read(neck!) });
+      }
+      return results;
+    },
+    { images: painted, member: spots.member, neck: spots.neck },
+  );
+  expect(verdict.length).toBeGreaterThan(2);
+  // Not one painted frame shows the bare background on a member, and the last one has the neck filled.
+  expect(verdict.filter((frame) => !frame.member)).toEqual([]);
+  expect(verdict[verdict.length - 1]!.neck).toBe(true);
 });
 
 // ---------------------------------------------------------------------------------------------------------------- slides only for our reasons
@@ -1441,9 +1562,12 @@ test('slide: a host that resizes (flex members in a resized pane) slides nothing
 });
 
 test('slide: a font-size change on the host (the members are sized in em) slides nothing', async () => {
-  await mount(`<glass-effect-group id="g" style="display:flex; gap:8px; padding:20px; width:max-content; font-size:16px">
+  // A fixed width: the host does not resize, so only the font logic keeps the members that move from sliding. The font size
+  // transitions: the layout changes after the read of every frame, so each following read would slide without it.
+  await mount(`<glass-effect-group id="g" style="display:flex; gap:8px; padding:20px; width:600px; font-size:16px; transition:font-size 300ms linear">
     ${[0, 1, 2].map((index) => `<glass-surface id="b${index}" style="width:5em; height:2em"></glass-surface>`).join('')}</glass-effect-group>`);
   await page.evaluate(() => (document.getElementById('g')!.style.fontSize = '26px'));
+  await until(() => getComputedStyle(document.getElementById('g')!).fontSize === '26px');
   await frames(4);
   await settle();
   expect(await slides()).toEqual([]);
@@ -1460,10 +1584,26 @@ test('slide: a text change inside one member slides its neighbours', async () =>
 });
 
 test('slide: a member that resizes itself (its own style) slides its neighbours; the same with the host resized in a later task slides nothing more', async () => {
-  await mount(row(3, 8));
+  // The width transitions: the members resize after the read of every frame, so each following read would slide without the host check.
+  await mount(row(3, 8).replace('width:max-content', 'width:500px; transition:width 300ms linear'));
   await page.evaluate(() => (document.getElementById('b1')!.style.width = '150px'));
   await frames(3);
   expect(new Set(await slides())).toEqual(new Set(['b2']));
+  await settle();
+  // The members now share the row (flex), which is the app's own change: it may slide. Then the host is resized in a later task.
+  await page.evaluate(() => {
+    for (const id of ['b0', 'b1', 'b2']) (document.getElementById(id)!.style.flex = '1');
+  });
+  await frames(3);
+  await settle();
+  const before = (await slides()).length;
+  await page.evaluate(() => (document.getElementById('g')!.style.width = '400px'));
+  await until(() => getComputedStyle(document.getElementById('g')!).width === '400px');
+  await frames(4);
+  await settle();
+  // The members resized with the host (their boxes did change): nothing more slid.
+  expect((await box('#b0')).width).toBeLessThan(150);
+  expect((await slides()).length).toBe(before);
 });
 
 // ---------------------------------------------------------------------------------------------------------------- hidden and faded members
@@ -1517,10 +1657,27 @@ test('faded: opacity 0 on a member (or an ancestor) is not drawn; a member below
   await page.evaluate(() => (document.getElementById('b2')!.style.opacity = '0'));
   await settle();
   expect(await shapes()).toHaveLength(0);
-  // An ancestor at 0 hides its members too.
   await page.evaluate(() => {
     for (const id of ['b0', 'b1', 'b2']) document.getElementById(id)!.style.opacity = '';
   });
+  await settle();
+  expect(await opacities()).toEqual(['1']);
+});
+
+test('faded: an ancestor at opacity 0 hides its members, one below 1 gives the shape that opacity (the opacity of the path multiplies)', async () => {
+  await mount(`<glass-effect-group id="g" style="display:flex; gap:8px; padding:40px; width:max-content">
+    <div id="wrap" style="display:flex; gap:8px"><glass-button id="b0" variant="glass">B0</glass-button><glass-button id="b1" variant="glass">B1</glass-button></div>
+  </glass-effect-group>`);
+  const opacities = () =>
+    page.evaluate(() => [...document.getElementById('g')!.shadowRoot!.querySelectorAll<HTMLElement>('.shapes > glass-surface')].map((el) => getComputedStyle(el).opacity).sort());
+  expect(await opacities()).toEqual(['1']);
+  await page.evaluate(() => (document.getElementById('wrap')!.style.opacity = '0.5'));
+  await settle();
+  expect(await opacities()).toEqual(['0.5']);
+  await page.evaluate(() => (document.getElementById('wrap')!.style.opacity = '0'));
+  await settle();
+  expect(await shapes()).toHaveLength(0);
+  await page.evaluate(() => (document.getElementById('wrap')!.style.opacity = ''));
   await settle();
   expect(await opacities()).toEqual(['1']);
 });

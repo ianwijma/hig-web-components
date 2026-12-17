@@ -42,12 +42,25 @@ class SlotWrapTest extends HTMLElement {
   }
 }
 
+/**
+ * A component that renders a `slot-host-test` around its own `<slot>` and one more glass button (`bp`, in the light DOM of the inner host).
+ * Its own light DOM reaches the group through two slots, and the light DOM of this host is watched apart from the inner host's.
+ */
+class SlotNestTest extends HTMLElement {
+  static tagName = 'slot-nest-test';
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML = '<slot-host-test id="inner"><slot></slot><glass-button id="bp" variant="glass">P</glass-button></slot-host-test>';
+  }
+}
+
 const api = {
   configure,
   resetConfig,
   defineAll: () => {
     define(GlassEffectGroup, GlassButton, GlassSwitch, GlassSurface, GlassConfig, GlassBackdrop);
-    for (const element of [SlotHostTest, SlotWrapTest]) if (!customElements.get(element.tagName)) customElements.define(element.tagName, element);
+    for (const element of [SlotHostTest, SlotWrapTest, SlotNestTest]) if (!customElements.get(element.tagName)) customElements.define(element.tagName, element);
   },
   /** Everything but the group, so surfaces can connect before the group is defined. */
   defineMembers: () => define(GlassButton, GlassSwitch, GlassSurface, GlassConfig),

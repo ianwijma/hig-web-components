@@ -426,6 +426,41 @@ describe('chromium', () => {
     expect(await hostCount()).toBe(1);
   });
 
+  /** Surfaces inside a `glass-effect-group` that is not defined yet: they draw their own glass until the group is defined (a late group). */
+  const groupShapes = () => page.evaluate(() => document.getElementById('grp')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length);
+
+  test('a surface that a late group adopts after it drew its own glass is dropped from the hosts (the group draws it)', async () => {
+    // Fails when the helper keeps the member: it still counts toward coverage and the cap although the group draws its glass.
+    await mount(`<glass-effect-group id="grp" style="display:flex">${TWO_AUTO}</glass-effect-group>`);
+    await autoPickOn();
+    await waitForResult();
+    expect(await hostCount()).toBe(2);
+    await page.evaluate(() => {
+      window.glassAutoPick.defineGroup();
+      window.glassAutoPick.configure({ webglMaxSurfaces: 8 });
+    });
+    await frames(10);
+    // The members are gone from the hosts; the group's own shape surfaces (they draw the glass) are the hosts now.
+    expect(await hostCount()).toBe(await groupShapes());
+    expect(await groupShapes()).toBeGreaterThan(0);
+  });
+
+  test('the cap does not count members of a group that are set to webgl: the group draws them', async () => {
+    // Fails when `otherWebgl` counts a grouped member whose setting is `webgl`: two members and two auto surfaces do not fit the cap.
+    await mount(
+      `<glass-effect-group id="grp" style="display:flex"><glass-surface renderer="webgl" style="${SIZE}">M1</glass-surface><glass-surface renderer="webgl" style="${SIZE}">M2</glass-surface></glass-effect-group>${TWO_AUTO}`,
+    );
+    await page.evaluate(() => {
+      window.glassAutoPick.defineGroup();
+      window.glassAutoPick.configure({ webglMaxSurfaces: 3 });
+    });
+    await frames(5);
+    await autoPickOn();
+    await waitForResult();
+    // Two auto surfaces and one shape surface (the merged members) fit the three slots.
+    expect(await result()).toMatchObject({ method: 'webgl', total: 2 });
+  });
+
   test('Reduce Transparency switched off mid-visit brings auto surfaces back to the picked method', async () => {
     await mount(TWO_AUTO);
     await autoPickOn();

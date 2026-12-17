@@ -420,9 +420,16 @@ export class GlassEffectGroup extends GlassElement {
     this.#slides.clear();
     for (const fade of this.#fades.values()) fade.cancel();
     this.#fades.clear();
-    // The members disconnect on their own (they are inside this element) and call `GROUP_RELEASE`, which is ignored from here on.
+    // Members in the light DOM of this element disconnect on their own and call `GROUP_RELEASE`. Members slotted through a component
+    // stay connected: they are released here, and one that is still connected looks for a group again (an outer one, or none, and then draws itself).
+    const members = [...this.#entries.keys()];
     this.#entries.clear();
     this.#limbo.clear();
+    for (const member of members) {
+      const surface = member.host as GlassSurface;
+      surface[GROUP_OPT_OUT] = true;
+      surface[GROUP_OPT_OUT] = false;
+    }
     // The hidden elements of the ghosts go back to the pool, so a group that is taken out and put back again does not leave them behind.
     for (const ghost of this.#ghosts.values()) this.#pool.push(ghost.el);
     this.#ghosts.clear();
@@ -499,6 +506,7 @@ export class GlassEffectGroup extends GlassElement {
     this.#limbo.set(member, entry);
     this.#pathElements = null;
     this.#resizes?.unobserve(member.host);
+    this.#syncWatched();
     this.#armed = ARM_READS;
     this.#wake();
   }
@@ -530,11 +538,53 @@ export class GlassEffectGroup extends GlassElement {
       if (element.localName !== 'slot' || this.#watchedSlots.has(element)) continue;
       this.#watchedSlots.add(element);
       element.addEventListener('slotchange', this.#onSlotChange);
-      const host = (element.getRootNode() as ShadowRoot).host as Element | undefined;
-      if (host && host !== this && !this.contains(host) && !this.#watchedHosts.has(host)) {
+      const host = this.#fillingHost(element);
+      if (host && !this.#watchedHosts.has(host)) {
         this.#watchedHosts.add(host);
         this.#mutations?.observe(host, MUTATION_OPTIONS);
       }
+    }
+  }
+
+  /** The host whose light DOM fills the slot, when it is outside this group (the group's own subtree is observed anyway). */
+  #fillingHost(slot: Element): Element | null {
+    const host = (slot.getRootNode() as ShadowRoot).host as Element | undefined;
+    return host && host !== this && !this.contains(host) ? host : null;
+  }
+
+  /**
+   * Drops the slot listeners and host observers that no member path needs any more (after a release or a changed path): a mutation
+   * in the light DOM of a host whose members left must not arm a slide. A `MutationObserver` cannot unobserve one target, so it is
+   * built again from the group and the hosts that are still needed.
+   */
+  #syncWatched(): void {
+    if (this.#watchedSlots.size === 0) return;
+    const slots = new Set<Element>();
+    const hosts = new Set<Element>();
+    for (const entry of this.#entries.values()) {
+      for (const element of entry.path) {
+        if (element.localName !== 'slot') continue;
+        slots.add(element);
+        const host = this.#fillingHost(element);
+        if (host) hosts.add(host);
+      }
+    }
+    for (const slot of [...this.#watchedSlots]) {
+      if (slots.has(slot)) continue;
+      slot.removeEventListener('slotchange', this.#onSlotChange);
+      this.#watchedSlots.delete(slot);
+    }
+    let stale = false;
+    for (const host of [...this.#watchedHosts]) {
+      if (hosts.has(host)) continue;
+      this.#watchedHosts.delete(host);
+      stale = true;
+    }
+    if (stale && this.#mutations) {
+      this.#mutations.takeRecords();
+      this.#mutations.disconnect();
+      this.#mutations.observe(this, MUTATION_OPTIONS);
+      for (const host of this.#watchedHosts) this.#mutations.observe(host, MUTATION_OPTIONS);
     }
   }
 
@@ -571,6 +621,7 @@ export class GlassEffectGroup extends GlassElement {
       surface[GROUP_OPT_OUT] = true;
       surface[GROUP_OPT_OUT] = false;
     }
+    this.#syncWatched();
     this.#adoptConnectedSurfaces();
     this.#wake();
   }
@@ -646,6 +697,10 @@ export class GlassEffectGroup extends GlassElement {
       this.#tokenSpacing = defined && Number.isFinite(token) && token >= 0 ? token : FALLBACK_SPACING;
     }
     const hostRect = this.getBoundingClientRect();
+    // The group (or an ancestor, a tab panel) is `display: none`: every member is hidden. Its return is a first layout, not a join:
+    // nothing morphs in and no content fades.
+    // (`getClientRects()` is empty only without a box; a shrink-wrapped group whose last member left still has one.)
+    if (hostRect.width === 0 && hostRect.height === 0 && this.getClientRects().length === 0) this.#ready = false;
     // The group's own px: a scaled host (a transform above it) scales the shapes with it, so everything is divided back.
     const sx = this.offsetWidth > 0 ? hostRect.width / this.offsetWidth || 1 : 1;
     const sy = this.offsetHeight > 0 ? hostRect.height / this.offsetHeight || 1 : 1;

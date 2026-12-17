@@ -12,6 +12,7 @@ import {
   GROUP_ADOPT,
   GROUP_CHANGED,
   GROUP_DRAWN,
+  GROUP_JOINED,
   GROUP_OPT_OUT,
   GROUP_RELEASE,
   GROUP_SHAPE,
@@ -190,6 +191,11 @@ export class GlassSurface extends GlassElement {
     this.#optOut = value;
     if (value) this.#leaveGroup();
     else this.#joinGroup();
+  }
+
+  /** @internal True while this surface is a member of a group: the auto-pick helper does not count it. */
+  get [GROUP_JOINED](): boolean {
+    return this.#group !== null;
   }
 
   /** @internal The merged shape this surface has handed to its renderer, or `null`. A group reads it to know its new glass is drawn. */

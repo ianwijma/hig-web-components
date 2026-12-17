@@ -1,5 +1,5 @@
 // Bundled and loaded in real browsers by auto-pick.browser.test.ts. Test only, never part of the library.
-import { GlassBackdrop, GlassSurface, configure, define, registerRenderer, resetConfig, setGlassBackdrop, webglRenderer } from '../../packages/core/src/index';
+import { GlassBackdrop, GlassEffectGroup, GlassSurface, configure, define, registerRenderer, resetConfig, setGlassBackdrop, webglRenderer } from '../../packages/core/src/index';
 import { getWebglSurfaceMode } from '../../packages/core/src/glass/renderer-webgl';
 import { getAutoPickHostCount, getAutoPickResult } from '../../packages/core/src/glass/auto-pick';
 import { getInView, getInViewStats } from '../../packages/core/src/glass/in-view';
@@ -47,6 +47,8 @@ function failChunk(): void {
 
 const api = {
   define: () => define(GlassBackdrop, GlassSurface),
+  /** The group class, defined on its own: surfaces that connected before it are adopted (a late group). */
+  defineGroup: () => define(GlassEffectGroup),
   configure,
   resetConfig,
   setGlassBackdrop,
