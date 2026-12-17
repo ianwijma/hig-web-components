@@ -43,7 +43,7 @@ CI also runs `bun run test:unit`, `bun run test:browser` and `bun run typecheck`
 - [ ] Stories per G20; visual snapshots per G21
   - Checked by: stories exist per G20 (`Default`, `States`, `Sizes`): by hand, no script checks it. Visual snapshots: G21 (every story; update with `bun run test:visual:update`).
 - [ ] Full CEM docs incl. base class; React and Vue wrappers regenerate cleanly
-  - Checked by: CEM docs by G22 (`manifest/no-description`, `manifest/no-base-class`). Wrappers regenerate cleanly: by hand until G25 / G26 (the React and Vue packages are empty stubs).
+  - Checked by: CEM docs by G22 (`manifest/no-description`, `manifest/no-base-class`). Vue wrappers regenerate cleanly: `bun run wrappers --only vue` (generated, not committed; build, typecheck and `tests/vue` generate them first). React wrappers: by hand until G25 (the React package is an empty stub).
 - [ ] No copied code (D: Q29); no Apple fonts, icons or artwork (D: Q14, Q16)
   - Checked by: by hand.
 - [ ] Tracker: set the task status by editing the `"status"` value of the task's line in the inlined JSON in [tracker/index.html](plan/tracker/index.html), as described in [tracker/README.md](plan/tracker/README.md): "progress" at start, "review" when the pull request is open, "done" after the merge. The edit travels in the task's own pull request.

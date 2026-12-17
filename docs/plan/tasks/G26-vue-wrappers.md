@@ -37,12 +37,12 @@ None.
 
 ## Done when
 
-- [ ] Wrappers for the pilot components build.
-- [ ] Wrappers type-check.
-- [ ] Wrappers pass a smoke test.
-- [ ] `v-model` works on `glass-switch` in a test.
-- [ ] Regenerate is one command.
-- [ ] Side-effect-free import (D: Q24).
+- [x] Wrappers for the pilot components build.
+- [x] Wrappers type-check.
+- [x] Wrappers pass a smoke test.
+- [x] `v-model` works on `glass-switch` in a test.
+- [x] Regenerate is one command.
+- [x] Side-effect-free import (D: Q24).
 
 ## Suggested names
 
