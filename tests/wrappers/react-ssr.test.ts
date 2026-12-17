@@ -149,7 +149,8 @@ test('S01: GlassEffectGroup prints spacing as an attribute and keeps its childre
   expect(attrs(group, 'glass-effect-group')).toEqual({ spacing: '24' });
   expect(group).toContain('<glass-button variant="glass">Cut</glass-button></glass-effect-group>');
   expect(renderToString(createElement(GlassEffectGroup, { spacing: null }))).toBe('<glass-effect-group></glass-effect-group>');
-  expect(customElements.get('glass-effect-group')).toBeUndefined();});
+  expect(customElements.get('glass-effect-group')).toBeUndefined();
+});
 
 test('function props (events) are not in the HTML', () => {
   const html = renderToString(createElement(GlassSwitch, { onClick: () => {}, onChange: () => {}, onInput: () => {} }));

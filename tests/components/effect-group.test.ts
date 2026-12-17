@@ -1336,7 +1336,15 @@ test('slotted: a group taken out of the shadow root releases its members: they d
   await settle();
   for (const id of ['b0', 'b1', 'b2']) {
     expect(await memberLook(id)).toMatchObject({ member: false, renderer: 'css' });
-    expect((await memberLook(id)).lens).not.toBe('none');
+    // The slot went with the group, so these buttons are not rendered at all and WebKit reports `display: none` for everything inside them.
+    // What shows that they draw their own glass again is that the layer has its lens and neither the `member` nor the `shaped` class that hides it.
+    expect(
+      await page.evaluate((target) => {
+        const surface = document.getElementById(target)!.shadowRoot!.querySelector('glass-surface')!;
+        const layer = surface.shadowRoot!.querySelector('.layer')!;
+        return { lens: layer.querySelector('.lens') !== null, hidden: layer.classList.contains('member') || layer.classList.contains('shaped') };
+      }, id),
+    ).toEqual({ lens: true, hidden: false });
   }
   // Moved into another group (its slot comes along): the members are adopted there, and it draws one merged shape.
   await page.evaluate(() => {
