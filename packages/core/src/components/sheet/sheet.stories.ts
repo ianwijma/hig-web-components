@@ -5,6 +5,9 @@ import { define } from '../../define';
 import { FRAME_HEIGHT, GlassSheetPreview, type HeldSheet } from '../../../../../stories/overlay/sheet-preview';
 import { holdFocus, holdHover, holdPress } from '../../../../../stories/press';
 import { renderComponent } from '../../../../../stories/template';
+import { registerRenderer } from '../../glass/registry';
+import { webglRenderer } from '../../glass/renderer-webgl';
+import { GlassBackdrop } from '../backdrop/backdrop';
 import { GlassSurface } from '../surface/surface';
 import { GlassSheet } from './sheet';
 
@@ -135,7 +138,69 @@ export const States: StoryObj = {
     addFrame(root, { name: 'clear with text', attributes: { ...TWO, 'glass-level': 'clear' }, content: TEXT });
     addFrame(root, { name: 'RTL medium', attributes: { ...TWO, dir: 'rtl' } });
     addFrame(root, { name: 'RTL large', attributes: { ...TWO, dir: 'rtl', detent: 'large' } });
+    // large-glass: what fades in at the largest detent (the plain `large` row above is the default, `solid`).
+    addFrame(root, { name: 'large-glass frosted, large', attributes: { ...TWO, detent: 'large', 'large-glass': 'frosted' } });
+    addFrame(root, { name: 'large-glass same, large', attributes: { ...TWO, detent: 'large', 'large-glass': 'same' } });
+    addFrame(root, { name: 'large-glass solid, halfway', attributes: TWO, hold: { height: Math.round((MEDIUM + LARGE) / 2) } });
+    addFrame(root, { name: 'large-glass frosted, halfway', attributes: { ...TWO, 'large-glass': 'frosted' }, hold: { height: Math.round((MEDIUM + LARGE) / 2) } });
     return root;
+  },
+};
+
+// Undimmed: a real sheet, the page stays usable at the medium detent
+
+/**
+ * A real sheet with `undimmed-detent="medium"`: at medium the page behind is usable (try the button and the scroll), above it
+ * the sheet is modal and the page dims. A frame cannot show it (a frame is never modal), so this is the real element.
+ */
+export const Undimmed: StoryObj = {
+  tags: ['focusable'],
+  args: { detents: 'medium large', detent: 'medium', 'undimmed-detent': 'medium', grabber: 'auto', closedby: 'any', 'glass-level': 'regular' },
+  render: (args) => {
+    register();
+    const root = document.createElement('div');
+    root.setAttribute('style', `${page} min-height: 480px;`);
+    const opener = document.createElement('button');
+    opener.type = 'button';
+    opener.textContent = 'Open sheet';
+    opener.setAttribute('style', 'background: var(--glass-color-fill); color: var(--glass-color-label); border: 1px solid var(--glass-color-label); padding: 8px 16px; font: inherit;');
+    const note = document.createElement('p');
+    note.textContent = 'At the medium detent this page stays usable. Above it the sheet is modal.';
+    const attributes: Record<string, string> = { 'aria-label': NAME, 'grabber-label': GRABBER_LABEL };
+    for (const [name, value] of Object.entries(args as Record<string, unknown>)) {
+      if (value !== undefined && value !== '') attributes[name] = String(value);
+    }
+    const sheet = renderComponent('glass-sheet', attributes, CONTENT) as GlassSheet;
+    opener.addEventListener('click', () => void sheet.show());
+    root.append(opener, note, sheet);
+    return root;
+  },
+};
+
+// WebGL: sheets over a declared backdrop
+
+/** `glass-backdrop` declares what is behind the glass, so the sheet can draw with real WebGL (without one it uses CSS). */
+const BACKDROP_GRADIENT = '{"type":"linear","angle":135,"stops":[[0,"#ffd60a"],[0.55,"#ff375f"],[1,"#5e5ce6"]]}';
+
+/**
+ * Sheets in phone frames over a `glass-backdrop`: with the WebGL renderer (toolbar `renderer`) the glass is drawn by WebGL,
+ * with the others by CSS or SVG. Other stories have no backdrop declared, so their WebGL sheets fall back to CSS.
+ */
+export const WebglBackdrop: StoryObj = {
+  tags: ['focusable'],
+  render: () => {
+    define(GlassBackdrop);
+    // The WebGL renderer registers when the app asks for it, never on import.
+    registerRenderer(webglRenderer);
+    register();
+    const backdrop = document.createElement('glass-backdrop');
+    backdrop.setAttribute('gradient', BACKDROP_GRADIENT);
+    const root = grid();
+    root.setAttribute('style', `${GRID} padding: 24px;`);
+    addFrame(root, { name: 'medium over a backdrop', attributes: TWO });
+    addFrame(root, { name: 'large over a backdrop', attributes: { ...TWO, detent: 'large', 'large-glass': 'frosted' } });
+    backdrop.append(root);
+    return backdrop;
   },
 };
 

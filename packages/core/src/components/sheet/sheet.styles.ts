@@ -53,6 +53,30 @@ export const sheetStyles = css`
     -webkit-tap-highlight-color: transparent;
   }
 
+  /*
+   * The scrim of an \`undimmed-detent\` sheet fades in with the height, from the undimmed detent to the next one above it
+   * (written by the sheet as --glass-sheet-scrim-from and -to). Without them it is whole at once. The scrim follows the finger
+   * and the spring, so it has no transition of its own then.
+   */
+  dialog[part='dialog'] {
+    --glass-sheet-scrim: clamp(
+      0,
+      calc(
+        (var(--glass-sheet-height, 0) - var(--glass-sheet-scrim-from, -1)) / (var(--glass-sheet-scrim-to, 0) - var(--glass-sheet-scrim-from, -1))
+      ),
+      1
+    );
+  }
+  dialog[part='dialog']:modal::backdrop {
+    opacity: var(--glass-sheet-scrim, 1);
+  }
+  dialog[part='dialog'][data-closing]::backdrop {
+    opacity: 0;
+  }
+  :host([undimmed-detent]:not([undimmed-detent=''])) dialog[part='dialog']::backdrop {
+    transition: none;
+  }
+
   /* The body. At the largest detent it reaches past the bottom edge by the radius, so the bottom corners are off-screen. */
   .surface {
     position: absolute;

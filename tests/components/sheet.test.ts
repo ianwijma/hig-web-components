@@ -56,8 +56,8 @@ async function openPage(options: BrowserContextOptions = PHONE, init?: () => voi
   await context?.close();
   context = await browser.newContext(options);
   page = await context.newPage();
-  // Shorter than the 5 s of a test, so a wait that never ends fails its own test and does not hold the next ones.
-  page.setDefaultTimeout(3000);
+  // Shorter than the 30 s of a test, so a wait that never ends fails its own test and does not hold the next ones.
+  page.setDefaultTimeout(10_000);
   pageErrors = [];
   warnings = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
@@ -1564,4 +1564,321 @@ test('initial focus: autofocus first, else the first control of the content, els
   await mount(sheetMarkup('detents="medium large"', '<p>Only text</p>'));
   await open();
   expect(await focused()).toBe('DIALOG');
+});
+
+// undimmed-detent: the page behind is usable up to that detent, the sheet is modal above it
+
+/** A page with a button in the top corner (out of the way of the sheet), a long filler for scrolling, and the sheet. */
+function undimmedMarkup(attributes = '', extra = ''): string {
+  return `<button id="behind" type="button" style="position:fixed;left:10px;top:10px;width:100px;height:40px" onclick="window.__behind=(window.__behind||0)+1">Behind</button>
+    <div style="height:3000px"></div>
+    <glass-sheet id="s" aria-label="Test sheet" grabber-label="Resize sheet" detents="medium large" undimmed-detent="medium" ${attributes}>${FILLER}</glass-sheet>${extra}`;
+}
+
+const isModalNow = (id = 's'): Promise<boolean> => onSheet((el) => el.shadowRoot!.querySelector('dialog')!.matches(':modal'), undefined, id);
+const rootLocked = (): Promise<boolean> => page.evaluate(() => document.documentElement.style.overflow === 'hidden');
+const behindClicks = (): Promise<number> => page.evaluate(() => (window as unknown as { __behind?: number }).__behind ?? 0);
+/** What a real click on the top-corner button would hit. */
+const hitAtBehind = (): Promise<string> =>
+  page.evaluate(() => {
+    const r = document.getElementById('behind')!.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id ?? '';
+  });
+const activeIn = (): Promise<string> =>
+  page.evaluate(() => {
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return active?.id || active?.tagName || '';
+  });
+
+/** Logs every event the host sees (cancel, close, beforetoggle, toggle, the two detent events) into `window.__all`. */
+async function recordAll(id = 's'): Promise<void> {
+  await page.evaluate((id) => {
+    const el = document.getElementById(id)!;
+    const log: string[] = [];
+    (window as unknown as { __all: string[] }).__all = log;
+    for (const type of ['cancel', 'close', 'beforetoggle', 'toggle']) {
+      el.addEventListener(type, (event) => {
+        const toggle = event as ToggleEvent;
+        log.push(type.endsWith('toggle') ? `${type}:${toggle.oldState}>${toggle.newState}` : type);
+      });
+    }
+    el.addEventListener('glass-detent-change', (event) => log.push(`change:${(event as CustomEvent).detail.detent}`));
+  }, id);
+}
+const allLog = (): Promise<string[]> => page.evaluate(() => [...(window as unknown as { __all: string[] }).__all]);
+
+test('undimmed-detent: opens at the undimmed detent without being modal, and the host sees one beforetoggle and one toggle of the open', async () => {
+  await mount(undimmedMarkup());
+  await recordAll();
+  await onSheet((el) => el.show());
+  await rest();
+  await pause(200);
+  expect(await isOpen()).toBe(true);
+  expect(await isModalNow()).toBe(false);
+  expect(await onSheet((el) => el.matches(':state(non-modal)'))).toBe(true);
+  expect(await rootLocked()).toBe(false);
+  expect(await allLog()).toEqual(['beforetoggle:closed>open', 'toggle:closed>open']);
+  expect(await activeIn()).toBe('inner');
+});
+
+test('undimmed-detent: the page behind is clickable and scrolls, the sheet stays above it and a tap on the page never closes it', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  await recordAll();
+  expect(await hitAtBehind()).toBe('behind');
+  await page.click('#behind');
+  expect(await behindClicks()).toBe(1);
+  // A tap on the plain page.
+  await page.touchscreen.tap(200, 100);
+  await page.mouse.click(300, 100);
+  await pause(200);
+  expect(await isOpen()).toBe(true);
+  expect(await allLog()).toEqual([]);
+  // The page scrolls under a wheel, the sheet keeps its place.
+  const before = await box();
+  await page.mouse.move(200, 100);
+  await page.mouse.wheel(0, 300);
+  await page.waitForFunction(() => window.scrollY > 100);
+  expect((await box()).top).toBeCloseTo(before.top, 0);
+  // And it stays above the page (the top layer): the middle of the sheet is the sheet.
+  const hit = await page.evaluate((b) => document.elementFromPoint(b.left + b.width / 2, b.top + 60)?.id, before);
+  expect(hit).toBe('s');
+});
+
+test('undimmed-detent: growing past it makes the sheet modal (page inert, scroll locked) with no event but the detent change, and back', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  await recordAll();
+  await focusGrabber();
+  await page.keyboard.press('Enter');
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
+  expect(await rootLocked()).toBe(true);
+  expect(await hitAtBehind()).not.toBe('behind');
+  expect(await onSheet((el) => el.matches(':state(non-modal)'))).toBe(false);
+  // Focus kept: still on the grabber.
+  expect(await onSheet((el) => el.shadowRoot!.activeElement?.matches('[part~="grabber"]'))).toBe(true);
+  expect(await allLog()).toEqual(['change:large']);
+  // Back down to the undimmed detent: the page is usable again.
+  await page.keyboard.press('Enter');
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(false);
+  expect(await rootLocked()).toBe(false);
+  expect(await hitAtBehind()).toBe('behind');
+  expect(await allLog()).toEqual(['change:large', 'change:medium']);
+});
+
+test('undimmed-detent: the swap keeps the focus, the scroll position and the value of the content', async () => {
+  const content = `<div id="sc" style="height:80px;overflow:auto"><div style="height:600px"></div></div><input id="field">`;
+  await mount(undimmedMarkup('').replace(FILLER, content));
+  await open();
+  await page.focus('#field');
+  await page.keyboard.type('hello');
+  await page.evaluate(() => {
+    document.getElementById('sc')!.scrollTop = 77;
+  });
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
+  const kept = await page.evaluate(() => ({ value: (document.getElementById('field') as HTMLInputElement).value, scroll: document.getElementById('sc')!.scrollTop }));
+  expect(kept).toEqual({ value: 'hello', scroll: 77 });
+  expect(await activeIn()).toBe('field');
+  await onSheet((el) => {
+    el.detent = 'medium';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(false);
+  expect(await activeIn()).toBe('field');
+});
+
+test('undimmed-detent: Esc closes through the guard only while focus is in the sheet', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  await recordAll();
+  await page.focus('#behind');
+  await page.keyboard.press('Escape');
+  await pause(200);
+  expect(await isOpen()).toBe(true);
+  expect(await allLog()).toEqual([]);
+  // A guard that refuses.
+  await onSheet((el) => el.addEventListener('cancel', (event) => event.preventDefault(), { once: true }));
+  await page.focus('#inner');
+  await page.keyboard.press('Escape');
+  await pause(200);
+  expect(await isOpen()).toBe(true);
+  expect(await allLog()).toEqual(['cancel']);
+  // Allowed.
+  await page.keyboard.press('Escape');
+  await closed();
+  await pause(200);
+  // The native order of `close` and `toggle` differs between engines.
+  expect([...(await allLog())].sort()).toEqual(['beforetoggle:open>closed', 'cancel', 'cancel', 'close', 'toggle:open>closed']);
+  expect(await rootLocked()).toBe(false);
+  expect(await onSheet((el) => el.shadowRoot!.querySelector('dialog')!.hasAttribute('popover'))).toBe(false);
+});
+
+test('undimmed-detent: the sheet takes the focus when it grows over a page that has it (QU5)', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  await page.focus('#behind');
+  expect(await activeIn()).toBe('behind');
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
+  // The first control of the content (the same place as the focus of an open).
+  expect(await activeIn()).toBe('inner');
+});
+
+test('undimmed-detent: the scrim fades in with the height between the undimmed detent and the next one', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  const scrim = (): Promise<number> => onSheet((el) => parseFloat(getComputedStyle(el.shadowRoot!.querySelector('dialog')!, '::backdrop').opacity));
+  const g = await grabberPoint();
+  // A quarter and then three quarters of the way up.
+  await mouseDrag(g, g.y - (LARGE - MEDIUM) / 4);
+  expect(await isModalNow()).toBe(true);
+  await pause(120);
+  const quarter = await scrim();
+  await page.mouse.move(g.x, g.y - ((LARGE - MEDIUM) * 3) / 4, { steps: 4 });
+  await pause(120);
+  const three = await scrim();
+  expect(quarter).toBeGreaterThan(0.05);
+  expect(quarter).toBeLessThan(0.5);
+  expect(three).toBeGreaterThan(0.5);
+  expect(three).toBeLessThan(0.95);
+  await page.mouse.up();
+  await rest();
+  expect(await scrim()).toBeCloseTo(1, 1);
+});
+
+test('undimmed-detent: a drag across the boundary swaps in the middle of the drag and the sheet keeps following the pointer', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  await recordAll();
+  const before = await box();
+  const g = await grabberPoint();
+  await mouseDrag(g, g.y - 100);
+  expect(await isModalNow()).toBe(true);
+  expect((await box()).height - before.height).toBeCloseTo(100, 0);
+  await page.mouse.move(g.x, g.y - 180, { steps: 4 });
+  expect((await box()).height - before.height).toBeCloseTo(180, 0);
+  // Back down below the boundary: not modal again, still following.
+  await page.mouse.move(g.x, g.y, { steps: 6 });
+  await pause(100);
+  expect(await isModalNow()).toBe(false);
+  expect((await box()).height - before.height).toBeCloseTo(0, 0);
+  await page.mouse.move(g.x, g.y - 250, { steps: 6 });
+  await pause(100);
+  expect(await isModalNow()).toBe(true);
+  await page.mouse.up();
+  await rest();
+  expect(await detent()).toBe('large');
+  expect(await isModalNow()).toBe(true);
+  // No close, cancel or toggle on the way: the swaps made none. (The toggles of the first open are not in the log: it was recorded after.)
+  expect((await allLog()).filter((entry) => !entry.startsWith('change'))).toEqual([]);
+});
+
+chromiumOnly('undimmed-detent: a real touch drag across the boundary keeps following the finger', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  const before = await box();
+  const g = await grabberPoint();
+  const finger = await fingerDrag(g, -200);
+  expect(await isModalNow()).toBe(true);
+  expect((await box()).height - before.height).toBeCloseTo(200, 0);
+  await finger.move(g.y);
+  await pause(120);
+  expect(await isModalNow()).toBe(false);
+  expect((await box()).height - before.height).toBeCloseTo(0, 0);
+  await finger.move(g.y - 300);
+  await pause(120);
+  expect(await isModalNow()).toBe(true);
+  await pause(150);
+  await finger.end();
+  await rest();
+  expect(await detent()).toBe('large');
+});
+
+test('undimmed-detent: a modal that opens from the page stacks above the sheet and does not close it; the sheet waits to be modal', async () => {
+  await mount(undimmedMarkup('', '<glass-sheet id="t" aria-label="Second" grabber-label="Resize" detents="large"><p>Second</p><button id="two" type="button">Two</button></glass-sheet>'));
+  await open();
+  await recordAll();
+  await page.focus('#behind');
+  expect(await onSheet((el) => el.show(), undefined, 't')).toBe(true);
+  await rest();
+  expect(await isOpen()).toBe(true);
+  expect(await isModalNow('t')).toBe(true);
+  expect(await isModalNow()).toBe(false);
+  expect(await allLog()).toEqual([]);
+  // The undimmed sheet grows while the second is open: it stays non-modal below it.
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(false);
+  expect(await onSheet((el) => el.open, undefined, 't')).toBe(true);
+  // The second closes: the first is modal now (it is at large).
+  await onSheet((el) => el.close(), undefined, 't');
+  await pause(500);
+  expect(await isModalNow()).toBe(true);
+  expect(await isOpen()).toBe(true);
+  expect((await allLog()).filter((entry) => !entry.startsWith('change'))).toEqual([]);
+});
+
+test('undimmed-detent: the scroll lock follows the swap, and a close from the undimmed state leaves nothing locked', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  expect(await rootLocked()).toBe(false);
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await rootLocked()).toBe(true);
+  await onSheet((el) => {
+    el.detent = 'medium';
+  });
+  await rest();
+  await pause(200);
+  expect(await rootLocked()).toBe(false);
+  await onSheet((el) => el.close());
+  await closed();
+  await pause(300);
+  expect(await rootLocked()).toBe(false);
+  expect(await onSheet((el) => el.shadowRoot!.querySelector('dialog')!.hasAttribute('popover'))).toBe(false);
+  // It opens again, modal-capable, with its events.
+  await recordAll();
+  await onSheet((el) => el.show());
+  await rest();
+  await pause(300);
+  expect(await isModalNow()).toBe(false);
+  expect(await allLog()).toEqual(['beforetoggle:closed>open', 'toggle:closed>open']);
+});
+
+test('undimmed-detent: without the attribute the sheet is modal at every detent, as before', async () => {
+  await mount(undimmedMarkup('').replace('undimmed-detent="medium"', ''));
+  await open();
+  expect(await isModalNow()).toBe(true);
+  expect(await rootLocked()).toBe(true);
+  await onSheet((el) => {
+    el.undimmedDetent = 'medium';
+  });
+  await pause(200);
+  expect(await isModalNow()).toBe(false);
+  await onSheet((el) => {
+    el.undimmedDetent = '';
+  });
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
 });

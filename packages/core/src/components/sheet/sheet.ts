@@ -25,6 +25,8 @@ const OFFSET = '--glass-sheet-offset';
 /** Where the opaque overlay starts to show (height of the second largest detent, px) and where it is complete (height of the largest). Written on the dialog. */
 const FILL_FROM = '--glass-sheet-fill-from';
 const FILL_TO = '--glass-sheet-fill-to';
+const SCRIM_FROM = '--glass-sheet-scrim-from';
+const SCRIM_TO = '--glass-sheet-scrim-to';
 
 /** Pressing these starts no sheet drag: they use the pointer themselves (text selection, a slider, a picker). */
 const OWN_POINTER = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="image"], [type="file"])';
@@ -113,6 +115,7 @@ export type GlassSheetLargeGlass = 'solid' | 'frosted' | 'same';
  * @cssstate detent-medium - The sheet rests at (or goes to) the `medium` detent.
  * @cssstate detent-large - The sheet rests at (or goes to) the `large` detent.
  * @cssstate at-largest - The sheet rests at its largest detent.
+ * @cssstate non-modal - The sheet is open at or below its `undimmed-detent`: the page behind is usable.
  * @cssstate closing - The exit motion runs.
  * @cssstate has-grabber - The grabber is shown (visible, or hidden but focused).
  * @cssstate grabber-pressed - The grabber is pressed (pointer or key).
@@ -127,6 +130,7 @@ export type GlassSheetLargeGlass = 'solid' | 'frosted' | 'same';
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method of the body (setting).
  * @attr {string} glass-level - See-through level of the body (setting). Default `regular`.
  * @attr {'solid' | 'frosted' | 'same'} large-glass - The look that fades in while the sheet grows from the second largest to the largest detent, in every renderer. `solid` (default) is the system background, `frosted` the tint and blur of the `frosted` level laid over the glass, `same` keeps the glass as it is.
+ * @attr {string} undimmed-detent - One value of `detents`: up to and including it the page behind stays usable (scrollable, clickable, not dimmed, no scroll lock) and the sheet is not modal. Above it the sheet is modal again and the scrim fades in with the height. Off by default. A tap on the page never closes an undimmed sheet, and Esc closes it only while focus is inside it.
  * @attr {boolean} gestures - `off` turns the pointer drag off (setting). The grabber and its keys still work.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
  * @attr {string} motion-drag - Motion override of the detent change after a drag (setting).
@@ -178,6 +182,13 @@ export class GlassSheet extends GlassDialogBase {
   @property({ attribute: 'large-glass', reflect: true })
   accessor largeGlass: GlassSheetLargeGlass = 'solid';
 
+  /**
+   * The largest detent at which the page behind stays usable: scrollable, clickable and not dimmed (one value of `detents`).
+   * Empty (default): the sheet is always modal. Above that detent the sheet is modal again, with a scrim that fades in with the height.
+   */
+  @property({ attribute: 'undimmed-detent', reflect: true })
+  accessor undimmedDetent = '';
+
   /** Accessible name of the grabber button. */
   @property({ attribute: 'grabber-label' })
   accessor grabberLabel = '';
@@ -224,6 +235,7 @@ export class GlassSheet extends GlassDialogBase {
   #pressedPointer: number | undefined;
   #keyPressed = false;
   #lastDetents = '';
+  #watching = 0;
 
   constructor() {
     super();
@@ -323,6 +335,51 @@ export class GlassSheet extends GlassDialogBase {
     return entry ? entry === this.#heights.at(-1) : this.#parsedDetents().detents.length === 1;
   }
 
+  /** The detent named by `undimmed-detent`, when it is one of the list. */
+  #undimmedEntry(): ResolvedDetent | undefined {
+    const wanted = this.undimmedDetent.trim().toLowerCase();
+    return wanted === '' ? undefined : this.#entryFor(wanted);
+  }
+
+  /**
+   * Makes the sheet modal or not by where it is (S11, Q2 b). It is not modal at heights up to and including the undimmed
+   * detent: the page behind is usable. While the finger drags, the height of the sheet decides. Otherwise the detent it goes
+   * to decides, and a sheet on its way down to the undimmed detent stays modal until it reaches that height (so a spring that
+   * overshoots does not swap back and forth).
+   */
+  #syncModality(): void {
+    const dialog = this.#dialogElement;
+    if (!dialog || !this.modalLayer.open) return;
+    const undimmed = this.#undimmedEntry();
+    let modal = true;
+    if (undimmed) {
+      const limit = undimmed.height + 0.5;
+      const height = this.#motion.current(HEIGHT, dialog) ?? this.#target?.height ?? 0;
+      const goingTo = this.#target?.height ?? height;
+      if (this.#dragging) modal = height > limit;
+      else if (goingTo > limit) modal = true;
+      else modal = this.modalLayer.modal && height > limit;
+    }
+    if (modal === this.modalLayer.modal) return;
+    // The page had the focus while the sheet was not modal: the sheet takes it when it becomes modal (QU5), the page is inert now.
+    // (`:focus-within` is not true for the host while the focus is in its shadow root, so it is asked in two places.)
+    const inside = (this.renderRoot as ParentNode & { activeElement?: Element | null }).activeElement != null || (document.activeElement !== null && this.contains(document.activeElement));
+    this.modalLayer.setModal(modal);
+    this.setCustomState('non-modal', !this.modalLayer.modal);
+    if (modal && this.modalLayer.modal && !inside) this.#initialFocus(dialog);
+  }
+
+  /** While the sheet moves, the swap is checked once per frame (the spring writes the height, nobody tells the sheet). */
+  #watchModality(): void {
+    if (this.#watching !== 0 || !this.#undimmedEntry()) return;
+    const step = (): void => {
+      this.#watching = 0;
+      this.#syncModality();
+      if (this.modalLayer.open && this.#undimmedEntry() && (this.#dragging || this.#motion.isRunning())) this.#watching = requestAnimationFrame(step);
+    };
+    this.#watching = requestAnimationFrame(step);
+  }
+
   #atLargest(): boolean {
     const last = this.#heights.at(-1);
     if (!last) return this.#parsedDetents().detents.length === 1;
@@ -361,6 +418,10 @@ export class GlassSheet extends GlassDialogBase {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    if (this.modalLayer.open && changed.has('undimmedDetent')) {
+      this.#layout();
+      this.#syncModality();
+    }
     if (this.modalLayer.open && !this.#dragging && (changed.has('detents') || changed.has('detent'))) {
       const entry = this.#entryFor(this.detent) ?? this.#heights[0];
       // A detent the user chose is the target already (its spring runs with the speed of the finger): nothing to start.
@@ -414,6 +475,16 @@ export class GlassSheet extends GlassDialogBase {
     const to = reachesTop ? Math.max(this.#fit(largest.height), from + 1) : Number.MAX_SAFE_INTEGER;
     dialog.style.setProperty(FILL_FROM, String(from));
     dialog.style.setProperty(FILL_TO, String(to));
+    // The scrim fades in from the undimmed detent to the next one above it (QU6). Without an undimmed detent it is whole at once.
+    const undimmed = this.#undimmedEntry();
+    const next = undimmed ? this.#heights[this.#heights.indexOf(undimmed) + 1] : undefined;
+    if (undimmed) {
+      dialog.style.setProperty(SCRIM_FROM, String(undimmed.height));
+      dialog.style.setProperty(SCRIM_TO, String(Math.max(next?.height ?? 0, undimmed.height + 1)));
+    } else {
+      dialog.style.removeProperty(SCRIM_FROM);
+      dialog.style.removeProperty(SCRIM_TO);
+    }
     // A target of an earlier layout is looked up again by id.
     this.#target = this.#target ? this.#entryFor(this.#target.id) : undefined;
   }
@@ -437,12 +508,17 @@ export class GlassSheet extends GlassDialogBase {
     const spring = how === 'release' || (how !== 'jump' && this.#motion.modeFor('drag') === 'full');
     if (!spring) {
       this.#motion.track(values, { target: dialog });
+      this.#syncModality();
       return Promise.resolve(true);
     }
     const pulled = (this.#motion.current(OFFSET, dialog) ?? 0) > 0;
     // A sheet that was pulled below its smallest detent has its speed in the pull, else in the height.
     const speed = pulled ? { [HEIGHT]: 0, [OFFSET]: -velocity } : { [HEIGHT]: velocity, [OFFSET]: 0 };
-    return this.#motion.release(values, speed, { target: dialog });
+    const moving = this.#motion.release(values, speed, { target: dialog });
+    // Going up past the undimmed detent makes it modal at once; going down waits for the height.
+    this.#syncModality();
+    this.#watchModality();
+    return moving;
   }
 
   // Open and close
@@ -462,6 +538,8 @@ export class GlassSheet extends GlassDialogBase {
     const leaving = this.#motion.isRunning('exit');
     this.#motion.track({ [HEIGHT]: entry.height, [OFFSET]: 0, opacity: 1 }, { target: dialog });
     void this.#motion.run('enter', { y: 0 }, { target: dialog, from: leaving ? undefined : { y: this.#offscreen(dialog) } });
+    // Opens at an undimmed detent: the page stays usable. (The dialog was opened modal: the swap is the first thing that happens.)
+    this.#syncModality();
     this.#stopKeyboard?.();
     let first = true;
     this.#stopKeyboard = trackKeyboardInset(this, {
@@ -483,6 +561,9 @@ export class GlassSheet extends GlassDialogBase {
     this.#stopKeyboard = undefined;
     window.removeEventListener('resize', this.#onResize);
     this.#grabberElement?.removeAttribute('inert');
+    cancelAnimationFrame(this.#watching);
+    this.#watching = 0;
+    this.setCustomState('non-modal', false);
     this.#dragging = false;
     this.#drag.cancel();
     this.setCustomState('dragging', false);
@@ -591,6 +672,7 @@ export class GlassSheet extends GlassDialogBase {
       height = largest + rubberBand(height - largest, this.#largeTop);
     }
     this.#motion.track({ [HEIGHT]: height, [OFFSET]: pulled }, { target: dialog });
+    this.#syncModality();
   }
 
   #onDragEnd(state: DragState): void {

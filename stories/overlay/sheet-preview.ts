@@ -55,11 +55,15 @@ function releaseStartPoint(): void {
 class PreviewLayer {
   open = false;
   returnValue = '';
+  /** A frame is never modal, so there is nothing to swap for an `undimmed-detent`. */
+  readonly modal = true;
   readonly #sheet: GlassSheetPreview;
 
   constructor(sheet: GlassSheetPreview) {
     this.#sheet = sheet;
   }
+
+  setModal(): void {}
 
   async show(): Promise<boolean> {
     const dialog = this.#sheet.dialog();

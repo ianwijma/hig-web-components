@@ -166,7 +166,7 @@ Native events each group uses, and the few places where no native event fits.
 |---|---|---|
 | Value controls (tiers 1, 2) | `input`, `change`, `invalid` | none |
 | Popovers, menus, tooltips, tips | `beforetoggle`, `toggle`; items via `command` / `click` | none |
-| Dialog-based (sheets, alerts, panels) | `close`, `cancel`, `beforetoggle`, `toggle` | `glass-detent-change` (sheet detent) |
+| Dialog-based (sheets, alerts, panels) | `close`, `cancel`, `beforetoggle`, `toggle` | `glass-detent-change`, `glass-detent-settle` (sheet detent) |
 | Disclosure, accordion | `toggle` (from `<details>`) | none |
 | Lists, tables, collections | `change` (selection), native DnD events | `glass-reorder`, `glass-sort`, `glass-swipe-action` |
 | Navigation (stack, tab bar, sidebar) | `change` (selection), Navigation API `navigate` | `glass-push`, `glass-pop` if Navigation API is missing |
