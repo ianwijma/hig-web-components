@@ -171,7 +171,7 @@ Component styles under `src/components/` (not stories or tests) use tokens only.
 - `GlassElement` sets the custom states `:state(platform-ios)`, `:state(platform-macos)` and `:state(control-size-small|medium|large)`. Tokens already change with them; style on a state only for structure.
 - Concentric radii: use the `concentric(outer, padding)` helper, not a hand-made number.
 - Density by pointer (fine or coarse) comes from `--glass-size-hit-target` (and `-min`), not from the platform.
-- Text tokens follow G3: `textSizing` picks rem (scalable) or Apple px (fixed); `textScale` multiplies both (decision G4b-a).
+- Text tokens follow G3: `textSizing` picks rem (scalable) or Apple px (fixed); `textScale` multiplies both (decision G4b-a). A size entry with `scales: true` (the badge sizes) is a `calc` of the same text unit, so the whole badge follows the text settings. `textScale` is global only (the `text-scale` attribute is ignored); to pin one subtree at scale 1 set the CSS property `--glass-text-scale: 1` on the element, an ancestor or a `<glass-config>`.
 - Escape hatch: a comment `/* glass-allow-value: <reason> */` (or `// glass-allow-value: <reason>`) on the same line or the line above. The reason is required.
 - Not checked: named colours (`red`), `src/tokens/**`. The rule runs in `bun run lint:conventions` (CI job `check`).
 

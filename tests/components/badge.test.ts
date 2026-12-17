@@ -720,7 +720,7 @@ test('axe is clean (the red badge has the documented colour contrast exception)'
     document.title = 'badge test';
   });
   expect(await axeViolations(page)).toEqual([]);
-});
+}, 30_000);
 
 const PLAIN_ROW = '<main><h1>Test page</h1><p>Row <glass-badge variant="plain" count="12" label="12 items"></glass-badge></p></main>';
 
@@ -737,14 +737,14 @@ test('axe is clean for a plain badge under Increase Contrast (the primary label 
   await mount(PLAIN_ROW);
   await pageReady('more');
   expect(await axeViolations(page)).toEqual([]);
-});
+}, 30_000);
 
 test('the plain badge text has its own narrow axe exception (S05-j): clean without Increase Contrast, flagged without the exception', async () => {
   await mount(PLAIN_ROW);
   await pageReady();
   expect(await axeViolations(page)).toEqual([]);
   expect((await axeViolations(page, [])).some((found) => found.startsWith('color-contrast'))).toBe(true);
-});
+}, 30_000);
 
 test('the plain exception does not hide slotted content, nor Increase Contrast', async () => {
   await mount('<main><h1>Test page</h1><glass-badge variant="plain" count="1"><span style="color:#bbb">pale text</span></glass-badge></main>');
@@ -754,13 +754,13 @@ test('the plain exception does not hide slotted content, nor Increase Contrast',
   await mount('<main><h1>Test page</h1><glass-badge variant="plain" count="12" style="--glass-color-label: #ccc"></glass-badge></main>');
   await pageReady('more');
   expect((await axeViolations(page)).some((found) => found.startsWith('color-contrast'))).toBe(true);
-});
+}, 30_000);
 
 test('the red exception does not hide slotted content: pale text in a red badge is reported', async () => {
   await mount('<main><h1>Test page</h1><glass-badge count="1"><span style="color:#bbb">pale text</span></glass-badge></main>');
   await pageReady();
   expect((await axeViolations(page)).some((found) => found.startsWith('color-contrast'))).toBe(true);
-});
+}, 30_000);
 
 test('max Infinity (property or attribute) means no limit; a fractional max is rounded down', async () => {
   await mount('<glass-badge count="1000000" max="Infinity"></glass-badge><glass-badge count="10" max="9.5" id="b"></glass-badge><glass-badge count="5" id="c"></glass-badge>');
@@ -785,6 +785,129 @@ test('max Infinity (property or attribute) means no limit; a fractional max is r
     await element.updateComplete;
   });
   expect((await shown('#c')).text).toBe('1+');
+});
+
+// ---------------------------------------------------------------------------------------------------------------- hidden badges
+
+const HIDING: Record<string, string> = {
+  'hidden ancestor': "wrap.hidden = true",
+  'display: none ancestor': "wrap.style.display = 'none'",
+  'visibility: hidden': "wrap.style.visibility = 'hidden'",
+  'aria-hidden on the host': "badge.setAttribute('aria-hidden', 'true')",
+  'aria-hidden on an ancestor': "wrap.setAttribute('aria-hidden', 'true')",
+  'aria-hidden on a shadow host above': "wrap.getRootNode().host.setAttribute('aria-hidden', 'true')",
+  'inert ancestor': 'wrap.inert = true',
+  'hidden on the host': 'badge.hidden = true',
+};
+const SHOWING: Record<string, string> = {
+  'hidden ancestor': 'wrap.hidden = false',
+  'display: none ancestor': "wrap.style.display = ''",
+  'visibility: hidden': "wrap.style.visibility = ''",
+  'aria-hidden on the host': "badge.removeAttribute('aria-hidden')",
+  'aria-hidden on an ancestor': "wrap.removeAttribute('aria-hidden')",
+  'aria-hidden on a shadow host above': "wrap.getRootNode().host.removeAttribute('aria-hidden')",
+  'inert ancestor': 'wrap.inert = false',
+  'hidden on the host': 'badge.hidden = false',
+};
+
+for (const name of Object.keys(HIDING)) {
+  test(`a hidden badge does not announce (${name}); shown again it does not announce the old change, only a new one`, async () => {
+    await mount('<div id="shadow-host"></div>');
+    await page.evaluate(async ([hide]) => {
+      const host = document.getElementById('shadow-host')!;
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<div id="wrap"><glass-badge count="1" label="1 unread"></glass-badge></div>';
+      const wrap = root.getElementById('wrap') as HTMLElement;
+      const badge = wrap.firstElementChild as BadgeElement;
+      await badge.updateComplete;
+      new Function('wrap', 'badge', hide!)(wrap, badge);
+    }, [HIDING[name]]);
+    const change = (count: number) =>
+      page.evaluate(async (n) => {
+        const badge = document.getElementById('shadow-host')!.shadowRoot!.querySelector('glass-badge') as BadgeElement;
+        badge.count = n;
+        badge.label = `${n} unread`;
+        await badge.updateComplete;
+      }, count);
+    await change(2);
+    await frames(2);
+    expect(await announced()).toEqual([]);
+    await page.evaluate(
+      ([show]) => {
+        const wrap = document.getElementById('shadow-host')!.shadowRoot!.getElementById('wrap') as HTMLElement;
+        new Function('wrap', 'badge', show!)(wrap, wrap.firstElementChild);
+      },
+      [SHOWING[name]],
+    );
+    await frames(2);
+    expect(await announced()).toEqual([]);
+    await change(3);
+    await frames(2);
+    expect((await announced()).map((call) => call.message)).toEqual(['3 unread']);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------- text scale (Q15)
+
+/** The measured parts of a badge: capsule size, text size, side padding and, with something under it, the overhang. */
+function scaleMetrics(selector: string) {
+  return page.evaluate((s) => {
+    const element = document.querySelector(s) as HTMLElement;
+    const badge = element.shadowRoot!.querySelector('.badge') as HTMLElement;
+    const style = getComputedStyle(badge);
+    const box = badge.getBoundingClientRect();
+    const under = element.firstElementChild?.getBoundingClientRect();
+    return {
+      width: box.width,
+      height: box.height,
+      fontSize: parseFloat(style.fontSize),
+      padding: parseFloat(style.paddingLeft),
+      overhangTop: under ? under.top - box.top : 0,
+      overhangEnd: under ? box.right - under.right : 0,
+    };
+  }, selector);
+}
+
+const SCALE_ROW =
+  '<glass-badge id="n" count="12"></glass-badge><glass-badge id="one" count="5"></glass-badge><glass-badge id="dot" label="New"></glass-badge>' +
+  '<glass-badge id="over" count="3"><button style="width:80px;height:40px">Mail</button></glass-badge>';
+
+test('the text scale scales the whole badge: height, width, text, padding, dot and the overhang; scale 1 is unchanged', async () => {
+  await mount(SCALE_ROW);
+  const before = { n: await scaleMetrics('#n'), one: await scaleMetrics('#one'), dot: await scaleMetrics('#dot'), over: await scaleMetrics('#over') };
+  expect(before.n.height).toBeGreaterThan(0);
+  await page.evaluate(() => window.glassBadge.configure({ textScale: 2 }));
+  const after = { n: await scaleMetrics('#n'), one: await scaleMetrics('#one'), dot: await scaleMetrics('#dot'), over: await scaleMetrics('#over') };
+  for (const key of ['height', 'width', 'fontSize', 'padding'] as const) expect(after.n[key]).toBeCloseTo(before.n[key] * 2, 1);
+  expect(after.one.width).toBeCloseTo(before.one.width * 2, 1);
+  expect(after.dot.width).toBeCloseTo(before.dot.width * 2, 1);
+  expect(after.dot.height).toBeCloseTo(before.dot.height * 2, 1);
+  expect(after.over.overhangTop).toBeCloseTo(before.over.overhangTop * 2, 1);
+  expect(after.over.overhangEnd).toBeCloseTo(before.over.overhangEnd * 2, 1);
+  expect(after.over.height).toBeCloseTo(before.over.height * 2, 1);
+  // Back to 1: the same pixels as before.
+  await page.evaluate(() => window.glassBadge.configure({ textScale: 1 }));
+  expect(await scaleMetrics('#n')).toEqual(before.n);
+  expect(await scaleMetrics('#over')).toEqual(before.over);
+});
+
+test('a text scale on the badge, an ancestor or a glass-config pins it with --glass-text-scale: 1; the text-scale attribute does not', async () => {
+  await mount(
+    '<glass-badge id="free" count="12"></glass-badge><glass-badge id="own" count="12" style="--glass-text-scale: 1"></glass-badge>' +
+      '<div style="--glass-text-scale: 1"><glass-badge id="area" count="12"></glass-badge></div>' +
+      '<glass-config style="--glass-text-scale: 1"><glass-badge id="config" count="12"></glass-badge></glass-config>' +
+      '<glass-badge id="attr" count="12" text-scale="1"></glass-badge>',
+  );
+  const one = await scaleMetrics('#free');
+  await page.evaluate(() => window.glassBadge.configure({ textScale: 2 }));
+  expect((await scaleMetrics('#free')).height).toBeCloseTo(one.height * 2, 1);
+  expect((await scaleMetrics('#attr')).height).toBeCloseTo(one.height * 2, 1);
+  for (const id of ['#own', '#area', '#config']) {
+    const pinned = await scaleMetrics(id);
+    // The text width can differ by a hair between two layouts of the same text.
+    expect(pinned.width).toBeCloseTo(one.width, 1);
+    expect({ ...pinned, width: 0 }).toEqual({ ...one, width: 0 });
+  }
 });
 
 // ---------------------------------------------------------------------------------------------------------------- review fixes

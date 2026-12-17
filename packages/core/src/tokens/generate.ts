@@ -185,7 +185,7 @@ function lengthDeclarations(platform: MetricPlatform): string[] {
   return [
     ...SPACING.map((t) => `--glass-space-${t.name}: ${t[platform]}px;`),
     ...RADII.map((t) => `--glass-radius-${t.name}: ${t[platform]}px;`),
-    ...SIZES.map((t) => `--glass-size-${t.name}: ${t[platform]}px;`),
+    ...SIZES.map((t) => `--glass-size-${t.name}: ${t.scales ? textLength(t[platform]) : `${t[platform]}px`};`),
     ...WIDTHS.map((t) => `--glass-width-${t.name}: ${t[platform]}px;`),
   ];
 }

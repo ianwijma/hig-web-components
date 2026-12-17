@@ -162,8 +162,11 @@ test('the macOS block differs from the iOS block for platform tokens', () => {
   const macos = block(host, ':host(:state(platform-macos))');
   for (const t of [...SPACING, ...RADII, ...SIZES]) {
     const group = SPACING.includes(t) ? 'space' : RADII.includes(t) ? 'radius' : 'size';
-    expect(ios).toContain(`--glass-${group}-${t.name}: ${t.ios}px;`);
-    expect(macos).toContain(`--glass-${group}-${t.name}: ${t.macos}px;`);
+    // A size that follows the text settings (the badge) is a calc of the text unit, the rest is px.
+    const scaled = (n: number) => `calc(${n} * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))`;
+    const value = (n: number) => ('scales' in t && t.scales ? scaled(n) : `${n}px`);
+    expect(ios).toContain(`--glass-${group}-${t.name}: ${value(t.ios)};`);
+    expect(macos).toContain(`--glass-${group}-${t.name}: ${value(t.macos)};`);
   }
   expect(ios).toContain('--glass-font-body-size: calc(17 ');
   expect(macos).toContain('--glass-font-body-size: calc(13 ');

@@ -2,6 +2,7 @@ import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { announce } from '../../a11y/announce';
+import { isHiddenFromAssistiveTech } from '../../a11y/aria';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import { explicitDir } from '../../bases/icon-base';
@@ -198,7 +199,8 @@ export class GlassBadge extends GlassElement {
       const contentChanged = target.kind !== this.#lastTarget.kind || target.text !== this.#lastTarget.text;
       if (contentChanged && badge) this.#animate(target, badge);
       // One announcement for everything that changed in this update (Lit batches the properties).
-      if (this.label && this.isConnected && (this.label !== this.#lastLabel || contentChanged)) {
+      // A hidden badge says nothing, and the change is not announced later when it is shown again (the last values are kept below).
+      if (this.label && this.isConnected && (this.label !== this.#lastLabel || contentChanged) && !isHiddenFromAssistiveTech(this)) {
         announce(this.label, { politeness: 'polite' });
       }
     }
