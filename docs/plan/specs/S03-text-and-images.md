@@ -1,0 +1,288 @@
+# S03 spec: Text and images
+
+Task: [S03](../tasks/S03-text-and-images.md). Registry rows C0-05, C0-08, C0-13, C0-14, base B5. Phase 1 (spec). Items marked **Q1** to **Q8** wait on the owner (section 17); the rest is settled.
+
+## 1. Goal
+
+Four tier 0 components, Lit, extending `GlassElement`: `glass-text`, `glass-image`, `glass-avatar` (extra, P18), `glass-kbd` (extra, P18), plus the abstract `GlassAvatarBase` (B5) that C9-04 monogram lockup will extend. None are form-associated, none fire custom events (P6).
+
+## 2. Shared rules (all four)
+
+| Rule | Value | Source |
+|---|---|---|
+| Files | `src/components/<name>/<name>.ts`, `.styles.ts`, `.stories.ts`; tests in `tests/components/<name>.test.ts` + `<name>-fixture.ts` (pilot practice) | G1-a, conventions §2 |
+| Class / tag | `GlassText` `glass-text`, `GlassImage` `glass-image`, `GlassAvatar` `glass-avatar`, `GlassKbd` `glass-kbd`; `static tagName`; no register on import | G1-a, G1-b |
+| Props | `@property() accessor`, kebab attributes, reflect only what CSS or a11y needs; no member named after a setting | G2-a, conventions §4 |
+| Tokens | only `--glass-color/font/space/radius/size/width-*`; no hard-coded px, rem, hex | conventions §8 |
+| Platform | text style tokens already switch under `:state(platform-ios|macos)` (metrics.generated.ts); components only pick the style | P1, P3 |
+| Text sizing | every size from `--glass-font-*` tokens, so `textSizing` and `textScale` apply for free (rem when scalable, px when fixed) | Q15, G4b-a |
+| Colour | `light-dark()` tokens; dark mode needs no extra rules | G4a |
+| Increase Contrast | `GlassPreferencesController`; `:state(more-contrast)` | Q7, G24a-c |
+| Forced colours | text and glyphs `CanvasText`, fills `Canvas` + 1 px `CanvasText` border where a shape must stay visible | conventions §16 |
+| RTL | logical properties only; `resolveDirection` where JS needs it | conventions §13, §15 |
+| Events | none of our own; `glass-image` re-dispatches native `load` / `error` (section 5.7) | P6 |
+| SSR / no JS | conventions demand nothing. Slotted text of `glass-text` and `glass-kbd` shows before upgrade (light DOM). `glass-image` shows nothing before upgrade; documented | conventions §1 |
+| Pre-upgrade properties | a property set before `define()` or before connect must win (Lit upgrade of instance props); tested per component | DoD |
+| Words | the library ships no visible words, except per Q8 | G16b-a spirit |
+| JSDoc | `@tagname`, `@slot`, `@csspart`, `@cssprop`, `@cssstate`, `@attr`, text on every line | conventions §11 |
+
+## 3. `glass-text` (C0-05)
+
+Native element: `<span part="base"><slot></slot></span>`. Text stays in light DOM, so `<h1><glass-text text-style="large-title">` keeps heading semantics and selection, find in page and copy work.
+
+### 3.1 API
+
+| Attribute / property | Type | Default | Notes |
+|---|---|---|---|
+| `text-style` / `textStyle` | `GlassTextStyleName` (11 styles, reuse type from icon-base) | `body` | sets size, line height, weight, tracking from `--glass-font-<style>-*` |
+| `emphasized` | boolean | `false` | uses `--glass-font-<style>-weight-emphasized` |
+| `color` | `primary`, `secondary`, `tertiary`, `quaternary` | absent = inherit | maps to `--glass-color-label*`. Absent inherits so text on buttons, tinted fills and clear glass (G24b-t) stays right |
+| `line-limit` / `lineLimit` | number | none | 1 = single line ellipsis; n > 1 = `line-clamp` |
+| `numeric` | boolean | `false` | tabular figures + numeric change animation (Q1) |
+| `monospaced` | boolean | `false` | `--glass-font-mono` |
+
+`font-family` inherits (`--glass-font-sans` only on `:host` fallback), so the app font (Q14, Q25) applies.
+
+### 3.2 Parts, props, states
+
+- Parts: `base`; with `numeric` also `digit` (one rolling column, aria-hidden).
+- CSS props: `--glass-text-color` (overrides `color`).
+- States: `more-contrast`, `animating`.
+
+### 3.3 Behaviour
+
+- Increase Contrast: emphasized weight is used, matching the bold text on surfaces (Q7). Colours follow the contrast tokens.
+- Selectable by default (browser default principle); Apple's not-selectable labels need `user-select: none` from the app.
+- Numeric change (registry motion "state (numeric content change)"): only with `numeric`. A `MutationObserver` on the host's light DOM (characterData, childList, subtree) reads old and new text. Strings are aligned at their end (numbers grow at the start). Unchanged characters stay still; changed characters animate per Q1 in a shadow overlay that is `aria-hidden`; the slotted text stays in the tree for assistive tech and is shown again when the animation ends. Direction: up when the new parsed number is larger, down when smaller, using `formatNumber`-safe digit parsing (any `\p{Nd}`). Several changes in one task: only the last one animates from the shown value. A change mid-animation restarts from the currently shown value.
+- Motion: `static motion = { state: { token: 'spring.snappy' } }`. Reduced: the roll becomes a cross-fade (Q12). `none`: instant.
+- No live region; apps add `aria-live` when the number must be spoken.
+
+## 4. B5 `GlassAvatarBase` (`src/bases/avatar-base.ts`)
+
+Abstract, no tag, extends `GlassElement`, `static dependencies = [GlassImage]`. It owns: `src`, `name`, `initials`, `label`, size (Q4), the initials derivation, the image-or-initials switch and the a11y name. Render hook: `protected renderAvatar()` gives the circle; a subclass (C9-04) may wrap it with a caption via `render()`. Styles are exported as `GlassAvatarBase.styles` like `GlassIconBase`.
+
+### 4.1 Initials derivation (`initialsFor(name, locale)`)
+
+1. `initials` attribute set: used as is (trimmed, max 3 graphemes).
+2. Trim, split `name` on Unicode white space; drop words without a letter (`\p{L}`), so "(Dr.)", "-", emoji-only tails are skipped.
+3. Graphemes via a cached `Intl.Segmenter(locale, { granularity: 'grapheme' })`, added as `getGraphemes(text, locale)` in `src/locale/format.ts` (conventions §13: never `Intl` directly).
+4. Two or more words: first grapheme of the first word + first grapheme of the last word ("Ian van Wijma" → "IW").
+5. One word: its first grapheme ("Anna" → "A").
+6. First word in a script without case (Han, Hiragana, Katakana, Hangul, Thai, Arabic, Hebrew...: no `toLocaleUpperCase` change and no spaces) → one grapheme only ("李小龙" → "李").
+7. Upper-case with `toLocaleUpperCase(resolveLocale(this))` ("ilker" in `tr` → "İ").
+8. Nothing left (empty name, no letters) → person glyph, drawn by us as inline SVG (no Apple artwork, Q14/Q16).
+- Shown text runs in `dir="auto"`; the order of initials is the order of the words.
+
+### 4.2 Image vs initials
+
+- Initials (or glyph) are always rendered underneath; the `glass-image` sits on top and fades in on load (5.4). So: while loading and after an error the initials show, never a blank or a broken image.
+- Cached image: shown at once, no initials flash (5.4 rule applies inside).
+- `src` removed: back to initials without animation.
+
+### 4.3 a11y
+
+- Host `internals.role = 'img'`, `internals.ariaLabel = label || name`. The inner image gets `alt=""` and the initials are `aria-hidden`, so the name is read once.
+- Neither `label` nor `name`: role `none` + dev warning, unless the host has `aria-hidden="true"` (spinner pattern, G24b-r). An avatar next to the visible name should get `aria-hidden="true"`; documented.
+
+## 5. `glass-image` (C0-08)
+
+Native element: `<span part="base"><img part="image"> <span part="fallback" aria-hidden="true">…</span></span>`.
+
+### 5.1 API (mirrors `<img>`, Q18)
+
+| Attribute | Default | Notes |
+|---|---|---|
+| `src`, `srcset`, `sizes` | none | passed to the inner `<img>` |
+| `alt` | none | passed through; `alt=""` decorative; missing `alt` → dev warning |
+| `width`, `height` | none | passed through for intrinsic aspect ratio (no layout shift) |
+| `loading` | browser default (`eager`) | `lazy` allowed |
+| `decoding` | `async` | |
+| `fetchpriority`, `crossorigin`, `referrerpolicy` | browser default | passed through |
+| `fit` | `fill` (browser and UIKit default) | `object-fit`: `fill`, `contain`, `cover`, `none`, `scale-down` |
+| `position` | `center` | `object-position` |
+| `radius` | `0` | same names as `glass-surface` (G24a-d): use names, `small`/`medium`/`large` (G24a-e), or px number |
+
+Read-only properties: `complete`, `naturalWidth`, `naturalHeight`, `currentSrc` (from the inner `<img>`). No `<picture>` art direction in S03.
+
+### 5.2 Parts, props, states
+
+- Parts: `base`, `image`, `fallback`.
+- CSS props: `--glass-image-placeholder` (fill while loading / error, default `--glass-color-fill-tertiary`).
+- States: `loading`, `loaded`, `error`.
+
+### 5.3 Layout
+
+Host `display: inline-block`, `overflow: hidden`, `border-radius` from `radius`; `aspect-ratio` follows `width`/`height` when both set; the app sizes the host with CSS.
+
+### 5.4 Load fade
+
+- `static motion = { enter: { token: 'fade' } }`; `MotionController` runs opacity 0 → 1 on the `image` part. Reduced Motion keeps the fade (it is a fade, Q12). `none`: instant.
+- Cached image, no flash: after the `src` is written to the inner `<img>` (in `updated`), check `img.complete && img.naturalWidth > 0` synchronously. True → state `loaded` at once, opacity 1, no fade. Properties set before first render and several in the same task are applied in one Lit update, so only the final `src` is written.
+- Otherwise: state `loading`, image opacity 0, placeholder fill shows. On `load`: `await img.decode()` (ignore its rejection), then fade in.
+- `src` change while loaded: the old image stays visible until the new one is decoded, then the new one fades in over it (no blank frame). Done by keeping a second `<img>` only during the swap; the first is removed after the fade.
+- Stale events: each load gets a sequence number; a `load`/`error`/`decode` result whose number is not the latest is ignored. Covers `src` changed during load and `src` set twice in one task.
+
+### 5.5 Error safe state
+
+On `error` (or `naturalWidth === 0` after load): state `error`, image hidden, `fallback` part shows the look chosen in **Q2**. The inner `<img>` with its `alt` stays in the tree, so screen readers still hear the alt text. A new `src` leaves the error state.
+
+### 5.6 a11y
+
+No host role. The inner `<img alt>` carries the semantics. Forced colours: placeholder `Canvas` with a 1 px `CanvasText` border; fallback icon `CanvasText`.
+
+### 5.7 Events
+
+`load` and `error` of the inner image do not leave the shadow root, so the host dispatches a plain `new Event('load')` / `new Event('error')` (not bubbling, like `<img>`) once per current `src`. Native names, no `glass-` event, nothing in `custom-events.json` (P6).
+
+## 6. `glass-avatar` (C0-13)
+
+`class GlassAvatar extends GlassAvatarBase`, `static tagName = 'glass-avatar'`. Native element: `glass-image` (an `<img>`) over a `<span part="initials">`.
+
+| Attribute | Default | Notes |
+|---|---|---|
+| `src` (+ `srcset`, `sizes`, `crossorigin`, `referrerpolicy`, `loading`) | none | passed to inner `glass-image`, `fit="cover"` fixed |
+| `name` | none | used for initials and as accessible name |
+| `initials` | none | overrides the derivation |
+| `label` | none | accessible name when it must differ from `name` |
+| `size` | per Q4 | |
+
+- Shape: circle only (Apple people images are round; C9-04 is round too).
+- Initials look: **Q3**. Font: inherits the app font, weight `--glass-font-headline-weight`, size 40 % of the circle (`calc()` on the size var), `--glass-color-*` only.
+- Parts: `base` (circle), `image` (exported from glass-image), `initials`. CSS props: `--glass-avatar-size`, `--glass-avatar-background`, `--glass-avatar-color`. States: `initials`, `image`, `more-contrast` (adds a 1 px `--glass-color-label-tertiary` ring so light avatars keep their edge), platform states.
+- Motion: enter = image fade from glass-image; no exit animation (src removal is instant). Registry "enter/exit" met by the fade.
+- Forced colours: circle `Canvas`, ring and initials `CanvasText`.
+
+## 7. `glass-kbd` (C0-14)
+
+Native element: `<kbd part="base">`, one inner `<kbd part="key">` per key (HTML nested-kbd pattern), glyphs `aria-hidden` with a visually hidden spoken text (Q8). Shown on macOS and iPadOS per registry, but it renders on every platform (Q6).
+
+### 7.1 API (shape per **Q7**)
+
+| Attribute | Default | Notes |
+|---|---|---|
+| `keys` | none | `mod+shift+k` style; tokens: `mod`, `cmd`/`meta`, `ctrl`, `alt`/`option`, `shift`, `fn`, named keys (`enter`, `escape`, `tab`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `f1`–`f19`) or one character |
+| default slot | | free text when `keys` is absent |
+| `variant` | `plain` | `plain` or `keycap` (look only, P16; per **Q5**) |
+| `text-style` | none = inherit font | same names as glass-text, for use outside menus |
+
+### 7.2 Symbols and order
+
+| Key | Apple glyph | Non-Apple text (Q6) |
+|---|---|---|
+| mod | ⌘ on Apple, else Ctrl | Ctrl |
+| ctrl | ⌃ | Ctrl |
+| alt / option | ⌥ | Alt |
+| shift | ⇧ | Shift |
+| cmd / meta | ⌘ | Win (Windows), Super (Linux) |
+| fn | fn | Fn |
+| enter ↩, escape ⎋, tab ⇥, backspace ⌫, delete ⌦, space "Space", arrows ← ↑ → ↓, home ↖, end ↘, pageup ⇞, pagedown ⇟ | glyph | Enter, Esc, Tab, Backspace, Del, Space, arrows |
+
+- Apple order is fixed: ⌃ ⌥ ⇧ ⌘ then the key, no separator ("⌃⌥⇧⌘K"). Non-Apple order: Ctrl+Alt+Shift+Win+key, `+` separated (Microsoft style).
+- Letters show upper case. Apple detection: `isApplePlatform()` from `interaction/key-map.ts` (same as `hasPrimaryModifier`), not the size `platform` setting.
+- RTL: the key run is `direction: ltr; unicode-bidi: isolate`, as on Apple's RTL menus.
+
+### 7.3 Look, sizes
+
+- Plain: inherits colour and font from its context (a menu row sets secondary label colour); letter spacing `--glass-font-<style>-tracking`.
+- Keycap (if Q5 keeps it): per key `--glass-color-fill-tertiary` background, `--glass-width-border` border in `--glass-color-fill`, `--glass-radius-small` scaled down (iOS 12 is too big: use `calc(var(--glass-radius-small) / 2)` with an allow-value comment, or a new token `--glass-radius-keycap` iOS 6 / macOS 4, proposed).
+- Platform sizes: with no `text-style` it inherits, so it matches the menu (macOS 13 body, iOS menu 15 subheadline per kit 10:228, 10:655). With `text-style`, tokens switch per platform.
+- Forced colours: `CanvasText`, keycap border `CanvasText`.
+- Motion: none (registry).
+- a11y: host has no role. Screen readers read the hidden text (Q8), e.g. "Command Shift K".
+
+## 8. States summary
+
+| Component | States |
+|---|---|
+| text | `more-contrast`, `animating`, platform |
+| image | `loading`, `loaded`, `error`, platform |
+| avatar | `initials`, `image`, `more-contrast`, platform |
+| kbd | `apple-keys`, `keycap`, `more-contrast`, platform |
+
+## 9. Reduced motion, contrast, transparency
+
+- Reduce Motion: text roll → cross-fade; image fade unchanged. `motion="none"` → instant everywhere.
+- Increase Contrast: text emphasized weight; avatar ring; kbd keycap border uses `--glass-color-label-tertiary`.
+- Reduce Transparency: no glass in these four; nothing to do.
+
+## 10. Stories (`stories/template.ts`: `Default`, `States`, `Sizes` required)
+
+- text: Default; States (colours, emphasized, line-limit, numeric with a button that counts, RTL, motion none); Sizes (all 11 styles, iOS and macOS columns); AccessibilityIncreaseContrast.
+- image: Default; States (loading with a slow source, loaded, error, cached, fits, radius names, RTL); Sizes (radius names per platform); AccessibilityIncreaseContrast.
+- avatar: Default; States (image, initials, one word, CJK, emoji name, no name, failing src); Sizes (per Q4, both platforms).
+- kbd: Default; States (plain, keycap, Apple vs non-Apple forced, slot text, RTL); Sizes (text styles, both platforms).
+- Visual baselines come from every story automatically (conventions §17).
+
+## 11. Tests (`tests/components/*.test.ts`, bun:test + Playwright, all 3 browsers)
+
+text: T1 each style sets the token size per platform; T2 textSizing fixed vs scalable and textScale change computed size; T3 `color` absent inherits; T4 Increase Contrast weight; T5 numeric: changed digits animate, unchanged do not, accessible text equals the new value during animation; T6 two changes in one task animate once; T7 motion none no animation; T8 line-limit ellipsis; T9 axe clean.
+
+image: I1 load fades in (animation count 1); I2 cached image (load twice, second instance) has no fade and is `loaded` in the first frame; I3 error state + fallback + alt still in the a11y tree; I4 src change during load: only the latest load/error counts (delay route via Playwright `page.route`); I5 src set twice in one task: one request result honoured; I6 `src` set as a property before `define()` and before connect; I7 src swap keeps the old image until the new one decodes (no frame with neither); I8 host gets `load`/`error` once; I9 missing alt warns, `alt=""` does not; I10 radius names per platform; I11 forced colours placeholder visible; I12 axe.
+
+avatar: A1 initials table (two words, three words, one word, CJK, Hangul, Turkish locale, emoji, combining marks, punctuation words, empty); A2 initials while loading and on error, image after load; A3 cached image: initials never painted; A4 role img + name, inner alt empty; A5 no name warns unless aria-hidden; A6 sizes per Q4; A7 `define(GlassAvatar)` registers `glass-image` (G26-e); A8 axe.
+
+kbd: K1 `mod+shift+k` on Apple → "⇧⌘K", forced non-Apple → per Q6; K2 Apple modifier order whatever the input order; K3 named keys map; K4 spoken text per Q8; K5 RTL keeps key order; K6 slot fallback; K7 axe.
+
+Unit (no browser): `initialsFor`, key parser, `getGraphemes`.
+
+## 12. Files touched
+
+| File | Change |
+|---|---|
+| `packages/core/src/components/text/text.ts`, `.styles.ts`, `.stories.ts` | new |
+| `packages/core/src/components/image/image.ts`, `.styles.ts`, `.stories.ts` | new |
+| `packages/core/src/components/avatar/avatar.ts`, `.styles.ts`, `.stories.ts` | new |
+| `packages/core/src/components/kbd/kbd.ts`, `.styles.ts`, `.stories.ts` | new |
+| `packages/core/src/bases/avatar-base.ts` | new (B5) |
+| `packages/core/src/bases/icon-base.ts` | move `GlassTextStyleName` to a shared spot (`tokens/metrics.ts`) and re-export, so text and kbd reuse it |
+| `packages/core/src/locale/format.ts` | add cached `getGraphemes` |
+| `packages/core/src/interaction/key-map.ts` | add key-name parser and symbol map (or `src/locale/keys.ts`) |
+| `packages/core/src/tokens/metrics.ts` (+ generated) | avatar sizes (Q4); keycap radius if Q5 keeps keycaps |
+| `packages/core/src/index.ts` | export the four classes and `GlassAvatarBase` |
+| `tests/components/{text,image,avatar,kbd}.test.ts` + `-fixture.ts` | new |
+| `tests/visual/**` | new baselines (Docker update) |
+| `docs/decisions.md` | owner answers to Q1–Q8 |
+| `docs/plan/tracker/index.html` | S03 status |
+| React / Vue wrappers | generated from the manifest, nothing committed |
+
+## 13. Definition of done
+
+All 15 items of registry A4 per component. "n/a": form association (none are form-associated), custom events (none).
+
+## 14. Out of scope
+
+Menu items using `glass-kbd` (S10), monogram lockup (C9-04), `<picture>` art direction, avatar groups, status badges on avatars, image well (macOS).
+
+## 15. Risks
+
+- `Intl.Segmenter` is in all floor browsers (Q21); no fallback needed.
+- A `load` that fires before the listener is attached is covered by the synchronous `complete` check after writing `src`.
+- `img.decode()` rejects for some SVG sources; rejection is ignored and the fade still runs.
+
+## 16. Settled by the lead's defaults
+
+- `glass-text` renders a `<span>`; headings come from the app's own `<h1>`–`<h6>` around it.
+- `glass-text` colour attribute is `color` with `primary`/`secondary`/`tertiary`/`quaternary`, absent = inherit.
+- `glass-text` is selectable (browser default).
+- Increase Contrast makes `glass-text` use the emphasized weight (matches Q7 surfaces).
+- Numeric animation is opt-in with `numeric`; `numeric` also turns on tabular figures.
+- `glass-image` `fit` default `fill`, `loading` default `eager` (browser defaults); `radius` reuses G24a-d names.
+- Image `src` swap keeps the old image until the new one is ready.
+- `glass-image` re-dispatches native `load`/`error` on the host.
+- Avatar is always a circle; initials are the first and last word's first grapheme, one for one word or uncased scripts; empty name shows a person glyph drawn by us.
+- Avatar a11y: role img named by `label` or `name`; warn when nameless and not `aria-hidden`.
+- kbd glyph style follows the real device (`isApplePlatform`), not the size `platform` setting; Apple order ⌃⌥⇧⌘.
+- kbd key run stays left to right in RTL.
+
+## 17. Open questions
+
+| # | Question | Options (recommended first) | Reason | Picture |
+|---|---|---|---|---|
+| Q1 | How should a changing number animate in `glass-text numeric`? | A. Roll digits; B. Cross-fade; C. No animation | A is Apple's numeric text change | yes |
+| Q2 | What does `glass-image` show when it fails to load? | A. Fill + icon; B. Fill only; C. Fill + alt text; D. Browser default | A is clear and ships no words | yes |
+| Q3 | What do avatar initials look like with no photo? | A. Grey gradient; B. Colour per person; C. Accent tint | A is Apple Contacts and Messages | yes |
+| Q4 | How is the avatar size set? | A. Names + px number (iOS 30/42/60 from kit list images, macOS 20/28/40 our own); B. Follow the text style; C. px number only | A matches `glass-surface` radius (G24a-d) and switches per platform | yes |
+| Q5 | What does a keyboard shortcut look like? | A. Plain, keycap as option; B. Plain only; C. Keycaps only | A is Apple's menu look, with a tip look for web pages | yes |
+| Q6 | How do shortcuts show on Windows, Linux and Android? | A. Follow the device (glyphs on Apple, `Ctrl+Shift+K` elsewhere, setting to force); B. Apple glyphs everywhere; C. Words everywhere | A shows the keys printed on the user's keyboard | yes |
+| Q7 | How does the app give the keys to `glass-kbd`? | A. `keys="mod+shift+k"` attribute, slot for free text; B. Slot only (app writes glyphs); C. One `<glass-kbd>` per key | A lets one string adapt per device (Q6) | no |
+| Q8 | Who supplies the spoken and non-Apple key names ("Command", "Shift", "Ctrl")? | A. Built-in English names, replaceable through `configure({ keyNames })`; B. App must pass them (like G16b-a); C. Glyphs only, no spoken names | A works out of the box and can be translated | no |
