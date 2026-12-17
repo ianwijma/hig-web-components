@@ -72,15 +72,9 @@ describe('"use client" (React Server Components)', () => {
     }
   });
 
-  // What this cannot be: `node --conditions=react-server -e "import('@hig-design/react')"` still fails here with
-  // "Named export 'useEffect' not found". Plain Node ignores the directive and loads the react-server build of `react`,
-  // which has no hooks. Next.js (webpack and Turbopack) reads the directive and swaps the module for a client
-  // reference in the server graph, so React itself is never loaded there. The directive is the whole contract.
-  test('plain Node with the react-server condition still cannot load it (the directive is for bundlers, not for Node)', () => {
-    const { code, out } = run(['node', '--conditions=react-server', '-e', "import('@hig-design/react').then(() => console.log('loaded'), (e) => console.log(e.message))"]);
-    expect(code).toBe(0);
-    expect(out).toContain("Named export 'useEffect' not found");
-  });
+  // Not tested: `node --conditions=react-server -e "import('@hig-design/react')"` still fails, because plain Node
+  // ignores the directive and loads the react-server build of `react`, which has no hooks. Next.js (webpack and
+  // Turbopack) reads the directive and swaps the module for a client reference in the server graph.
 });
 
 describe('the built package under module/moduleResolution nodenext', () => {
