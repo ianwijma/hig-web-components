@@ -169,7 +169,8 @@ function named(definition: KeyDefinition, id: string, modifier: boolean, apple: 
  *
  * Tokens (case does not matter): `mod` (Command on an Apple device, Control elsewhere, whatever the style), `cmd` / `command` / `meta` / `win` / `super`,
  * `ctrl` / `control`, `alt` / `option`, `shift`, `fn`, named keys (`enter`, `escape`, `tab`, `backspace`, `delete`, `space`,
- * `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `f1` to `f19`) or a single character. Anything else
+ * `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `f1` to `f19`), punctuation words (`plus`, `comma`, `period`, `slash`, `backslash`, `semicolon`, `quote`, `leftbracket`,
+ * `rightbracket`, `minus`, `equals`, `backtick`) or a single character. Anything else
  * is shown as written.
  *
  * The order is fixed, whatever the input order: modifiers first (`fn`, then ⌃ ⌥ ⇧ ⌘ on Apple, Ctrl Alt Shift Win elsewhere),

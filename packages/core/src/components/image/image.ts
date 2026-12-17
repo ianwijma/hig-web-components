@@ -36,7 +36,7 @@ const SOURCE_PROPERTIES = ['src', 'srcset'] as const;
  * and decoded, and the new one fades in over it. When the image fails, the box shows the error look and the inner
  * `<img>` with its `alt` stays in the accessibility tree.
  *
- * The host re-dispatches the `load` and `error` of the inner image (they do not leave the shadow root), once for each `src`.
+ * The host re-dispatches the `load` and `error` of the inner image (they do not leave the shadow root), once for each load.
  * The app sizes the host with CSS; `width` and `height` give the aspect ratio.
  *
  * @example

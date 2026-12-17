@@ -145,7 +145,7 @@ No host role. The inner `<img alt>` carries the semantics. Forced colours: place
 
 ### 5.7 Events
 
-`load` and `error` of the inner image do not leave the shadow root, so the host dispatches a plain `new Event('load')` / `new Event('error')` (not bubbling, like `<img>`) once per current `src`. Native names, no `glass-` event, nothing in `custom-events.json` (P6).
+`load` and `error` of the inner image do not leave the shadow root, so the host dispatches a plain `new Event('load')` / `new Event('error')` (not bubbling, like `<img>`) once per load (a new `src`, or a reload caused by `crossorigin`, `referrerpolicy` or `sizes`, S03-u). Native names, no `glass-` event, nothing in `custom-events.json` (P6).
 
 ## 6. `glass-avatar` (C0-13)
 
@@ -178,7 +178,7 @@ Native element: `<kbd part="base">`, one inner `<kbd part="key">` per key (HTML 
 
 | Attribute | Default | Notes |
 |---|---|---|
-| `keys` | none | `mod+shift+k` style; tokens: `mod`, `cmd`/`meta`, `ctrl`, `alt`/`option`, `shift`, `fn`, named keys (`enter`, `escape`, `tab`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `f1`–`f19`) or one character |
+| `keys` | none | `mod+shift+k` style; tokens: `mod`, `cmd`/`meta`, `ctrl`, `alt`/`option`, `shift`, `fn`, named keys (`enter`, `escape`, `tab`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `f1`–`f19`), punctuation words (`plus`, `comma`, `period`, `slash`, `backslash`, `semicolon`, `quote`, `leftbracket`, `rightbracket`, `minus`, `equals`, `backtick`) or one character |
 | default slot | | free text when `keys` is absent |
 | `variant` | `plain` | `plain` or `keycap` (look only, P16; per **Q5**) |
 | `text-style` | none = inherit font | same names as glass-text, for use outside menus |
