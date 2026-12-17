@@ -112,6 +112,24 @@ test('T3: without color the text inherits the colour of its container', async ()
   expect(await baseStyle('color', 3)).toBe('rgb(0, 0, 255)');
 });
 
+test('T3: forced colours: text without color keeps the colour of its link, a label colour step is CanvasText', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<a href="#link"><glass-text>Link</glass-text></a><glass-text color="primary">Label</glass-text>');
+  const look = await page.evaluate(() => {
+    const colorOf = (element: Element) => getComputedStyle(element).color;
+    const bases = [...document.querySelectorAll('glass-text')].map((text) => text.shadowRoot!.querySelector('[part=base]')!);
+    const probe = document.createElement('span');
+    probe.style.color = 'CanvasText';
+    document.body.append(probe);
+    const canvasText = colorOf(probe);
+    probe.remove();
+    return { link: colorOf(document.querySelector('a')!), inherited: colorOf(bases[0]!), label: colorOf(bases[1]!), canvasText };
+  });
+  expect(look.link).not.toBe(look.canvasText);
+  expect(look.inherited).toBe(look.link);
+  expect(look.label).toBe(look.canvasText);
+});
+
 test('T3: color steps map to the label colours', async () => {
   await mount(
     ['primary', 'secondary', 'tertiary', 'quaternary'].map((color) => `<glass-text color="${color}">Text</glass-text>`).join(''),
@@ -604,3 +622,79 @@ test('the first text of an empty numeric glass-text appears without a roll', asy
   await change('12');
   expect(await snap()).toMatchObject({ animating: false, text: '12' });
 });
+
+/** Left edges, relative to the wrapper: of every column of the overlay (in column order) and of every character of a resting text. */
+const ORDER_HELPERS = `
+window.overlayLefts = (index) => {
+  const el = document.querySelectorAll('glass-text')[index];
+  const base = el.parentElement.getBoundingClientRect().left;
+  return [...el.shadowRoot.querySelector('.overlay').children].map((c) => c.getBoundingClientRect().left - base);
+};
+window.restingLefts = (index) => {
+  const el = document.querySelectorAll('glass-text')[index];
+  const base = el.parentElement.getBoundingClientRect().left;
+  const node = el.firstChild;
+  const range = document.createRange();
+  const lefts = [];
+  for (let i = 0; i < node.length; i += 1) {
+    range.setStart(node, i);
+    range.setEnd(node, i + 1);
+    lefts.push(range.getBoundingClientRect().left - base);
+  }
+  return lefts;
+};
+`;
+
+/** The order of the values, as the index of each one from left to right. */
+const rankOf = (lefts: number[]) =>
+  lefts.map((left) => lefts.filter((other) => other < left - 0.5).length);
+
+/**
+ * The roll shows the characters in the same left to right order as the resting text (only digits are in the cells,
+ * so the signs, separators and currency around them show where they rest). Halfway through the roll the order and
+ * the positions are compared with a second, resting glass-text that holds the new text.
+ */
+async function expectRollLikeResting(dir: 'ltr' | 'rtl', from: string, to: string) {
+  await mountNumeric(
+    `<div dir="${dir}" style="width:240px"><glass-text numeric>${from}</glass-text></div>` +
+      `<div dir="${dir}" style="width:240px"><glass-text numeric>${to}</glass-text></div>`,
+  );
+  await page.addScriptTag({ content: ORDER_HELPERS });
+  await change(to, 'node', 0);
+  await freeze(0.5, 0);
+  expect((await snap(0)).animating).toBe(true);
+  const rolling = await page.evaluate(() => (window as unknown as { overlayLefts: (i: number) => number[] }).overlayLefts(0));
+  const resting = await page.evaluate(() => (window as unknown as { restingLefts: (i: number) => number[] }).restingLefts(1));
+  expect(rolling).toHaveLength(resting.length);
+  expect(rankOf(rolling)).toEqual(rankOf(resting));
+  for (const [index, left] of rolling.entries()) expect(Math.abs(left - resting[index]!)).toBeLessThan(4);
+}
+
+for (const [dir, from, to] of [
+  ['ltr', '٢٣٤', '٢٥٤'],
+  ['rtl', '٢٣٤', '٢٥٤'],
+  ['rtl', '٢٠', '٢١'],
+  ['rtl', '123', '124'],
+  ['rtl', '$12', '$13'],
+  ['rtl', '1,234.5', '1,234.6'],
+  ['rtl', '12%', '13%'],
+  ['ltr', '−5', '−6'],
+  ['ltr', '$12', '$13'],
+] as const) {
+  test(`T5: the roll keeps the order of the resting text (${dir}, ${from} to ${to})`, async () => {
+    await expectRollLikeResting(dir, from, to);
+  });
+}
+
+for (const [dir, from, to] of [
+  // A leading sign rests on the other side in right to left text, and words in a right to left script reorder the numbers.
+  ['rtl', '-5', '-6'],
+  ['rtl', '12 من 15', '12 من 16'],
+  ['ltr', '12 من 15', '12 من 16'],
+] as const) {
+  test(`T5: text that would show in another order while rolling changes at once (${dir}, ${from} to ${to})`, async () => {
+    await mountNumeric(`<div dir="${dir}" style="width:240px"><glass-text numeric>${from}</glass-text></div>`);
+    await change(to);
+    expect(await snap()).toMatchObject({ animating: false, overlays: 1, text: to, animations: 0 });
+  });
+}

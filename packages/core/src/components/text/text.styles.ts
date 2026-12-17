@@ -137,6 +137,13 @@ export const textStyles = css`
     user-select: none;
     -webkit-user-select: none;
     white-space: pre;
+    /*
+     * The columns are drawn in the order they are written. The cells are objects without a direction, so the bidi
+     * algorithm would otherwise place them by their neighbours (and flip them in right to left text or between Arabic-Indic
+     * digits). The element only rolls text that rests in this order too (see #readsInOrder).
+     */
+    direction: ltr;
+    unicode-bidi: bidi-override;
     --_glass-text-travel: 1;
     --_glass-text-direction: 1;
   }
@@ -195,8 +202,9 @@ export const textStyles = css`
     -webkit-line-clamp: var(--_glass-text-lines);
     line-clamp: var(--_glass-text-lines);
   }
+  /* Forced colours: a label colour step becomes CanvasText. Without one the colour stays inherited (LinkText in a link). */
   @media (forced-colors: active) {
-    .base {
+    :host([color]) .base {
       color: CanvasText;
     }
   }

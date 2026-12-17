@@ -187,6 +187,42 @@ export class GlassText extends GlassElement {
     return false;
   }
 
+  /**
+   * True when the characters of a text show left to right in the order they are written, in the direction of this
+   * element. The roll draws its columns in that order (the overlay is forced left to right), so it only looks like the
+   * resting text when this is true: "-5" rests as "5-" in right to left text and "12 من 15" reorders its words. Measured
+   * with a hidden copy of the text, so the answer is the browser's own bidi result, not a guess.
+   */
+  #readsInOrder(text: string): boolean {
+    const base = this.renderRoot.querySelector<HTMLElement>('.base');
+    if (!base) return false;
+    const probe = document.createElement('span');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.setProperty('position', 'absolute');
+    probe.style.setProperty('visibility', 'hidden');
+    probe.style.setProperty('white-space', 'pre');
+    probe.textContent = text;
+    base.append(probe);
+    try {
+      const node = probe.firstChild as Text;
+      const range = document.createRange();
+      let previous = Number.NEGATIVE_INFINITY;
+      let offset = 0;
+      for (const character of text) {
+        range.setStart(node, offset);
+        range.setEnd(node, offset + character.length);
+        offset += character.length;
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0) continue;
+        if (rect.left < previous - 0.5) return false;
+        previous = rect.left;
+      }
+      return true;
+    } finally {
+      probe.remove();
+    }
+  }
+
   /** One batch of changes (the callback runs once per task of changes): only the last one rolls, from what is on screen. */
   readonly #onMutation = (): void => {
     const overlay = this.#overlay();
@@ -202,7 +238,9 @@ export class GlassText extends GlassElement {
       from.trim() === '' ||
       next.trim() === '' ||
       this.#motion.modeFor('state') === 'none' ||
-      this.#selectionTouchesText()
+      this.#selectionTouchesText() ||
+      !this.#readsInOrder(from) ||
+      !this.#readsInOrder(next)
     ) {
       this.#settle();
       return;
