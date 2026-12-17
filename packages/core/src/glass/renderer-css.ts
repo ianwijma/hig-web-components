@@ -58,14 +58,69 @@ function removeTail(surface: GlassSurfaceHandle): void {
   for (const name of TAIL_PROPERTIES) surface.layer.style.removeProperty(name);
 }
 
-function createTail(surface: GlassSurfaceHandle): NonNullable<TailState['tailNodes']> {
-  // Two shadows, like the two of `--glass-material-shadow`. Each is a shape with a drop shadow, cut away inside the outline, so the shadow never shows through the glass.
-  const shadows = ['near', 'far'].map((name) => {
+/** One drop shadow of the surface shadow: offset, blur and colour. The spread is dropped (a drop shadow has none). */
+interface ShadowLayer {
+  x: string;
+  y: string;
+  /** A drop shadow blur is a sigma: half of a box shadow blur. */
+  sigma: string;
+  color: string;
+}
+
+/** Splits at the top level only: spaces or commas inside `rgb( )` or `var( )` do not count. */
+function splitTopLevel(text: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === '(') depth++;
+    else if (char === ')') depth--;
+    else if (depth === 0 && (separator === ' ' ? /\s/.test(char) : char === separator)) {
+      if (i > start) parts.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  if (start < text.length) parts.push(text.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+/** The layers of the shadow token `--glass-material-shadow` of the surface (the popover sets its own), read as drop shadows. */
+function readShadowLayers(layer: HTMLElement): ShadowLayer[] {
+  const text = getComputedStyle(layer).getPropertyValue('--glass-material-shadow').trim();
+  if (!text || text === 'none') return [];
+  const layers: ShadowLayer[] = [];
+  for (const entry of splitTopLevel(text, ',')) {
+    const lengths: string[] = [];
+    const rest: string[] = [];
+    for (const token of splitTopLevel(entry, ' ')) {
+      if (token === 'inset') continue;
+      if (/^-?[\d.]+(px)?$/.test(token)) lengths.push(token);
+      else rest.push(token);
+    }
+    if (lengths.length < 2) continue;
+    const blur = Number.parseFloat(lengths[2] ?? '0') || 0;
+    const px = (value: string): string => `${Number.parseFloat(value) || 0}px`;
+    layers.push({ x: px(lengths[0]!), y: px(lengths[1]!), sigma: `${blur / 2}px`, color: rest.join(' ') || 'rgb(0 0 0 / 0.2)' });
+  }
+  return layers;
+}
+
+/** Makes the shadow nodes match `layers`: one node per layer, each a shape with a drop shadow, cut away inside the outline so the shadow never shows through the glass. */
+function syncShadows(surface: GlassSurfaceHandle, nodes: NonNullable<TailState['tailNodes']>, layers: ShadowLayer[]): void {
+  while (nodes.shadows.length > layers.length) nodes.shadows.pop()!.remove();
+  while (nodes.shadows.length < layers.length) {
     const shadow = document.createElement('div');
-    shadow.className = `tail-shadow ${name}`;
+    shadow.className = 'tail-shadow';
     shadow.append(Object.assign(document.createElement('div'), { className: 'tail-shadow-shape' }));
-    return shadow;
-  });
+    nodes.shadows.push(shadow);
+    surface.layer.prepend(shadow);
+  }
+  layers.forEach((entry, index) => nodes.shadows[index]!.style.setProperty('filter', `drop-shadow(${entry.x} ${entry.y} ${entry.sigma} ${entry.color})`));
+}
+
+function createTail(surface: GlassSurfaceHandle): NonNullable<TailState['tailNodes']> {
+  const shadows: HTMLElement[] = [];
   const rim = document.createElementNS(SVG_NS, 'svg');
   rim.setAttribute('class', 'tail-rim');
   rim.setAttribute('aria-hidden', 'true');
@@ -91,7 +146,6 @@ function createTail(surface: GlassSurfaceHandle): NonNullable<TailState['tailNod
   rim.append(gradient, ...paths);
   (surface.state.rim as HTMLElement | undefined)?.after(rim);
   if (!rim.isConnected) surface.layer.append(rim);
-  surface.layer.prepend(...shadows);
   return { shadows, rim, paths, gradient };
 }
 
@@ -106,14 +160,18 @@ function createTail(surface: GlassSurfaceHandle): NonNullable<TailState['tailNod
 export function applyTail(surface: GlassSurfaceHandle, params: ResolvedGlassSurfaceParams): void {
   const state = surface.state as TailState;
   const { tail } = params;
-  const key = tail ? [tail.side, Math.round(tail.offset), tail.width, tail.height, params.width, params.height, params.radius].join('|') : '';
+  // The shadow token is part of the key: a popover has its own, and it changes with the platform.
+  const shadow = tail ? readShadowLayers(surface.layer) : [];
+  const key = tail ? [tail.side, Math.round(tail.offset), tail.width, tail.height, params.width, params.height, params.radius, JSON.stringify(shadow)].join('|') : '';
   if ((state.tailKey ?? '') === key) return;
-  state.tailKey = key;  if (!tail) {
+  state.tailKey = key;
+  if (!tail) {
     removeTail(surface);
     return;
   }
   const { layer } = surface;
   const nodes = (state.tailNodes ??= createTail(surface));
+  syncShadows(surface, nodes, shadow);
   const { width, height, radius } = params;
   const placed = { ...tail, offset: Math.round(tail.offset) };
   const outline = surfacePath(width, height, radius, placed);
@@ -363,15 +421,7 @@ export const cssRenderer: GlassRenderer = {
       /* glass-allow-value: an opaque shape; the drop shadow takes its colour from the shadow tokens */
       background: black;
     }
-    /* The two shadows of \`--glass-material-shadow\`, as drop shadows (a drop shadow blur is a sigma: half of a box shadow blur). */
-    .glass .tail-shadow.far {
-      /* glass-allow-value: half of the 0 10px 30px of --glass-material-shadow */
-      filter: drop-shadow(0 10px 15px var(--_glass-material-shadow-1));
-    }
-    .glass .tail-shadow.near {
-      /* glass-allow-value: half of the 0 2px 6px of --glass-material-shadow */
-      filter: drop-shadow(0 2px 3px var(--_glass-material-shadow-2));
-    }
+    /* The layers of \`--glass-material-shadow\` are drop shadows, one node each: the filter is set from the token in \`syncShadows\`. */
     .glass.more-contrast .tail-shadow {
       display: none;
     }

@@ -125,9 +125,9 @@ describe(ENGINE_NAME, () => {
   });
 
   /** One glass surface over the flat backdrop, with a tail or without, drawn by `renderer`. Waits until the renderer has drawn it. */
-  async function mount(renderer: Renderer, tail: { side: Side; offset: number } | null): Promise<void> {
+  async function mount(renderer: Renderer, tail: { side: Side; offset: number } | null, shadow?: string): Promise<void> {
     await page.evaluate(
-      async ({ name, wanted, size, colour, box }) => {
+      async ({ name, wanted, size, colour, box, shadowToken }) => {
         const t = window.glassSurfaceTest;
         t.define();
         t.registerRenderer(t.webglRenderer);
@@ -144,6 +144,8 @@ describe(ENGINE_NAME, () => {
         t.setGlassBackdrop(canvas);
         document.body.innerHTML = `<glass-surface id="s" radius="20" style="position:absolute;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px"></glass-surface>`;
         const surface = document.getElementById('s') as GlassSurface;
+        // A popover sets its own shadow token on its surface; the tail shadow must follow it.
+        if (shadowToken) surface.style.setProperty('--glass-material-shadow', shadowToken);
         if (wanted) surface.tail = { ...wanted, ...size };
         await surface.updateComplete;
         const layer = surface.renderRoot.querySelector('.layer')!;
@@ -154,7 +156,7 @@ describe(ENGINE_NAME, () => {
         });
         await window.__frames(8);
       },
-      { name: renderer, wanted: tail, size: TAIL, colour: BACKDROP, box: BOX },
+      { name: renderer, wanted: tail, size: TAIL, colour: BACKDROP, box: BOX, shadowToken: shadow ?? null },
     );
   }
 
@@ -190,6 +192,31 @@ describe(ENGINE_NAME, () => {
           expect(distance(atSide!, BACKDROP)).toBeLessThan(25);
           // The tip is glass: a light tint over the dark backdrop.
           expect(distance(atTip!, BACKDROP)).toBeGreaterThan(40);
+        });
+      }
+
+      for (const [name, token, layers] of [
+        ['one layer (iOS look)', '0 10px 80px rgb(0 0 0 / 0.9)', 1],
+        ['two layers (macOS look)', '0 8px 15px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.5)', 2],
+      ] as const) {
+        test(`the shadow of a tailed surface follows --glass-material-shadow and looks like the shadow without a tail: ${name}`, async () => {
+          // Below the box, well away from the tail (on top): only the shadow darkens the backdrop there.
+          const below: [number, number][] = [
+            [BOX.x + 200, BOX.y + BOX.height + 4],
+            [BOX.x + 200, BOX.y + BOX.height + 20],
+          ];
+          await mount(renderer, null, token);
+          const plain = await pixels(below);
+          await mount(renderer, { side: 'top', offset: 80 }, token);
+          const tailed = await pixels(below);
+          // The shadow shows (the backdrop is darker there) ...
+          expect(distance(plain[0]!, BACKDROP)).toBeGreaterThan(6);
+          // ... and the tailed surface casts the same one.
+          expect(distance(plain[0]!, tailed[0]!)).toBeLessThanOrEqual(6);
+          expect(distance(plain[1]!, tailed[1]!)).toBeLessThanOrEqual(6);
+          // One shadow node per layer of the token.
+          const nodes = await page.evaluate(() => [...(document.getElementById('s') as GlassSurface).renderRoot.querySelectorAll<HTMLElement>('.tail-shadow')].map((node) => node.style.filter));
+          expect(nodes.length).toBe(layers);
         });
       }
 
