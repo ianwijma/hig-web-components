@@ -1,4 +1,4 @@
-import { html, type PropertyValues, type TemplateResult } from 'lit';
+import { html, type PropertyDeclaration, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { live } from 'lit/directives/live.js';
@@ -172,6 +172,21 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
   /** True while the toggle is pressed by a pointer or by Space. */
   protected get pressed(): boolean {
     return this.#press.pressed;
+  }
+
+  /**
+   * `required` set from code reaches the wrapped input and the validity now, like `checked`: `el.required = true;
+   * form.checkValidity()` in one task. Lit calls this for every property change, so the decorated property, its
+   * attribute and its reflection stay as they are.
+   */
+  override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
+    super.requestUpdate(name, oldValue, options);
+    // Not before the first render: there is no input yet, and `renderInput` reads `required`.
+    if (name === 'required' && this.hasUpdated) {
+      const control = this.nativeControl;
+      if (control) control.required = this.required;
+      this.syncFormState();
+    }
   }
 
   /** Called when `checked` changed. A subclass animates here. Default: nothing. */

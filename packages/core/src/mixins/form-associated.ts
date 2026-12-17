@@ -1,4 +1,4 @@
-import type { PropertyValues } from 'lit';
+import type { PropertyDeclaration, PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
 import { GlassElement } from '../glass-element';
 
@@ -176,6 +176,7 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
     #dirty = false;
     #customMessage = '';
     #listening = false;
+    #flushing = false;
 
     /** Default value, set by the `value` attribute. Used until `value` is set, and again after a form reset. */
     // The `value` attribute is the default and is not written back from `value`.
@@ -220,7 +221,29 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
 
     /** Runs a pending update now, so the wrapped control has the current state. Only for a connected control. */
     #flushUpdate(): void {
-      if (this.isConnected && this.isUpdatePending) this.performUpdate();
+      // `isUpdatePending` stays true until the render step, so a `checkValidity()` inside `willUpdate` would run the
+      // update again, without end. While one runs from here, a nested call does nothing.
+      if (this.#flushing || !this.isConnected || !this.isUpdatePending) return;
+      this.#flushing = true;
+      try {
+        this.performUpdate();
+      } finally {
+        this.#flushing = false;
+      }
+    }
+
+    /**
+     * `disabled` set from code reaches the native control and the validity now, like `required` of a toggle:
+     * `el.disabled = true; form.checkValidity()` in one task. Lit calls this for every property change.
+     */
+    override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
+      super.requestUpdate(name, oldValue, options);
+      // Not before the first render: the private fields and the native control do not exist yet.
+      if (name === 'disabled' && this.hasUpdated) {
+        const control = this.#renderedControl();
+        if (control) control.disabled = this.formDisabled;
+        this.#syncForm();
+      }
     }
 
     /** Validity state of the control. */

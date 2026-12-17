@@ -90,6 +90,8 @@ export class GlassSwitch extends GlassToggleInputBase {
 
   /** The end the thumb is heading for or resting at (0 off, 1 on). `undefined` until the first render. */
   #target: 0 | 1 | undefined;
+  /** True from the first render to the end of that task: a `checked` change in it jumps instead of animating. */
+  #fresh = false;
   #dragging = false;
   #dragStart = 0;
   #travel = 1;
@@ -125,7 +127,12 @@ export class GlassSwitch extends GlassToggleInputBase {
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     // First render: the thumb goes to its end without animation. It is set before the first paint.
-    if (this.#target === undefined) this.#moveTo(this.checked ? 1 : 0, false);
+    if (this.#target === undefined) {
+      this.#moveTo(this.checked ? 1 : 0, false);
+      // `append(); el.checked = true` in the same task is part of the initial state too (a connected element renders at once).
+      this.#fresh = true;
+      queueMicrotask(() => (this.#fresh = false));
+    }
   }
 
   override disconnectedCallback(): void {
@@ -166,11 +173,13 @@ export class GlassSwitch extends GlassToggleInputBase {
 
   /** Moves the thumb to an end. A tap, a key or a property: the `state` animation (the controller jumps under Reduce Motion); the first render: a jump. */
   #moveTo(end: 0 | 1, animate: boolean): void {
+    const thumb = this.#thumb;
+    // No thumb yet (`checked` set before the first render): `updated()` places it from `checked`, without animation.
+    if (!thumb) return;
     if (end === this.#target) return;
     this.#target = end;
-    const thumb = this.#thumb;
-    if (!thumb) return;
-    if (animate) void this.#motion.run('state', { [PROGRESS]: end }, { target: thumb });
+    // Still in the task of the first render: that is the initial state, not a change the user should see move.
+    if (animate && !this.#fresh) void this.#motion.run('state', { [PROGRESS]: end }, { target: thumb });
     else this.#motion.track({ [PROGRESS]: end }, { target: thumb });
   }
 

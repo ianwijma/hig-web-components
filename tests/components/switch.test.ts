@@ -911,3 +911,76 @@ test('validity is current in the task: required then checkValidity, and form.che
   });
   expect(result).toEqual({ formBeforeRender: false, formAfterOn: true, sameTask: false, nowOn: true, notRequired: true });
 });
+
+test('required and disabled set from code reach form.checkValidity() in the same task on a rendered switch', async () => {
+  const result = await page.evaluate(async () => {
+    window.glassSwitch.defineAll();
+    document.body.innerHTML = '<form><glass-switch></glass-switch></form>';
+    const form = document.querySelector('form')!;
+    const sw = document.querySelector('glass-switch') as Sw & { required: boolean; disabled: boolean };
+    await sw.updateComplete;
+    const start = form.checkValidity();
+    sw.required = true;
+    const required = form.checkValidity();
+    sw.disabled = true;
+    const disabled = form.checkValidity();
+    sw.disabled = false;
+    const enabledAgain = form.checkValidity();
+    sw.required = false;
+    const notRequired = form.checkValidity();
+    const reflected = sw.hasAttribute('required');
+    await sw.updateComplete;
+    return { start, required, disabled, enabledAgain, notRequired, reflected, after: form.checkValidity() };
+  });
+  expect(result).toEqual({ start: true, required: false, disabled: true, enabledAgain: false, notRequired: true, reflected: false, after: true });
+});
+
+test('checkValidity() inside willUpdate does not run the update again without end', async () => {
+  const result = await page.evaluate(async () => {
+    window.glassSwitch.defineAll();
+    const Base = customElements.get('glass-switch')! as unknown as new () => Sw;
+    class Checking extends Base {
+      calls = 0;
+      willUpdate(changed: unknown) {
+        this.calls++;
+        (Base.prototype as unknown as { willUpdate(c: unknown): void }).willUpdate.call(this, changed);
+        this.checkValidity();
+      }
+    }
+    customElements.define('checking-switch', Checking);
+    document.body.innerHTML = '<form><checking-switch required></checking-switch></form>';
+    const el = document.querySelector('checking-switch') as Checking;
+    await el.updateComplete;
+    return { calls: el.calls, valid: el.checkValidity() };
+  });
+  expect(result).toEqual({ calls: 1, valid: false });
+});
+
+test('the initial state needs no animation: the thumb is at its end right after the first render', async () => {
+  const result = await page.evaluate(async () => {
+    window.glassSwitch.defineAll();
+    const read = (el: Element) =>
+      parseFloat((el.shadowRoot!.querySelector('.base') as HTMLElement).style.getPropertyValue('--glass-switch-progress'));
+    // `checked` set before the element is connected (what lit's `.checked=${true}` does).
+    const early = document.createElement('glass-switch') as Sw;
+    early.checked = true;
+    document.body.append(early);
+    await early.updateComplete;
+    // `checked` set right after it is connected, in the same task (a connected element renders at once).
+    const late = document.createElement('glass-switch') as Sw;
+    document.body.append(late);
+    late.checked = true;
+    await late.updateComplete;
+    // A later change still animates: right after the update it has not arrived.
+    const user = document.createElement('glass-switch') as Sw;
+    document.body.append(user);
+    await user.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    user.checked = true;
+    await user.updateComplete;
+    return { early: read(early), late: read(late), user: read(user) };
+  });
+  expect(result.early).toBe(1);
+  expect(result.late).toBe(1);
+  expect(result.user).toBeLessThan(1);
+});
