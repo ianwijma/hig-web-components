@@ -251,6 +251,17 @@ describe('props: property or attribute', () => {
     expect(reported()).toEqual([]);
   });
 
+  test("removing defaultValue gives the element's real default ('on', set by its constructor), not the empty text of the CEM", async () => {
+    await mount('defaults', { defaultValue: 'x' });
+    const data = () => page.evaluate(() => [...new FormData(document.getElementById('f') as HTMLFormElement).entries()]);
+    expect(await data()).toEqual([['n', 'x']]);
+    await page.evaluate(() => window.reactFixture.update({ defaultValue: undefined }));
+    expect(await data()).toEqual([['n', 'on']]);
+    await page.evaluate(() => window.reactFixture.update({ defaultValue: 'y' }));
+    expect(await data()).toEqual([['n', 'y']]);
+    expect(reported()).toEqual([]);
+  });
+
   test('a boolean property (disabled) is a property: true sets it, false clears it', async () => {
     await mount('props', { disabled: true });
     const read = () => page.evaluate(() => (document.getElementById('btn') as HTMLElement & { disabled: boolean }).disabled);
@@ -326,6 +337,55 @@ describe.each([false, true])('controlled and uncontrolled value, StrictMode %p',
     await wait();
     expect(await counts()).toEqual({ change: 2 });
     expect(await checked()).toBe(false);
+  });
+
+  /** Starts sampling `el.checked` in every animation frame; the returned stop() gives the distinct values in order. */
+  const startSampling = () =>
+    page.evaluate(() => {
+      const sw = document.getElementById('sw') as HTMLElement & { checked: boolean };
+      const w = window as unknown as { __run: boolean; __frames: number; __samples: boolean[] };
+      w.__run = true;
+      w.__frames = 0;
+      w.__samples = [];
+      const tick = () => {
+        w.__frames++;
+        const last = w.__samples[w.__samples.length - 1];
+        if (last !== sw.checked) w.__samples.push(sw.checked);
+        if (w.__run) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  const stopSampling = () =>
+    page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const w = window as unknown as { __run: boolean; __frames: number; __samples: boolean[] };
+      w.__run = false;
+      return { frames: w.__frames, samples: w.__samples };
+    });
+
+  test('controlled, onChange ignores the change: no frame ever shows the refused state', async () => {
+    await mount('controlled', { strict, mode: 'revert' });
+    await startSampling();
+    for (let i = 0; i < 12; i++) await page.click('#sw');
+    const { frames, samples } = await stopSampling();
+    expect(frames).toBeGreaterThan(12);
+    expect(samples).toEqual([false]); // never true in a frame
+    expect(await counts()).toEqual({ change: 12 });
+    expect(await checked()).toBe(false);
+  });
+
+  test('controlled, onChange accepts in a transition: the end state follows (it may flicker on, off, on, like an <input checked> does)', async () => {
+    await mount('controlled', { strict, mode: 'transition' });
+    await startSampling();
+    await page.click('#sw');
+    await wait(100);
+    const { samples } = await stopSampling();
+    expect(await checked()).toBe(true);
+    expect(samples[samples.length - 1]).toBe(true);
+    await page.click('#sw');
+    await wait(100);
+    expect(await checked()).toBe(false);
+    expect(await counts()).toEqual({ change: 2 });
   });
 
   test('controlled, onChange sets the state: the element stays changed, onChange fires once', async () => {
@@ -492,12 +552,54 @@ describe('hydration: values only a property can carry', () => {
     );
     await wait(100);
     expect(await page.evaluate(() => (document.getElementById('sw') as HTMLElement & { checked: boolean }).checked)).toBe(false);
+    // Both `defaultChecked` and `checked` is a mix React warns about for an <input> too. Here it is the dev-only
+    // attribute warning (the `checked` attribute the server printed for `defaultChecked`); the value is still right.
+    const warnings = reported();
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain('hydrated but some attributes of the server rendered HTML didn');
+    expect(warnings[0]).toContain('<glass-switch');
+  });
+});
+
+describe('an object value of a property that also has an attribute (GlassBackdrop gradient)', () => {
+  const read = () =>
+    page.evaluate(() => {
+      const el = document.getElementById('bd') as HTMLElement & { gradient: unknown };
+      return { same: el.gradient === window.reactFixture.gradient, attr: el.getAttribute('gradient'), html: document.getElementById('root')!.innerHTML };
+    });
+
+  test('client render: the property is the very object, the attribute is never "[object Object]"', async () => {
+    await mount('backdrop');
+    const r = await read();
+    expect(r.same).toBe(true);
+    expect(r.attr ?? '').not.toContain('[object');
+    expect(r.html).not.toContain('[object');
+    expect(reported()).toEqual([]);
+  });
+
+  test('hydration of the server HTML: the property is the object, no "[object Object]", no warning', async () => {
+    const { GradientApp } = await import('./react-app');
+    const html = renderToString(createElement(GradientApp));
+    expect(html).not.toContain('[object');
+    await page.evaluate(
+      async (h) => {
+        document.getElementById('root')!.innerHTML = h;
+        window.reactFixture.hydrateApp('gradient');
+        await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+      },
+      html,
+    );
+    await wait(100);
+    const r = await read();
+    expect(r.same).toBe(true);
+    expect(r.attr ?? '').not.toContain('[object');
+    expect(r.html).not.toContain('[object');
     expect(reported()).toEqual([]);
   });
 });
 
 describe('hydration: a Suspense boundary that hydrates after the shell', () => {
-  test('defining the elements for the shell does not make the still dehydrated button inside the boundary mismatch', async () => {
+  test('a still dehydrated button upgraded for the shell logs a dev-only attribute warning, and the page ends correct: same elements, no recovery, events work', async () => {
     const { SuspenseApp } = await import('./react-app');
     const html = renderToString(createElement(SuspenseApp));
     expect(html).toContain('id="late"');
@@ -513,10 +615,62 @@ describe('hydration: a Suspense boundary that hydrates after the shell', () => {
     // The shell is hydrated and its wrapper defined glass-button: the late one is upgraded and writes to its own host.
     expect(await page.evaluate(() => customElements.get('glass-button') !== undefined)).toBe(true);
     expect(reported()).toEqual([]);
+    // Keep the host that is in the page before its boundary hydrates: React must adopt it, not replace it.
+    await page.evaluate(() => {
+      (window as unknown as { __late: Element }).__late = document.getElementById('late')!;
+      (window as unknown as { __icon: Element }).__icon = document.getElementById('late-icon')!;
+    });
     await page.evaluate(() => window.reactFixture.openGate());
     await wait(150);
-    expect(await page.evaluate(() => document.getElementById('late')!.textContent)).toBe('Late');
-    expect(reported()).toEqual([]);
+
+    // What React says: only attribute mismatch warnings, about the glass hosts (dev only, the page is not affected).
+    const warnings = reported();
+    expect(warnings.length).toBeGreaterThan(0);
+    for (const w of warnings) {
+      expect(w).toContain('hydrated but some attributes of the server rendered HTML didn');
+      expect(w).toContain('<glass-');
+    }
+    const r = await page.evaluate(() => {
+      const late = document.getElementById('late') as HTMLElement & { variant: string; controlSize: string };
+      const icon = document.getElementById('late-icon') as HTMLElement & { icon: unknown };
+      const w = window as unknown as { __late: Element; __icon: Element };
+      return {
+        sameButton: late === w.__late,
+        sameIcon: icon === w.__icon,
+        text: late.textContent,
+        variant: late.variant,
+        variantAttr: late.getAttribute('variant'),
+        controlSize: late.controlSize,
+        icon: icon.icon === window.reactFixture.tablerHome,
+        recoverable: window.reactFixture.seen.recoverable,
+      };
+    });
+    expect(r).toEqual({ sameButton: true, sameIcon: true, text: 'Late', variant: 'glass', variantAttr: 'glass', controlSize: 'small', icon: true, recoverable: [] });
+    await page.click('#late');
+    await wait();
+    expect(await counts()).toEqual({ 'late-click': 1 });
+  });
+});
+
+describe('hydration: a real mismatch is not hidden', () => {
+  test('a text that differs between server and client is recovered by React: the client text wins', async () => {
+    const { TextApp } = await import('./react-app');
+    const html = renderToString(createElement(TextApp, { label: 'Server' }));
+    expect(html).toContain('>Server</glass-button>');
+    await page.evaluate(
+      async (h) => {
+        document.getElementById('root')!.innerHTML = h;
+        window.reactFixture.hydrateApp('text', { label: 'Client' });
+        await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+      },
+      html,
+    );
+    await wait(150);
+    expect(await page.evaluate(() => document.getElementById('btn')!.textContent)).toBe('Client');
+    // React saw the mismatch (reported to onRecoverableError of hydrateRoot) and recovered on the client.
+    const recoverable = await page.evaluate(() => window.reactFixture.seen.recoverable as string[]);
+    expect(recoverable.length).toBeGreaterThan(0);
+    expect(recoverable.every((m) => m.includes('Hydration failed') || m.includes("didn't match"))).toBe(true);
   });
 });
 

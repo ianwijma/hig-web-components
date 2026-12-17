@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
+import { GlassBackdrop, GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
 
 /** Opening tag text of the first element called `tag`, lower-cased like an HTML parser does with attribute names. */
 function attrs(html: string, tag: string): Record<string, string> {
@@ -58,6 +58,12 @@ test('GlassButton: properties with an attribute are attributes, a slot child sta
   expect(html).not.toContain('[object');
 });
 
+test('GlassButton: gestures is an attribute-only boolean that is on by default: false prints "off", true prints "", unset prints nothing', () => {
+  expect(attrs(renderToString(createElement(GlassButton, { gestures: false })), 'glass-button').gestures).toBe('off');
+  expect(attrs(renderToString(createElement(GlassButton, { gestures: true })), 'glass-button').gestures).toBe('');
+  expect('gestures' in attrs(renderToString(createElement(GlassButton)), 'glass-button')).toBe(false);
+});
+
 test('GlassSwitch: defaultChecked is the checked attribute, controlled checked prints the same', () => {
   const uncontrolled = renderToString(createElement(GlassSwitch, { defaultChecked: true, name: 'n' }));
   expect(attrs(uncontrolled, 'glass-switch')).toEqual({ checked: '', name: 'n' });
@@ -77,6 +83,13 @@ test('GlassSurface: an object property is dropped from the HTML, primitives stay
   expect(attrs(html, 'glass-surface')).toEqual({ radius: 'capsule', pressed: '' });
   expect(html).not.toContain('[object');
   expect(html).not.toContain('pressorigin');
+});
+
+test('GlassBackdrop: an object value of a property that has an attribute (gradient) is not printed as "[object Object]"', () => {
+  const gradient = { type: 'linear', angle: 135, stops: [[0, 'red'], [1, 'blue']] } as const;
+  const html = renderToString(createElement(GlassBackdrop, { gradient: gradient as never }));
+  expect(html).not.toContain('[object');
+  expect(attrs(html, 'glass-backdrop')).toEqual({});
 });
 
 test('GlassTablerIcon: the icon object is not in the HTML', () => {

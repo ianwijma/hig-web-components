@@ -40,7 +40,7 @@ export const otherComponent = <GlassSwitch variant="glass" />;
 interface FooProps extends WrapperProps<HTMLElement, 'onGlassFoo'> {
   onGlassFoo?: (event: CustomEvent<number>) => void;
 }
-const Foo = createWrapper<HTMLElement, FooProps>({ tag: 'x-foo', element: class extends HTMLElement { static tagName = 'x-foo'; }, displayName: 'Foo', properties: {}, defaults: {}, attributes: {}, offWhenFalse: [], events: { onGlassFoo: 'glass-foo' }, value: null });
+const Foo = createWrapper<HTMLElement, FooProps>({ tag: 'x-foo', element: class extends HTMLElement { static tagName = 'x-foo'; }, displayName: 'Foo', properties: {}, attributes: {}, offWhenFalse: [], events: { onGlassFoo: 'glass-foo' }, value: null });
 
 export const eventOk = <Foo onGlassFoo={(e) => e.detail.toFixed()} />;
 

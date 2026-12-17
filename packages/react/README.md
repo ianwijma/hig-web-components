@@ -46,6 +46,15 @@ and server rendering registers nothing either.
 
 Read-only properties (`resolvedPlatform`) are not props; reach them through a `ref`.
 
+## Known limit
+
+A wrapper inside a Suspense boundary that hydrates after the same tag was used elsewhere on the page may log a
+dev-only React warning that some attributes of the server HTML did not match: the element was already defined
+and upgraded, and wrote its own attributes into the still dehydrated HTML. The page ends correct (same elements,
+no client re-render, events work). Real mismatches, a different text for example, are still reported and
+recovered by React as usual. Giving both `defaultChecked` and `checked` to a switch logs the same kind of warning
+on hydration (React warns about that mix for `<input>` too).
+
 ## Regenerate
 
 `src/components.ts` is generated and not committed. `bun install` (postinstall) and the package build make it;

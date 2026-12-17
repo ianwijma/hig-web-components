@@ -1,13 +1,13 @@
 // The page side of the React wrapper browser test (G25). Real React 19 (react-dom/client) renders the generated
 // wrappers; each scenario is a small app the test mounts with `reactFixture.mount(name, options)` and then
 // drives with real clicks and keys. Counters and values the apps observe are on `reactFixture`.
-import { createRef, StrictMode, useState, type ReactNode } from 'react';
+import { createRef, startTransition, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
-import { closeGate, ConflictApp, gate, HydrationApp, SuspenseApp } from './react-app';
+import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
   strict?: boolean;
@@ -19,6 +19,7 @@ const objectRef = createRef<GlassSwitchElement>();
 const fixture = {
   objectRef,
   tablerHome,
+  gradient: gradientValue,
   counts: {} as Record<string, number>,
   /** Values apps record: submitted form data, refs, cleanups. */
   seen: {} as Record<string, unknown>,
@@ -47,12 +48,16 @@ const fixture = {
     fixture.root = hydrateRoot(document.getElementById('root')!, options.strict ? <StrictMode>{app}</StrictMode> : app);
   },
   /** Hydrates server HTML already in #root with a named app of react-app.tsx. */
-  hydrateApp(name: 'conflict' | 'suspense'): void {
+  hydrateApp(name: 'conflict' | 'suspense' | 'text' | 'gradient', options: { label?: string } = {}): void {
     fixture.unmount(false);
     fixture.counts = {};
+    fixture.seen = { recoverable: [] as string[] };
     if (name === 'suspense') closeGate();
-    const app = name === 'conflict' ? <ConflictApp /> : <SuspenseApp />;
-    fixture.root = hydrateRoot(document.getElementById('root')!, app);
+    const app =
+      name === 'conflict' ? <ConflictApp /> : name === 'gradient' ? <GradientApp /> : name === 'text' ? <TextApp label={options.label ?? ''} /> : <SuspenseApp onLateClick={() => bump('late-click')} />;
+    fixture.root = hydrateRoot(document.getElementById('root')!, app, {
+      onRecoverableError: (error) => (fixture.seen.recoverable as string[]).push(String((error as Error).message).slice(0, 80)),
+    });
   },
   /** Lets the content of the Suspense boundary of the `suspense` app render. */
   openGate(): void {
@@ -104,6 +109,19 @@ function Controlled({ mode }: { mode: string }) {
       />
     );
   }
+  if (mode === 'transition') {
+    return (
+      <GlassSwitch
+        id="sw"
+        checked={on}
+        onChange={(e) => {
+          bump('change');
+          const next = e.currentTarget.checked;
+          startTransition(() => setOn(next));
+        }}
+      />
+    );
+  }
   return <GlassSwitch id="sw" defaultChecked onChange={() => bump('change')} />;
 }
 
@@ -135,6 +153,13 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
       <GlassSurface id="surface" radius="capsule" pressOrigin={{ x: 1, y: 2 }} under={document.getElementById('under-target')} />
       <GlassSwitch id="sw" defaultChecked={o.defaultChecked as boolean} defaultValue="v" />
     </div>
+  ),
+  backdrop: () => <GlassBackdrop id="bd" gradient={gradientValue as never} />,
+  // a form-associated switch whose default value can be removed
+  defaults: (o) => (
+    <form id="f">
+      <GlassSwitch id="sw" name="n" defaultChecked defaultValue={o.defaultValue as string | undefined} />
+    </form>
   ),
   // native events on a switch inside a form
   events: () => (

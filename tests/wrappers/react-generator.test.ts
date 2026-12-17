@@ -119,34 +119,10 @@ describe('properties', () => {
 });
 
 describe('defaults', () => {
-  const withDefaults = comp({
-    properties: [
-      prop('variant', { attribute: 'variant', default: "'bordered'" }),
-      prop('label', { default: '"Go"' }),
-      prop('level', { default: '0' }),
-      prop('ratio', { default: '-1.5' }),
-      prop('loading', { default: 'false' }),
-      prop('selected', { default: 'true' }),
-      prop('icon', { default: 'null' }),
-      prop('tracker', { default: 'new DragTracker(this)' }),
-      prop('escaped', { default: "'it\\'s'" }),
-      prop('computed', { default: '1 + 1' }),
-      prop('noDefault'),
-      prop('readOnly', { readonly: true, default: '5' }),
-    ],
-  });
-  test('a plain literal (string, number, true, false, null) is kept', async () => {
-    const out = await gen(withDefaults);
-    expect(out).toContain("    variant: 'bordered',\n    label: 'Go',\n    level: 0,\n    ratio: -1.5,\n    loading: false,\n    selected: true,\n    icon: null,\n  },");
-    expect(out).toContain('  defaults: {\n');
-  });
-  test('an expression, an escaped string, a missing default and a readonly property are skipped', async () => {
-    const out = await gen(withDefaults);
-    const block = out.slice(out.indexOf('  defaults: {'), out.indexOf('  attributes:'));
-    for (const skipped of ['tracker', 'escaped', 'computed', 'noDefault', 'readOnly']) expect(block).not.toContain(skipped);
-  });
-  test('a component without defaults gets an empty block', async () => {
-    expect(await gen(comp())).toContain('  defaults: {},');
+  test('the CEM defaults are not copied into the wrapper: the real default is read from a fresh element in the browser', async () => {
+    const out = await gen(comp({ properties: [prop('variant', { attribute: 'variant', default: "'bordered'" }), prop('level', { default: '0' })] }));
+    expect(out).not.toContain('defaults');
+    expect(out).not.toContain('bordered');
   });
 });
 
@@ -224,19 +200,19 @@ describe('the form value', () => {
         firesInvalid: false,
       },
     });
-  test("kind 'checked' enforces after change, even when the element fires input", async () => {
-    expect(await gen(value('checked', true))).toContain("  value: { property: 'x', event: 'change' },");
+  test("kind 'checked' enforces after change (not deferred), even when the element fires input", async () => {
+    expect(await gen(value('checked', true))).toContain("  value: { property: 'x', event: 'change', deferred: false },");
   });
-  test("kind 'value' enforces after input when the element fires it, else after change", async () => {
-    expect(await gen(value('value', true))).toContain("  value: { property: 'x', event: 'input' },");
-    expect(await gen(value('value', false))).toContain("  value: { property: 'x', event: 'change' },");
+  test("kind 'value' enforces after input (deferred) when the element fires it, else after change (not deferred)", async () => {
+    expect(await gen(value('value', true))).toContain("  value: { property: 'x', event: 'input', deferred: true },");
+    expect(await gen(value('value', false))).toContain("  value: { property: 'x', event: 'change', deferred: false },");
   });
   test('no value control, no enforcement', async () => {
     expect(await gen(comp())).toContain('  value: null,');
     expect(await gen(comp({ form: { associated: true, value: null, firesInput: false, firesChange: false, firesInvalid: false } }))).toContain('  value: null,');
   });
   test('nothing is specific to one component: the switch-like model gets it from model.form.value', async () => {
-    expect(await gen(switchLike)).toContain("  value: { property: 'checked', event: 'change' },");
+    expect(await gen(switchLike)).toContain("  value: { property: 'checked', event: 'change', deferred: false },");
   });
 });
 

@@ -10,10 +10,11 @@
 //    are re-applied in a layout effect. It does not add `on*` listeners of custom elements either, so custom
 //    events (`onGlassFoo`) are listened to by the wrapper itself. And an upgraded element writes to its own
 //    host (`style`, ARIA), which React would report as a hydration mismatch: elements are defined after
-//    hydration, not while React hydrates, and while a host hydrates its attributes are not compared
-//    (`suppressHydrationWarning`: a Suspense boundary can hydrate after the tag was defined for a sibling).
-//  - Removing a prop makes React assign `undefined` (or remove the attribute): a prop that was set and has a
-//    default gets the default instead. `gestures={false}` is the attribute `off`: removing it would inherit "on".
+//    hydration, not while React hydrates. One case remains: a Suspense boundary can hydrate after the tag was
+//    defined for a sibling, so its still dehydrated hosts were upgraded and React may log a dev-only attribute
+//    mismatch warning (the page ends correct; real mismatches, text included, stay checked and are recovered).
+//  - Removing a prop makes React assign `undefined` (or remove the attribute): a property that was set gets
+//    the default of a fresh element instead. `gestures={false}` is the attribute `off`: removing it would inherit "on".
 //  - React does not revert a controlled custom element like it does for `<input>`, so the wrapper does.
 // No module-level side effects: the generated `createWrapper` calls are annotated as pure.
 import {
@@ -40,10 +41,6 @@ export interface WrapperConfig {
    *  The key is the attribute name, UPPERCASE when a different property has that name (`CHECKED`): React would
    *  assign such a key as a property, an upper-case key is not `in` the element and HTML lower-cases it. */
   properties: Record<string, string | null>;
-  /** Writable property -> its default, for the ones whose default is a plain literal. A prop that was set and is
-   *  removed gets this value, so React never removes it: React would assign `undefined` to the property (or
-   *  remove the attribute), which the element does not take as "the default". */
-  defaults: Record<string, string | number | boolean | null>;
   /** Attribute-only setting (camelCase prop) -> attribute key (same upper-case rule). */
   attributes: Record<string, string>;
   /** Attribute-only boolean settings that are on by default (`gestures`). No attribute means "inherit", which is
@@ -51,8 +48,10 @@ export interface WrapperConfig {
   offWhenFalse: readonly string[];
   /** Custom event prop (`onGlassFoo`) -> event name (`glass-foo`). */
   events: Record<string, string>;
-  /** The form value control (`checked` of a switch), with the event after which a controlled value is enforced. */
-  value: { property: string; event: string } | null;
+  /** The form value control (`checked` of a switch), with the event after which a controlled value is enforced.
+   *  `deferred`: the browser fires that event itself (`input` of a text field inside the element), so the
+   *  enforcement waits a task; otherwise (`change`, which React handles synchronously) a microtask is enough. */
+  value: { property: string; event: string; deferred: boolean } | null;
 }
 
 /** The base of every generated props interface: the React HTML attributes without the keys the wrapper declares
@@ -71,16 +70,17 @@ const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
 
 /** The props React gets for the host element: properties and attribute-only settings under the key that
  *  works on client, server and hydration. Everything else (children, className, aria-*, onClick...) passes. */
-function hostProps(config: WrapperConfig, props: Bag, wasSet: ReadonlySet<string>): Bag {
+function hostProps(config: WrapperConfig, props: Bag, wasSet: ReadonlySet<string>, defaultOf: (key: string) => unknown): Bag {
   const out: Bag = {};
   const keys = new Set(Object.keys(props));
-  for (const key of wasSet) if (has(config.defaults, key)) keys.add(key);
+  for (const key of wasSet) keys.add(key);
   for (const key of keys) {
     let value = props[key];
     if (key === 'ref') continue;
     if (value === undefined) {
-      if (!wasSet.has(key) || !has(config.defaults, key)) continue;
-      value = config.defaults[key]; // removed: the default, not `undefined`
+      if (!wasSet.has(key)) continue;
+      value = defaultOf(key); // removed: the element's own default, not `undefined`
+      if (value === undefined) continue;
     }
     if (has(config.properties, key)) {
       const attribute = config.properties[key];
@@ -113,6 +113,8 @@ function useMergedRef<El>(own: { current: El | null }, ref: Ref<El> | undefined)
 
 /** Makes the component of one element. Define it as `export const X = /* @__PURE__ *\/ createWrapper(...)`. */
 export function createWrapper<El extends HTMLElement, P extends { ref?: Ref<El> }>(config: WrapperConfig): FunctionComponent<P> {
+  /** property -> its default, read from a fresh element once. */
+  const defaults = new Map<string, unknown>();
   function Wrapper(props: P) {
     // Define before React creates the element and sets props: an undefined element has no properties, so
     // `key in element` is false and React would write attributes. Idempotent, so StrictMode is fine.
@@ -128,11 +130,19 @@ export function createWrapper<El extends HTMLElement, P extends { ref?: Ref<El> 
     const own = useRef<El | null>(null);
     const setRef = useMergedRef(own, props.ref);
 
-    // The props that were ever given a value, for `defaults`: removing one passes its default instead of nothing.
+    // The properties that were ever given a value: removing one passes the element's own default instead of
+    // nothing (React would assign `undefined`, or remove the attribute, which is not "the default" for the element).
     const wasSet = useRef<Set<string>>(new Set());
     useLayoutEffect(() => {
-      for (const key of Object.keys(config.defaults)) if (bag[key] !== undefined) wasSet.current.add(key);
+      for (const key of Object.keys(config.properties)) if (bag[key] !== undefined) wasSet.current.add(key);
     });
+    // The default of a property is what a fresh instance has: the CEM text is not enough (a constructor or a
+    // subclass may set it). Only when the element is defined, which it is once `live`.
+    const defaultOf = (key: string): unknown => {
+      if (!live || typeof document === 'undefined' || !customElements.get(config.tag)) return undefined;
+      if (!defaults.has(key)) defaults.set(key, (document.createElement(config.tag) as unknown as Bag)[key]);
+      return defaults.get(key);
+    };
 
     // Hydration does not assign properties: re-apply what only a property can carry. That is every value of a
     // property without an attribute (`checked`: the server wrote it as an attribute that means something else,
@@ -177,25 +187,26 @@ export function createWrapper<El extends HTMLElement, P extends { ref?: Ref<El> 
     useEffect(() => {
       const el = own.current as unknown as (Bag & EventTarget) | null;
       if (!controlled || !control || !el) return;
-      // A task, not a microtask: when the browser fires the event itself (the `input` of a text field inside the
-      // element) a microtask runs right after this listener, before React's own listener on the root has seen
-      // the event, so the app's handler would read the old value and its update would set the new one again.
-      // After a task React has handled the event and committed what the handler set (the layout effect above
-      // already keeps the property equal to the prop on every commit).
-      const enforce = () =>
-        setTimeout(() => {
-          const want = latest.current[control.property];
-          if (want !== undefined && el[control.property] !== want) el[control.property] = want;
-        });
+      // When: `change` is fired by the element's own script, inside its click handler, and React handles it
+      // synchronously there (it flushes the update of a discrete event before returning), so a microtask after this
+      // listener already sees the committed prop, and the refused state is never painted (a task would let a frame
+      // show it). `input` can be fired by the browser itself (the text field inside the element): a microtask
+      // then runs right after this listener, before React's own listener on the root has seen the event, so the
+      // app's handler would read the old value and its update would set the new one again. That one waits a task,
+      // by which React has handled the event and committed what the handler set (the layout effect above already
+      // keeps the property equal to the prop on every commit).
+      const apply = () => {
+        const want = latest.current[control.property];
+        if (want !== undefined && el[control.property] !== want) el[control.property] = want;
+      };
+      const enforce = () => (control.deferred ? void setTimeout(apply) : queueMicrotask(apply));
       el.addEventListener(control.event, enforce);
       return () => el.removeEventListener(control.event, enforce);
     }, [controlled, control]);
 
-    // While React hydrates the host (`live` is false), its attributes may differ from the server HTML without
-    // being wrong: an element defined for a sibling already upgraded this one and wrote `variant`, `name`, ARIA...
-    // (a Suspense boundary hydrates after the shell has defined the tag), and a property-only value can share
-    // the attribute of another prop (`checked` and `defaultChecked`). Children are still checked.
-    return createElement(config.tag, { ...hostProps(config, bag, wasSet.current), ...(live ? null : { suppressHydrationWarning: true }), ref: setRef });
+    // No `suppressHydrationWarning` here: it would also make React accept a wrong text child and keep the
+    // server output (a real mismatch must be recovered by React). The known cost is in the README (Known limit).
+    return createElement(config.tag, { ...hostProps(config, bag, wasSet.current, defaultOf), ref: setRef });
   }
   Wrapper.displayName = config.displayName;
   return Wrapper;

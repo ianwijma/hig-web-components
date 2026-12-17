@@ -76,14 +76,11 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
   };
 
   const propertyMap: string[] = [];
-  const defaultMap: string[] = [];
   const own: string[] = [];
   for (const p of c.properties) {
     if (p.readonly) continue;
     claim(p.name, `property ${p.name}`);
     own.push(p.name);
-    const def = literal(p.default);
-    if (def !== null) defaultMap.push(`    ${p.name}: ${def},`);
     propertyMap.push(`    ${p.name}: ${p.attribute ? quote(hostKey(p.attribute, p.name)) : 'null'},`);
     props.push({ name: p.name, type: `${element}[${quote(p.name)}]`, description: p.description || `The \`${p.name}\` property.` });
   }
@@ -120,8 +117,11 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
     if (declared.has(i)) throw new Error(`wrappers/react: ${where}: the imported type ${i} has the name of a generated declaration`);
   }
 
+  // The event after which a controlled value is enforced. `input` is fired by the browser itself, so its enforcement
+  // is deferred (see runtime.ts); `change` is not.
+  const valueEvent = c.form?.value ? (c.form.value.kind === 'checked' ? 'change' : c.form.firesInput ? 'input' : 'change') : null;
   const value = c.form?.value
-    ? `{ property: ${quote(c.form.value.property)}, event: ${quote(c.form.value.kind === 'checked' ? 'change' : c.form.firesInput ? 'input' : 'change')} }`
+    ? `{ property: ${quote(c.form.value.property)}, event: ${quote(valueEvent!)}, deferred: ${valueEvent === 'input'} }`
     : 'null';
   const block = (entries: string[]): string => (entries.length ? `{\n${entries.join('\n')}\n  }` : '{}');
 
@@ -137,7 +137,7 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
   out += doc(description + slotDoc);
   out += `export const ${c.className} = /* @__PURE__ */ createWrapper<${element}, ${propsName}>({\n`;
   out += `  tag: ${quote(c.tag)},\n  element: ${klass},\n  displayName: ${quote(c.className)},\n`;
-  out += `  properties: ${block(propertyMap)},\n  defaults: ${block(defaultMap)},\n  attributes: ${block(attributeMap)},\n  offWhenFalse: [${offList.join(', ')}],\n  events: ${block(eventMap)},\n`;
+  out += `  properties: ${block(propertyMap)},\n  attributes: ${block(attributeMap)},\n  offWhenFalse: [${offList.join(', ')}],\n  events: ${block(eventMap)},\n`;
   out += `  value: ${value},\n});\n`;
   return out;
 }

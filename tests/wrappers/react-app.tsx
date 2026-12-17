@@ -2,7 +2,8 @@
 // the page (hydrateRoot, from react-fixture.tsx), so both render the same tree.
 import { Suspense, use } from 'react';
 import type { TablerIconData } from '../../packages/core/src/index';
-import { GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
+import { tablerHome } from '../../packages/core/src/icons/tabler';
+import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
 import { GlassTestEvents } from 'virtual:test-wrapper';
 
 export interface HydrationAppProps {
@@ -22,16 +23,30 @@ export const gate = { promise: Promise.resolve(), open: () => {} };
 export function closeGate(): void {
   gate.promise = new Promise<void>((resolve) => (gate.open = resolve));
 }
-function Late() {
+function Late({ onClick }: { onClick: () => void }) {
   if (typeof document !== 'undefined') use(gate.promise);
-  return <GlassButton id="late">Late</GlassButton>;
+  return (
+    <GlassButton id="late" variant="glass" controlSize="small" onClick={onClick}>
+      <GlassTablerIcon id="late-icon" slot="icon" icon={tablerHome} />
+      Late
+    </GlassButton>
+  );
 }
-export function SuspenseApp() {
+/** An object value of a property that also has an attribute (`gradient`, JSON). */
+export const gradient = { type: 'linear', angle: 135, stops: [[0, 'red'], [1, 'blue']] } as const;
+export function GradientApp() {
+  return <GlassBackdrop id="bd" gradient={gradient as never} />;
+}
+/** A text that differs between server and client: the one place a wrapper must not hide a real mismatch. */
+export function TextApp({ label }: { label: string }) {
+  return <GlassButton id="btn">{label}</GlassButton>;
+}
+export function SuspenseApp({ onLateClick = () => {} }: { onLateClick?: () => void }) {
   return (
     <div id="app">
       <GlassButton id="early">Early</GlassButton>
       <Suspense fallback={null}>
-        <Late />
+        <Late onClick={onLateClick} />
       </Suspense>
     </div>
   );
