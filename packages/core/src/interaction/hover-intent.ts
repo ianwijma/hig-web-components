@@ -114,7 +114,9 @@ export class HoverIntentController implements ReactiveController {
     if (this.#counted) return;
     this.#counted = true;
     warmState().open++;
-    document.addEventListener('keydown', this.#onKeydown, true);
+    // Only a `manual` bubble needs its own Esc: the browser closes a `hint` popover on Esc, and an early hide here
+    // would let the same Esc reach the `auto` popover below it.
+    if (this.#host.getAttribute('popover') === 'manual') document.addEventListener('keydown', this.#onKeydown, true);
   }
 
   /** The host tells that the bubble is now closed (by any cause). */
@@ -237,7 +239,10 @@ export class HoverIntentController implements ReactiveController {
   };
 
   readonly #onKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && this.#options.isOpen()) this.#hide();
+    if (event.key !== 'Escape' || !this.#options.isOpen()) return;
+    this.#hide();
+    // The same Esc must not also close the `auto` popover below the bubble (the browser would, as the bubble is not on its stack).
+    event.preventDefault();
   };
 }
 

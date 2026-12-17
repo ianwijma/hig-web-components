@@ -252,6 +252,15 @@ test('a disabled glass-button still shows its tooltip (the host takes the pointe
   await until(() => document.querySelector('glass-tooltip')!.matches(':popover-open'));
 });
 
+test('a native disabled button: it is described, and hover shows the tooltip where the engine sends pointer events for it', async () => {
+  await mount('<button id="a" type="button" disabled>Save</button><glass-tooltip id="tip" for="a">Not available</glass-tooltip>');
+  expect(await page.evaluate(() => document.getElementById('a')!.getAttribute('aria-describedby'))).toBe('tip');
+  const box = (await page.locator('#a').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Chromium sends pointerenter for a disabled button, so the bubble shows; engines that send none show nothing, and that is no error.
+  if (engineName === 'chromium') await until(() => document.querySelector('glass-tooltip')!.matches(':popover-open'));
+});
+
 // Description
 
 test('it describes its anchor: a native button and the inner button of a glass-button', async () => {
@@ -366,6 +375,48 @@ test('without popover=hint the tooltip is manual: it opens, Esc closes it and th
     await fallbackPage.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
     await fallbackPage.mouse.move(2, 2);
     await fallbackPage.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+  } finally {
+    await fallback.close();
+  }
+});
+
+/** An auto popover that holds an anchor with a tooltip. The first Esc must close only the tooltip, the second the popover. */
+async function escapeClosesOneAtATime(target: Page): Promise<void> {
+  await mount(
+    '<div id="p" popover="auto" style="inset: auto 10px 10px auto"><glass-button id="a" type="button">Save</glass-button><glass-tooltip for="a">Tip</glass-tooltip></div>',
+    target,
+  );
+  await target.evaluate(() => document.getElementById('p')!.showPopover());
+  // A key press first: only then does script focus match :focus-visible.
+  await target.keyboard.press('Shift');
+  await target.evaluate(() => document.getElementById('a')!.focus());
+  const open = (id: string) => target.evaluate((i) => (i === 'tip' ? document.querySelector('glass-tooltip') : document.getElementById(i))!.matches(':popover-open'), id);
+  await target.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+  expect(await open('p')).toBe(true);
+  await target.keyboard.press('Escape');
+  await target.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+  // Give a wrongly closing second effect of the same key a few frames to show up.
+  await target.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await open('p')).toBe(true);
+  await target.keyboard.press('Escape');
+  await target.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'), undefined, { polling: 'raf' });
+}
+
+test('Esc closes only the tooltip inside an open auto popover, a second Esc closes the popover', async () => {
+  await escapeClosesOneAtATime(page);
+});
+
+test('the same with the manual fallback (no popover=hint): the tooltip takes the Esc, the popover below stays', async () => {
+  const fallback = await browser.newContext();
+  const fallbackPage = await fallback.newPage();
+  try {
+    await fallbackPage.goto('about:blank');
+    await fallbackPage.addScriptTag({
+      content: `const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'popover');
+        Object.defineProperty(HTMLElement.prototype, 'popover', { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v === 'hint' ? 'manual' : v); } });`,
+    });
+    await fallbackPage.addScriptTag({ content: code });
+    await escapeClosesOneAtATime(fallbackPage);
   } finally {
     await fallback.close();
   }
