@@ -167,6 +167,8 @@ export { ScrollController } from './gestures/scroll';
 export type { ScrollControllerOptions } from './gestures/scroll';
 export { scrollEdges, observeScrollEdges, nextMinimised, observeScrollMinimise } from './gestures/scroll-hooks';
 export type { ScrollEdges, ScrollMinimiseOptions } from './gestures/scroll-hooks';
+export { nearestScroller, ScrollHandoff } from './gestures/scroll-handoff';
+export type { HandoffDecision, HandoffPoint, ScrollHandoffOptions } from './gestures/scroll-handoff';
 export { DragAndDrop } from './gestures/drag-drop';
 export type {
   DragAndDropMessages,
@@ -197,6 +199,8 @@ export {
   onTitlebarGeometryChange,
 } from './layout/insets';
 export type { GlassInsets, GlassSafeArea, GlassTitlebarArea } from './layout/insets';
+export { KEYBOARD_INSET_PROPERTY, readKeyboardInset, trackKeyboardInset } from './layout/keyboard-inset';
+export type { KeyboardInsetOptions, KeyboardInsetView } from './layout/keyboard-inset';
 export { getWindowState, onWindowStateChange } from './layout/window-state';
 export type { GlassWindowState } from './layout/window-state';
 export { PressController, PRESS_SCALE } from './interaction/press';
@@ -222,6 +226,8 @@ export type {
 } from './overlay/popover';
 export { ModalController, modalStyles } from './overlay/modal';
 export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
+export { MEDIUM_DETENT_FRACTION, parseDetents, pickDetent, resolveDetentHeights, shouldDismiss } from './overlay/detents';
+export type { Detent, DetentLayout, DismissOptions, ParsedDetents, ResolvedDetent } from './overlay/detents';
 export { NAVIGATION_KEYS, navigationAction, hasPrimaryModifier, isApplePlatform } from './interaction/key-map';
 export type { GlassNavigationAction, GlassOrientation } from './interaction/key-map';
 export { parseKeys, spokenKeys } from './interaction/keys';

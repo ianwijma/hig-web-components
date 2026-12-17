@@ -22,6 +22,8 @@
     "tests/gestures/scroll-browser.test.ts": 13100,
     "tests/components/scroll-view.test.ts": 65600,
     "tests/components/scroll-view-touch.test.ts": 12400,
+    "tests/gestures/scroll-handoff.test.ts": 9600,
+    "tests/layout/keyboard-inset.test.ts": 300,
     "tests/form/form-associated.test.ts": 1800,
     "tests/a11y/a11y.test.ts": 6500,
     "tests/icons/icons.test.ts": 800,
