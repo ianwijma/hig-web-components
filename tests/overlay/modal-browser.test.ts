@@ -2297,7 +2297,8 @@ test('setModal: a parent that the browser closes without asking (a dialog close 
   await closed('a');
   await closed('c');
   expect(await events('c')).toEqual(['close::false:false']);
-  expect(await page.evaluate(() => document.getElementById('c')!.shadowRoot!.querySelector('dialog')!.matches(':popover-open'))).toBe(false);
+  // The popover of a closed dialog is dropped after its `close` and `toggle` (see `#dropPopover`), so wait for it.
+  await page.waitForFunction(() => !document.getElementById('c')!.shadowRoot!.querySelector('dialog')!.matches(':popover-open'));
   expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual([]);
 });
 
