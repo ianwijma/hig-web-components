@@ -6,6 +6,7 @@ import {
   findGroup,
   GROUP_ADOPT,
   GROUP_CHANGED,
+  GROUP_DRAWN,
   GROUP_MARK,
   GROUP_OPT_OUT,
   GROUP_RELEASE,
@@ -23,7 +24,7 @@ import {
   parseTranslate,
 } from '../../glass/group-cluster';
 import { getConnectedSurfaces } from '../../glass/redraw';
-import { createShape } from '../../glass/shape';
+import { createShape, type GlassShape } from '../../glass/shape';
 import { installShapeSupport } from '../../glass/shape-render';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
@@ -43,8 +44,20 @@ const IDLE_FRAMES = 2;
 const ARM_READS = 2;
 /** A shape rect smaller than this (px) is not drawn: it has no area yet. */
 const MIN_SIZE = 0.5;
+/** A member below this opacity is not drawn (the app fades it out; the glass would show as a ghost of nothing). */
+const MIN_OPACITY = 0.01;
 /** Separates the parts of a merge key. */
 const SEP = '\u0001';
+/** What the mutation observer watches on the group and on the hosts that fill slots of a member path. */
+const MUTATION_OPTIONS: MutationObserverInit = {
+  childList: true,
+  subtree: true,
+  characterData: true,
+  attributes: true,
+  attributeFilter: ['style', 'class', 'hidden', 'dir'],
+};
+/** Frames a replaced shape surface or a member waiting for its shape surface stays at most (a surface that never draws must not hold the loop). */
+const MAX_WAIT_FRAMES = 30;
 /** The properties that move an element: a running animation or transition on one of them on a slide target means the app animates the move. */
 const MOVEMENT = /^(translate|transform|scale|rotate|offset|inset|left|top|right|bottom|margin)/i;
 /** The properties that fade an element: a running animation or transition on one of them on a fade target means the app fades it. */
@@ -86,15 +99,20 @@ type Presence = 'new' | 'shown' | 'hidden' | 'clipped';
 /** A glass surface the group draws for. */
 interface Entry {
   readonly member: GroupMember;
-  readonly path: readonly Element[];
-  /** The light-DOM child of the group that contains the surface: what a slide moves. `null` when there is none. */
-  readonly target: HTMLElement | null;
+  /** The surface and every flattened ancestor up to the group (slots included). Changes when a slot assignment moves the member. */
+  path: readonly Element[];
+  /** The flattened child of the group that contains the surface (a slot is looked through): what a slide moves. `null` when there is none. */
+  target: HTMLElement | null;
   /** The elements of `path` that clip (`overflow` is not `visible`). Read again when `scrollersStale`. */
   scrollers: Element[];
   scrollersStale: boolean;
   presence: Presence;
   /** The rect last drawn while it was `shown`, in the group's px. */
   last: ClusterItem | null;
+  /** What the style says of the member: `visibility` and the opacity of the path. `null` until read; read again on a mutation or an animation. */
+  look: { visible: boolean; opacity: number } | null;
+  /** The member keeps its own glass until the shape surface that replaces it has drawn (it had drawn its own glass when it joined). */
+  waiting: number;
 }
 
 /** The slide a target has: where it was laid out last, and the animation that is moving it. */
@@ -163,6 +181,23 @@ interface Slot {
   geometry: string;
   quality: 'rest' | 'moving' | null;
   attributes: string;
+  /** The shape last handed to the surface. */
+  shape: GlassShape | null;
+}
+
+/** What a shape handed to a shape surface stands for: when it was made (a counter) and the members it draws. */
+interface ShapeInfo {
+  readonly serial: number;
+  refs: ReadonlySet<unknown>;
+}
+
+/** A shape surface no cluster uses any more. It stays until the surfaces that took over its members have drawn. */
+interface Retiring {
+  readonly slot: Slot;
+  readonly refs: ReadonlySet<unknown>;
+  /** The shape counter when it retired: a replacement must have drawn a shape made after it. */
+  readonly since: number;
+  frames: number;
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -219,7 +254,7 @@ function fadesElement(animation: Animation): boolean {
  *
  * @slot - The members and any other content.
  *
- * @cssprop [--glass-space-effect-group] - The default `spacing` in px, read when the group connects and when a setting changes. 16px on iOS and macOS.
+ * @cssprop [--glass-space-effect-group] - The default `spacing` as a length (`px`, `rem`, `em`), read when the group connects and when a setting changes. 16px on iOS and macOS.
  */
 export class GlassEffectGroup extends GlassElement {
   static tagName = 'glass-effect-group';
@@ -264,6 +299,21 @@ export class GlassEffectGroup extends GlassElement {
   #frame: Frame | null = null;
   readonly #client: FrameClient = { read: () => this.#read(), write: () => this.#write() };
   #mutations: MutationObserver | undefined;
+  /** Slots of member paths that are listened to for `slotchange`, and the hosts whose light DOM fills them (observed for changes). */
+  readonly #watchedSlots = new Set<Element>();
+  readonly #watchedHosts = new Set<Element>();
+  /** A re-check of the members after a `slotchange` is queued. */
+  #slotCheck = false;
+  /** Counts the shapes handed to shape surfaces, and what each stands for: a surface has drawn the new glass when `GROUP_DRAWN` is a shape made after the change. */
+  #serial = 0;
+  readonly #shapeInfo = new WeakMap<GlassShape, ShapeInfo>();
+  readonly #retiring: Retiring[] = [];
+  /** The style of the members (visibility, opacity) is read again at the next read: a mutation, an animation or a transition ran. */
+  #stylesStale = true;
+  /** The last frame had something running, so the opacity of a member may be changing: the style is read again. */
+  #wasAnimating = false;
+  /** The font of the group when last looked at: a font change resizes the members, which is no reason to slide. */
+  #lastFont: string | null = null;
   #resizes: ResizeObserver | undefined;
   /** Frames in a row without a change. The loop stops at `IDLE_FRAMES`. */
   #idle = 0;
@@ -278,6 +328,16 @@ export class GlassEffectGroup extends GlassElement {
   #tokenSpacing = FALLBACK_SPACING;
   #tokenStale = true;
   readonly #wakeFrame = (): void => this.#wake();
+  /** An animation or a transition started or ended somewhere in the group: a member may fade or hide. */
+  readonly #onAnimationEvent = (): void => {
+    this.#stylesStale = true;
+    this.#wake();
+  };
+  /** A web font finished loading: text, and with it the members, changed size. Nothing moved them in the page. */
+  readonly #onFontsLoaded = (): void => {
+    this.#quiet = true;
+    this.#wake();
+  };
   readonly #onResize = (): void => {
     this.#quiet = true;
     this.#wake();
@@ -296,35 +356,46 @@ export class GlassEffectGroup extends GlassElement {
         // A change of the tree can move members or add some. A style or class change on a member or on an element above it can
         // resize it: the resize is seen only after this frame, so the sizes are compared here. A move by `transform` (a drag) is no
         // resize. Any other attribute change only wakes.
+        // A text change inside a member can resize it too.
         const paths = this.#allPathElements();
-        if (records.some((record) => record.type === 'childList' || (record.type === 'attributes' && paths.has(record.target as Element)))) {
-          if (records.some((record) => record.type === 'childList') || this.#targetResized()) this.#armed = ARM_READS;
+        if (records.some((record) => record.type === 'childList')) this.#armed = ARM_READS;
+        else if (records.some((record) => record.type === 'characterData' || (record.type === 'attributes' && paths.has(record.target as Element)))) {
+          if (this.#targetResized()) this.#armed = ARM_READS;
         }
         for (const entry of this.#entries.values()) entry.scrollersStale = true;
+        this.#stylesStale = true;
         this.#wake();
       });
-      this.#mutations.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'dir'] });
+      this.#mutations.observe(this, MUTATION_OPTIONS);
     }
     if (typeof ResizeObserver !== 'undefined') {
+      this.#lastFont = null;
       this.#resizes = new ResizeObserver((observed) => {
-        // The host resizing only wakes; a member resizing can move its neighbours, which then slide.
-        if (observed.some((item) => item.target !== this)) this.#armed = ARM_READS;
+        // Members that resize because the host did (a flex member in a resized pane) or because the text got another size (the font
+        // of the group, a font that finished loading) were not changed by the app on purpose: no slide, like a window resize.
+        // A member that resizes on its own (its content, its style) can move its neighbours, which then slide.
+        const font = this.#fontKey();
+        const fontChanged = this.#lastFont !== null && font !== this.#lastFont;
+        this.#lastFont = font;
+        if (!fontChanged && !observed.some((item) => item.target === this) && observed.some((item) => item.target !== this)) this.#armed = ARM_READS;
         this.#wake();
       });
       this.#resizes.observe(this);
     }
-    this.addEventListener('transitionrun', this.#wakeFrame, true);
-    this.addEventListener('animationstart', this.#wakeFrame, true);
+    this.addEventListener('transitionrun', this.#onAnimationEvent, true);
+    this.addEventListener('transitionend', this.#onAnimationEvent, true);
+    this.addEventListener('transitioncancel', this.#onAnimationEvent, true);
+    this.addEventListener('animationstart', this.#onAnimationEvent, true);
+    this.addEventListener('animationend', this.#onAnimationEvent, true);
+    this.addEventListener('animationcancel', this.#onAnimationEvent, true);
     this.addEventListener('scroll', this.#wakeFrame, true);
+    document.fonts?.addEventListener('loadingdone', this.#onFontsLoaded);
     window.addEventListener('resize', this.#onResize, { passive: true });
+    // A slot inside the group (a component that renders `<glass-effect-group><slot></slot></glass-effect-group>`) was reassigned.
+    this.addEventListener('slotchange', this.#onSlotChange);
     // Surfaces that connected before this element was defined or attached look for a group only once, when they connect.
     // Switching their opt-out makes them look again; the ones that belong to this group call `GROUP_ADOPT` from there.
-    for (const element of getConnectedSurfaces()) {
-      if (findGroup(element as HTMLElement)?.group !== (this as unknown)) continue;
-      const surface = element as GlassSurface;
-      surface[GROUP_OPT_OUT] = true;
-      surface[GROUP_OPT_OUT] = false;
-    }
+    this.#adoptConnectedSurfaces();
     this.#wake();
   }
 
@@ -333,10 +404,16 @@ export class GlassEffectGroup extends GlassElement {
     this.#mutations = undefined;
     this.#resizes?.disconnect();
     this.#resizes = undefined;
-    this.removeEventListener('transitionrun', this.#wakeFrame, true);
-    this.removeEventListener('animationstart', this.#wakeFrame, true);
+    for (const type of ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel']) {
+      this.removeEventListener(type, this.#onAnimationEvent, true);
+    }
     this.removeEventListener('scroll', this.#wakeFrame, true);
+    document.fonts?.removeEventListener('loadingdone', this.#onFontsLoaded);
     window.removeEventListener('resize', this.#onResize);
+    this.removeEventListener('slotchange', this.#onSlotChange);
+    for (const slot of this.#watchedSlots) slot.removeEventListener('slotchange', this.#onSlotChange);
+    this.#watchedSlots.clear();
+    this.#watchedHosts.clear();
     cancelFrame(this.#client);
     this.#frame = null;
     for (const record of this.#slides.values()) record.anim?.cancel();
@@ -346,8 +423,14 @@ export class GlassEffectGroup extends GlassElement {
     // The members disconnect on their own (they are inside this element) and call `GROUP_RELEASE`, which is ignored from here on.
     this.#entries.clear();
     this.#limbo.clear();
+    // The hidden elements of the ghosts go back to the pool, so a group that is taken out and put back again does not leave them behind.
+    for (const ghost of this.#ghosts.values()) this.#pool.push(ghost.el);
     this.#ghosts.clear();
     this.#pathElements = null;
+    for (const retired of this.#retiring) retired.slot.el.remove();
+    this.#retiring.length = 0;
+    this.#stylesStale = true;
+    this.#wasAnimating = false;
     this.#ready = false;
     this.#armed = 0;
     this.#idle = 0;
@@ -394,12 +477,17 @@ export class GlassEffectGroup extends GlassElement {
       // A member that left and joined again in the same task keeps its state: it did not leave.
       presence: earlier?.presence ?? 'new',
       last: earlier?.last ?? null,
+      look: null,
+      waiting: 0,
     };
     this.#entries.set(member, entry);
     this.#pathElements = null;
+    this.#watchPath(path);
     this.#resizes?.observe(member.host);
     this.#armed = ARM_READS;
-    member.setGrouped(true);
+    // A member that already shows its own glass keeps it until the shape surface that replaces it has drawn (no frame without glass).
+    if (member.hasOwnGlass()) entry.waiting = 1;
+    else member.setGrouped(true);
     this.#wake();
   }
 
@@ -420,10 +508,84 @@ export class GlassEffectGroup extends GlassElement {
     if (this.#entries.has(member)) this.#wake();
   }
 
-  /** The light-DOM child of the group that holds the surface, or `null`. Never an element inside someone else's shadow root. */
+  /**
+   * The element that a slide moves: the top of the path (its flattened parent is the group). A `slot` is `display: contents` and
+   * cannot move, so it is looked through to the element assigned to it (nested slots too).
+   */
   #slideTarget(path: readonly Element[]): HTMLElement | null {
-    const top = path.find((element) => element.parentNode === this);
-    return top instanceof HTMLElement ? top : null;
+    for (let index = path.length - 1; index >= 0; index--) {
+      const element = path[index]!;
+      if (element.localName === 'slot') continue;
+      return element instanceof HTMLElement ? element : null;
+    }
+    return null;
+  }
+
+  /**
+   * Watches what can move a member without the group's own tree changing: a slot of the path (reassigned, or children added to or
+   * removed from the host that fills it) listens for `slotchange`, and the light DOM of its host is observed too.
+   */
+  #watchPath(path: readonly Element[]): void {
+    for (const element of path) {
+      if (element.localName !== 'slot' || this.#watchedSlots.has(element)) continue;
+      this.#watchedSlots.add(element);
+      element.addEventListener('slotchange', this.#onSlotChange);
+      const host = (element.getRootNode() as ShadowRoot).host as Element | undefined;
+      if (host && host !== this && !this.contains(host) && !this.#watchedHosts.has(host)) {
+        this.#watchedHosts.add(host);
+        this.#mutations?.observe(host, MUTATION_OPTIONS);
+      }
+    }
+  }
+
+  /** The assignment of a slot changed: members may have moved in or out of the group, or to another path. Re-checked once per task. */
+  readonly #onSlotChange = (): void => {
+    if (this.#slotCheck) return;
+    this.#slotCheck = true;
+    queueMicrotask(() => {
+      this.#slotCheck = false;
+      if (!this.isConnected) return;
+      this.#recheckMembers();
+    });
+  };
+
+  /**
+   * Finds the members whose flattened path changed (a slot moved them): one that is now in another group, or none, is released (the
+   * surface looks for its group again); one that stays gets its new path. Then looks for surfaces that were moved into this group.
+   */
+  #recheckMembers(): void {
+    for (const entry of [...this.#entries.values()]) {
+      const found = findGroup(entry.member.host);
+      if (found && found.group === (this as unknown)) {
+        if (found.path.length === entry.path.length && found.path.every((element, index) => element === entry.path[index])) continue;
+        entry.path = found.path;
+        entry.target = this.#slideTarget(found.path);
+        entry.scrollersStale = true;
+        this.#pathElements = null;
+        this.#watchPath(found.path);
+        this.#armed = ARM_READS;
+        continue;
+      }
+      // Leaves, and joins the group it is in now (or none): the same switch as an opt-out toggle.
+      const surface = entry.member.host as GlassSurface;
+      surface[GROUP_OPT_OUT] = true;
+      surface[GROUP_OPT_OUT] = false;
+    }
+    this.#adoptConnectedSurfaces();
+    this.#wake();
+  }
+
+  /** Surfaces that connected before this element was defined or attached, or that a slot moved into it, look for a group only when they connect. Switching their opt-out makes them look again. */
+  #adoptConnectedSurfaces(): void {
+    const members = new Set<HTMLElement>();
+    for (const member of this.#entries.keys()) members.add(member.host);
+    for (const element of getConnectedSurfaces()) {
+      if (members.has(element as HTMLElement)) continue;
+      if (findGroup(element as HTMLElement)?.group !== (this as unknown)) continue;
+      const surface = element as GlassSurface;
+      surface[GROUP_OPT_OUT] = true;
+      surface[GROUP_OPT_OUT] = false;
+    }
   }
 
   /** Every element of every member's `path` (the surfaces and their ancestors up to the group). Built again after a join or a leave. */
@@ -437,6 +599,12 @@ export class GlassEffectGroup extends GlassElement {
       if (target.offsetWidth !== record.w || target.offsetHeight !== record.h) return true;
     }
     return false;
+  }
+
+  /** The font of the group as one string: when it changes, the members change size with the text. */
+  #fontKey(): string {
+    const style = getComputedStyle(this);
+    return `${style.fontSize}|${style.fontFamily}|${style.fontWeight}|${style.letterSpacing}|${style.lineHeight}`;
   }
 
   #wake(): void {
@@ -466,15 +634,25 @@ export class GlassEffectGroup extends GlassElement {
     }
     if (this.#tokenStale) {
       this.#tokenStale = false;
-      const token = Number.parseFloat(getComputedStyle(this).getPropertyValue('--glass-space-effect-group'));
-      this.#tokenSpacing = Number.isFinite(token) ? token : FALLBACK_SPACING;
+      // A length in `rem` or `em` (or `calc()`) is resolved by the browser on a probe that takes its size from the token.
+      const probe = document.createElement('div');
+      probe.style.position = 'absolute';
+      probe.style.visibility = 'hidden';
+      probe.style.inlineSize = 'var(--glass-space-effect-group)';
+      shapes.append(probe);
+      const token = Number.parseFloat(getComputedStyle(probe).inlineSize);
+      probe.remove();
+      const defined = getComputedStyle(this).getPropertyValue('--glass-space-effect-group').trim() !== '';
+      this.#tokenSpacing = defined && Number.isFinite(token) && token >= 0 ? token : FALLBACK_SPACING;
     }
     const hostRect = this.getBoundingClientRect();
     // The group's own px: a scaled host (a transform above it) scales the shapes with it, so everything is divided back.
     const sx = this.offsetWidth > 0 ? hostRect.width / this.offsetWidth || 1 : 1;
     const sy = this.offsetHeight > 0 ? hostRect.height / this.offsetHeight || 1 : 1;
-    const originX = hostRect.left + this.clientLeft * sx;
-    const originY = hostRect.top + this.clientTop * sy;
+    // The shapes sit in the host's shadow root, in an absolute box that scrolls with the content when the host scrolls itself
+    // (`overflow: auto`, also RTL, where `scrollLeft` is 0 or negative): the origin is where the content starts, not the padding box.
+    const originX = hostRect.left + (this.clientLeft - this.scrollLeft) * sx;
+    const originY = hostRect.top + (this.clientTop - this.scrollTop) * sy;
     const frame: Frame = { shown: [], events: [], slides: [], animating: false, spacing: this.#effectiveSpacing() };
 
     // A setting change or a window resize moved the members without anything in the page moving them: only record places.
@@ -501,6 +679,11 @@ export class GlassEffectGroup extends GlassElement {
       return box;
     };
 
+    // The style of the members (hidden, faded) is read when something could have changed it: a mutation, an animation or a transition
+    // started or ended, or one is running. An idle group reads no style.
+    const refreshLook = this.#stylesStale || this.#wasAnimating;
+    this.#stylesStale = false;
+
     for (const entry of this.#entries.values()) {
       if (entry.scrollersStale) {
         entry.scrollersStale = false;
@@ -509,11 +692,16 @@ export class GlassEffectGroup extends GlassElement {
           return style.overflowX !== 'visible' || style.overflowY !== 'visible';
         });
       }
+      if (refreshLook || !entry.look) entry.look = this.#readLook(entry);
+      const look = entry.look;
       const rect = entry.member.host.getBoundingClientRect();
       let presence: Presence;
       let item: ClusterItem | null = null;
       if (!(rect.width > 0 && rect.height > 0)) {
         presence = 'hidden';
+      } else if (!look.visible || look.opacity < MIN_OPACITY) {
+        // `visibility: hidden` and opacity 0 are not drawn, and do not morph (the app hides and fades them itself).
+        presence = 'clipped';
       } else {
         let { left, top, right, bottom } = rect;
         for (const scroller of entry.scrollers) {
@@ -536,7 +724,8 @@ export class GlassEffectGroup extends GlassElement {
             w,
             h,
             r: Math.min(info.radius, w / 2, h / 2),
-            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0'].join(SEP),
+            // The opacity is part of the key: only members that fade the same way merge, and the shape surface gets that opacity.
+            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100)].join(SEP),
           };
         }
       }
@@ -573,8 +762,25 @@ export class GlassEffectGroup extends GlassElement {
       }
     }
     stats.pathMs += performance.now() - pathStarted;
+    this.#wasAnimating = frame.animating;
     this.#frame = frame;
     stats.readMs += performance.now() - started;
+  }
+
+  /**
+   * What the style says of a member: `visibility` of the member (it inherits, so an ancestor up to the group counts) and the opacity
+   * of every element of its path multiplied (a slot has no box and no opacity). Style reads: only on a mutation or an animation.
+   */
+  #readLook(entry: Entry): { visible: boolean; opacity: number } {
+    const visible = getComputedStyle(entry.member.host).visibility !== 'hidden';
+    let opacity = 1;
+    for (const element of entry.path) {
+      // The fade-in the group runs itself on the content of an appearing member is no reason to hide or fade the glass.
+      if (element.localName === 'slot' || this.#fades.has(element as HTMLElement)) continue;
+      const value = Number(getComputedStyle(element).opacity);
+      if (Number.isFinite(value)) opacity *= Math.min(Math.max(value, 0), 1);
+    }
+    return { visible, opacity };
   }
 
   /**
@@ -705,14 +911,60 @@ export class GlassEffectGroup extends GlassElement {
     );
     this.#wasChanging = changed;
     if (shown.length > 0) this.#ready = true;
+    // Old glass goes only after the new glass has drawn: a member switches to its press glow, a replaced shape surface is dropped.
+    const waiting = this.#releaseWaiting();
+    const retiring = this.#sweepRetiring();
 
-    // The loop stops after IDLE_FRAMES frames without a change, a spring, a ghost or a running animation (spec 4).
-    const busy = changed || frame.animating || this.#ghosts.size > 0 || this.#motion.isRunning('morph');
+    // The loop stops after IDLE_FRAMES frames without a change, a spring, a ghost, a running animation or glass waiting for its replacement (spec 4).
+    const busy = changed || waiting || retiring || frame.animating || this.#ghosts.size > 0 || this.#motion.isRunning('morph');
     this.#idle = busy ? 0 : this.#idle + 1;
     if (this.#idle < IDLE_FRAMES && this.isConnected) requestFrame(this.#client);
     stats.frames++;
     stats.writeMs += performance.now() - started;
     return null;
+  }
+
+  /** The shape a shape surface has drawn, as the group made it (`null` when it has drawn none yet). */
+  #drawnInfo(slot: Slot): ShapeInfo | null {
+    const shape = slot.el[GROUP_DRAWN];
+    return (shape && this.#shapeInfo.get(shape)) || null;
+  }
+
+  /**
+   * A member that showed its own glass when it joined switches to its press glow once a shape surface has drawn a shape that holds
+   * it. Returns whether any member still waits (the loop goes on). A member that gets no shape (not shown) or waits for
+   * `MAX_WAIT_FRAMES` switches at once.
+   */
+  #releaseWaiting(): boolean {
+    let pending = false;
+    for (const entry of this.#entries.values()) {
+      if (entry.waiting === 0) continue;
+      const covered = entry.presence !== 'shown' || this.#slots.some((slot) => this.#drawnInfo(slot)?.refs.has(entry.member));
+      if (covered || ++entry.waiting > MAX_WAIT_FRAMES) {
+        entry.waiting = 0;
+        entry.member.setGrouped(true);
+      } else {
+        pending = true;
+      }
+    }
+    return pending;
+  }
+
+  /**
+   * Drops the shape surfaces that were replaced once every surface that took over their members has drawn a shape made after the
+   * change (the old one keeps drawing until then, so there is no frame without glass). Returns whether any is left.
+   */
+  #sweepRetiring(): boolean {
+    for (let index = this.#retiring.length - 1; index >= 0; index--) {
+      const retired = this.#retiring[index]!;
+      const heirs = this.#slots.filter((slot) => [...retired.refs].some((ref) => slot.refs.has(ref)));
+      const drawn = heirs.every((slot) => (this.#drawnInfo(slot)?.serial ?? 0) > retired.since);
+      if (drawn || ++retired.frames > MAX_WAIT_FRAMES) {
+        retired.slot.el.remove();
+        this.#retiring.splice(index, 1);
+      }
+    }
+    return this.#retiring.length > 0;
   }
 
   /** Starts one slide: the target jumped to its new place and is animated back from where it was (token easing, no hard-coded time). */
@@ -846,17 +1098,20 @@ export class GlassEffectGroup extends GlassElement {
       el[GROUP_OPT_OUT] = true;
       el.setAttribute('aria-hidden', 'true');
       el.setAttribute('inert', '');
-      const slot: Slot = { el, refs: new Set(), geometry: '', quality: null, attributes: '' };
+      const slot: Slot = { el, refs: new Set(), geometry: '', quality: null, attributes: '', shape: null };
       this.#slots.push(slot);
       shapes.append(el);
       assigned[cluster] = slot;
       taken.add(slot);
       changed = true;
     });
-    // Spare surfaces that no cluster uses any more go.
+    // Spare surfaces that no cluster uses any more go. One whose members now belong to another cluster (a merge) stays, drawing its
+    // old shape, until the surface that took them over has drawn: no frame without glass. One whose members are gone goes at once.
+    const live = new Set(clusterRefs.flat());
     for (const slot of this.#slots) {
       if (taken.has(slot)) continue;
-      slot.el.remove();
+      if (slot.shape && [...slot.refs].some((ref) => live.has(ref))) this.#retiring.push({ slot, refs: slot.refs, since: this.#serial, frames: 0 });
+      else slot.el.remove();
       changed = true;
     }
     this.#slots = this.#slots.filter((slot) => taken.has(slot));
@@ -864,7 +1119,8 @@ export class GlassEffectGroup extends GlassElement {
     // Geometry first: whether it changed decides how finely the outline is sampled (coarse while a shape is on the move).
     const geometry = clusters.map((cluster, index) => {
       const slot = assigned[index]!;
-      const key = `${createShape(cluster.rects, reach).key}|${round(cluster.box.x)},${round(cluster.box.y)},${round(cluster.box.w)},${round(cluster.box.h)}`;
+      // The opacity of the cluster (its members' shared effective opacity) is part of what is drawn.
+      const key = `${createShape(cluster.rects, reach).key}|${round(cluster.box.x)},${round(cluster.box.y)},${round(cluster.box.w)},${round(cluster.box.h)}|${cluster.key.split(SEP)[4]}`;
       if (key !== slot.geometry) changed = true;
       return key;
     });
@@ -872,7 +1128,7 @@ export class GlassEffectGroup extends GlassElement {
     clusters.forEach((cluster, index) => {
       const slot = assigned[index]!;
       const { el } = slot;
-      const [renderer, level, tint, dark] = cluster.key.split(SEP) as [string, string, string, string];
+      const [renderer, level, tint, dark, opacity] = cluster.key.split(SEP) as [string, string, string, string, string];
       const attributes = cluster.key;
       if (attributes !== slot.attributes) {
         slot.attributes = attributes;
@@ -883,14 +1139,22 @@ export class GlassEffectGroup extends GlassElement {
         else el.removeAttribute('tint');
       }
       slot.refs = new Set(clusterRefs[index]);
-      if (geometry[index] === slot.geometry && quality === slot.quality) return;
+      const earlier = slot.shape ? this.#shapeInfo.get(slot.shape) : undefined;
+      if (geometry[index] === slot.geometry && quality === slot.quality) {
+        // The same shape for other members (equal rects): what the drawn shape stands for follows.
+        if (earlier) earlier.refs = slot.refs;
+        return;
+      }
       if (geometry[index] !== slot.geometry) {
         // glass-allow-value: a measured px position and size of the merged shape, there is no token for it
-        el.style.cssText = `inset-inline-start: ${round(cluster.box.x)}px; inset-block-start: ${round(cluster.box.y)}px; inline-size: ${round(cluster.box.w)}px; block-size: ${round(cluster.box.h)}px`;
+        el.style.cssText = `inset-inline-start: ${round(cluster.box.x)}px; inset-block-start: ${round(cluster.box.y)}px; inline-size: ${round(cluster.box.w)}px; block-size: ${round(cluster.box.h)}px${opacity === '1' ? '' : `; opacity: ${opacity}`}`;
       }
       slot.geometry = geometry[index]!;
       slot.quality = quality;
-      el[GROUP_SHAPE] = createShape(cluster.rects, reach, quality);
+      const shape = createShape(cluster.rects, reach, quality);
+      slot.shape = shape;
+      this.#shapeInfo.set(shape, { serial: ++this.#serial, refs: slot.refs });
+      el[GROUP_SHAPE] = shape;
     });
     return changed;
   }

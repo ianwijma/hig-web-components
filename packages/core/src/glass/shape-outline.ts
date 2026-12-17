@@ -30,6 +30,12 @@ interface OutlineState {
   readonly glowPath: SVGPathElement;
   /** `true` once the shadow tokens were read. Not read while Increase Contrast hides them. */
   tokensRead: boolean;
+  /** The shape was moving at the last update (no shadow and inner light then). */
+  moving: boolean;
+  /** What the tokens were read for: the colour scheme, the glass level and the `refreshOutlineTokens()` count. A change reads them again. */
+  dark: boolean | undefined;
+  level: string | undefined;
+  epoch: number;
   /** How far the shadow and glow filters reach beyond the surface, in px (from the tokens). */
   reach: number;
   /** What is drawn now, to skip identical updates. */
@@ -38,6 +44,17 @@ interface OutlineState {
 
 /** Outline state per outline node. Created on first use. */
 let states: WeakMap<SVGSVGElement, OutlineState> | undefined;
+
+/** Counts the `refreshOutlineTokens()` calls: an outline that read its tokens at another count reads them again. */
+let tokensEpoch = 0;
+
+/**
+ * Tells every outline that the shadow tokens may differ now (a setting, the platform, a theme or the system colour scheme changed):
+ * each reads them again at its next update.
+ */
+export function refreshOutlineTokens(): void {
+  tokensEpoch++;
+}
 
 function make<K extends keyof SVGElementTagNameMap>(name: K, attributes: Record<string, string> = {}): SVGElementTagNameMap[K] {
   const node = document.createElementNS(SVG_NS, name);
@@ -63,15 +80,37 @@ function splitTopLevel(value: string, separator: ',' | ' '): string[] {
   return parts;
 }
 
+/** A number, or a number in px. */
 const LENGTH = /^-?(?:\d+\.?\d*|\.\d+)(?:px)?$/;
+/** A number with another unit (`rem`, `em`, `vw` ...) or a math function: a length that needs the browser to become px. */
+const UNIT_LENGTH = /^(?:-?(?:\d+\.?\d*|\.\d+)[a-z]+|(?:calc|min|max|clamp)\(.*\))$/i;
 
-/** Reads a `box-shadow` value made of px lengths (the form the material tokens have). A layer in any other form is dropped. */
-function parseShadows(value: string): ShadowLayer[] {
+/** Turns one length of a token into px. `rem`, `em` and math functions are resolved by the browser on a probe next to the outline. */
+function toPx(probeParent: Element | null, token: string): number | null {
+  if (LENGTH.test(token)) return Number.parseFloat(token);
+  if (!UNIT_LENGTH.test(token) || !probeParent) return null;
+  const probe = document.createElement('div');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  probe.style.pointerEvents = 'none';
+  probe.style.inlineSize = token;
+  probeParent.append(probe);
+  const px = Number.parseFloat(getComputedStyle(probe).inlineSize);
+  probe.remove();
+  return Number.isFinite(px) ? px : null;
+}
+
+/**
+ * Reads a `box-shadow` value (the form the material tokens have). Lengths in px, `rem`, `em` and math functions are read (the last
+ * ones through a probe in `probeParent`); a layer without two lengths and a colour is dropped.
+ */
+function parseShadows(value: string, probeParent: Element | null): ShadowLayer[] {
   const layers: ShadowLayer[] = [];
   for (const layer of splitTopLevel(value.replace(/\s+/g, ' '), ',')) {
     const tokens = splitTopLevel(layer, ' ');
-    const lengths = tokens.filter((token) => LENGTH.test(token)).map(Number.parseFloat);
-    const color = tokens.filter((token) => token !== 'inset' && !LENGTH.test(token)).join(' ');
+    const isLength = (token: string): boolean => LENGTH.test(token) || UNIT_LENGTH.test(token);
+    const lengths = tokens.filter(isLength).map((token) => toPx(probeParent, token) ?? 0);
+    const color = tokens.filter((token) => token !== 'inset' && !isLength(token)).join(' ');
     if (lengths.length < 2 || !color) continue;
     layers.push({ inset: tokens.includes('inset'), x: lengths[0]!, y: lengths[1]!, blur: Math.max(0, lengths[2] ?? 0), spread: lengths[3] ?? 0, color });
   }
@@ -106,14 +145,19 @@ function buildShadowFilter(filter: SVGFilterElement, layers: readonly ShadowLaye
 }
 
 /** Reads the shadow and inner light tokens from the node's computed style. Colours and sizes come from the tokens; nothing is repeated here. */
-function readTokens(node: SVGSVGElement, state: OutlineState): void {
+function readTokens(node: SVGSVGElement, state: OutlineState, params: ResolvedGlassSurfaceParams): void {
   const style = getComputedStyle(node);
-  const shadows = parseShadows(style.getPropertyValue('--glass-material-shadow')).filter((layer) => !layer.inset);
-  const glow = parseShadows(style.getPropertyValue('--glass-material-rim-glow')).find((layer) => layer.inset);
+  // Lengths in `rem` or `em` (or `calc()`) are resolved next to the outline, in the layer: the font size there is the surface's.
+  const probeParent = node.parentElement;
+  const shadows = parseShadows(style.getPropertyValue('--glass-material-shadow'), probeParent).filter((layer) => !layer.inset);
+  const glow = parseShadows(style.getPropertyValue('--glass-material-rim-glow'), probeParent).find((layer) => layer.inset);
   // The two light crescents of the css `.rim` (an inset shadow moved toward the corner, so the edge is lit on one side): the top
   // left one in the rim colour, the bottom right one in 70% of it. Same sizes as the css rule: the rim width and the separator.
-  const rimWidth = Number.parseFloat(style.getPropertyValue('--glass-material-rim-width')) || 0;
-  const separator = Number.parseFloat(style.getPropertyValue('--glass-width-separator')) || 0;
+  const rimWidth = toPx(probeParent, style.getPropertyValue('--glass-material-rim-width').trim()) || 0;
+  const separator = toPx(probeParent, style.getPropertyValue('--glass-width-separator').trim()) || 0;
+  state.dark = params.dark;
+  state.level = params.level;
+  state.epoch = tokensEpoch;
   const rim = 'var(--glass-material-rim)';
   const lights: ShadowLayer[] = [];
   if (glow) lights.push(glow);
@@ -187,6 +231,10 @@ export function createOutline(): SVGSVGElement {
     shadowPath,
     glowPath,
     tokensRead: false,
+    moving: false,
+    dark: undefined,
+    level: undefined,
+    epoch: -1,
     reach: 0,
     geometry: '',
   });
@@ -200,7 +248,19 @@ export function createOutline(): SVGSVGElement {
 export function updateOutline(node: SVGSVGElement, d: string, width: number, height: number, params: ResolvedGlassSurfaceParams): void {
   const state = states?.get(node);
   if (!state) return;
-  if (!state.tokensRead && !params.moreContrast) readTokens(node, state);
+  // The tokens are read again when the colour scheme or the glass level changed (they differ per scheme and level), and when a
+  // setting, the platform, the theme or the system colour scheme changed (`refreshOutlineTokens()`).
+  const stale = state.epoch !== tokensEpoch || state.dark !== params.dark || state.level !== params.level;
+  if ((!state.tokensRead || stale) && !params.moreContrast) readTokens(node, state, params);
+  // While the shape moves (its outline is sampled coarsely) the shadow and the inner light are not drawn: their filters blur and
+  // erode the whole box around the shape again for every new path, which is what made a moving group slow with the svg renderer
+  // (a p90 frame of 750 ms against 80 ms without them, 68 members). They fade back in when the shape rests.
+  const moving = params.shape?.quality === 'moving';
+  if (moving !== state.moving) {
+    state.moving = moving;
+    node.classList.toggle('moving', moving);
+    node.classList.toggle('returning', !moving);
+  }
   const geometry = `${width}|${height}|${state.reach}|${d}`;
   if (geometry === state.geometry) return;
   state.geometry = geometry;
@@ -241,6 +301,20 @@ export const outlineStyles = css`
   .outline .shadow-path,
   .outline .glow-path {
     fill: black;
+  }
+  /* A moving shape draws no drop shadow and no inner light (their filters are the cost of a frame); they fade back in at rest. */
+  .outline.moving .shadow,
+  .outline.moving .glow-path {
+    display: none;
+  }
+  .outline.returning .shadow,
+  .outline.returning .glow-path {
+    animation: glass-outline-in var(--glass-motion-fade-duration) var(--glass-motion-fade-easing) both;
+  }
+  @keyframes glass-outline-in {
+    from {
+      opacity: 0;
+    }
   }
   .outline .rim-start {
     stop-color: var(--glass-material-rim);

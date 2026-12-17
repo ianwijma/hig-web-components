@@ -14,6 +14,8 @@ export interface ShapeSupport {
   applyShape(surface: GlassSurfaceHandle, params: ResolvedGlassSurfaceParams, lensOffset: number): void;
   /** The signed distance (negative inside) of a merged shape at a point in the surface's local px. */
   shapeField(shape: GlassShape, x: number, y: number): number;
+  /** The shadow tokens of the outlines may differ now (a setting, the platform, a theme or the system colour scheme changed): they are read again at the next update. */
+  refreshTokens(): void;
 }
 
 let support: ShapeSupport | null = null;

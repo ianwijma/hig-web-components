@@ -68,9 +68,10 @@ uniform int u_count;
 uniform vec4 u_rects[${MAX_SHAPE_RECTS}];
 uniform float u_radii[${MAX_SHAPE_RECTS}];
 uniform float u_k;
-// The bridge boxes (x, y, width, height) between members closer than u_k.
+// The bridge boxes (x, y, width, height) between members closer than u_k, and their corner radii (four to a vec4).
 uniform int u_bridgeCount;
 uniform vec4 u_bridges[${MAX_SHAPE_RECTS * 2}];
+uniform vec4 u_bridgeRadii[${MAX_SHAPE_RECTS / 2}];
 out vec4 o;
 
 // How much of the "under" element covers a viewport point (0 without one: its alpha is 0 then).
@@ -115,8 +116,9 @@ float sd(vec2 p) {
     for (int i = 0; i < ${MAX_SHAPE_RECTS * 2}; i++) {
       if (i >= u_bridgeCount) break;
       vec2 hs = u_bridges[i].zw * 0.5;
-      vec2 q = abs(l - u_bridges[i].xy - hs) - hs;
-      e = min(e, min(max(q.x, q.y), 0.0) + length(max(q, 0.0)));
+      float br = u_bridgeRadii[i / 4][i - (i / 4) * 4];
+      vec2 q = abs(l - u_bridges[i].xy - hs) - hs + br;
+      e = min(e, min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - br);
     }
     return max(d, e);
   }
@@ -180,12 +182,14 @@ const UNIFORMS = [
   'u_k',
   'u_bridgeCount',
   'u_bridges',
+  'u_bridgeRadii',
 ] as const;
 
 /** The shape uniforms, filled per surface (one buffer: surfaces are drawn one after the other). Created on first use. */
 let shapeRects: Float32Array | undefined;
 let shapeRadii: Float32Array | undefined;
 let shapeBridges: Float32Array | undefined;
+let shapeBridgeRadii: Float32Array | undefined;
 
 interface Resources {
   program: WebGLProgram;
@@ -758,9 +762,14 @@ function draw(shared: SharedGl, resources: Resources, rec: Rec, tex: Tex, target
     gl.uniform1fv(u.u_radii, radii);
     gl.uniform1f(u.u_k, shape.k);
     const bridges = (shapeBridges ??= new Float32Array(MAX_SHAPE_RECTS * 8));
-    shape.bridges.forEach((box, index) => bridges.set([box.x, box.y, box.w, box.h], index * 4));
+    const bridgeRadii = (shapeBridgeRadii ??= new Float32Array(MAX_SHAPE_RECTS * 2));
+    shape.bridges.forEach((box, index) => {
+      bridges.set([box.x, box.y, box.w, box.h], index * 4);
+      bridgeRadii[index] = box.r;
+    });
     gl.uniform1i(u.u_bridgeCount, shape.bridges.length);
     gl.uniform4fv(u.u_bridges, bridges);
+    gl.uniform4fv(u.u_bridgeRadii, bridgeRadii);
   }
   gl.uniform1f(u.u_depth, Math.max(1, Math.min(material.depth, Math.min(rect.width, rect.height) / 2)));
   gl.uniform1f(u.u_shift, material.shift);

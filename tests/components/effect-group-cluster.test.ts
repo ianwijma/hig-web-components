@@ -107,25 +107,32 @@ describe('clusterItems: the box', () => {
 describe('appearRect: a shape that appears or leaves', () => {
   const final: ClusterItem = { x: 100, y: 10, w: 80, h: 44, r: 22, key: KEY };
 
-  test('within the spacing of a neighbour on the left it grows out of the middle of the neighbour right edge, a scaled copy with the radius scaled too', () => {
-    // Fails if the shape grows from its own centre, or from a zero-width edge with radius 0.
+  test('within the spacing of a neighbour on the left it keeps its own height and radius and grows from a 2r capsule tucked in the neighbour', () => {
+    // Fails if the shape is scaled about the facing edge (a taper) or starts with no width and radius 0.
     const neighbour = { x: 0, y: 10, w: 90, h: 44 };
-    expect(appearRect(final, neighbour, 0)).toMatchObject({ x: 90, y: 32, w: 0, h: 0, r: 0 });
-    const half = appearRect(final, neighbour, 0.5);
-    expect(half).toMatchObject({ x: 95, y: 21, w: 40, h: 22, r: 11 });
+    expect(appearRect(final, neighbour, 0)).toMatchObject({ x: 46, y: 10, w: 44, h: 44, r: 22 });
+    // The outer end moves from the neighbour edge (90) to the final end (180); the width from 2r (44) to 80.
+    expect(appearRect(final, neighbour, 0.5)).toMatchObject({ x: 73, y: 10, w: 62, h: 44, r: 22 });
     expect(appearRect(final, neighbour, 1)).toMatchObject({ x: 100, y: 10, w: 80, h: 44, r: 22 });
   });
 
-  test('a neighbour on the right: it grows out of the neighbour left edge', () => {
+  test('a neighbour on the right: it grows out of the neighbour left edge, the outer end is its left end', () => {
     const neighbour = { x: 190, y: 10, w: 90, h: 44 };
-    expect(appearRect(final, neighbour, 0)).toMatchObject({ x: 190, w: 0, h: 0 });
+    expect(appearRect(final, neighbour, 0)).toMatchObject({ x: 190, w: 44, h: 44, r: 22 });
+    const half = appearRect(final, neighbour, 0.5);
+    expect(half).toMatchObject({ x: 145, w: 62 });
     const end = appearRect(final, neighbour, 1);
     expect(end.x + end.w).toBe(180);
   });
 
-  test('a neighbour above: it grows out of the middle of the neighbour bottom edge', () => {
+  test('a neighbour above (a vertical stack): it grows along the vertical axis, own width and radius', () => {
     const neighbour = { x: 100, y: -40, w: 80, h: 44 };
-    expect(appearRect(final, neighbour, 0)).toMatchObject({ x: 140, y: 4, w: 0, h: 0 });
+    expect(appearRect(final, neighbour, 0)).toMatchObject({ x: 100, y: -40, w: 80, h: 44, r: 22 });
+    expect(appearRect(final, neighbour, 0.5)).toMatchObject({ x: 100, w: 80, h: 44, r: 22 });
+    expect(appearRect(final, neighbour, 1)).toMatchObject({ y: 10, h: 44 });
+    const tall: ClusterItem = { ...final, h: 100, r: 22 };
+    expect(appearRect(tall, neighbour, 0)).toMatchObject({ x: 100, y: -40, w: 80, h: 44 });
+    expect(appearRect(tall, neighbour, 0.5)).toMatchObject({ y: 4 + (110 - 4) * 0.5 - 72, h: 72, w: 80 });
   });
 
   test('without a neighbour it grows from its own centre', () => {
@@ -133,11 +140,11 @@ describe('appearRect: a shape that appears or leaves', () => {
     expect(appearRect(final, null, 0.5)).toMatchObject({ x: 120, y: 21, w: 40, h: 22, r: 11 });
   });
 
-  test('the radius is the final radius times the progress at every frame, so the shape is never narrower than 2r', () => {
+  test('materialize: the radius is the final radius times the progress; with a neighbour it is the final radius at every frame and never wider than half the size', () => {
     for (const neighbour of [null, { x: 0, y: 10, w: 90, h: 44 }]) {
       for (const progress of [0.05, 0.2, 0.5, 0.8, 1]) {
         const rect = appearRect(final, neighbour, progress);
-        expect(rect.r).toBeCloseTo(22 * progress, 9);
+        expect(rect.r).toBeCloseTo(neighbour ? 22 : 22 * progress, 9);
         expect(rect.r).toBeLessThanOrEqual(Math.min(rect.w, rect.h) / 2 + 1e-9);
       }
     }
@@ -206,6 +213,84 @@ describe('appearRect: a shape that appears or leaves', () => {
       expect(rect.r).toBeCloseTo(22 * progress, 9);
     }
   });
+});
+
+describe('appearRect: the outer end is the member own rounded end at every progress (no point, no taper)', () => {
+  const reach = 32;
+  /** The distance from a point to a rounded rect (negative inside). */
+  const outside = (item: ClusterItem, x: number, y: number): number => {
+    const qx = Math.abs(x - (item.x + item.w / 2)) - item.w / 2 + item.r;
+    const qy = Math.abs(y - (item.y + item.h / 2)) - item.h / 2 + item.r;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - item.r;
+  };
+  /** The outline of the merged shape as points: a dense sample of the field's zero level, found by scanning rays. */
+  const outline = (rects: ClusterItem[]): [number, number][] => {
+    const shape = createShape(rects, reach);
+    const left = Math.min(...rects.map((r) => r.x)) - 4;
+    const right = Math.max(...rects.map((r) => r.x + r.w)) + 4;
+    const top = Math.min(...rects.map((r) => r.y)) - 4;
+    const bottom = Math.max(...rects.map((r) => r.y + r.h)) + 4;
+    const points: [number, number][] = [];
+    for (let y = top; y <= bottom; y += 1) {
+      let previous = shapeField(shape, left, y);
+      for (let x = left + 0.5; x <= right; x += 0.5) {
+        const value = shapeField(shape, x, y);
+        if (value < 0 !== previous < 0) points.push([x, y]);
+        previous = value;
+      }
+    }
+    for (let x = left; x <= right; x += 1) {
+      let previous = shapeField(shape, x, top);
+      for (let y = top + 0.5; y <= bottom; y += 0.5) {
+        const value = shapeField(shape, x, y);
+        if (value < 0 !== previous < 0) points.push([x, y]);
+        previous = value;
+      }
+    }
+    return points;
+  };
+
+  const cases: { name: string; neighbour: ClusterItem; item: ClusterItem; along: 'x' | 'y'; far: boolean }[] = [
+    { name: 'on the right', neighbour: { x: 40, y: 40, w: 90, h: 44, r: 22, key: KEY }, item: { x: 146, y: 40, w: 80, h: 44, r: 22, key: KEY }, along: 'x', far: true },
+    { name: 'on the left (rtl)', neighbour: { x: 146, y: 40, w: 90, h: 44, r: 22, key: KEY }, item: { x: 40, y: 40, w: 80, h: 44, r: 22, key: KEY }, along: 'x', far: false },
+    { name: 'below (vertical stack)', neighbour: { x: 40, y: 40, w: 120, h: 60, r: 22, key: KEY }, item: { x: 40, y: 116, w: 120, h: 44, r: 22, key: KEY }, along: 'y', far: true },
+  ];
+
+  for (const { name, neighbour, item, along, far } of cases) {
+    test(`${name}: the outline stays inside the final outline beyond the neighbour, and the end is as thick as the member`, () => {
+      // Fails with the old scaled copy about the facing edge (its end tapers: the thickness at the cap is below the member height)
+      // and with a bridge box that is not rounded (the outline bulges past the final outline at a corner).
+      for (const progress of [0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95, 1]) {
+        const rect = appearRect(item, neighbour, progress);
+        const points = outline([neighbour, rect]);
+        expect(points.length).toBeGreaterThan(10);
+        // No point of the outline lies outside the member's own rounded outline (at this progress) by more than 0.5px, except in the
+        // neighbour's span and in the neck between the two (a point on the neighbour side of the member's inner end).
+        const edge = along === 'x' ? (far ? neighbour.x + neighbour.w : neighbour.x) : far ? neighbour.y + neighbour.h : neighbour.y;
+        const inner = along === 'x' ? (far ? rect.x : rect.x + rect.w) : far ? rect.y : rect.y + rect.h;
+        for (const [x, y] of points) {
+          const at = along === 'x' ? x : y;
+          const pastNeighbour = far ? at > edge + 0.5 : at < edge - 0.5;
+          // The rounded inner corner of the member and the neighbour's corner leave a notch that the neck fills (inside the pair box).
+          const pastInnerEnd = far ? at > inner + rect.r : at < inner - rect.r;
+          if (!pastNeighbour || !pastInnerEnd) continue;
+          expect(`${name} ${progress} ${x},${y} ${outside(rect, x, y) <= 0.5}`).toBe(`${name} ${progress} ${x},${y} true`);
+        }
+        if (progress <= 0.1) continue;
+        // The end at the start of its cap (r in from the outer end, along the axis) is as thick as the member, within 1px.
+        const shape = createShape([neighbour, rect], reach);
+        const outer = along === 'x' ? (far ? rect.x + rect.w : rect.x) : far ? rect.y + rect.h : rect.y;
+        const cap = (far ? outer - rect.r : outer + rect.r) + (far ? -0.5 : 0.5);
+        const [from, to] = along === 'x' ? [rect.y - 6, rect.y + rect.h + 6] : [rect.x - 6, rect.x + rect.w + 6];
+        let thick = 0;
+        for (let s = from; s <= to; s += 0.25) {
+          if ((along === 'x' ? shapeField(shape, cap, s) : shapeField(shape, s, cap)) < 0) thick += 0.25;
+        }
+        const member = along === 'x' ? item.h : item.w;
+        expect(`${name} ${progress} ${Math.abs(thick - member) <= 1}`).toBe(`${name} ${progress} true`);
+      }
+    });
+  }
 });
 
 describe('nearestWithin', () => {

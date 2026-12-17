@@ -36,12 +36,14 @@ export interface GlassShapeRect {
   readonly r: number;
 }
 
-/** A plain box in the shape surface's local px (a bridge between two members). */
+/** A rounded box in the shape surface's local px (a bridge between two members). */
 export interface GlassShapeBox {
   readonly x: number;
   readonly y: number;
   readonly w: number;
   readonly h: number;
+  /** Corner radius: the smaller radius of the two members, at most half the shorter side. */
+  readonly r: number;
 }
 
 /** A merged glass shape: rounded rects joined by a quadratic smooth minimum with width k (k = 2 x spacing). */
@@ -52,8 +54,9 @@ export interface GlassShape {
   readonly k: number;
   /**
    * The bridge boxes: for every pair of rects whose gap is below `k`, the bounding box of the pair (at most 2 x rects, nearest
-   * pairs first kept, then sorted by x). The merged shape never grows past them, so the neck fills the gap but does not swell
-   * above or below the members.
+   * pairs first kept, then sorted by x), rounded with the smaller radius of the two. The merged shape never grows past them, so
+   * the neck fills the gap but does not swell above or below the members. The corners are round, so where the cap falls back to
+   * a box (two rects that overlap or nearly touch) the end of the shape is round, never square.
    */
   readonly bridges: readonly GlassShapeBox[];
   /** Cache key from the values rounded to 0.1 px. Equal keys draw the same outline. */
@@ -120,7 +123,7 @@ export function createShape(rects: readonly GlassShapeRect[], k: number, quality
     key += `;${tenths(rect.x)},${tenths(rect.y)},${tenths(rect.w)},${tenths(rect.h)},${tenths(rect.r)}`;
   }
   const bridges = findBridges(sorted, width);
-  for (const box of bridges) key += `;b${tenths(box.x)},${tenths(box.y)},${tenths(box.w)},${tenths(box.h)}`;
+  for (const box of bridges) key += `;b${tenths(box.x)},${tenths(box.y)},${tenths(box.w)},${tenths(box.h)},${tenths(box.r)}`;
   return { rects: sorted, k: width, bridges, key, quality };
 }
 
@@ -138,7 +141,9 @@ function findBridges(rects: readonly GlassShapeRect[], k: number): GlassShapeBox
       if (gap >= k) continue;
       const x = Math.min(a.x, b.x);
       const y = Math.min(a.y, b.y);
-      found.push({ gap, box: { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y } });
+      const w = Math.max(a.x + a.w, b.x + b.w) - x;
+      const h = Math.max(a.y + a.h, b.y + b.h) - y;
+      found.push({ gap, box: { x, y, w, h, r: Math.max(0, Math.min(a.r, b.r, w / 2, h / 2)) } });
     }
   }
   if (found.length > 2 * rects.length) {
@@ -176,6 +181,7 @@ interface Prepared {
   readonly bcy: Float64Array;
   readonly bhw: Float64Array;
   readonly bhh: Float64Array;
+  readonly br: Float64Array;
 }
 
 /** Prepared arrays per shape. Created on first use. */
@@ -210,6 +216,7 @@ function prepare(shape: GlassShape): Prepared {
     bcy: new Float64Array(shape.bridges.length),
     bhw: new Float64Array(shape.bridges.length),
     bhh: new Float64Array(shape.bridges.length),
+    br: new Float64Array(shape.bridges.length),
   };
   let bridgeMax = -Infinity;
   for (let i = 0; i < out.bn; i++) {
@@ -224,6 +231,7 @@ function prepare(shape: GlassShape): Prepared {
     out.bcy[i] = box.y + box.h / 2;
     out.bhw[i] = box.w / 2;
     out.bhh[i] = box.h / 2;
+    out.br[i] = box.r;
   }
   let max = -Infinity;
   for (let i = 0; i < n; i++) {
@@ -270,7 +278,7 @@ function evalField(p: Prepared, x: number, y: number): number {
     if (s < e) e = s;
   }
   if (d === FAR) return d;
-  const { bn, bLeft, bRight, bRightMax, bTop, bBottom, bcx, bcy, bhw, bhh } = p;
+  const { bn, bLeft, bRight, bRightMax, bTop, bBottom, bcx, bcy, bhw, bhh, br } = p;
   lo = 0;
   hi = bn;
   while (lo < hi) {
@@ -280,11 +288,12 @@ function evalField(p: Prepared, x: number, y: number): number {
   }
   for (let i = lo; i < bn && bLeft[i]! <= x; i++) {
     if (bRight[i]! < x || y < bTop[i]! || y > bBottom[i]!) continue;
-    const qx = Math.abs(x - bcx[i]!) - bhw[i]!;
-    const qy = Math.abs(y - bcy[i]!) - bhh[i]!;
+    const radius = br[i]!;
+    const qx = Math.abs(x - bcx[i]!) - bhw[i]! + radius;
+    const qy = Math.abs(y - bcy[i]!) - bhh[i]! + radius;
     const mx = qx > 0 ? qx : 0;
     const my = qy > 0 ? qy : 0;
-    const s = Math.sqrt(mx * mx + my * my) + Math.min(Math.max(qx, qy), 0);
+    const s = Math.sqrt(mx * mx + my * my) + Math.min(Math.max(qx, qy), 0) - radius;
     if (s < e) e = s;
   }
   // The union never grows past the envelope.

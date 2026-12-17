@@ -143,32 +143,39 @@ export function nearestWithin(target: LocalRect, others: readonly LocalRect[], s
 
 /**
  * The rect of a shape that appears (`progress` 0 to 1) or leaves (1 to 0), S01-d.
- * The final rect is scaled by `progress` about an anchor: the middle of the facing edge of the `neighbour` within the spacing
- * (`matchedGeometry`, the shape grows out of it), or the shape's own centre without one (`materialize`). Width, height and
- * radius scale together, so the radius is always `progress x r`: every frame is a smaller copy of the final shape, and its
- * outer end is round (a zero-width edge with radius 0 was square). At 1 it is `final`; at 0 it has no size.
  *
- * The rect never starts inside the neighbour with the same height: two rounded rects that share an edge and a corner swell
- * that corner square in the smooth minimum (and the neck cap then fills it to the joint box), so a rect that moves through
- * the neighbour's edge would show a square end for a moment. A smaller copy has no corner near the neighbour's corner.
+ * With a `neighbour` within the spacing (`matchedGeometry`) the shape keeps its own height and its own radius. Along the axis
+ * of the neighbour its size goes from `2r` (a capsule tucked fully inside the neighbour at the facing edge) to its full size,
+ * and its outer end moves from that edge out to its final place. So the outer end is always the member's own rounded end, never
+ * a taper or a bevel; the inner end stays inside the neighbour until the shape has grown out of it. At 1 it is `final`.
+ *
+ * Without a neighbour (`materialize`) the final rect is scaled by `progress` about its own centre, radius too, so every frame
+ * is a smaller copy of the final shape and its end is round. At 0 it has no size.
  */
 export function appearRect(final: ClusterItem, neighbour: LocalRect | null, progress: number): ClusterItem {
   const p = Math.min(Math.max(progress, 0), 1);
-  let ax = final.x + final.w / 2;
-  let ay = final.y + final.h / 2;
-  if (neighbour) {
-    if (horizontalGap(final, neighbour) >= verticalGap(final, neighbour)) {
-      ax = final.x + final.w / 2 >= neighbour.x + neighbour.w / 2 ? neighbour.x + neighbour.w : neighbour.x;
-    } else {
-      ay = final.y + final.h / 2 >= neighbour.y + neighbour.h / 2 ? neighbour.y + neighbour.h : neighbour.y;
-    }
+  if (!neighbour) {
+    const ax = final.x + final.w / 2;
+    const ay = final.y + final.h / 2;
+    return { x: ax + (final.x - ax) * p, y: ay + (final.y - ay) * p, w: final.w * p, h: final.h * p, r: final.r * p, key: final.key };
   }
-  return {
-    x: ax + (final.x - ax) * p,
-    y: ay + (final.y - ay) * p,
-    w: final.w * p,
-    h: final.h * p,
-    r: final.r * p,
-    key: final.key,
-  };
+  if (horizontalGap(final, neighbour) >= verticalGap(final, neighbour)) {
+    const far = final.x + final.w / 2 >= neighbour.x + neighbour.w / 2;
+    const [x, w] = grow(far ? neighbour.x + neighbour.w : neighbour.x, far, final.x, final.w, final.r, p);
+    return { x, y: final.y, w, h: final.h, r: final.r, key: final.key };
+  }
+  const far = final.y + final.h / 2 >= neighbour.y + neighbour.h / 2;
+  const [y, h] = grow(far ? neighbour.y + neighbour.h : neighbour.y, far, final.y, final.h, final.r, p);
+  return { x: final.x, y, w: final.w, h, r: final.r, key: final.key };
+}
+
+/**
+ * One axis of `appearRect` with a neighbour: the start and size along it. `edge` is the neighbour's facing edge; `far` is true when
+ * the shape lies after it. The size goes from `2r` to `size`, the outer end from `edge` to its final place.
+ */
+function grow(edge: number, far: boolean, start: number, size: number, r: number, p: number): [number, number] {
+  const tucked = Math.min(2 * r, size);
+  const length = tucked + (size - tucked) * p;
+  const outer = far ? edge + (start + size - edge) * p : edge + (start - edge) * p;
+  return [far ? outer - length : outer, length];
 }

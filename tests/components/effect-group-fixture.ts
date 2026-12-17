@@ -17,12 +17,38 @@ import { getEffectGroupStats, resetEffectGroupStats } from '../../packages/core/
 import { getAutoPickHostCount, getAutoPickResult } from '../../packages/core/src/glass/auto-pick';
 import { setAutoPickImporter } from '../../packages/core/src/glass/auto-pick-loader';
 import { pendingFrameClients } from '../../packages/core/src/glass/frame-loop';
+import { GROUP_DRAWN } from '../../packages/core/src/glass/group-link';
+import { shapeField } from '../../packages/core/src/glass/shape';
 import { getWebglSurfaceCount, getWebglSurfaceMode } from '../../packages/core/src/glass/renderer-webgl';
+
+/** A component that renders a group around its own `<slot>`, like a toolbar: the members are in its light DOM. `slot="out"` goes outside the group. */
+class SlotHostTest extends HTMLElement {
+  static tagName = 'slot-host-test';
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<glass-effect-group id="sg" style="display:flex; gap:8px; padding:20px; inline-size:max-content"><slot></slot></glass-effect-group><div id="outside"><slot name="out"></slot></div>';
+  }
+}
+
+/** A component with a plain `<slot>` in a wrapper: a member in its light DOM is a nested slot of the group above it. */
+class SlotWrapTest extends HTMLElement {
+  static tagName = 'slot-wrap-test';
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML = '<div class="wrap" style="display:flex; gap:8px"><slot></slot></div>';
+  }
+}
 
 const api = {
   configure,
   resetConfig,
-  defineAll: () => define(GlassEffectGroup, GlassButton, GlassSwitch, GlassSurface, GlassConfig, GlassBackdrop),
+  defineAll: () => {
+    define(GlassEffectGroup, GlassButton, GlassSwitch, GlassSurface, GlassConfig, GlassBackdrop);
+    for (const element of [SlotHostTest, SlotWrapTest]) if (!customElements.get(element.tagName)) customElements.define(element.tagName, element);
+  },
   /** Everything but the group, so surfaces can connect before the group is defined. */
   defineMembers: () => define(GlassButton, GlassSwitch, GlassSurface, GlassConfig),
   /** The group class, to define it late (surfaces that connected before it, properties set before the upgrade). */
@@ -42,6 +68,17 @@ const api = {
   },
   /** The auto-pick helper loads in the same bundle (the default importer is a chunk). */
   useAutoPickChunk: () => setAutoPickImporter(async () => import('../../packages/core/src/glass/auto-pick')),
+  /**
+   * Whether a shape surface of `group` has drawn glass at the viewport point: the shape it last handed to its renderer holds the point.
+   * A member that draws its own glass is checked by the test itself.
+   */
+  shapeGlassAt: (group: HTMLElement, x: number, y: number): boolean =>
+    [...group.shadowRoot!.querySelectorAll<GlassSurface>('.shapes > glass-surface')].some((surface) => {
+      const shape = surface[GROUP_DRAWN];
+      if (!shape) return false;
+      const rect = surface.getBoundingClientRect();
+      return shapeField(shape, x - rect.x, y - rect.y) < 0;
+    }),
   pendingFrameClients,
   getWebglSurfaceCount,
   getWebglSurfaceMode,

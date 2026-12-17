@@ -6,7 +6,7 @@ import { cssRenderer } from '../../packages/core/src/glass/renderer-css';
 import { svgRenderer } from '../../packages/core/src/glass/renderer-svg';
 import { getWebglSurfaceCanvas, getWebglSurfaceMode, webglRenderer } from '../../packages/core/src/glass/renderer-webgl';
 import { installShapeSupport } from '../../packages/core/src/glass/shape-render';
-import { setShapeSupport } from '../../packages/core/src/glass/shape-support';
+import { getShapeSupport, setShapeSupport } from '../../packages/core/src/glass/shape-support';
 import { createShape, type GlassShape, type GlassShapeRect } from '../../packages/core/src/glass/shape';
 import { surfaceStyles } from '../../packages/core/src/components/surface/surface.styles';
 import { metricTokenStyles } from '../../packages/core/src/tokens/metrics.generated';
@@ -65,9 +65,9 @@ function detach(name: RendererName, handle: GlassSurfaceHandle): void {
 }
 
 /** Two 80 x 40 rounded rects in a 200 x 60 box, `gap` px apart, joined with `k`. */
-function twoRects(gap: number, k: number): GlassShape {
+function twoRects(gap: number, k: number, quality: 'rest' | 'moving' = 'rest'): GlassShape {
   const rect = (x: number): GlassShapeRect => ({ x, y: 10, w: 80, h: 40, r: 20 });
-  return createShape([rect(10), rect(90 + gap)], k);
+  return createShape([rect(10), rect(90 + gap)], k, quality);
 }
 
 /** Two 80 x 40 rects with small corners (r 6), `gap` px apart: the neck above and below the gap must not swell. */
@@ -89,6 +89,11 @@ function manyRects(count: number, k: number): GlassShape {
   );
 }
 
+/** What the surfaces call when a setting, the platform, a theme or the system colour scheme changed. */
+function refreshTokens(): void {
+  getShapeSupport()?.refreshTokens();
+}
+
 /** Takes the shape support away again: a page that uses no group. */
 function removeShapeSupport(): void {
   setShapeSupport(null);
@@ -97,6 +102,7 @@ function removeShapeSupport(): void {
 const api = {
   installShapeSupport,
   removeShapeSupport,
+  refreshTokens,
   attach,
   update,
   detach,

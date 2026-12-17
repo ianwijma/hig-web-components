@@ -1,7 +1,7 @@
 import type { GlassSurfaceHandle, ResolvedGlassSurfaceParams } from './renderer';
 import { createShape, shapeField, shapePath } from './shape';
 import type { GlassShape } from './shape';
-import { createOutline, outlineStyles, updateOutline } from './shape-outline';
+import { createOutline, outlineStyles, refreshOutlineTokens, updateOutline } from './shape-outline';
 import { setShapeSupport } from './shape-support';
 
 /** The clip a node got last, by node: what shape, size and offset it was made for. Keeps a still shape from being set again every frame. */
@@ -81,5 +81,5 @@ function applyShape(surface: GlassSurfaceHandle, params: ResolvedGlassSurfacePar
  * uses a group never imports this module, so its bundle holds no shape code. Safe to call more than once.
  */
 export function installShapeSupport(): void {
-  setShapeSupport({ applyShape, shapeField });
+  setShapeSupport({ applyShape, shapeField, refreshTokens: refreshOutlineTokens });
 }

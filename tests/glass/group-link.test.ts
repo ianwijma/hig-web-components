@@ -108,6 +108,41 @@ for (const [engine, type] of ENGINES) {
       expect(recorded[0]!.path!.length).toBeGreaterThan(2);
     });
 
+    /** The calls of the fake group inside the shadow root of `#h`. */
+    const slotCalls = (): Promise<Recorded[]> =>
+      page.evaluate(() => {
+        const group = document.getElementById('h')!.shadowRoot!.getElementById('sg') as unknown as { calls: GroupCall[] };
+        return group.calls.map((call) => ({ type: call.type, id: call.host.id || call.host.localName, path: call.path }));
+      });
+
+    test('a slotted member (light DOM of a component that renders the group around a slot) is adopted: the path goes through the slot', async () => {
+      // Fails when the walk only follows parentNode and the shadow host: the surface never finds the group.
+      await mount('<glass-link-slot-test id="h"><glass-surface id="a" style="display:block;inline-size:120px;block-size:40px"></glass-surface></glass-link-slot-test>');
+      expect(await slotCalls()).toEqual([{ type: 'adopt', id: 'a', path: ['glass-surface#a', 'slot', 'div#row'] }]);
+    });
+
+    test('a slotted member in a nested slot (a component in the slot with a slot of its own) is adopted, path through both slots', async () => {
+      await mount(
+        `<glass-link-slot-test id="h"><glass-link-wrap-test id="x"><glass-surface id="a" style="${SIZE}"></glass-surface></glass-link-wrap-test></glass-link-slot-test>`,
+      );
+      expect(await slotCalls()).toEqual([{ type: 'adopt', id: 'a', path: ['glass-surface#a', 'slot', 'span#w', 'glass-link-wrap-test#x', 'slot', 'div#row'] }]);
+    });
+
+    test('a slot reassigned outside the group is not a member of it (no adopt), and a member the slot name moves back in is adopted', async () => {
+      await mount(`<glass-link-slot-test id="h"><glass-surface id="a" slot="out" style="${SIZE}"></glass-surface></glass-link-slot-test>`);
+      expect(await slotCalls()).toEqual([]);
+      // Reassigned into the group's slot: the group hears the slotchange and looks again. The fake group does not, so the surface is
+      // asked to look again by the same switch the real group uses.
+      await page.evaluate(() => {
+        const surface = document.getElementById('a') as HTMLElement & Record<symbol, boolean>;
+        surface.removeAttribute('slot');
+        // What the real group does on slotchange (see effect-group.test.ts for the group itself).
+        surface[window.groupLinkTest.GROUP_OPT_OUT] = true;
+        surface[window.groupLinkTest.GROUP_OPT_OUT] = false;
+      });
+      expect(await slotCalls()).toEqual([{ type: 'adopt', id: 'a', path: ['glass-surface#a', 'slot', 'div#row'] }]);
+    });
+
     test('the nearest group wins', async () => {
       await mount(
         `<glass-fake-group id="outer"><glass-fake-group id="inner"><glass-surface id="a" style="${SIZE}"></glass-surface></glass-fake-group></glass-fake-group>`,

@@ -17,6 +17,12 @@ export const GROUP_OPT_OUT = Symbol('glass.group.optOut');
 /** `surface[GROUP_SHAPE] = shape`: a group's shape surface draws this merged shape. A surface with a shape is never a member. */
 export const GROUP_SHAPE = Symbol('glass.group.shape');
 
+/**
+ * `surface[GROUP_DRAWN]`: the shape this surface last handed to its renderer (a group's shape surface), or `null` (none yet, or a
+ * plain surface). The group reads it to keep the old glass until the new glass has been drawn.
+ */
+export const GROUP_DRAWN = Symbol('glass.group.drawn');
+
 /** What a member hands over to its group. */
 export interface GroupMemberInfo {
   /** The resolved, clamped corner radius in px (the value the renderers get). */
@@ -35,6 +41,8 @@ export interface GroupMember {
   memberInfo(): GroupMemberInfo;
   /** `true`: draw only the press glow with the `css` renderer. `false`: draw the own glass again. */
   setGrouped(grouped: boolean): void;
+  /** True when the member has drawn its own glass and still does: the group keeps it until its shape surface has drawn. */
+  hasOwnGlass(): boolean;
 }
 
 /** The group side of the link. */
@@ -50,9 +58,17 @@ interface SurfaceLike extends HTMLElement {
   [GROUP_SHAPE]: unknown;
 }
 
+/** True when the slot belongs to the shadow root of a group (the group's own template slot, which is not part of a member's path). */
+function isGroupSlot(slot: HTMLSlotElement): boolean {
+  const host = (slot.getRootNode() as ShadowRoot).host as Element | undefined;
+  return host !== undefined && GROUP_MARK in host;
+}
+
 /**
- * Finds the group a surface belongs to: the first `glass-effect-group` on the composed ancestors (`parentNode`, and
- * the host at a shadow root), starting at the surface's parent. `path` is the surface plus every element passed, the group excluded.
+ * Finds the group a surface belongs to: the first `glass-effect-group` on the flattened ancestors, starting at the surface. At each
+ * element the walk goes to its assigned `slot` first (a member in the light DOM of a component that renders a group around its
+ * `<slot>`), else to its `parentNode`, and from a shadow root to its host. The group's own template slot is skipped.
+ * `path` is the surface plus every element passed (slots included), the group excluded.
  * Returns `null` when the walk meets another glass surface, a `[popover]`, a `dialog` or the document first, or when
  * the surface opted out or draws a group's shape.
  */
@@ -60,18 +76,16 @@ export function findGroup(surface: HTMLElement): { group: GroupHost; path: reado
   const self = surface as SurfaceLike;
   if (self[GROUP_OPT_OUT] === true || (self[GROUP_SHAPE] ?? null) !== null) return null;
   const path: Element[] = [surface];
-  let node: Node | null = surface.parentNode;
-  while (node) {
-    if (node.nodeType === 11) {
-      node = (node as ShadowRoot).host ?? null;
-      continue;
-    }
-    if (node.nodeType !== 1) return null;
+  let current: Element = surface;
+  for (;;) {
+    const slot = current.assignedSlot;
+    let node: Node | null = slot && !isGroupSlot(slot) ? slot : current.parentNode;
+    if (node && node.nodeType === 11) node = (node as ShadowRoot).host ?? null;
+    if (!node || node.nodeType !== 1) return null;
     const element = node as Element;
     if (GROUP_MARK in element) return { group: element as unknown as GroupHost, path };
     if (GROUP_OPT_OUT in element || element.hasAttribute('popover') || element.localName === 'dialog') return null;
     path.push(element);
-    node = element.parentNode;
+    current = element;
   }
-  return null;
 }

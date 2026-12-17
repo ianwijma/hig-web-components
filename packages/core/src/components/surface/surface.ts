@@ -11,6 +11,7 @@ import {
   findGroup,
   GROUP_ADOPT,
   GROUP_CHANGED,
+  GROUP_DRAWN,
   GROUP_OPT_OUT,
   GROUP_RELEASE,
   GROUP_SHAPE,
@@ -20,6 +21,7 @@ import {
 } from '../../glass/group-link';
 import type { GlassShape } from '../../glass/shape';
 import { onSurfaceRedraw } from '../../glass/redraw';
+import { getShapeSupport } from '../../glass/shape-support';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { chooseRenderer, markBroken, onRendererChange } from '../../glass/registry';
@@ -147,7 +149,10 @@ export class GlassSurface extends GlassElement {
   /** Set by the read phase when an update is due; used by the write phase of the same frame. */
   #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
   readonly #client: FrameClient = { read: () => this.#read(), write: () => this.#write() };
-  readonly #onSchemeChange = (): void => this.#requestFrame();
+  readonly #onSchemeChange = (): void => {
+    this.#refreshShapeTokens();
+    this.#requestFrame();
+  };
   /** The surface never joins a group (`GROUP_OPT_OUT`). */
   #optOut = false;
   /** The merged shape this surface draws for its group (`GROUP_SHAPE`), or `null`. */
@@ -163,7 +168,12 @@ export class GlassSurface extends GlassElement {
     host: this,
     memberInfo: () => this.#memberInfo(),
     setGrouped: (grouped) => this.#setGrouped(grouped),
+    hasOwnGlass: () => !this.#grouped && this.#ownDrawn,
   };
+  /** The shape handed to the renderer in the last write, or `null` (`GROUP_DRAWN`). */
+  #drawnShape: GlassShape | null = null;
+  /** The last write drew the surface's own glass (no shape, not a member). */
+  #ownDrawn = false;
 
   /** The renderer in use, or `null` when the surface is not connected. */
   get activeRenderer(): GlassRendererName | null {
@@ -180,6 +190,11 @@ export class GlassSurface extends GlassElement {
     this.#optOut = value;
     if (value) this.#leaveGroup();
     else this.#joinGroup();
+  }
+
+  /** @internal The merged shape this surface has handed to its renderer, or `null`. A group reads it to know its new glass is drawn. */
+  get [GROUP_DRAWN](): GlassShape | null {
+    return this.#drawnShape;
   }
 
   /** @internal Set by a group on its shape surfaces: the merged shape this surface draws. `null` draws the plain rounded rectangle. */
@@ -277,6 +292,7 @@ export class GlassSurface extends GlassElement {
     super.configChanged();
     // The platform can change here, and with it a named radius.
     this.#radiusStale = true;
+    this.#refreshShapeTokens();
     this.#sync();
     this.#requestFrame();
   }
@@ -285,7 +301,15 @@ export class GlassSurface extends GlassElement {
     super.settingAttributeChanged();
     // The colour scheme attribute is a CSS setting: it does not go through `configChanged`. A `platform` attribute moves a named radius.
     this.#radiusStale = true;
+    this.#refreshShapeTokens();
     this.#requestFrame();
+  }
+
+  /** A group's shape surface reads the shadow tokens of its outline once: a change of settings, platform, theme or scheme makes it read them again. */
+  #refreshShapeTokens(): void {
+    if (!this.#shape) return;
+    getShapeSupport()?.refreshTokens();
+    this.#dirty = true;
   }
 
   #requestFrame(): void {
@@ -368,6 +392,8 @@ export class GlassSurface extends GlassElement {
     const old = this.#current;
     this.#current = null;
     this.#due = null;
+    this.#drawnShape = null;
+    this.#ownDrawn = false;
     if (!handle || !old) return;
     try {
       old.detach(handle);
@@ -491,6 +517,8 @@ export class GlassSurface extends GlassElement {
     if (due) {
       try {
         renderer.update(handle, due.rect, due.params);
+        this.#drawnShape = due.params.shape ?? null;
+        this.#ownDrawn = !due.params.member && !due.params.shape;
         // Increase Contrast makes the slotted text bold and label-coloured (styled in surface.styles.ts).
         this.setCustomState('more-contrast', due.params.moreContrast === true);
       } catch (error) {

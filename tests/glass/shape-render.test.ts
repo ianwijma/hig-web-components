@@ -185,6 +185,64 @@ describe(ENGINE_NAME, () => {
     expect(parseFloat(result.rimStroke)).toBeCloseTo(3, 1);
   });
 
+  test('css: shadow lengths in rem and em are read (not dropped), and the tokens are read again when the scheme, level or settings change', async () => {
+    const result = await page.evaluate((box) => {
+      const t = window.shapeRenderTest;
+      const handle = t.attach('css', box);
+      const offsets = () => [...handle.layer.querySelectorAll('svg.outline filter feOffset')].map((node) => node.getAttribute('dy'));
+      const blurs = () => [...handle.layer.querySelectorAll('svg.outline filter feGaussianBlur')].map((node) => node.getAttribute('stdDeviation'));
+      // 1rem is 16px, 0.5em is half the font size of the layer.
+      handle.host.style.setProperty('--glass-material-shadow', '0 0.5rem 1rem rgba(0, 0, 0, 0.4), 0 calc(0.5rem + 1px) 1em rgba(0, 0, 0, 0.2)');
+      handle.layer.style.fontSize = '10px';
+      t.update('css', handle, { shape: t.twoRects(8, 32) });
+      const rem = { offsets: offsets(), blurs: blurs() };
+      // The colour scheme changes: read again.
+      handle.host.style.setProperty('--glass-material-shadow', '0 3px 5px rgba(0, 0, 0, 0.4)');
+      t.update('css', handle, { shape: t.twoRects(8, 32), dark: true });
+      const scheme = offsets();
+      // A setting changes (the surface calls `refreshTokens`): read again, though scheme and level are the same.
+      handle.host.style.setProperty('--glass-material-shadow', '0 6px 5px rgba(0, 0, 0, 0.4)');
+      t.update('css', handle, { shape: t.twoRects(8, 32), dark: true });
+      const unchanged = offsets();
+      t.refreshTokens();
+      t.update('css', handle, { shape: t.twoRects(8, 32), dark: true });
+      return { rem, scheme, unchanged, refreshed: offsets() };
+    }, BOX);
+    // The first layer 0.5rem = 8px down, 1rem = 16px blur (a Gaussian of 8); the second 8 + 1 = 9px down, 1em of 10px = a blur of 10 (5).
+    expect(result.rem.offsets.slice(0, 2)).toEqual(['8', '9']);
+    expect(result.rem.blurs.slice(0, 2)).toEqual(['8', '5']);
+    expect(result.scheme[0]).toBe('3');
+    // Fails without the epoch: the same scheme and level never read the tokens again.
+    expect(result.unchanged[0]).toBe('3');
+    expect(result.refreshed[0]).toBe('6');
+  });
+
+  test('css: a moving shape draws no drop shadow and no inner light (their filters made a moving group slow), and they fade back in at rest', async () => {
+    const result = await page.evaluate((box) => {
+      const t = window.shapeRenderTest;
+      const handle = t.attach('css', box);
+      const state = () => {
+        const outline = handle.layer.querySelector('svg.outline')!;
+        return {
+          moving: outline.classList.contains('moving'),
+          returning: outline.classList.contains('returning'),
+          shadow: getComputedStyle(outline.querySelector('.shadow')!).display,
+          glow: getComputedStyle(outline.querySelector('.glow-path')!).display,
+        };
+      };
+      t.update('css', handle, { shape: t.twoRects(8, 32) });
+      const rest = state();
+      t.update('css', handle, { shape: t.twoRects(12, 32, 'moving') });
+      const moving = state();
+      t.update('css', handle, { shape: t.twoRects(12, 32) });
+      return { rest, moving, back: state() };
+    }, BOX);
+    expect(result.rest).toMatchObject({ moving: false, returning: false, shadow: 'inline', glow: 'inline' });
+    // Fails when the filters are drawn for a moving shape: both are display none.
+    expect(result.moving).toMatchObject({ moving: true, shadow: 'none', glow: 'none' });
+    expect(result.back).toMatchObject({ moving: false, returning: true, shadow: 'inline', glow: 'inline' });
+  });
+
   test('css: the shadow is drawn outside the shape in every engine, and no flat rectangle behind it (WebKit drew one, with no shadow)', async () => {
     // A plain grey page. The shape spans x 10 to 178 and y 10 to 50 of the 200 x 60 box; the points below lie in the box, 4px above
     // and below the rects. There the shadow darkens the page; WebKit's masked shadow left it untouched.

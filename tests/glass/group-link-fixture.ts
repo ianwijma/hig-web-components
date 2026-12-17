@@ -60,10 +60,31 @@ export class GlassLinkHostTest extends HTMLElement {
   }
 }
 
+/** A component that renders a group around its own `<slot>` (a toolbar): the members are in its light DOM. `slot="out"` is outside the group. */
+export class GlassLinkSlotTest extends HTMLElement {
+  static tagName = 'glass-link-slot-test';
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<glass-fake-group id="sg"><div id="row"><slot></slot></div></glass-fake-group><div id="elsewhere"><slot name="out"></slot></div>';
+  }
+}
+
+/** A component with a plain slot: a member in its light DOM has a nested slot path. */
+export class GlassLinkWrapTest extends HTMLElement {
+  static tagName = 'glass-link-wrap-test';
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' }).innerHTML = '<span id="w"><slot></slot></span>';
+  }
+}
+
 const api = {
   define: () => {
     define(GlassButton, GlassSurface, GlassSwitch);
-    for (const element of [GlassFakeGroup, GlassLinkHostTest]) {
+    for (const element of [GlassFakeGroup, GlassLinkHostTest, GlassLinkSlotTest, GlassLinkWrapTest]) {
       if (!customElements.get(element.tagName)) customElements.define(element.tagName, element);
     }
   },

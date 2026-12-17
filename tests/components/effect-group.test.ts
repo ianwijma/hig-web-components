@@ -1205,3 +1205,383 @@ for (const renderer of ['svg', 'webgl'] as const) {
     expect(errors).toEqual([]);
   }, 90_000);
 }
+
+// ---------------------------------------------------------------------------------------------------------------- slotted members
+
+/** Buttons in the light DOM of `slot-host-test` (it renders the group around its own slot, like a toolbar). */
+function slotted(count: number, attributes = ''): string {
+  const buttons = Array.from({ length: count }, (_, index) => `<glass-button id="b${index}" variant="glass" ${attributes}>B${index}</glass-button>`).join('');
+  return `<slot-host-test id="h">${buttons}</slot-host-test>`;
+}
+
+/** The number of shape surfaces of the group in the shadow root of `#h`. */
+const slotShapes = (): Promise<number> =>
+  page.evaluate(() => document.getElementById('h')!.shadowRoot!.getElementById('sg')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length);
+
+test('slotted: members in the light DOM of a component that renders the group around a slot are members, merged into one shape', async () => {
+  await mount(slotted(3));
+  expect(await memberLook('b0')).toMatchObject({ member: true });
+  expect(await memberLook('b2')).toMatchObject({ member: true });
+  expect(await slotShapes()).toBe(1);
+});
+
+test('slotted: a member reassigned to a slot outside the group is released, and adopted again when it comes back', async () => {
+  await mount(slotted(3));
+  await page.evaluate(() => document.getElementById('b2')!.setAttribute('slot', 'out'));
+  await settle();
+  expect(await memberLook('b2')).toMatchObject({ member: false });
+  expect(await memberLook('b0')).toMatchObject({ member: true });
+  const list = await page.evaluate(() => document.getElementById('h')!.shadowRoot!.getElementById('sg')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length);
+  expect(list).toBe(1);
+  await page.evaluate(() => document.getElementById('b2')!.removeAttribute('slot'));
+  await settle();
+  expect(await memberLook('b2')).toMatchObject({ member: true });
+  // Moved into the group from a slot outside it: the slot it is in is outside the group, so only the group slot's change tells.
+  await page.evaluate(() => document.getElementById('b0')!.setAttribute('slot', 'out'));
+  await settle();
+  await page.evaluate(() => document.getElementById('b0')!.removeAttribute('slot'));
+  await settle();
+  expect(await memberLook('b0')).toMatchObject({ member: true });
+  expect(await slotShapes()).toBe(1);
+});
+
+test('slotted: a member in the slot of a component inside the slot (nested slots) is adopted', async () => {
+  await mount(`<slot-host-test id="h"><slot-wrap-test><glass-button id="b0" variant="glass">B0</glass-button><glass-button id="b1" variant="glass">B1</glass-button></slot-wrap-test></slot-host-test>`);
+  expect(await memberLook('b0')).toMatchObject({ member: true });
+  expect(await memberLook('b1')).toMatchObject({ member: true });
+  expect(await slotShapes()).toBe(1);
+});
+
+test('slotted: a reorder of the slotted children slides the members that moved', async () => {
+  await mount(slotted(3));
+  // Fails when the slide target is the slot (display: contents, it cannot move) or the mutations of the host light DOM are not seen.
+  await page.evaluate(() => document.getElementById('h')!.append(document.getElementById('b0')!));
+  await frames(2);
+  expect(new Set(await slides())).toEqual(new Set(['b0', 'b1', 'b2']));
+  await settle();
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('b0')!).translate)).toBe('none');
+  expect(await slotShapes()).toBe(1);
+});
+
+test('slotted: a child added to the slotted light DOM appears with the morph, and a removed one leaves', async () => {
+  await mount(slotted(2));
+  const trace = (source: string) =>
+    page.evaluate(async (code) => {
+      const group = document.getElementById('h')!.shadowRoot!.getElementById('sg')!;
+      new Function(`return (${code})`)()();
+      const widths: number[] = [];
+      let still = 0;
+      for (let frame = 0; frame < 300 && still < 8; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const shape = group.shadowRoot!.querySelector('.shapes > glass-surface');
+        const width = shape ? shape.getBoundingClientRect().width : 0;
+        still = widths.length > 0 && Math.abs(widths[widths.length - 1]! - width) < 0.05 ? still + 1 : 0;
+        widths.push(width);
+      }
+      return widths;
+    }, source);
+  const start = (await page.evaluate(() => document.getElementById('h')!.shadowRoot!.getElementById('sg')!.shadowRoot!.querySelector('.shapes > glass-surface')!.getBoundingClientRect().width)) as number;
+  const grown = await trace(`() => {
+    const button = document.createElement('glass-button');
+    button.id = 'b2';
+    button.setAttribute('variant', 'glass');
+    button.textContent = 'B2';
+    document.getElementById('h').append(button);
+  }`);
+  const final = grown[grown.length - 1]!;
+  expect(final).toBeGreaterThan(start + 30);
+  expect(grown.filter((width) => width > start + 1 && width < final - 1).length).toBeGreaterThan(2);
+  const shrunk = await trace(`() => document.getElementById('b2').remove()`);
+  expect(shrunk[shrunk.length - 1]!).toBeLessThan(final - 30);
+  expect(shrunk.filter((width) => width < final - 1 && width > shrunk[shrunk.length - 1]! + 1).length).toBeGreaterThan(2);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- scroll, zoom, scale
+
+/** The one merged shape of group `g` against the span of the members `b0` .. `b<last>` (viewport px). */
+async function shapeVersusMembers(last: number): Promise<{ dx: number; dw: number; dy: number; dh: number; count: number }> {
+  const list = await shapes();
+  const first = await box('#b0');
+  const end = await box(`#b${last}`);
+  const left = Math.min(first.x, end.x);
+  const right = Math.max(first.x + first.width, end.x + end.width);
+  const top = Math.min(first.y, end.y);
+  const bottom = Math.max(first.y + first.height, end.y + end.height);
+  const shape = list[0]!;
+  return { dx: shape.x - left, dw: shape.w - (right - left), dy: shape.y - top, dh: shape.h - (bottom - top), count: list.length };
+}
+
+for (const direction of ['ltr', 'rtl'] as const) {
+  test(`scrolling group (${direction}): the shape sits on its members at every scroll position, and moves with the scroll`, async () => {
+    // Fails without the scroll offset in the origin: the glass is drawn offset by `scrollLeft`.
+    await mount(`<glass-effect-group id="g" dir="${direction}" style="display:flex; gap:6px; padding:20px; width:220px; overflow-x:auto; scrollbar-width:none">
+      ${[0, 1, 2, 3, 4].map((index) => `<glass-button id="b${index}" variant="glass" style="flex:none">Button ${index}</glass-button>`).join('')}</glass-effect-group>`);
+    expect(await page.evaluate(() => document.getElementById('g')!.scrollWidth > document.getElementById('g')!.clientWidth + 100)).toBe(true);
+    for (const position of [0, 70, 150]) {
+      await page.evaluate((amount) => (document.getElementById('g')!.scrollLeft = (document.getElementById('g')!.dir === 'rtl' ? -amount : amount)), position);
+      await frames(3);
+      await settle();
+      const result = await shapeVersusMembers(4);
+      expect(result.count).toBe(1);
+      expect(Math.abs(result.dx)).toBeLessThan(1);
+      expect(Math.abs(result.dw)).toBeLessThan(1);
+      expect(Math.abs(result.dy)).toBeLessThan(1);
+    }
+    // No slide for the scroll.
+    expect(await slides()).toEqual([]);
+  });
+}
+
+test('zoom on an ancestor: the shape sits on its members (CSS zoom 1.5)', async () => {
+  await mount(`<div style="zoom:1.5">${row(3, 8)}</div>`);
+  const result = await shapeVersusMembers(2);
+  expect(result.count).toBe(1);
+  expect(Math.abs(result.dx)).toBeLessThan(1);
+  expect(Math.abs(result.dw)).toBeLessThan(1);
+  expect(Math.abs(result.dy)).toBeLessThan(1);
+  expect(Math.abs(result.dh)).toBeLessThan(1);
+});
+
+test('transform: scale(0.5) on an ancestor: the shape sits on its members', async () => {
+  await mount(`<div style="transform:scale(0.5); transform-origin:0 0">${row(3, 8)}</div>`);
+  const result = await shapeVersusMembers(2);
+  expect(result.count).toBe(1);
+  expect(Math.abs(result.dx)).toBeLessThan(1);
+  expect(Math.abs(result.dw)).toBeLessThan(1);
+  expect(Math.abs(result.dy)).toBeLessThan(1);
+  expect(Math.abs(result.dh)).toBeLessThan(1);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- never a frame without glass
+
+/**
+ * Runs `action` (source of a function) and then samples after every frame (once the frame's callbacks ran, so the state is what was
+ * painted): every member in `ids` has glass, its own lens or a shape surface that has drawn a shape holding the member's centre.
+ * Returns what was missing, as `frame:id`.
+ */
+const glassGaps = (ids: string[], action: string, frameCount = 40): Promise<string[]> =>
+  page.evaluate(
+    async ({ list, source, count }) => {
+      const group = document.getElementById('g')!;
+      const has = (id: string): boolean => {
+        const element = document.getElementById(id)!;
+        const rect = element.getBoundingClientRect();
+        const surface = (element.localName === 'glass-surface' ? element : element.shadowRoot!.querySelector('glass-surface')) as HTMLElement;
+        const layer = surface.shadowRoot!.querySelector<HTMLElement>('.layer')!;
+        const lens = layer.querySelector<HTMLElement>('.lens');
+        const own = !layer.classList.contains('member') && lens !== null && getComputedStyle(lens).display !== 'none';
+        return own || window.glassGroup.shapeGlassAt(group, rect.x + rect.width / 2, rect.y + rect.height / 2);
+      };
+      const missing: string[] = [];
+      new Function(`return (${source})`)()();
+      for (let frame = 0; frame < count; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        for (const id of list) {
+          if (has(id)) continue;
+          const r = document.getElementById(id)!.getBoundingClientRect();
+          const info = [...group.shadowRoot!.querySelectorAll<HTMLElement>('.shapes > glass-surface')].map((s) => {
+            const b = s.getBoundingClientRect();
+            return `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)}x${Math.round(b.height)}`;
+          });
+          missing.push(`${frame}:${id} at ${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)} shapes ${info.join(' | ')}`);
+        }
+      }
+      return missing;
+    },
+    { list: ids, source: action, count: frameCount },
+  );
+
+test('no frame without glass: clusters that merge (the replaced shape surface stays until the new one has drawn)', async () => {
+  // Fails when the spare shape surface is removed in the frame the clusters merge: the surface that took over has not drawn yet.
+  await mount(row(4, 44));
+  expect(await shapes()).toHaveLength(4);
+  // The spacing grows: the members stay where they are and the four shapes merge into one.
+  const gaps = await glassGaps(['b0', 'b1', 'b2', 'b3'], `() => { document.getElementById('g').spacing = 40; }`);
+  expect(gaps).toEqual([]);
+  await settle();
+  expect(await shapes()).toHaveLength(1);
+});
+
+test('no frame without glass: members that drew their own glass when the group is defined late', async () => {
+  // Fails when a joining member drops its own glass at once: the shape surface has not drawn yet.
+  await mount(row(3, 8), { define: 'members' });
+  expect(await memberLook('b0')).toMatchObject({ member: false });
+  const gaps = await glassGaps(['b0', 'b1', 'b2'], `() => window.glassGroup.defineGroup()`);
+  expect(gaps).toEqual([]);
+  await settle();
+  expect(await memberLook('b1')).toMatchObject({ member: true });
+  expect(await shapes()).toHaveLength(1);
+});
+
+chromiumOnly('no frame without glass: the member area has pixels of glass in the merged state (neck and members)', async () => {
+  await mount(`<div style="background:rgb(200,40,40); padding:10px">${row(2, 8)}</div>`);
+  const first = await box('#b0');
+  const second = await box('#b1');
+  const clip = { x: first.x + first.width - 2, y: first.y + 4, width: second.x - first.x - first.width + 4, height: first.height - 8 };
+  const withGlass = await page.screenshot({ clip });
+  await page.evaluate(() => (document.getElementById('g')!.shadowRoot!.querySelector<HTMLElement>('.shapes')!.style.display = 'none'));
+  await frames(2);
+  const without = await page.screenshot({ clip });
+  // The neck between two members holds glass: it is not the bare background.
+  expect(Buffer.compare(withGlass, without)).not.toBe(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- slides only for our reasons
+
+test('slide: a host that resizes (flex members in a resized pane) slides nothing', async () => {
+  await mount(row(3, 8, '', 'variant="glass" style="flex:1"').replace('width:max-content', 'width:100%'));
+  await page.evaluate(() => (document.getElementById('g')!.style.width = '60%'));
+  await frames(4);
+  await settle();
+  expect(await slides()).toEqual([]);
+  await page.evaluate(() => (document.getElementById('g')!.style.width = '90%'));
+  await frames(4);
+  await settle();
+  expect(await slides()).toEqual([]);
+});
+
+test('slide: a font-size change on the host (the members are sized in em) slides nothing', async () => {
+  await mount(`<glass-effect-group id="g" style="display:flex; gap:8px; padding:20px; width:max-content; font-size:16px">
+    ${[0, 1, 2].map((index) => `<glass-surface id="b${index}" style="width:5em; height:2em"></glass-surface>`).join('')}</glass-effect-group>`);
+  await page.evaluate(() => (document.getElementById('g')!.style.fontSize = '26px'));
+  await frames(4);
+  await settle();
+  expect(await slides()).toEqual([]);
+  // The glass is on the members at the new size.
+  const result = await shapeVersusMembers(2);
+  expect(Math.abs(result.dw)).toBeLessThan(1);
+});
+
+test('slide: a text change inside one member slides its neighbours', async () => {
+  await mount(row(3, 8));
+  await page.evaluate(() => (document.getElementById('b0')!.textContent = 'A much longer label'));
+  await frames(3);
+  expect(new Set(await slides())).toEqual(new Set(['b1', 'b2']));
+});
+
+test('slide: a member that resizes itself (its own style) slides its neighbours; the same with the host resized in a later task slides nothing more', async () => {
+  await mount(row(3, 8));
+  await page.evaluate(() => (document.getElementById('b1')!.style.width = '150px'));
+  await frames(3);
+  expect(new Set(await slides())).toEqual(new Set(['b2']));
+});
+
+// ---------------------------------------------------------------------------------------------------------------- hidden and faded members
+
+test('hidden: visibility hidden on a member, or on an ancestor of it, is not drawn', async () => {
+  await mount(`<glass-effect-group id="g" style="display:flex; gap:44px; padding:20px; width:max-content">
+    <glass-button id="b0" variant="glass">B0</glass-button>
+    <glass-button id="b1" variant="glass">B1</glass-button>
+    <div id="wrap" style="display:flex"><glass-button id="b2" variant="glass">B2</glass-button></div>
+  </glass-effect-group>`);
+  expect(await shapes()).toHaveLength(3);
+  await page.evaluate(() => (document.getElementById('b1')!.style.visibility = 'hidden'));
+  await settle();
+  expect(await shapes()).toHaveLength(2);
+  await page.evaluate(() => (document.getElementById('wrap')!.style.visibility = 'hidden'));
+  await settle();
+  expect(await shapes()).toHaveLength(1);
+  await page.evaluate(() => {
+    document.getElementById('b1')!.style.visibility = '';
+    document.getElementById('wrap')!.style.visibility = '';
+  });
+  await settle();
+  expect(await shapes()).toHaveLength(3);
+});
+
+test('faded: opacity 0 on a member (or an ancestor) is not drawn; a member below 1 draws its own shape with its opacity; equal opacity merges', async () => {
+  await mount(row(3, 8));
+  expect(await shapes()).toHaveLength(1);
+  const opacities = () =>
+    page.evaluate(() => [...document.getElementById('g')!.shadowRoot!.querySelectorAll<HTMLElement>('.shapes > glass-surface')].map((el) => getComputedStyle(el).opacity).sort());
+  expect(await opacities()).toEqual(['1']);
+  // One member at 0.5: it is its own cluster with that opacity, the other two stay merged at 1.
+  await page.evaluate(() => (document.getElementById('b0')!.style.opacity = '0.5'));
+  await settle();
+  expect(await opacities()).toEqual(['0.5', '1']);
+  // All three at 0.5: one shape at 0.5.
+  await page.evaluate(() => {
+    document.getElementById('b1')!.style.opacity = '0.5';
+    document.getElementById('b2')!.style.opacity = '0.5';
+  });
+  await settle();
+  expect(await opacities()).toEqual(['0.5']);
+  // 0: not drawn.
+  await page.evaluate(() => {
+    document.getElementById('b0')!.style.opacity = '0';
+    document.getElementById('b1')!.style.opacity = '0';
+  });
+  await settle();
+  expect(await opacities()).toEqual(['0.5']);
+  expect((await shapes())[0]!.w).toBeLessThan(120);
+  await page.evaluate(() => (document.getElementById('b2')!.style.opacity = '0'));
+  await settle();
+  expect(await shapes()).toHaveLength(0);
+  // An ancestor at 0 hides its members too.
+  await page.evaluate(() => {
+    for (const id of ['b0', 'b1', 'b2']) document.getElementById(id)!.style.opacity = '';
+  });
+  await settle();
+  expect(await opacities()).toEqual(['1']);
+});
+
+test('faded: an opacity transition fades the shape surface with the member, and the idle group reads no style', async () => {
+  await mount(row(2, 8));
+  await page.evaluate(() => {
+    const target = document.getElementById('b0')!;
+    target.style.transition = 'opacity 400ms linear';
+    target.style.opacity = '0.4';
+  });
+  // Mid transition the two members have different opacity: two shapes, one of them at an opacity between 0.4 and 1.
+  await until(() => document.getElementById('g')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length === 2);
+  await settle();
+  expect(await page.evaluate(() => [...document.getElementById('g')!.shadowRoot!.querySelectorAll<HTMLElement>('.shapes > glass-surface')].map((el) => Number(getComputedStyle(el).opacity)).sort())).toEqual([0.4, 1]);
+  // Idle: no frame, so no style read.
+  const reads = await page.evaluate(async () => {
+    let count = 0;
+    const original = window.getComputedStyle;
+    window.getComputedStyle = ((...args: Parameters<typeof original>) => {
+      count++;
+      return original(...args);
+    }) as typeof original;
+    for (let frame = 0; frame < 20; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    window.getComputedStyle = original;
+    return count;
+  });
+  expect(reads).toBe(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- tokens and housekeeping
+
+test('the spacing token in rem or em is read as px, not as a bare number (2rem is 32px: a gap of 60 merges, 70 does not)', async () => {
+  // Fails when `2rem` is read with `parseFloat` as 2: the reach is 4px and nothing merges.
+  await mount(`<glass-effect-group id="g" style="--glass-space-effect-group: 2rem; display:flex; gap:60px; padding:40px; width:max-content">
+    <glass-button id="b0" variant="glass">B0</glass-button><glass-button id="b1" variant="glass">B1</glass-button></glass-effect-group>`);
+  expect(await shapes()).toHaveLength(1);
+  await page.evaluate(() => (document.getElementById('g')!.style.gap = '70px'));
+  await settle();
+  expect(await shapes()).toHaveLength(2);
+});
+
+test('ghosts of a group that is taken out and put back go to the pool: the ghost elements do not pile up', async () => {
+  await mount(row(2, 4));
+  const count = () => page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelectorAll('.ghosts > *').length);
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await page.evaluate((index) => {
+      const button = document.createElement('glass-button');
+      button.id = `n${index}`;
+      button.setAttribute('variant', 'glass');
+      button.textContent = 'New';
+      document.getElementById('g')!.append(button);
+    }, cycle);
+    await frames(2);
+    // Taken out in the middle of the appear, and put back.
+    await page.evaluate(() => {
+      const group = document.getElementById('g')!;
+      group.remove();
+      document.body.append(group);
+    });
+    await settle();
+  }
+  expect(await count()).toBeLessThanOrEqual(1);
+});

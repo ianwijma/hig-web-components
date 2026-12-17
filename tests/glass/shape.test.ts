@@ -153,12 +153,35 @@ describe('shapePath bounds', () => {
     const far = createShape(pair(2 * SPACING).shape.rects, K);
     expect(far.bridges).toHaveLength(0);
     const near = pair(8).shape;
-    expect(near.bridges).toEqual([{ x: 40, y: Y, w: 208, h: 44 }]);
+    expect(near.bridges).toEqual([{ x: 40, y: Y, w: 208, h: 44, r: 22 }]);
     expect(near.key).toContain(';b');
     // A 6 x 6 grid of touching rects has many close pairs: capped at 2 x 36.
     const grid: GlassShapeRect[] = [];
     for (let i = 0; i < 36; i++) grid.push({ x: (i % 6) * 30, y: Math.floor(i / 6) * 30, w: 28, h: 28, r: 6 });
     expect(createShape(grid, 32).bridges.length).toBe(72);
+  });
+
+  test('bridge boxes are rounded: radius is the smaller of the two, at most half the shorter side', () => {
+    const shape = createShape(
+      [
+        { x: 0, y: 0, w: 60, h: 20, r: 10 },
+        { x: 70, y: 0, w: 60, h: 8, r: 4 },
+      ],
+      32,
+    );
+    expect(shape.bridges).toHaveLength(1);
+    expect(shape.bridges[0]!.r).toBe(4);
+    expect(createShape([{ x: 0, y: 0, w: 20, h: 20, r: 10 }, { x: 5, y: 0, w: 20, h: 10, r: 30 }], 32).bridges[0]!.r).toBe(10);
+  });
+
+  test('where the cap falls back to the bridge box the corner is round (two rects on top of each other, no square end)', () => {
+    // Identical pills: the smooth minimum swells the field by k / 4 everywhere, so near the corner the cap is the bridge box.
+    // A sharp box would keep (2, 2) inside (a square end); the rounded box leaves it outside, as for one pill.
+    const pill: GlassShapeRect = { x: 0, y: 0, w: 100, h: 44, r: 22 };
+    const shape = createShape([pill, { ...pill }], K);
+    expect(shape.bridges).toHaveLength(1);
+    expect(shapeField(shape, 2, 2)).toBeGreaterThan(5);
+    expect(shapeField(shape, 2, 22)).toBeLessThan(0);
   });
 
   test('the outline reaches the rects (the path is not a shrunk or empty shape)', () => {
@@ -181,11 +204,11 @@ function smin(a: number, b: number, k: number): number {
   return Math.min(a, b) - (h * h * k) / 4;
 }
 
-/** Distance to a bridge box (square corners). */
-function boxDistance(b: { x: number; y: number; w: number; h: number }, x: number, y: number): number {
-  const qx = Math.abs(x - (b.x + b.w / 2)) - b.w / 2;
-  const qy = Math.abs(y - (b.y + b.h / 2)) - b.h / 2;
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+/** Distance to a bridge box (rounded corners). */
+function boxDistance(b: { x: number; y: number; w: number; h: number; r: number }, x: number, y: number): number {
+  const qx = Math.abs(x - (b.x + b.w / 2)) - b.w / 2 + b.r;
+  const qy = Math.abs(y - (b.y + b.h / 2)) - b.h / 2 + b.r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - b.r;
 }
 
 /** Brute force: fold over the rects in order and cap by the envelope, taking those whose box grown by k + 8 holds the point (a linear scan, no window). */
