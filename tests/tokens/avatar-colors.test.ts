@@ -68,12 +68,21 @@ test('an avatar colour is the accent colour where that already passes, else a da
   }
 });
 
-test('white text reaches 4.5:1 on both stops of the grey gradient, in light and dark', () => {
+test('grey gradient: light is Apple lighter grey (S03-r, the documented exception), dark and Increase Contrast reach 4.5:1', () => {
+  expect(declared(baseCss, 'avatar-gray-top')[0]).toEqual([168, 172, 182]);
+  expect(declared(baseCss, 'avatar-gray-bottom')[0]).toEqual([134, 138, 150]);
+  // The exception is exactly this one: it stays below 4.5:1, so it is not hiding a fill that could pass.
+  expect(whiteOn([168, 172, 182])).toBeLessThan(4.5);
   for (const stop of ['avatar-gray-top', 'avatar-gray-bottom']) {
+    expect(whiteOn(declared(baseCss, stop)[1]), `${stop} dark`).toBeGreaterThanOrEqual(4.5);
+  }
+  // The pair the avatar uses under Increase Contrast (the media query and the setting): light and dark both pass.
+  for (const stop of ['avatar-gray-contrast-top', 'avatar-gray-contrast-bottom']) {
     const [light, dark] = declared(baseCss, stop);
     expect(whiteOn(light), `${stop} light`).toBeGreaterThanOrEqual(4.5);
     expect(whiteOn(dark), `${stop} dark`).toBeGreaterThanOrEqual(4.5);
   }
+  expect(declared(baseCss, 'avatar-gray-contrast-top')[1]).toEqual(declared(baseCss, 'avatar-gray-top')[1]);
   // The gradient goes from lighter (top) to darker (bottom) in both modes.
   const [lightTop, darkTop] = declared(baseCss, 'avatar-gray-top');
   const [lightBottom, darkBottom] = declared(baseCss, 'avatar-gray-bottom');

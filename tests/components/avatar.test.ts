@@ -384,6 +384,11 @@ test('tint: the rendered initials are white and reach 4.5:1 on every fill, in li
   for (const colorScheme of ['light', 'dark'] as const) {
     for (const contrast of ['no-preference', 'more'] as const) {
       await page.emulateMedia({ colorScheme, contrast });
+      // The avatar follows the media query through its more-contrast state, which is set by an event.
+      await page.waitForFunction(
+        (more) => [...document.querySelectorAll('glass-avatar')].every((element) => element.matches(':state(more-contrast)') === more),
+        contrast === 'more',
+      );
       const fills = await page.evaluate(() =>
         [...document.querySelectorAll('glass-avatar')].map((element) => {
           const base = getComputedStyle(element.shadowRoot!.querySelector('[part="base"]')!);
@@ -396,6 +401,13 @@ test('tint: the rendered initials are white and reach 4.5:1 on every fill, in li
         expect(numbers(fill.color)).toEqual([[255, 255, 255]]);
         const stops = fill.image !== 'none' ? numbers(fill.image) : numbers(fill.background);
         expect(stops.length).toBe(index === fills.length - 1 ? 2 : 1);
+        // S03-r: the one exception. The grey in light mode without Increase Contrast is Apple's lighter grey (documented axe exception).
+        const lighterGray = index === fills.length - 1 && colorScheme === 'light' && contrast === 'no-preference';
+        if (lighterGray) {
+          expect(stops).toEqual([[168, 172, 182], [134, 138, 150]]);
+          checked.push(`${colorScheme}/${contrast}/${index}`, `${colorScheme}/${contrast}/${index}`);
+          continue;
+        }
         for (const stop of stops) {
           const ratio = whiteOn(stop);
           if (ratio < 4.5) throw new Error(`${colorScheme} ${contrast} fill ${index} ${stop.join(',')} gives ${ratio.toFixed(2)}`);
@@ -405,6 +417,25 @@ test('tint: the rendered initials are white and reach 4.5:1 on every fill, in li
     }
   }
   expect(checked.length).toBe(4 * (12 + 2));
+});
+
+test('more contrast by setting: the grey is the darker gradient (4.5:1), a tint from the name is not touched', async () => {
+  await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference' });
+  await mount('<glass-avatar name="Ian"></glass-avatar><glass-avatar tint="name" name="Ian"></glass-avatar>');
+  const fills = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('glass-avatar')].map((element) => getComputedStyle(element.shadowRoot!.querySelector('[part="base"]')!).backgroundImage.replaceAll(/\s+/g, ' ')),
+    );
+  const [grayBefore, tintBefore] = await fills();
+  expect(grayBefore).toContain('rgb(168, 172, 182)');
+  await page.evaluate(async () => {
+    window.glassAvatar.configure({ contrast: 'more' });
+    await Promise.all([...document.querySelectorAll('glass-avatar')].map((element) => (element as AvatarEl).updateComplete));
+  });
+  const [grayAfter, tintAfter] = await fills();
+  expect(grayAfter).toContain('rgb(114, 118, 128)');
+  expect(grayAfter).toContain('rgb(88, 92, 104)');
+  expect(tintAfter).toBe(tintBefore);
 });
 
 test('more contrast: the state is set and the ring shows; without it there is no ring', async () => {

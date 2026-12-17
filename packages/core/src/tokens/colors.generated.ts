@@ -52,8 +52,10 @@ export const colorTokenStyles = css`
   --glass-color-purple-avatar: light-dark(rgb(192 45 211), rgb(192 44 213));
   --glass-color-pink-avatar: light-dark(rgb(224 38 74), rgb(220 46 81));
   --glass-color-brown-avatar: light-dark(rgb(148 109 80), rgb(146 109 80));
-  --glass-color-avatar-gray-top: light-dark(rgb(114 118 128), rgb(112 112 118));
-  --glass-color-avatar-gray-bottom: light-dark(rgb(88 92 104), rgb(80 80 86));
+  --glass-color-avatar-gray-top: light-dark(rgb(168 172 182), rgb(112 112 118));
+  --glass-color-avatar-gray-bottom: light-dark(rgb(134 138 150), rgb(80 80 86));
+  --glass-color-avatar-gray-contrast-top: light-dark(rgb(114 118 128), rgb(112 112 118));
+  --glass-color-avatar-gray-contrast-bottom: light-dark(rgb(88 92 104), rgb(80 80 86));
   --glass-color-accent: var(--glass-accent, var(--glass-color-blue));
   --glass-accent-text-custom: light-dark(oklch(from var(--glass-accent) min(l, 0.5) c h), oklch(from var(--glass-accent) max(l, 0.75) c h));
   --glass-color-accent-text: var(--glass-accent-text-custom, light-dark(rgb(0 97 182), rgb(92 184 255)));

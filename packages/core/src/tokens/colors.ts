@@ -125,13 +125,19 @@ export const AVATAR_COLORS: readonly ColorToken[] = Object.freeze([
 ]);
 
 /**
- * The avatar grey gradient (S03-c), top and bottom stop. The first picks (light 168 172 182 to 134 138 150) gave white
- * initials only 2.3:1 and 3.5:1, so the light stops are darker (4.6:1 and 6.7:1). The dark stops (112 112 118, 80 80 86) pass
- * as picked (4.9:1, 8.0:1). Same in more-contrast.
+ * The avatar grey gradient (S03-c, S03-r), top and bottom stop. Light mode is Apple's lighter grey (168 172 182 to
+ * 134 138 150); white initials reach only 2.3:1 and 3.5:1 on it, a documented axe exception (S03-r, conventions section 26).
+ * The dark stops (112 112 118, 80 80 86) pass (4.9:1, 8.0:1).
+ *
+ * The `-contrast` pair is what the avatar uses under Increase Contrast (the media query and the `contrast` setting, which
+ * is why it is its own pair and not a `lightContrast` value): the former darker light stops, 4.6:1 and 6.7:1. Its dark
+ * stops are the dark stops above.
  */
 export const AVATAR_GRAY_COLORS: readonly ColorToken[] = Object.freeze([
-  { name: 'avatar-gray-top', light: [114, 118, 128], dark: [112, 112, 118] },
-  { name: 'avatar-gray-bottom', light: [88, 92, 104], dark: [80, 80, 86] },
+  { name: 'avatar-gray-top', light: [168, 172, 182], dark: [112, 112, 118] },
+  { name: 'avatar-gray-bottom', light: [134, 138, 150], dark: [80, 80, 86] },
+  { name: 'avatar-gray-contrast-top', light: [114, 118, 128], dark: [112, 112, 118] },
+  { name: 'avatar-gray-contrast-bottom', light: [88, 92, 104], dark: [80, 80, 86] },
 ]);
 
 /** The apple-blue text shade: what `--glass-color-accent-text` is when no custom accent applies. */

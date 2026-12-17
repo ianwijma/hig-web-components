@@ -30,6 +30,12 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-badge[variant="plain"]:not(:state(more-contrast))', '.text'] },
   },
+  // Initials on the grey avatar fill: Apple's lighter grey in light mode, white initials about 2.3:1 (S03-r, docs/conventions.md section 26).
+  // Only the grey avatar: `tint="name"` avatars are not matched. Increase Contrast uses the darker grey, checked by tests/tokens/avatar-colors.test.ts.
+  {
+    rule: 'color-contrast',
+    selector: 'glass-avatar:not([tint="name"])',
+  },
 ];
 
 /**

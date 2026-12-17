@@ -148,6 +148,10 @@ export abstract class GlassAvatarBase extends GlassElement {
       border-radius: inherit;
       pointer-events: none;
     }
+    /* Increase Contrast (media query or setting): the darker grey, 4.5:1 for the white initials. */
+    :host(:state(more-contrast)) .base:not([class*='tint-']) {
+      --_glass-avatar-fill: linear-gradient(to bottom, var(--glass-color-avatar-gray-contrast-top), var(--glass-color-avatar-gray-contrast-bottom));
+    }
     :host(:state(more-contrast)) .base::after {
       border: var(--glass-width-separator) solid var(--glass-color-label-tertiary);
     }
