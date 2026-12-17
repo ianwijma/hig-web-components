@@ -208,11 +208,12 @@ async function mouseDrag(from: { x: number; y: number }, toY: number, steps = 8)
 /**
  * A flick with a known speed: pointer events made in the page, one every `gap` ms of the page's own clock, so the
  * speed the sheet sees does not depend on how busy the machine or the protocol is. Presses on the grabber, moves by
- * `dy` in 6 steps and releases. Resolves with the height of the sheet at the moment of the release.
+ * `dy` in 6 steps and releases. Resolves with the height of the sheet at the moment of the release and, when `watch`
+ * is set, the speed (px/s) it moves at in the second frame after the release.
  */
-async function flick(dy: number, gap = 8): Promise<number> {
+async function flick(dy: number, gap = 8, watch = false): Promise<{ atRelease: number; speed: number }> {
   return onSheet(
-    (el, arg: { dy: number; gap: number }) => {
+    (el, arg: { dy: number; gap: number; watch: boolean }) => {
       const grabber = el.shadowRoot!.querySelector('[part~="grabber"]') as HTMLElement;
       const dialog = el.shadowRoot!.querySelector('dialog')!;
       const r = grabber.getBoundingClientRect();
@@ -234,9 +235,19 @@ async function flick(dy: number, gap = 8): Promise<number> {
       }
       const atRelease = dialog.getBoundingClientRect().height;
       fire('pointerup', y + arg.dy);
-      return atRelease;
+      if (!arg.watch) return Promise.resolve({ atRelease, speed: 0 });
+      return new Promise<{ atRelease: number; speed: number }>((resolve) => {
+        const released = performance.now();
+        // The second frame after the release: the spring has run for one frame, however long a frame takes here.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const height = dialog.getBoundingClientRect().height;
+            resolve({ atRelease, speed: ((height - atRelease) / (performance.now() - released)) * 1000 });
+          }),
+        );
+      });
     },
-    { dy, gap },
+    { dy, gap, watch },
   );
 }
 
@@ -470,11 +481,21 @@ test('a fast short flick up picks large by its velocity; a fast flick down from 
 test('the release hands the speed of the pointer to the spring: a flick goes on moving in its direction', async () => {
   await mount();
   await open();
-  const atRelease = await flick(-60);
-  await pause(48);
-  // A spring that started at rest would have moved by a few px in 3 frames; with the speed of the finger it has moved a lot more.
-  expect((await box()).height - atRelease).toBeGreaterThan(30);
+  // The same drag to 250px above, released fast and released slowly: both end at large, but the fast one has the speed
+  // of the finger in its spring, so it moves much faster right after the release. (A slow engine draws few frames: the
+  // speed is measured over the time of one frame, whatever its length.)
+  const fast = await flick(-250, 8, true);
   await rest();
+  expect(await detent()).toBe('large');
+  await onSheet((el) => {
+    el.detent = 'medium';
+  });
+  await rest();
+  const slow = await flick(-250, 300, true);
+  await rest();
+  expect(await detent()).toBe('large');
+  expect(fast.atRelease).toBeCloseTo(slow.atRelease, -1);
+  expect(fast.speed).toBeGreaterThan(slow.speed * 2 + 200);
 });
 
 test('dragging above the largest detent stretches into the top gap and never beyond it', async () => {
