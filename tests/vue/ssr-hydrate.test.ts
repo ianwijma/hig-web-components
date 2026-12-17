@@ -30,17 +30,23 @@ async function applied() {
   });
 }
 
-test('B13: hydrating with the elements defined: no mismatch warning, model and icon applied', async () => {
-  await h.page.evaluate(() => window.vueFixture.define());
+test('B13: the app defined the elements first: no mismatch warning, model and icon applied', async () => {
+  await h.page.evaluate(() => {
+    window.vueFixture.defineNested();
+    window.vueFixture.defineApp();
+  });
   await h.page.evaluate((markup) => window.vueFixture.hydrate(markup), html);
   await h.settle();
   expect(h.messages).toEqual([]);
   expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save' });
 });
 
-test('B13: hydrating before the elements are defined: no mismatch warning, model and icon applied after define()', async () => {
+test('B13: the wrappers register the elements while hydrating: no mismatch warning, model and icon applied', async () => {
+  expect(await h.page.evaluate(() => window.vueFixture.registered('glass-switch'))).toBe(false);
+  await h.page.evaluate(() => window.vueFixture.defineNested());
   await h.page.evaluate((markup) => window.vueFixture.hydrate(markup), html);
-  await h.define();
+  await h.settle();
+  expect(await h.page.evaluate(() => window.vueFixture.registered('glass-switch'))).toBe(true);
   expect(h.messages).toEqual([]);
   expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save' });
 });

@@ -9,22 +9,26 @@ Elements Manifest: typed props, events, slots and `v-model` on form controls. Vu
 bun add @hig-design/vue @hig-design/core vue
 ```
 
-## Register the elements once, in your app entry
+## Registration
 
-The wrappers draw the `glass-*` elements, but they do not register them. Importing `@hig-design/vue` has no side
-effect (it tree-shakes, and it loads on the server). Your app calls `define()` from core with the elements it uses:
+Each wrapper registers its own element the first time it is set up, with core's `define()`, before the element is
+created. Your app does not call `define()` for the elements it wraps.
+
+- Importing `@hig-design/vue` has no side effect: nothing is registered on import, unused components tree-shake away,
+  and the package loads on the server.
+- Registration happens in the browser only. On the server the wrappers write plain markup (see below).
+- If your app already called `define(GlassSwitch)`, that is fine: `define()` registers each element once.
+
+Known gap: core has no way yet to register the elements an element draws with (a switch uses `glass-surface`, a
+button uses `glass-surface` and `glass-spinner`), and the wrappers register only their own element. Until core
+registers its dependencies, an app that wants the full looks registers those itself:
 
 ```ts
 // main.ts
-import { createApp } from 'vue';
-import { define, GlassButton, GlassSpinner, GlassSurface, GlassSwitch } from '@hig-design/core';
-import App from './App.vue';
+import { define, GlassSpinner, GlassSurface } from '@hig-design/core';
 
-define(GlassSwitch, GlassButton, GlassSurface, GlassSpinner); // the button uses a surface and a spinner
-createApp(App).mount('#app');
+define(GlassSurface, GlassSpinner);
 ```
-
-Mounting before `define()` is fine: the elements upgrade when they are registered, and every prop is already set.
 
 ## Use
 
@@ -127,7 +131,7 @@ Each element class is re-exported as `Glass<Name>Element`, for `instanceof` and 
 ```
 
 Property-only values (`v-model`, the tabler `icon`) are left out on the server. The client sets them when it
-hydrates, with no mismatch warning. The element draws once the client has loaded core and called `define()`.
+hydrates, with no mismatch warning. The element draws once the client has set up the wrapper, which registers it.
 
 ## Regenerating
 

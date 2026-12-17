@@ -11,9 +11,9 @@ export interface Harness {
   page: Page;
   /** Console warnings, console errors and uncaught page errors of the current test. */
   messages: string[];
-  /** Mounts a fixture component. Elements are not defined yet unless `defineFirst` is set. */
-  mount(name: 'ButtonForms' | 'Events' | 'Model' | 'Props' | 'Slots', init?: Partial<FixtureState>, defineFirst?: boolean): Promise<void>;
-  define(): Promise<void>;
+  /** Mounts a fixture component. The wrapped elements are registered by the wrappers, unless `appDefines` makes
+   *  the app do it first. The nested elements (surface, spinner) are always registered by the page. */
+  mount(name: 'ButtonForms' | 'Events' | 'Model' | 'Props' | 'Slots', init?: Partial<FixtureState>, appDefines?: boolean): Promise<void>;
   /** Waits for every element to finish rendering and for Vue to flush. */
   settle(): Promise<void>;
   /** Reads the shared state (a copy). */
@@ -49,18 +49,15 @@ export function useFixture(entry = './fixture.ts'): Harness {
     await context.close();
   });
 
-  harness.mount = async (name, init = {}, defineFirst = false) => {
+  harness.mount = async (name, init = {}, appDefines = false) => {
     await harness.page.evaluate(
       ([n, i, d]) => {
-        if (d) window.vueFixture.define();
+        window.vueFixture.defineNested();
+        if (d) window.vueFixture.defineApp();
         window.vueFixture.mount(n as 'Model', i as never);
       },
-      [name, init, defineFirst] as const,
+      [name, init, appDefines] as const,
     );
-    await harness.settle();
-  };
-  harness.define = async () => {
-    await harness.page.evaluate(() => window.vueFixture.define());
     await harness.settle();
   };
   harness.settle = async () => {

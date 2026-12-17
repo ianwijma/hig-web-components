@@ -1,19 +1,13 @@
 // Props of the Vue wrappers in a real browser (G26 B1, B2, B3, B12): attributes, properties, fall-through, `el`.
+// The wrappers register their elements when they are mounted, so every element here is upgraded at creation.
 import { expect, test } from 'bun:test';
 import { useFixture } from './harness';
 
 const h = useFixture();
 
-test('B1: a setting is an attribute, also when mounted before define()', async () => {
+test('B1: a setting is an attribute and not a property', async () => {
   await h.mount('Props');
-  const before = await h.page.evaluate(() => {
-    const el = document.querySelector('#sw')!;
-    return { motion: el.getAttribute('motion'), size: el.getAttribute('control-size'), upgraded: customElements.get('glass-switch') !== undefined };
-  });
-  expect(before).toEqual({ motion: 'none', size: 'large', upgraded: false });
-
-  await h.define();
-  const after = await h.page.evaluate(() => {
+  const result = await h.page.evaluate(() => {
     const el = document.querySelector('#sw')!;
     return {
       motion: el.getAttribute('motion'),
@@ -23,11 +17,11 @@ test('B1: a setting is an attribute, also when mounted before define()', async (
       upgraded: el.matches(':defined'),
     };
   });
-  expect(after).toEqual({ motion: 'none', size: 'large', ownMotion: false, ownSize: false, upgraded: true });
+  expect(result).toEqual({ motion: 'none', size: 'large', ownMotion: false, ownSize: false, upgraded: true });
 });
 
 test('B2: disabled true to false removes the attribute, and false is never written as a string', async () => {
-  await h.mount('Props', {}, true);
+  await h.mount('Props');
   const attribute = () => h.page.evaluate(() => document.querySelector('#sw')!.getAttribute('disabled'));
   expect(await attribute()).toBeNull();
   await h.page.evaluate(() => (window.vueFixture.state.disabled = true));
@@ -39,7 +33,7 @@ test('B2: disabled true to false removes the attribute, and false is never writt
   expect(await h.page.evaluate(() => (document.querySelector('#sw') as HTMLInputElement).disabled)).toBe(false);
 });
 
-test('B2: a boolean prop that is false is no attribute before define() ("false" would still switch it on)', async () => {
+test('B2: a boolean prop that is false is no attribute ("false" would still switch it on)', async () => {
   await h.mount('Props');
   const attribute = () => h.page.evaluate(() => document.querySelector('#btn')!.getAttribute('loading'));
   expect(await attribute()).toBeNull();
@@ -49,35 +43,24 @@ test('B2: a boolean prop that is false is no attribute before define() ("false" 
   await h.page.evaluate(() => (window.vueFixture.state.loading = false));
   await h.settle();
   expect(await attribute()).toBeNull();
-  await h.define();
   expect(await h.page.evaluate(() => (document.querySelector('#btn') as HTMLElement & { loading: boolean }).loading)).toBe(false);
 });
 
-test('B3: the tabler icon object is a property, also when mounted before define()', async () => {
-  // Set after mount, element not defined: Vue writes an own property that Lit picks up on upgrade.
+test('B3: the tabler icon object is a property, set when it appears and when it is mounted with it', async () => {
   await h.mount('Props');
-  await h.page.evaluate(() => (window.vueFixture.state.icon = window.vueFixture.icon));
-  await h.settle();
-  expect(await h.page.evaluate(() => document.querySelector('#icon')!.hasAttribute('icon'))).toBe(false);
-  await h.define();
-  const drawn = () =>
+  const icon = () =>
     h.page.evaluate(() => {
       const el = document.querySelector('#icon') as HTMLElement & { icon?: { name: string } };
-      return { name: el.icon?.name, paths: el.shadowRoot?.querySelectorAll('path').length };
+      return { name: el.icon?.name, attribute: el.hasAttribute('icon'), paths: el.shadowRoot?.querySelectorAll('path').length };
     });
-  expect(await drawn()).toEqual({ name: 'shopping-cart', paths: 4 });
-});
-
-test('B3: the icon is a property when mounted after define() too', async () => {
-  await h.mount('Props', { icon: undefined }, true);
+  expect(await icon()).toMatchObject({ name: undefined, attribute: false });
   await h.page.evaluate(() => (window.vueFixture.state.icon = window.vueFixture.icon));
   await h.settle();
-  expect(await h.page.evaluate(() => (document.querySelector('#icon') as HTMLElement & { icon?: { name: string } }).icon?.name)).toBe('shopping-cart');
-  expect(await h.page.evaluate(() => document.querySelector('#icon')!.hasAttribute('icon'))).toBe(false);
+  expect(await icon()).toEqual({ name: 'shopping-cart', attribute: false, paths: 4 });
 });
 
 test('B12: class, style and other attributes reach the element, and the component exposes `el`', async () => {
-  await h.mount('Props', {}, true);
+  await h.mount('Props');
   const result = await h.page.evaluate(() => {
     const el = document.querySelector('#sw') as HTMLElement;
     return {

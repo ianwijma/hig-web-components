@@ -5,7 +5,8 @@
 //    property props with the `.prop` key (always a property). A plain key would depend on `key in el`.
 //  - Native and custom events are not in `emits`, so listeners fall through to the element as real DOM listeners.
 //    Only the model update is a Vue emit.
-//  - Nothing here touches the DOM, `window` or `customElements` at module load (SSR-safe import).
+//  - Nothing here touches the DOM, `window` or `customElements` at module load (SSR-safe import). A component
+//    registers its element when it is first set up in a browser, never on import.
 import {
   type AllowedComponentProps,
   cloneVNode,
@@ -23,9 +24,11 @@ import {
   type VNode,
   type VNodeProps,
 } from 'vue';
+import { define } from '@hig-design/core';
+import { MODEL_PROP } from './model';
 
-/** Name of the v-model prop. The emit is `update:<name>`. Change both here (the generator imports this). */
-export const MODEL_PROP = 'modelValue';
+export { MODEL_PROP };
+
 /** When the app does not accept a model change (value unchanged after the update event), flip the element back. */
 export const REVERT_REFUSED_MODEL = true;
 
@@ -35,6 +38,8 @@ export interface WrapperSpec {
   /** Component name, for devtools. */
   name: string;
   tag: string;
+  /** The element class. The first component to be set up in a browser registers it with core's `define()`. */
+  element: Parameters<typeof define>[0];
   /** Every non-model prop. `boolean: true` props use Vue's Boolean casting without the `false` default. */
   props: Record<string, { boolean?: true }>;
   /** Prop name -> attribute name. These props are rendered as attributes. */
@@ -99,6 +104,10 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
     props: props as Record<string, never>,
     emits: model ? [MODEL_EVENT] : [],
     setup(props, { slots, emit, expose }) {
+      // Register before the element is created, so it is upgraded when it is made. Browser only: on the server
+      // there is none (Lit's Node build leaves a `customElements` shim on the global, so `document` is the test),
+      // and the markup is plain. `define()` does nothing if the app registered the element already.
+      if (typeof document !== 'undefined' && typeof customElements !== 'undefined') define(spec.element);
       const el = shallowRef<HTMLElement | null>(null);
       expose({ el });
       const read = (): unknown => (el.value as unknown as Record<string, unknown> | null)?.[model!.field];

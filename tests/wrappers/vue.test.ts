@@ -121,7 +121,10 @@ describe('vue generator (fixture model)', () => {
   test('type imports come from the type references, and element classes are re-exported', () => {
     const source = text();
     expect(source).toContain("import type { XData, XSize } from '@x/core';");
-    expect(source).toContain("export { XSwitch as XSwitchElement } from '@x/core';");
+    // A value import: each component registers its own class, and the classes are re-exported.
+    expect(source).toContain("import { XSwitch as XSwitchElement } from '@x/core';");
+    expect(source).toMatch(/^export \{ [\w, ]*XSwitchElement[\w, ]* \};$/m);
+    expect(call(source, 'XSwitch')).toContain('element: XSwitchElement,');
     expect(source).toContain('/* @__PURE__ */ defineWrapper({');
   });
   test('the component name is the class name and the tag is the element tag', () => {
@@ -158,8 +161,12 @@ describe('vue generator (real model)', () => {
   });
   test('every element has a wrapper and an element re-export', () => {
     const wrappers = source.match(/\/\* @__PURE__ \*\/ defineWrapper\(/g) ?? [];
-    const elements = source.match(/^export \{ \w+ as \w+Element \}/gm) ?? [];
+    const imports = source.match(/^import \{ \w+ as \w+Element \} from /gm) ?? [];
+    const registered = source.match(/^ {4}element: \w+Element,$/gm) ?? [];
+    const exported = source.match(/^export \{ ([\w, ]+) \};$/m)![1]!.split(', ');
     expect(wrappers.length).toBeGreaterThanOrEqual(8);
-    expect(elements.length).toBe(wrappers.length);
+    expect(imports.length).toBe(wrappers.length);
+    expect(registered.length).toBe(wrappers.length);
+    expect(exported.length).toBe(wrappers.length);
   });
 });

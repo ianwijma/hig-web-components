@@ -58,16 +58,17 @@ export async function serverBundle(entry: string): Promise<string> {
   return main;
 }
 
-/** A tree-shake bundle: Vue, Lit and core stay external, so the output shows what the wrappers themselves ship. */
+/** A tree-shake bundle: core (from source) is inside, Vue and Lit stay external, so the output shows what an app ships. */
 export async function libraryBundle(entry: string): Promise<string> {
   await generateVueWrappers();
   const output = await build({
     ...base(),
     build: {
       write: false,
-      minify: false,
+      // Minified, so the doc comments in core (which name every element) are gone and only code is left.
+      minify: true,
       lib: { entry: here(entry), formats: ['es'], fileName: 'out' },
-      rolldownOptions: { external: [/^vue(\/|$)/, /^@vue\//, /^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//, /^@hig-design\/core$/] },
+      rolldownOptions: { external: [/^vue(\/|$)/, /^@vue\//, /^lit(\/|$)/, /^lit-html(\/|$)/, /^lit-element(\/|$)/, /^@lit\//] },
     },
   });
   return chunks(output).map((chunk) => chunk.code).join('\n');

@@ -6,7 +6,7 @@ import { useFixture } from './harness';
 const h = useFixture();
 
 test('B9: @submit.prevent on the form gets one submit with the button name and value', async () => {
-  await h.mount('ButtonForms', {}, true);
+  await h.mount('ButtonForms');
   await h.page.locator('#b-plain').click();
   await h.settle();
   expect((await h.state()).submits).toEqual(['plain:q=a&action=save']);
@@ -14,7 +14,7 @@ test('B9: @submit.prevent on the form gets one submit with the button name and v
 });
 
 test('B9: @click.prevent on an ancestor stops the submit', async () => {
-  await h.mount('ButtonForms', {}, true);
+  await h.mount('ButtonForms');
   await h.page.locator('#b-ancestor').click();
   await h.settle();
   const state = await h.state();
@@ -23,7 +23,7 @@ test('B9: @click.prevent on an ancestor stops the submit', async () => {
 });
 
 test('B9: @click.prevent on the wrapper stops the submit', async () => {
-  await h.mount('ButtonForms', {}, true);
+  await h.mount('ButtonForms');
   await h.page.locator('#b-wrapper').click();
   await h.settle();
   const state = await h.state();

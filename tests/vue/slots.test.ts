@@ -5,7 +5,7 @@ import { useFixture } from './harness';
 const h = useFixture();
 
 test('B11: default slot text is the label, and a named slot element is assigned to its slot', async () => {
-  await h.mount('Slots', {}, true);
+  await h.mount('Slots');
   const result = await h.page.evaluate(() => {
     const button = document.querySelector('#element-icon')!;
     const icon = button.querySelector('#ic')!;
@@ -19,7 +19,7 @@ test('B11: default slot text is the label, and a named slot element is assigned 
 });
 
 test('B11: text in a named slot is wrapped in a span that is assigned to the slot', async () => {
-  await h.mount('Slots', {}, true);
+  await h.mount('Slots');
   const result = await h.page.evaluate(() => {
     const button = document.querySelector('#text-icon')!;
     const wrapper = button.querySelector('span[slot="icon"]') as HTMLElement;
@@ -32,11 +32,4 @@ test('B11: text in a named slot is wrapped in a span that is assigned to the slo
     };
   });
   expect(result).toEqual({ text: 'star', display: 'contents', assigned: 'icon', children: ['Label', 'star'] });
-});
-
-test('B11: slots render the same before define()', async () => {
-  await h.mount('Slots');
-  expect(await h.page.evaluate(() => document.querySelector('#ic')!.getAttribute('slot'))).toBe('icon');
-  await h.define();
-  expect(await h.page.evaluate(() => (document.querySelector('#ic')!.assignedSlot as HTMLSlotElement | null)?.name)).toBe('icon');
 });

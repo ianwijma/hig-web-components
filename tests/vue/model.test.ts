@@ -19,7 +19,7 @@ const dispatch = (id: string, checked: boolean, types: string[]) =>
 const checked = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLInputElement).checked, id);
 
 test('B4: a click updates the v-model', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await h.page.locator('#sw').click();
   await h.settle();
   expect((await h.state()).on).toBe(true);
@@ -29,7 +29,7 @@ test('B4: a click updates the v-model', async () => {
 });
 
 test('B4: an input event alone updates the model', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await dispatch('#sw2', true, ['input']);
   await h.settle();
   expect((await h.state()).emits).toEqual([true]);
@@ -37,7 +37,7 @@ test('B4: an input event alone updates the model', async () => {
 });
 
 test('B4: a change event alone updates the model', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await dispatch('#sw2', true, ['change']);
   await h.settle();
   expect((await h.state()).emits).toEqual([true]);
@@ -45,7 +45,7 @@ test('B4: a change event alone updates the model', async () => {
 });
 
 test('B4: input and change of one toggle emit once', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await dispatch('#sw2', true, ['input', 'change']);
   await h.settle();
   expect((await h.state()).emits).toEqual([true]);
@@ -56,14 +56,14 @@ test('B4: input and change of one toggle emit once', async () => {
 });
 
 test('B4: a real click emits once although the switch fires input and change', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await h.page.locator('#sw2').click();
   await h.settle();
   expect((await h.state()).emits).toEqual([true]);
 });
 
 test('B5: the app sets the model from outside: the element follows and no input or change fires', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await h.page.evaluate(() => {
     const log: string[] = [];
     (window as unknown as { log: string[] }).log = log;
@@ -79,7 +79,7 @@ test('B5: the app sets the model from outside: the element follows and no input 
 });
 
 test('B6: the app refuses the update: the element flips back to the model', async () => {
-  await h.mount('Model', { refuse: true }, true);
+  await h.mount('Model', { refuse: true });
   await h.page.locator('#sw2').click();
   await h.settle();
   const state = await h.state();
@@ -107,26 +107,26 @@ async function expectReset(): Promise<void> {
 }
 
 test('B7: form.reset() returns the model to defaultChecked', async () => {
-  await h.mount('Model', resetStart, true);
+  await h.mount('Model', resetStart);
   expect(await checked('#sw')).toBe(false);
   await h.page.evaluate(() => (document.querySelector('#f') as HTMLFormElement).reset());
   await expectReset();
 });
 
 test('B7: a clicked native reset button returns the model to defaultChecked', async () => {
-  await h.mount('Model', resetStart, true);
+  await h.mount('Model', resetStart);
   await h.page.locator('#native-reset').click();
   await expectReset();
 });
 
 test('B7: a GlassButton with type=reset returns the model to defaultChecked', async () => {
-  await h.mount('Model', resetStart, true);
+  await h.mount('Model', resetStart);
   await h.page.locator('#glass-reset').click();
   await expectReset();
 });
 
 test('B7: a reset of another form does not touch the model', async () => {
-  await h.mount('Model', resetStart, true);
+  await h.mount('Model', resetStart);
   await h.page.evaluate(() => {
     // The element differs from the model (no event was fired), so a wrapper that reacted to this reset would emit.
     (document.querySelector('#sw') as HTMLInputElement).checked = true;
@@ -140,7 +140,7 @@ test('B7: a reset of another form does not touch the model', async () => {
 });
 
 test('B8: the v-model state is in the form data on submit', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   // Set by the app: the wrapper writes the element property, which is what the form reads.
   await h.page.evaluate(() => (window.vueFixture.state.on = true));
   await h.settle();
@@ -159,7 +159,7 @@ test('B8: the v-model state is in the form data on submit', async () => {
 });
 
 test('the wrapper logs no warning', async () => {
-  await h.mount('Model', {}, true);
+  await h.mount('Model');
   await h.page.locator('#sw').click();
   await h.settle();
   expect(h.messages).toEqual([]);

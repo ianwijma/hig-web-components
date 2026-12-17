@@ -1,5 +1,5 @@
-// Bundled and loaded in a real browser by the tests in tests/vue. The app registers the elements (`define`), the
-// wrappers do not, so a test can mount before or after.
+// Bundled and loaded in a real browser by the tests in tests/vue. The wrappers register their own element on first
+// use, so the fixture does not call `define()` for the wrapped elements (only `defineApp`, for the test that does).
 import { type App, createApp, createSSRApp } from 'vue';
 import { define, GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/core/src/index';
 import { tablerShoppingCart } from '../../packages/core/src/icons/tabler.generated';
@@ -36,7 +36,14 @@ const api = {
     app?.unmount();
     app = undefined;
   },
-  define: () => define(GlassSwitch, GlassButton, GlassSurface, GlassSpinner, GlassTablerIcon),
+  /** The elements the wrapped ones draw with. Core has no way yet to register an element's dependencies, and the
+   *  wrappers register only their own element, so a page that wants the full looks registers these itself. */
+  defineNested: () => define(GlassSurface, GlassSpinner),
+  /** An app that registers the wrapped elements itself, as it did before the wrappers did it. */
+  defineApp: () => define(GlassSwitch, GlassButton, GlassTablerIcon),
+  /** For the registration tests. */
+  GlassSwitch,
+  registered: (tag: string) => customElements.get(tag) !== undefined,
 };
 
 declare global {

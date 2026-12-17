@@ -26,6 +26,7 @@
     "tests/navigation/navigation-browser.test.ts": 22400,
     "tests/vue/props.test.ts": 3000,
     "tests/vue/model.test.ts": 4200,
+    "tests/vue/register.test.ts": 2500,
     "tests/vue/button.test.ts": 2400,
     "tests/vue/events.test.ts": 2500,
     "tests/vue/slots.test.ts": 2500,
