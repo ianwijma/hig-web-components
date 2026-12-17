@@ -524,6 +524,39 @@ test('a src change in the middle of the first fade keeps the placeholder until t
   await until(() => page.evaluate(() => document.querySelector('glass-image')!.shadowRoot!.querySelectorAll('.image').length === 1 && getComputedStyle(document.querySelector('glass-image')!.shadowRoot!.querySelector('[part="fallback"]')!).display === 'none'), 'B to be committed');
 });
 
+test('a src change in the middle of the fade of a swap keeps the newest loaded picture, never the older one', async () => {
+  await createLogged({ alt: 'A', src: URL_A });
+  await untilState('loaded');
+  const pictures = () =>
+    page.evaluate(() =>
+      [...document.querySelector('glass-image')!.shadowRoot!.querySelectorAll<HTMLImageElement>('.image')].map((image) => ({
+        src: image.currentSrc.replace('http://img.test', ''),
+        opacity: parseFloat(getComputedStyle(image).opacity),
+      })),
+    );
+  await until(async () => (await pictures()).every((picture) => picture.opacity === 1), 'A to be fully faded in');
+  const releaseC = hold('/c.png');
+  await page.evaluate(() => {
+    const element = document.querySelector('glass-image') as ImageEl;
+    // At the `load` of B the fade of B has just begun, A is still on show: ask for C right now.
+    element.addEventListener('load', () => (element.src = 'http://img.test/c.png'), { once: true });
+    element.src = 'http://img.test/b.png';
+  });
+  await until(() => requests.includes('/c.png'), 'the request for C');
+  for (let frame = 0; frame < 8; frame += 1) {
+    await frames(1);
+    const shown = (await pictures()).filter((picture) => picture.opacity > 0).map((picture) => picture.src);
+    // B is on screen (maybe still fading), the older A is not.
+    expect(shown).toContain('/b.png');
+    expect(shown).not.toContain('/a.png');
+  }
+  releaseC();
+  await until(async () => {
+    const left = await pictures();
+    return left.length === 1 && left[0]!.src === '/c.png' && left[0]!.opacity === 1;
+  }, 'C to replace B');
+});
+
 test('sizes, crossorigin and referrerpolicy changes reach the image but do not load again: one load for each src', async () => {
   await createLogged({ alt: 'A', src: URL_A, motion: 'none' });
   await untilState('loaded');

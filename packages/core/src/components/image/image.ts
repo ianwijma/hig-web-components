@@ -344,7 +344,17 @@ export class GlassImage extends GlassElement {
     const base = this.#base();
     // The `fading` class (placeholder under a half-faded first image) stays until an image is fully committed.
     const previous = this.#pending;
-    if (previous && previous !== this.#shown) previous.remove();
+    if (previous && previous !== this.#shown) {
+      if (this.#settled.has(previous) && previous.naturalWidth > 0) {
+        // It is loaded and half faded in over the old picture: it is the newest picture, so it takes over now.
+        this.#motion.stop();
+        this.#shown?.remove();
+        previous.classList.remove('incoming');
+        previous.style.opacity = '1';
+        base.classList.remove('fading');
+        this.#shown = previous;
+      } else previous.remove();
+    }
     this.#pending = null;
     if (!this.src && !this.srcset) {
       // Nothing to show: no image, no state.
