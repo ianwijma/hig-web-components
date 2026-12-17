@@ -261,6 +261,49 @@ test('placement: start and end follow the writing direction, the arrow side stay
   expect(seen).toEqual({ start: 'right:left', end: 'left:right' });
 });
 
+test('right-to-left: the surface grows out of the side of the arrow, in ltr and rtl (physical, not logical)', async () => {
+  for (const dir of ['ltr', 'rtl']) {
+    for (const placement of ['start', 'end']) {
+      await mount(`<div dir="${dir}">${basic({ popover: `placement="${placement}"` })}</div>`);
+      await openByClick();
+      const side = (await tail())?.side;
+      const { host, surface, arrow } = await page.evaluate(() => {
+        const popover = document.getElementById('p')!;
+        const rect = (element: Element) => {
+          const r = element.getBoundingClientRect();
+          return { left: r.left, right: r.right };
+        };
+        const element = popover.shadowRoot!.querySelector('glass-surface')!;
+        return { host: rect(popover), surface: rect(element), arrow: parseFloat(getComputedStyle(popover).getPropertyValue('--glass-popover-arrow-height')) };
+      });
+      const label = `${dir} ${placement}`;
+      // The surface is as wide as the host plus the arrow, and the extra room is on the arrow side.
+      if (side === 'left') {
+        expect(Math.round(host.left - surface.left), label).toBe(Math.round(arrow));
+        expect(Math.round(surface.right - host.right), label).toBe(0);
+      } else {
+        expect(side, label).toBe('right');
+        expect(Math.round(surface.right - host.right), label).toBe(Math.round(arrow));
+        expect(Math.round(host.left - surface.left), label).toBe(0);
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+    }
+  }
+});
+
+test('the arrow goes away when the anchor is removed while the popover is open', async () => {
+  await mount(basic({ popover: 'popover="manual"' }));
+  await openByClick();
+  expect(await tail()).not.toBeNull();
+  await page.evaluate(() => document.getElementById('inv')!.remove());
+  await page.waitForFunction(() => {
+    const surface = document.getElementById('p')!.shadowRoot!.querySelector('glass-surface') as unknown as { tail?: unknown };
+    return !surface.tail;
+  });
+  expect(await tail()).toBeNull();
+});
+
 test('flip: near the bottom edge the popover goes above the anchor and the arrow flips to the bottom edge', async () => {
   await mount(basic({ at: 'left: 400px; top: 700px' }));
   await page.evaluate(() => window.scrollTo(0, 0));

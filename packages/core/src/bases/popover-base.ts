@@ -350,7 +350,8 @@ export abstract class GlassPopoverBase extends GlassElement {
 
   #computeTail(): GlassSurfaceTail | null {
     const anchor = this.#layer.anchor;
-    if (!anchor || !this.hasAttribute('data-glass-anchored')) return null;
+    // An anchor that left the document (removed while open) has no box, so no arrow points at it.
+    if (!anchor || !anchor.isConnected || !this.hasAttribute('data-glass-anchored')) return null;
     if (this.getAttribute('data-glass-presentation') !== 'popover') return null;
     // Forced colours: the clip-path border cannot be guaranteed, so there is no tail.
     if (this.#preferences.value.forcedColors) return null;
@@ -477,11 +478,12 @@ export const popoverPanelStyles = css`
   .surface[data-tail-side='bottom'] {
     inset-block-end: calc(-1 * var(--glass-popover-arrow-height));
   }
+  /* The tail side is physical (it is measured from the rectangles), so these are physical too: logical insets would mirror in right-to-left text. */
   .surface[data-tail-side='left'] {
-    inset-inline-start: calc(-1 * var(--glass-popover-arrow-height));
+    left: calc(-1 * var(--glass-popover-arrow-height));
   }
   .surface[data-tail-side='right'] {
-    inset-inline-end: calc(-1 * var(--glass-popover-arrow-height));
+    right: calc(-1 * var(--glass-popover-arrow-height));
   }
   .body {
     position: relative;

@@ -396,3 +396,32 @@ test('RTL: the icon is at the right, the X at the left, and the arrow is still o
   const side = await page.evaluate(() => (document.getElementById('t')!.shadowRoot!.querySelector('glass-surface') as unknown as { tail?: { side: string } | null }).tail?.side ?? null);
   expect(side).toBe('top');
 });
+
+test('right-to-left: with placement start and end the surface grows out of the side of the arrow (physical, not logical)', async () => {
+  for (const dir of ['ltr', 'rtl']) {
+    for (const placement of ['start', 'end']) {
+      await mount(`<div dir="${dir}">${tipMarkup({ attributes: `placement="${placement}"` })}</div>`);
+      await openByClick();
+      const { side, host, surface, arrow } = await page.evaluate(() => {
+        const tip = document.getElementById('t')!;
+        const element = tip.shadowRoot!.querySelector('glass-surface') as HTMLElement & { tail?: { side: string } | null };
+        const rect = (target: Element) => {
+          const r = target.getBoundingClientRect();
+          return { left: r.left, right: r.right };
+        };
+        return { side: element.tail?.side, host: rect(tip), surface: rect(element), arrow: parseFloat(getComputedStyle(tip).getPropertyValue('--glass-popover-arrow-height')) };
+      });
+      const label = `${dir} ${placement}`;
+      if (side === 'left') {
+        expect(Math.round(host.left - surface.left), label).toBe(Math.round(arrow));
+        expect(Math.round(surface.right - host.right), label).toBe(0);
+      } else {
+        expect(side, label).toBe('right');
+        expect(Math.round(surface.right - host.right), label).toBe(Math.round(arrow));
+        expect(Math.round(host.left - surface.left), label).toBe(0);
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.getElementById('t')!.matches(':popover-open'));
+    }
+  }
+});
