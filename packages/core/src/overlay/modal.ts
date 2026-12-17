@@ -424,7 +424,8 @@ export class ModalController implements ReactiveController {
    * the `beforetoggle` of an open is cancelable, like the native one. Returns whether the host prevented it.
    */
   #dispatchToggle(type: 'beforetoggle' | 'toggle', oldState: string, newState: string): boolean {
-    const forwarded = new ToggleEvent(type, { oldState, newState, cancelable: type === 'beforetoggle' && newState === 'open' });
+    const init = { oldState, newState, cancelable: type === 'beforetoggle' && newState === 'open' };
+    const forwarded = type === 'toggle' ? new ToggleEvent('toggle', init) : new ToggleEvent('beforetoggle', init);
     this.#host.dispatchEvent(forwarded);
     return forwarded.defaultPrevented;
   }
