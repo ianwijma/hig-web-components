@@ -22,6 +22,20 @@ const SRC = picture('#ff9f0a', '#5e5ce6');
 const BROKEN = 'data:image/png;base64,AAAA';
 const LONG_ALT = 'A very long description of a picture that never arrived, long enough to need many lines and an unbroken Supercalifragilisticexpialidocious word '.repeat(2);
 const BOX ='inline-size: 160px; block-size: 100px;';
+/** A picture that is in the image cache before the story renders, for the `cached` row (spec 5.4: shown at once, no placeholder, no fade). */
+const CACHED = picture('#bf5af2', '#30d158', 321, 201);
+if (typeof Image !== 'undefined') new Image().src = CACHED;
+
+/*
+ * The `loading` row needs a source that never finishes, without a network request (an open request would keep the
+ * visual runner from reaching "network idle"). A lazy image that sits far outside the viewport is never asked for, so the
+ * image stays in its loading state: the same on every engine, every run.
+ */
+if (typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  style.textContent = 'glass-image.story-stalled::part(image) { translate: -100000px 0; }';
+  document.head.append(style);
+}
 
 // No glass in an image, so there are no renderer rows. Light and dark come from the toolbar.
 const stories: ComponentStories = {
@@ -29,7 +43,9 @@ const stories: ComponentStories = {
   register: () => define(GlassImage),
   args: { src: SRC, alt: 'A gradient with a sun', width: 320, height: 200, radius: 'medium' },
   states: [
+    { name: 'loading (slow source)', attributes: { src: SRC, alt: 'A picture that is still loading', loading: 'lazy', class: 'story-stalled', style: BOX } },
     { name: 'loaded', attributes: { src: SRC, alt: 'A gradient with a sun', width: '320', height: '200', style: BOX } },
+    { name: 'cached', attributes: { src: CACHED, alt: 'A picture that was cached', width: '321', height: '201', style: BOX } },
     { name: 'no source', attributes: { alt: 'Nothing yet', style: BOX } },
     { name: 'error', attributes: { src: BROKEN, alt: 'A picture that failed to load', style: BOX } },
     { name: 'error, decorative (icon)', attributes: { src: BROKEN, alt: '', style: BOX } },
