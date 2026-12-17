@@ -281,7 +281,13 @@ export abstract class GlassPopoverBase extends GlassElement {
 
   #renderGrabber(): TemplateResult {
     return html`<div class="grab-zone">
-      <button class="grabber" part="grabber" type="button" aria-label=${this.closeLabelText()} @click=${this.#hide}></button>
+      <button
+        class="grabber"
+        part="grabber"
+        type="button"
+        aria-label=${this.closeLabelText()}
+        @click=${this.#hide}
+      ></button>
     </div>`;
   }
 
@@ -564,13 +570,14 @@ export const popoverSheetStyles = css`
     --glass-space-button-inline: 0px;
     --_radius: var(--glass-radius-capsule);
   }
-  /* The close button and the grabber take the top of the body. */
+  /* The close button sits at the top end: the content wraps beside it. The grab zone takes the top of the body. */
   :host([data-glass-presentation='sheet'][data-glass-sheet-dismiss='close']) .body,
   :host([data-glass-presentation='sheet'][data-glass-sheet-dismiss='both']) .body {
-    padding-block-start: calc(var(--glass-size-control-height) + 2 * var(--glass-space-content));
+    padding-inline-end: calc(2 * var(--glass-space-content) + var(--glass-size-control-height));
   }
-  :host([data-glass-presentation='sheet'][data-glass-sheet-dismiss='grabber']) .body {
-    padding-block-start: calc(var(--glass-size-hit-target) + var(--glass-space-content));
+  :host([data-glass-presentation='sheet'][data-glass-sheet-dismiss='grabber']) .body,
+  :host([data-glass-presentation='sheet'][data-glass-sheet-dismiss='both']) .body {
+    padding-block-start: max(var(--glass-space-content), var(--glass-size-hit-target));
   }
   @media (forced-colors: active) {
     .grabber::before {
