@@ -34,6 +34,18 @@ export class GlassConfigTestElement extends GlassElement {
   }
 }
 
+/** An element whose class has its own default glass level, as a popover has (`static defaultGlassLevel`, D: S09-h). */
+export class GlassConfigThickElement extends GlassConfigTestElement {
+  static override tagName = 'glass-config-thick-element';
+  static defaultGlassLevel = 'thick';
+}
+
+/** The same with a value that is not a glass level: the global default applies. */
+export class GlassConfigBadLevelElement extends GlassConfigTestElement {
+  static override tagName = 'glass-config-bad-level-element';
+  static defaultGlassLevel = 'wobbly';
+}
+
 /** A plain element with an open shadow root, to test lookups across shadow roots. */
 export class GlassShadowHost extends HTMLElement {
   static tagName = 'glass-shadow-host';
@@ -51,7 +63,14 @@ const api = {
   resetConfig,
   GlassConfig,
   GlassConfigTestElement,
-  defineAll: () => define(GlassConfig, GlassConfigTestElement, GlassShadowHost as unknown as typeof GlassConfigTestElement),
+  defineAll: () =>
+    define(
+      GlassConfig,
+      GlassConfigTestElement,
+      GlassConfigThickElement,
+      GlassConfigBadLevelElement,
+      GlassShadowHost as unknown as typeof GlassConfigTestElement,
+    ),
 };
 
 declare global {

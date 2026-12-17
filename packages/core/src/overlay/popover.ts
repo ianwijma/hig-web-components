@@ -19,8 +19,11 @@ import { css } from 'lit';
 import { resolveSetting } from '../config/resolve';
 import { SIZE_CLASS_BREAKPOINT_HORIZONTAL, SIZE_CLASS_PROPERTY_HORIZONTAL } from '../layout/size-class';
 
-/** The `popover` mode. `auto` has light dismiss and Esc, `manual` has neither. */
-export type GlassPopoverMode = 'auto' | 'manual';
+/**
+ * The `popover` mode. `auto` has light dismiss and Esc, `manual` has neither. `hint` (a tooltip) has light dismiss and
+ * Esc and does not close an open `auto` popover; where the browser has no `hint` the host gets `manual` instead.
+ */
+export type GlassPopoverMode = 'auto' | 'manual' | 'hint';
 
 /**
  * Side of the anchor where the popover opens. `start` and `end` are inline sides, so they follow the writing
@@ -33,10 +36,17 @@ export type GlassPopoverPresentation = 'popover' | 'sheet';
 
 /** Options of {@link PopoverController}. */
 export interface PopoverControllerOptions {
-  /** Popover mode, set on the host when it connects and has no `popover` attribute of its own. Default `auto`. */
+  /** Popover mode, set on the host when it connects and has no `popover` attribute of its own. Default `auto`. `hint` becomes `manual` where the browser does not support it. */
   mode?: GlassPopoverMode;
-  /** Side of the anchor. Default `bottom`. Written to `data-glass-placement` on the host. */
-  placement?: GlassPopoverPlacement;
+  /** Write the mode even when the host has a `popover` attribute of its own (server markup that wrote a plain `popover`). Default false. */
+  forceMode?: boolean;
+  /**
+   * Side of the anchor. Default `bottom`. Written to `data-glass-placement` on the host when it connects and on every
+   * `beforetoggle`, so a function sees a value that was set in the same task as `showPopover()`.
+   */
+  placement?: GlassPopoverPlacement | (() => GlassPopoverPlacement);
+  /** False: the presentation is always `popover`, never a sheet (a tooltip or a tip). Default true. */
+  sheet?: boolean;
   /** Explicit anchor. Wins over the anchor given to `show()` or `setAnchor()` and over the invoker. */
   anchor?: () => Element | null;
 }
@@ -113,8 +123,8 @@ export class PopoverController implements ReactiveController {
   /** Lit lifecycle: sets the `popover` attribute and the placement, and starts listening on the host. */
   hostConnected(): void {
     const host = this.#host;
-    if (!host.hasAttribute('popover')) host.setAttribute('popover', this.#options.mode ?? 'auto');
-    host.setAttribute(PLACEMENT_ATTRIBUTE, this.#options.placement ?? 'bottom');
+    if (this.#options.forceMode || !host.hasAttribute('popover')) host.setAttribute('popover', resolveMode(this.#options.mode ?? 'auto'));
+    this.updatePlacement();
     host.addEventListener('command', this.#onCommand);
     host.addEventListener('beforetoggle', this.#onBeforeToggle);
     host.addEventListener('toggle', this.#onToggle);
@@ -134,6 +144,12 @@ export class PopoverController implements ReactiveController {
     host.removeAttribute(INSTANT_ATTRIBUTE);
   }
 
+  /** Writes the placement option to `data-glass-placement` on the host. The base calls it when `placement` changes. */
+  updatePlacement(): void {
+    const placement = this.#options.placement;
+    this.#host.setAttribute(PLACEMENT_ATTRIBUTE, (typeof placement === 'function' ? placement() : placement) ?? 'bottom');
+  }
+
   /** Whether the popover is open (`:popover-open`). */
   get open(): boolean {
     return this.#host.matches(':popover-open');
@@ -151,6 +167,7 @@ export class PopoverController implements ReactiveController {
    * `compact`. Read from the window and the computed style, so it is right while the popover is closed too.
    */
   get presentation(): GlassPopoverPresentation {
+    if (this.#options.sheet === false) return 'popover';
     if (resolveSetting(this.#host, 'sheetBy') === 'window') {
       return window.innerWidth < SIZE_CLASS_BREAKPOINT_HORIZONTAL ? 'sheet' : 'popover';
     }
@@ -218,6 +235,8 @@ export class PopoverController implements ReactiveController {
     const toggle = event as ToggleEventLike;
     this.#instantIfUnpainted();
     if (toggle.newState !== 'open') return;
+    // Read again: `el.placement = 'top'; el.showPopover()` in one task has not rendered the new value yet.
+    this.updatePlacement();
     // The `command` event is over by now, so `defaultPrevented` is final, whatever the order of the listeners was.
     // A cancelled one did not ask for this open (a direct `showPopover()` call follows it): its button is stale.
     if (this.#command?.defaultPrevented) this.#invoker = null;
@@ -304,6 +323,20 @@ export class PopoverController implements ReactiveController {
     if (rest.length === 0) style.removeProperty('anchor-name');
     else style.setProperty('anchor-name', rest.join(', '));
   }
+}
+
+/** Whether the browser knows `popover="hint"`. Probed once, on first use (D: Q24). */
+let hintSupported: boolean | undefined;
+
+/** The mode to write: `hint` where the browser has it, else `manual`. The other modes are unchanged. */
+function resolveMode(mode: GlassPopoverMode): GlassPopoverMode {
+  if (mode !== 'hint') return mode;
+  if (hintSupported === undefined) {
+    const probe = document.createElement('div');
+    probe.popover = 'hint';
+    hintSupported = probe.popover === 'hint';
+  }
+  return hintSupported ? 'hint' : 'manual';
 }
 
 /** Names that {@link PopoverController} copied from a stylesheet into the inline `anchor-name` of an anchor. */

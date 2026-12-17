@@ -1,6 +1,14 @@
 // Bundled and loaded in a real browser by popover-browser.test.ts. Test only, never part of the library.
 import { html, type TemplateResult } from 'lit';
-import { configure, define, GlassConfig, GlassElement, PopoverController, popoverStyles } from '../../packages/core/src/index';
+import {
+  configure,
+  define,
+  GlassConfig,
+  GlassElement,
+  PopoverController,
+  popoverStyles,
+  type GlassPopoverPlacement,
+} from '../../packages/core/src/index';
 import { GlassPopoverTest } from '../../stories/overlay/popover-test';
 
 export type { GlassPopoverTest };
@@ -19,8 +27,44 @@ export class GlassPopoverExplicit extends GlassElement {
   }
 }
 
+/**
+ * A popover host that uses the options added for S09: a placement function, no sheet, and the `hint` mode with
+ * `forceMode` (a tooltip). The placement is a plain field, so a test can set it in the same task as `showPopover()`.
+ */
+export class GlassPopoverOptions extends GlassElement {
+  static tagName = 'glass-popover-options';
+
+  static override styles = popoverStyles;
+
+  place: GlassPopoverPlacement = 'bottom';
+
+  readonly layer = new PopoverController(this, {
+    mode: 'hint',
+    forceMode: true,
+    sheet: false,
+    placement: () => this.place,
+  });
+
+  protected override render(): TemplateResult {
+    return html`<slot></slot>`;
+  }
+}
+
+/** The same host with `sheet` left on and no forced mode: the author's `popover` attribute wins. */
+export class GlassPopoverPlain extends GlassElement {
+  static tagName = 'glass-popover-plain';
+
+  static override styles = popoverStyles;
+
+  readonly layer = new PopoverController(this, { mode: 'hint' });
+
+  protected override render(): TemplateResult {
+    return html`<slot></slot>`;
+  }
+}
+
 const api = {
-  define: () => define(GlassPopoverTest, GlassPopoverExplicit, GlassConfig),
+  define: () => define(GlassPopoverTest, GlassPopoverExplicit, GlassPopoverOptions, GlassPopoverPlain, GlassConfig),
   configure,
 };
 
