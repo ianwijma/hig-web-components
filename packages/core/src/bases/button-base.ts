@@ -29,6 +29,10 @@ export const buttonBaseStyles = [
     :host([hidden]) {
       display: none;
     }
+    /* The private form that carries the button's real type: no box of its own. */
+    form {
+      display: contents;
+    }
     [part='base'] {
       position: relative;
       display: inline-flex;
@@ -73,8 +77,9 @@ export const buttonBaseStyles = [
  * `<button>` in the shadow root, form submit and reset, the disabled and loading rules, press, hover and focus ring.
  * The subclass draws the look in {@link renderButton} and brings its own styles.
  *
- * The inner button is always `type="button"`, because it has no form owner. The host `type` decides the action on
- * `click`: `submit` (default) calls `form.requestSubmit()`, `reset` calls `form.reset()`, `button` does nothing.
+ * The inner button sits in a private `<form novalidate>` and has the real `type`. The browser runs its activation
+ * after the whole click dispatch and only if nothing cancelled the click, then fires `submit` or `reset` on that
+ * inner form. The base catches it and calls `requestSubmit()` or `reset()` on the host's form (`button` does nothing).
  * A submit sends the `name` and `value` of this button for that submit only (G24b-h), never in a later one.
  * `formaction`, `formmethod`, `formtarget` and the like are not supported. Enter in a text field does not use
  * this button as the form's submit button (a browser limit for custom elements, G24b-i).
@@ -175,7 +180,6 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.removeEventListener('click', this.#onClickCapture, true);
-    this.removeEventListener('click', this.#activate);
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -189,18 +193,24 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
    * The button is disabled for `disabled` and a disabled fieldset, and `aria-busy` while loading.
    */
   protected renderButton(content: unknown): TemplateResult {
-    return html`<button
-      part="base"
-      type="button"
-      ?disabled=${this.formDisabled}
-      aria-busy=${this.loading ? 'true' : nothing}
-    >${content}</button>`;
+    // The inner button has the real type inside a private `<form novalidate>`. The browser runs its activation
+    // behaviour after the whole click dispatch and only when no listener cancelled the click, so `preventDefault()`
+    // anywhere on the path (an ancestor too) stops it, like a native button. The inner form's `submit` and `reset`
+    // are caught here and handed to the real form of the host.
+    return html`<form novalidate @submit=${this.#onInnerSubmit} @reset=${this.#onInnerReset}>
+      <button
+        part="base"
+        type=${this.type === 'reset' ? 'reset' : this.type === 'button' ? 'button' : 'submit'}
+        ?disabled=${this.formDisabled}
+        aria-busy=${this.loading ? 'true' : nothing}
+      >${content}</button>
+    </form>`;
   }
 
   /**
-   * First look at a click (capture on the host, before the inner button). While blocked nothing outside sees it.
-   * Otherwise it adds {@link #activate} to the host's bubble listeners. That is the last one on the host, so a
-   * listener on the host or the inner button that cancels the click stops the submit, like a native button.
+   * First look at a click (capture on the host). While blocked nothing outside sees it (G24b-f). A click aimed at
+   * the host itself (`host.click()`, a `<label>`) goes to the inner button instead, so it activates it. The
+   * forwarded click is the one outside listeners see. `loading` is judged here, at the start of the click only.
    */
   readonly #onClickCapture = (event: Event): void => {
     if (this.blocked) {
@@ -208,18 +218,26 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
       event.stopImmediatePropagation();
       return;
     }
-    // The same function twice is one listener, so a click that never reached the bubble phase adds nothing new.
-    this.addEventListener('click', this.#activate, { once: true });
+    if (event.composedPath()[0] !== this) return;
+    event.stopImmediatePropagation();
+    this.nativeButton?.click();
   };
 
-  /** The action of the click, after the listeners below the host ran and none cancelled it. */
-  readonly #activate = (event: Event): void => {
-    // `loading` was judged at the start of the click (capture). A listener that turns it on now does not stop this submit (G24b-f).
-    if (event.defaultPrevented || this.formDisabled) return;
+  /** The inner form submits (its button was activated and the click was not cancelled): submit the host's form. */
+  readonly #onInnerSubmit = (event: Event): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    // `disabled` is checked again at the end, like a native button.
     const form = this.form;
-    if (!form) return;
-    if (this.type === 'reset') form.reset();
-    else if (this.type !== 'button') this.#submit(form);
+    if (form && !this.formDisabled) this.#submit(form);
+  };
+
+  /** The inner form resets (same rule): reset the host's form. */
+  readonly #onInnerReset = (event: Event): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    const form = this.form;
+    if (form && !this.formDisabled) form.reset();
   };
 
   /** Submits with this button's own `name` and `value`, for this submit only (G24b-h). */

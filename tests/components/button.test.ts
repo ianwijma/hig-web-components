@@ -201,6 +201,126 @@ test('a click on the host from code (el.click()) submits like a native button', 
   expect((await counts()).submits).toBe(1);
 });
 
+test('preventDefault() in an ancestor click listener stops a submit, like a native button', async () => {
+  await mount('<form><div id="wrap"><glass-button>Go</glass-button></div></form>');
+  await listen();
+  await page.evaluate(() => document.querySelector('#wrap')!.addEventListener('click', (event) => event.preventDefault()));
+  await page.getByRole('button', { name: 'Go' }).click();
+  await page.evaluate(() => document.querySelector<HTMLElement>('glass-button')!.click());
+  await page.getByRole('button', { name: 'Go' }).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await frames();
+  const result = await counts();
+  expect(result.clicks).toBe(4);
+  expect(result.submits).toBe(0);
+});
+
+test('preventDefault() in an ancestor click listener stops a reset', async () => {
+  await mount('<form><input name="q" value="a"><div id="wrap"><glass-button type="reset">Reset</glass-button></div></form>');
+  await page.evaluate(() => {
+    document.querySelector('#wrap')!.addEventListener('click', (event) => event.preventDefault());
+    document.querySelector('input')!.value = 'changed';
+  });
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await frames();
+  expect(await page.evaluate(() => document.querySelector('input')!.value)).toBe('changed');
+});
+
+test('a host click listener that cancels stops a reset', async () => {
+  await mount('<form><input name="q" value="a"><glass-button type="reset">Reset</glass-button></form>');
+  await page.evaluate(() => {
+    document.querySelector('glass-button')!.addEventListener('click', (event) => event.preventDefault());
+    document.querySelector('input')!.value = 'changed';
+  });
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await frames();
+  expect(await page.evaluate(() => document.querySelector('input')!.value)).toBe('changed');
+});
+
+test('stopPropagation() on an ancestor does not stop a submit or a reset (native: it does not)', async () => {
+  await mount('<form><input name="q" value="a"><div id="wrap"><glass-button>Go</glass-button><glass-button type="reset">Reset</glass-button></div></form>');
+  await listen();
+  await page.evaluate(() => {
+    document.querySelector('#wrap')!.addEventListener('click', (event) => event.stopPropagation());
+    document.querySelector('input')!.value = 'changed';
+  });
+  await page.getByRole('button', { name: 'Go' }).click();
+  expect((await counts()).submits).toBe(1);
+  await page.getByRole('button', { name: 'Reset' }).click();
+  expect(await page.evaluate(() => document.querySelector('input')!.value)).toBe('a');
+});
+
+test('Enter and Space submit, and a click from a label for the button submits too', async () => {
+  await mount('<form><label for="b">Send it</label><glass-button id="b">Go</glass-button></form>');
+  await listen();
+  // The label gives the button its name.
+  await page.getByRole('button', { name: 'Send it' }).focus();
+  await page.keyboard.press('Enter');
+  expect((await counts()).submits).toBe(1);
+  await page.keyboard.press('Space');
+  expect((await counts()).submits).toBe(2);
+  await page.getByText('Send it').click();
+  const result = await counts();
+  expect(result.submits).toBe(3);
+  // Enter, Space, and the label click plus the one click it makes on the button: four in all.
+  expect(result.clicks).toBe(4);
+});
+
+test('a click aimed at the host (el.click()) reaches host listeners once', async () => {
+  await mount('<form><glass-button>Go</glass-button></form>');
+  await listen();
+  await page.evaluate(() => {
+    const w = window as unknown as { hostClicks: number };
+    w.hostClicks = 0;
+    document.querySelector('glass-button')!.addEventListener('click', () => w.hostClicks++);
+    document.querySelector<HTMLElement>('glass-button')!.click();
+  });
+  expect(await page.evaluate(() => (window as unknown as { hostClicks: number }).hostClicks)).toBe(1);
+  expect((await counts()).submits).toBe(1);
+});
+
+test('the private form never leaks: one submit and one reset event for the outside, and no form landmark', async () => {
+  await mount('<form><input name="q" value="a"><glass-button>Go</glass-button><glass-button type="reset">Reset</glass-button></form><glass-button type="button">Plain</glass-button>');
+  await listen();
+  await page.evaluate(() => {
+    const w = window as unknown as { seen: string[] };
+    w.seen = [];
+    for (const type of ['submit', 'reset'])
+      document.addEventListener(type, (event) => w.seen.push(`${type}:${(event.target as Element).localName}:${(event.target as Element).children.length}`), true);
+  });
+  await page.getByRole('button', { name: 'Go' }).click();
+  await page.getByRole('button', { name: 'Reset' }).click();
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  // Only the outer form (it has the inputs and the buttons as children), once each.
+  expect(seen).toEqual(['submit:form:3', 'reset:form:3']);
+  expect(await page.getByRole('form').count()).toBe(0);
+  expect(await page.locator('body').ariaSnapshot()).not.toContain('form');
+});
+
+test('form="id": cancelling in an ancestor stops the submit, and a click submits the far form', async () => {
+  await mount('<form id="f"><input name="q" value="a"></form><div id="wrap"><glass-button form="f">Go</glass-button></div>');
+  await listen();
+  await page.getByRole('button', { name: 'Go' }).click();
+  expect((await counts()).submits).toBe(1);
+  await page.evaluate(() => document.querySelector('#wrap')!.addEventListener('click', (event) => event.preventDefault()));
+  await page.getByRole('button', { name: 'Go' }).click();
+  await frames();
+  expect((await counts()).submits).toBe(1);
+});
+
+test('a disabled fieldset or disabled button never submits or resets', async () => {
+  await mount('<form><input name="q" value="a"><fieldset disabled><glass-button type="reset">R</glass-button><glass-button>S</glass-button></fieldset></form>');
+  await listen();
+  await page.evaluate(() => {
+    document.querySelector('input')!.value = 'changed';
+    for (const button of document.querySelectorAll<HTMLElement>('glass-button')) button.click();
+  });
+  await frames();
+  expect((await counts()).submits).toBe(0);
+  expect(await page.evaluate(() => document.querySelector('input')!.value)).toBe('changed');
+});
+
 // Disabled
 
 test('disabled: no click, no submit, not focusable', async () => {
