@@ -5,6 +5,7 @@ import { cancelFrame, requestFrame, type FrameClient } from '../../glass/frame-l
 import {
   findGroup,
   GROUP_ADOPT,
+  GROUP_BOX,
   GROUP_CHANGED,
   GROUP_DRAWN,
   GROUP_MARK,
@@ -323,6 +324,8 @@ export class GlassEffectGroup extends GlassElement {
   #ready = false;
   /** Reads left that slide a member whose place changed (set by a join, a leave, a DOM change or a member resize). */
   #armed = 0;
+  /** A style, class or text change touched a member path: the next read compares the sizes of the slide targets, and arms a slide when one changed. */
+  #resizeCheck = false;
   /** The next read only records places: a setting change or a window resize moved the members, which is no reason to slide. */
   #quiet = false;
   #tokenSpacing = FALLBACK_SPACING;
@@ -360,7 +363,8 @@ export class GlassEffectGroup extends GlassElement {
         const paths = this.#allPathElements();
         if (records.some((record) => record.type === 'childList')) this.#armed = ARM_READS;
         else if (records.some((record) => record.type === 'characterData' || (record.type === 'attributes' && paths.has(record.target as Element)))) {
-          if (this.#targetResized()) this.#armed = ARM_READS;
+          // Measured in the next read phase: a layout read here would force a layout on every event of a drag that sets `style`.
+          this.#resizeCheck = true;
         }
         for (const entry of this.#entries.values()) entry.scrollersStale = true;
         this.#stylesStale = true;
@@ -440,6 +444,7 @@ export class GlassEffectGroup extends GlassElement {
     this.#wasAnimating = false;
     this.#ready = false;
     this.#armed = 0;
+    this.#resizeCheck = false;
     this.#idle = 0;
     super.disconnectedCallback();
   }
@@ -710,6 +715,11 @@ export class GlassEffectGroup extends GlassElement {
     const originY = hostRect.top + (this.clientTop - this.scrollTop) * sy;
     const frame: Frame = { shown: [], events: [], slides: [], animating: false, spacing: this.#effectiveSpacing() };
 
+    // A member that changed its own size (a style, class or text change since the last read) can move its neighbours: they slide.
+    if (this.#resizeCheck) {
+      this.#resizeCheck = false;
+      if (this.#targetResized()) this.#armed = ARM_READS;
+    }
     // A setting change or a window resize moved the members without anything in the page moving them: only record places.
     const quiet = this.#quiet;
     this.#quiet = false;
@@ -1202,7 +1212,11 @@ export class GlassEffectGroup extends GlassElement {
       }
       if (geometry[index] !== slot.geometry) {
         // glass-allow-value: a measured px position and size of the merged shape, there is no token for it
-        el.style.cssText = `inset-inline-start: ${round(cluster.box.x)}px; inset-block-start: ${round(cluster.box.y)}px; inline-size: ${round(cluster.box.w)}px; block-size: ${round(cluster.box.h)}px${opacity === '1' ? '' : `; opacity: ${opacity}`}`;
+        const cssText = `inset-inline-start: ${round(cluster.box.x)}px; inset-block-start: ${round(cluster.box.y)}px; inline-size: ${round(cluster.box.w)}px; block-size: ${round(cluster.box.h)}px${opacity === '1' ? '' : `; opacity: ${opacity}`}`;
+        // A surface that has drawn no shape yet has no old outline to mismatch: its box is set at once. Else it is handed over with the
+        // shape and applied in the surface's next read, so box and outline reach the screen in the same frame.
+        if (slot.shape) el[GROUP_BOX] = cssText;
+        else el.style.cssText = cssText;
       }
       slot.geometry = geometry[index]!;
       slot.quality = quality;

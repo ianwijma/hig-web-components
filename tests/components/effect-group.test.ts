@@ -1443,6 +1443,59 @@ test('transform: scale(0.5) on an ancestor: the shape sits on its members', asyn
   expect(Math.abs(result.dh)).toBeLessThan(1);
 });
 
+// ---------------------------------------------------------------------------------------------------------------- box and outline in one frame
+
+/**
+ * Runs `action` (source of a function) and then samples after every frame (once its callbacks ran, so the state is what was painted):
+ * the drawn glass holds the point 2px inside the right edge of `id` and not the point 2px outside it. A member that stands still must
+ * keep its outline, whatever the cluster box does. Returns the misses as `frame:inside` or `frame:outside`.
+ */
+const edgeMisses = (id: string, action: string, frameCount = 45): Promise<string[]> =>
+  page.evaluate(
+    async ({ target, source, count }) => {
+      const group = document.getElementById('g')!;
+      const misses: string[] = [];
+      new Function(`return (${source})`)()();
+      for (let frame = 0; frame < count; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        const rect = document.getElementById(target)!.getBoundingClientRect();
+        const y = rect.y + rect.height / 2;
+        if (!window.glassGroup.shapeGlassAt(group, rect.right - 2, y)) misses.push(`${frame}:inside`);
+        if (window.glassGroup.shapeGlassAt(group, rect.right + 2, y)) misses.push(`${frame}:outside`);
+      }
+      return misses;
+    },
+    { target: id, source: action, count: frameCount },
+  );
+
+/** Buttons at fixed places (nothing in the layout moves them), so a member that stands still stands still. */
+const placed = (items: { id: string; left: number; extra?: string }[]): string =>
+  `<glass-effect-group id="g" style="position:relative; height:140px; width:520px">${items
+    .map((item) => `<glass-button id="${item.id}" variant="glass" style="position:absolute; top:50px; left:${item.left}px; width:50px; ${item.extra ?? ''}">${item.id}</glass-button>`)
+    .join('')}</glass-effect-group>`;
+
+// (WebGL is left out: its software context closed the headless browser in this layout.)
+for (const renderer of ['css', 'svg'] as const) {
+  test(`one frame (${renderer}): a member that appears at the left end moves the shape box every frame, and a member that stands still keeps its outline`, async () => {
+  // Fails when the box is set in the group's write but the outline only in the next frame: the old outline sits in the new box for one painted frame.
+  await page.evaluate((name) => window.glassGroup.configure({ renderer: name }), renderer);
+  await mount(placed([{ id: 'b1', left: 200 }, { id: 'b2', left: 262 }]));
+  const misses = await edgeMisses(
+    'b2',
+    `() => { const b = document.createElement('glass-button'); b.id = 'b0'; b.setAttribute('variant', 'glass'); b.textContent = 'b0'; b.style.cssText = 'position:absolute; top:50px; left:138px; width:50px'; document.getElementById('g').append(b); }`,
+  );
+  expect(misses).toEqual([]);
+  await settle();
+  expect(await shapes()).toHaveLength(1);
+  });
+}
+
+test('one frame: the leftmost member slides away with a transition, and a member that stands still keeps its outline', async () => {
+  await mount(placed([{ id: 'b0', left: 138, extra: 'transition:left 300ms linear' }, { id: 'b1', left: 200 }, { id: 'b2', left: 262 }]));
+  const misses = await edgeMisses('b2', `() => { document.getElementById('b0').style.left = '110px'; }`);
+  expect(misses).toEqual([]);
+});
+
 // ---------------------------------------------------------------------------------------------------------------- never a frame without glass
 
 /**
@@ -1589,6 +1642,32 @@ test('slide: a text change inside one member slides its neighbours', async () =>
   await page.evaluate(() => (document.getElementById('b0')!.textContent = 'A much longer label'));
   await frames(3);
   expect(new Set(await slides())).toEqual(new Set(['b1', 'b2']));
+});
+
+test('slide: a drag that sets style on a member reads no layout size outside the frame (the check runs in the read phase)', async () => {
+  // Fails when the mutation callback reads `offsetWidth` itself: a drag would force a layout on every event.
+  await mount(row(3, 8));
+  const reads = await page.evaluate(async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+    let count = 0;
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get() {
+        count++;
+        return descriptor.get!.call(this);
+      },
+    });
+    const member = document.getElementById('b1')!;
+    for (let index = 1; index <= 5; index++) {
+      member.style.transform = `translateX(${index}px)`;
+      // The mutation observer callbacks run before this continuation.
+      await Promise.resolve();
+    }
+    const before = count;
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', descriptor);
+    return before;
+  });
+  expect(reads).toBe(0);
 });
 
 test('slide: a member that resizes itself (its own style) slides its neighbours; the same with the host resized in a later task slides nothing more', async () => {

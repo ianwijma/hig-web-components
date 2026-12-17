@@ -17,6 +17,13 @@ export const GROUP_OPT_OUT = Symbol('glass.group.optOut');
 /** `surface[GROUP_SHAPE] = shape`: a group's shape surface draws this merged shape. A surface with a shape is never a member. */
 export const GROUP_SHAPE = Symbol('glass.group.shape');
 
+/**
+ * `surface[GROUP_BOX] = cssText`: a group's shape surface gets its box (a `style` text) together with the shape it is drawn with. The
+ * surface applies it at the start of its next read and measures the new box in the same frame, so the new box and the new outline
+ * reach the screen together (the frame loop runs what a client asks for inside a write in the next frame). A setter only.
+ */
+export const GROUP_BOX = Symbol('glass.group.box');
+
 /** `surface[GROUP_JOINED]`: true while the surface is a member of a group (the group draws its glass, so it is no auto-pick host and uses no WebGL slot). */
 export const GROUP_JOINED = Symbol('glass.group.joined');
 

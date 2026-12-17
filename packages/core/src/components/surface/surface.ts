@@ -10,6 +10,7 @@ import { cancelFrame, requestFlush, requestFrame, type FrameClient } from '../..
 import {
   findGroup,
   GROUP_ADOPT,
+  GROUP_BOX,
   GROUP_CHANGED,
   GROUP_DRAWN,
   GROUP_JOINED,
@@ -171,6 +172,8 @@ export class GlassSurface extends GlassElement {
     setGrouped: (grouped) => this.#setGrouped(grouped),
     hasOwnGlass: () => !this.#grouped && this.#ownDrawn,
   };
+  /** The box a group handed over with its shape (`GROUP_BOX`), applied at the start of the next read. */
+  #pendingBox: string | null = null;
   /** The shape handed to the renderer in the last write, or `null` (`GROUP_DRAWN`). */
   #drawnShape: GlassShape | null = null;
   /** The last write drew the surface's own glass (no shape, not a member). */
@@ -214,6 +217,12 @@ export class GlassSurface extends GlassElement {
     // A surface with a shape never looks for a group.
     if (shape) this.#leaveGroup();
     else this.#joinGroup();
+    this.#dirty = true;
+    this.#requestFrame();
+  }
+
+  set [GROUP_BOX](cssText: string) {
+    this.#pendingBox = cssText;
     this.#dirty = true;
     this.#requestFrame();
   }
@@ -482,6 +491,11 @@ export class GlassSurface extends GlassElement {
   /** Read phase: layout reads only. Decides whether an update is due and keeps what `#write` needs. */
   #read(): void {
     this.#due = null;
+    if (this.#pendingBox !== null) {
+      // The box of a shape surface changes with its shape: written here, so the measure below sees it and both reach the screen in this frame.
+      this.style.cssText = this.#pendingBox;
+      this.#pendingBox = null;
+    }
     const renderer = this.#current;
     if (!renderer || !this.#handle) return;
     const rect = this.getBoundingClientRect();
