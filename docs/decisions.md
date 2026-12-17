@@ -135,3 +135,4 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G26-b | 2026-12-17 | Vue: form controls bind with plain `v-model`. No `v-model:checked`. | docs/plan/specs/G26-vue-wrappers.md |
 | G26-c | 2026-12-17 | Vue: the component keeps the core name (`GlassSwitch`); the element type is exported as `GlassSwitchElement`. | docs/plan/specs/G26-vue-wrappers.md |
 | G26-d | 2026-12-17 | Vue: when the app refuses a `v-model` change, the control flips back to the app's value. | docs/plan/specs/G26-vue-wrappers.md |
+| G26-e | 2026-12-17 | Whole library: registering a component also registers the parts it is made of. `define(GlassSwitch)` registers `glass-surface` too. Importing still registers nothing (G1-b). | docs/conventions.md |

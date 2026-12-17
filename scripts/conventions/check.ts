@@ -533,6 +533,59 @@ function checkMainFile(root: string, files: Map<string, ParsedFile>, violations:
         message: `tagName "${tag}" must be "glass-${name}".`,
       });
     }
+    checkDependencies(cls, tag, parsed, violations);
+  }
+}
+
+/** Every `<glass-*>` in an `html`/`svg` template of the class, with its line. */
+function templateTags(node: AnyNode | undefined | null, found: Array<{ tag: string; line?: number }>): void {
+  if (!node || typeof node.type !== 'string') return;
+  if (
+    node.type === 'TaggedTemplateExpression' &&
+    node.tag.type === 'Identifier' &&
+    (node.tag.name === 'html' || node.tag.name === 'svg')
+  ) {
+    for (const quasi of node.quasi.quasis as AnyNode[]) {
+      for (const m of String(quasi.value.cooked ?? quasi.value.raw).matchAll(/<(glass-[a-z0-9]+(?:-[a-z0-9]+)*)/g)) {
+        found.push({ tag: m[1] as string, line: quasi.loc?.start.line });
+      }
+    }
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'loc' || key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments') continue;
+    if (Array.isArray(value)) for (const child of value) templateTags(child as AnyNode, found);
+    else if (value && typeof value === 'object') templateTags(value as AnyNode, found);
+  }
+}
+
+/** G26-e: a component whose template uses another glass element lists its class in `static dependencies`. */
+function checkDependencies(cls: AnyNode, ownTag: string, parsed: ParsedFile, violations: Violation[]): void {
+  const found: Array<{ tag: string; line?: number }> = [];
+  templateTags(cls.body, found);
+  const field = (cls.body.body as AnyNode[]).find(
+    (m) =>
+      (m.type === 'ClassProperty' || m.type === 'ClassAccessorProperty') &&
+      m.static === true &&
+      !m.computed &&
+      m.key.type === 'Identifier' &&
+      m.key.name === 'dependencies',
+  );
+  const listed = new Set<string>();
+  if (field?.value?.type === 'ArrayExpression') {
+    for (const el of field.value.elements as AnyNode[]) if (el?.type === 'Identifier') listed.add(el.name);
+  }
+  const reported = new Set<string>();
+  for (const { tag, line } of found) {
+    if (tag === ownTag || reported.has(tag)) continue;
+    const className = `Glass${toPascal(tag.slice('glass-'.length))}`;
+    if (listed.has(className)) continue;
+    reported.add(tag);
+    violations.push({
+      rule: 'dependencies/missing',
+      file: parsed.rel,
+      line,
+      message: `The template uses <${tag}> but \`static dependencies\` does not list ${className}.`,
+    });
   }
 }
 
