@@ -525,3 +525,13 @@ Record the result in the PR.
 - Form-associated controls render at once when they connect (so `form.checkValidity()` in the task that inserted them sees the native control). Code in a subclass after `super.connectedCallback()` therefore runs after the first render: set up what `render()` or `willUpdate()` needs before calling `super`. `checkValidity()` and `reportValidity()` inside `willUpdate` or `hostUpdate` are safe: a nested flush does nothing.
 - `required` and `disabled` set from code reach the native control and the validity in the same task (`requestUpdate` hook in the base and mixin), so `el.required = true; form.checkValidity()` is current. Their decorators, attributes and reflection are unchanged.
 - Known gap: knob sizes other than iOS and macOS medium are provisional (`tokens/metrics.ts`).
+
+## 28. Text, images, avatars and shortcuts (S03)
+
+- Text styles: a component picks a style with `text-style` (`GlassTextStyleName`, `tokens/metrics.ts`) and reads only `--glass-font-<style>-*`. Never set a px or rem size: the tokens already follow the platform, `textSizing` and `textScale`.
+- Colour: text components inherit `color` unless the app asks for a label colour, so text on tinted fills and clear glass (G24b-t) stays right.
+- Changing numbers (D: S03-a): the real text stays in the light DOM and is only clipped while an `aria-hidden` overlay rolls the digits, so it is read once and copied as the new value. A live selection skips the roll.
+- Images: `glass-image` mirrors `<img>`. A cached image shows at once, a new `src` keeps the old picture until the new one is decoded, and stale `load`/`error` results are dropped. The host re-dispatches plain `load` and `error` (native names, P6).
+- Failed image (D: S03-b): `fallback="text"` (default) shows the alt text, `fallback="icon"` the icon; no alt text always gives the icon. Only the inner `<img alt>` is announced; the visible copy is `aria-hidden`.
+- Avatars: `GlassAvatarBase` (`src/bases/avatar-base.ts`) owns `src`, `name`, `initials`, `label`, `size`, `tint` and the initials rules (`locale/initials.ts`); C9-04 extends it. Initials sit under a `glass-image`, whose fallback is hidden. `tint="name"` uses `--glass-color-<name>-avatar`, darkened where needed for 4.5:1 white text (`tests/tokens/avatar-colors.test.ts`).
+- Shortcuts (D: S03-e..h): `glass-kbd keys="mod+shift+k"`. `mod` is Command on Apple devices and Control elsewhere. Apple order ⌃⌥⇧⌘, PC order Ctrl+Alt+Shift+Win. The `keyStyle` setting (`auto`, `apple`, `pc`) forces a style; the global `keyNames` setting replaces the built-in English key names used for speech and PC words.

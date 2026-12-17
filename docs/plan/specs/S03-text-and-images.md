@@ -1,6 +1,6 @@
 # S03 spec: Text and images
 
-Task: [S03](../tasks/S03-text-and-images.md). Registry rows C0-05, C0-08, C0-13, C0-14, base B5. Phase 1 (spec). Items marked **Q1** to **Q8** wait on the owner (section 17); the rest is settled.
+Task: [S03](../tasks/S03-text-and-images.md). Registry rows C0-05, C0-08, C0-13, C0-14, base B5. Items marked **Q1** to **Q8** were answered by the owner as decisions S03-a to S03-h (section 17).
 
 ## 1. Goal
 
@@ -56,6 +56,10 @@ Native element: `<span part="base"><slot></slot></span>`. Text stays in light DO
 - Numeric change (registry motion "state (numeric content change)"): only with `numeric`. A `MutationObserver` on the host's light DOM (characterData, childList, subtree) reads old and new text. Strings are aligned at their end (numbers grow at the start). Unchanged characters stay still; changed characters animate per Q1 in a shadow overlay that is `aria-hidden`; the slotted text stays in the tree for assistive tech and is shown again when the animation ends. Direction: up when the new parsed number is larger, down when smaller, using `formatNumber`-safe digit parsing (any `\p{Nd}`). Several changes in one task: only the last one animates from the shown value. A change mid-animation restarts from the currently shown value.
 - Motion: `static motion = { state: { token: 'spring.snappy' } }`. Reduced: the roll becomes a cross-fade (Q12). `none`: instant.
 - No live region; apps add `aria-live` when the number must be spoken.
+- Screen readers: the overlay is `aria-hidden`; the real text is only hidden visually (clip, not `display: none` / `visibility`), so it is read once, as a whole, never digit by digit, also mid-animation.
+- Selection and copy: the slotted text is the only selectable text (overlay `user-select: none`); a copy during the roll gives the new value. A live selection over the text skips the animation (instant change) so the highlight never sits on hidden text.
+- Frameworks: Vue and React change text in place (one `characterData` mutation on the same text node) or replace the node (childList); both are handled. Rapid changes: each starts from what is on screen; at most one overlay exists.
+- Reduce Motion both ways: switching it on mid-roll finishes as a fade; switching off takes effect on the next change.
 
 ## 4. B5 `GlassAvatarBase` (`src/bases/avatar-base.ts`)
 
@@ -124,7 +128,14 @@ Host `display: inline-block`, `overflow: hidden`, `border-radius` from `radius`;
 
 ### 5.5 Error safe state
 
-On `error` (or `naturalWidth === 0` after load): state `error`, image hidden, `fallback` part shows the look chosen in **Q2**. The inner `<img>` with its `alt` stays in the tree, so screen readers still hear the alt text. A new `src` leaves the error state.
+On `error` (or `naturalWidth === 0` after load): state `error`, image hidden, `fallback` part shows (S03-b):
+
+- New attribute `fallback`: `text` (default) or `icon`.
+- `text` with a non-empty `alt`: grey fill (`--glass-image-placeholder`) + the alt text, centred, `--glass-color-label` (secondary label measured 3.28:1 on the fill, below 4.5), `footnote` text style, wraps; clipped to the box with `overflow: hidden`, `overflow-wrap: anywhere` and a line clamp computed from the box height, so long alt text never spills out.
+- `icon`, or `text` with missing or empty `alt`: grey fill + a small "no picture" icon (our own inline SVG, `--glass-color-label-tertiary`, size clamped to the box).
+- Announcement once: the inner `<img alt>` stays in the tree and is the only thing read; the visible alt copy in `fallback` is `aria-hidden`. `alt=""` stays decorative: nothing announced.
+- States: `error`, plus `fallback-text` or `fallback-icon` (the resolved look).
+- A new `src` leaves the error state.
 
 ### 5.6 a11y
 
@@ -144,10 +155,12 @@ No host role. The inner `<img alt>` carries the semantics. Forced colours: place
 | `name` | none | used for initials and as accessible name |
 | `initials` | none | overrides the derivation |
 | `label` | none | accessible name when it must differ from `name` |
-| `size` | per Q4 | |
+| `size` | `medium` | S03-d: `small` / `medium` / `large` = iOS 30/42/60, macOS 20/28/40 (tokens `--glass-size-avatar-small|medium|large` per platform), or a px number |
+| `tint` | `gray` | S03-c: `gray` (Apple grey gradient, same for everyone) or `name` (a system colour picked from the name) |
 
 - Shape: circle only (Apple people images are round; C9-04 is round too).
-- Initials look: **Q3**. Font: inherits the app font, weight `--glass-font-headline-weight`, size 40 % of the circle (`calc()` on the size var), `--glass-color-*` only.
+- Initials look (S03-c): `gray` = white initials on a grey gradient (light and dark stops as tokens). `name` = a stable hash of the normalised name (NFC, trimmed, lower-cased with the locale) picks one of the system colours `red orange yellow green mint teal cyan blue indigo purple pink brown`; white initials. Contrast: every colour × light, dark, light more-contrast, dark more-contrast must give white text ≥ 4.5:1; a colour that fails uses a darker shade made the G24b-s way (a fixed darker variant per colour token, generated with the colour tokens and checked by a test). No name (or no letter) → grey.
+- Font: inherits the app font, weight `--glass-font-headline-weight`, size 40 % of the circle (`calc()` on the size var), `--glass-color-*` only.
 - Parts: `base` (circle), `image` (exported from glass-image), `initials`. CSS props: `--glass-avatar-size`, `--glass-avatar-background`, `--glass-avatar-color`. States: `initials`, `image`, `more-contrast` (adds a 1 px `--glass-color-label-tertiary` ring so light avatars keep their edge), platform states.
 - Motion: enter = image fade from glass-image; no exit animation (src removal is instant). Registry "enter/exit" met by the fade.
 - Forced colours: circle `Canvas`, ring and initials `CanvasText`.
@@ -156,7 +169,10 @@ No host role. The inner `<img alt>` carries the semantics. Forced colours: place
 
 Native element: `<kbd part="base">`, one inner `<kbd part="key">` per key (HTML nested-kbd pattern), glyphs `aria-hidden` with a visually hidden spoken text (Q8). Shown on macOS and iPadOS per registry, but it renders on every platform (Q6).
 
-### 7.1 API (shape per **Q7**)
+### 7.1 API (S03-g)
+
+- Key style (S03-f): new setting `keyStyle` = `auto` (follow `isApplePlatform()`), `apple`, `pc`; on all levels (attribute `key-style`, `<glass-config>`, `configure()`), like other per-component settings. State `apple-keys` when glyphs show.
+- Key names (S03-h): built-in English names (`Command`, `Option`, `Control`, `Shift`, `Function`, `Return`/`Enter`, `Escape`, `Tab`, `Delete`, `Forward Delete`, `Space`, `Up Arrow`...), used for the spoken text and for non-Apple words. Global setting `keyNames` (partial map, `configure({ keyNames: { shift: 'Umschalt' } })`) replaces any of them.
 
 | Attribute | Default | Notes |
 |---|---|---|
@@ -184,11 +200,11 @@ Native element: `<kbd part="base">`, one inner `<kbd part="key">` per key (HTML 
 ### 7.3 Look, sizes
 
 - Plain: inherits colour and font from its context (a menu row sets secondary label colour); letter spacing `--glass-font-<style>-tracking`.
-- Keycap (if Q5 keeps it): per key `--glass-color-fill-tertiary` background, `--glass-width-border` border in `--glass-color-fill`, `--glass-radius-small` scaled down (iOS 12 is too big: use `calc(var(--glass-radius-small) / 2)` with an allow-value comment, or a new token `--glass-radius-keycap` iOS 6 / macOS 4, proposed).
+- Keycap (`variant="keycap"`, S03-e): per key opaque `--glass-color-background-secondary` background (a see-through fill could not be checked for contrast), `--glass-width-separator` border in `--glass-color-fill`, new token `--glass-radius-keycap` (iOS 6, macOS 4; our own, no kit value), min inline size 1.6em, padding `0 0.35em`.
 - Platform sizes: with no `text-style` it inherits, so it matches the menu (macOS 13 body, iOS menu 15 subheadline per kit 10:228, 10:655). With `text-style`, tokens switch per platform.
 - Forced colours: `CanvasText`, keycap border `CanvasText`.
 - Motion: none (registry).
-- a11y: host has no role. Screen readers read the hidden text (Q8), e.g. "Command Shift K".
+- a11y: host has no role. Screen readers read the hidden text (S03-h) in the visible order, e.g. "Shift Command K".
 
 ## 8. States summary
 
@@ -261,6 +277,8 @@ Menu items using `glass-kbd` (S10), monogram lockup (C9-04), `<picture>` art dir
 
 ## 16. Settled by the lead's defaults
 
+User-visible ones are recorded as S03-i to S03-q in `docs/decisions.md`. Still open: text selection (browser default here; Apple's labels are not selectable) and the light-mode avatar grey (darkened from the picture to reach 4.5:1).
+
 - `glass-text` renders a `<span>`; headings come from the app's own `<h1>`–`<h6>` around it.
 - `glass-text` colour attribute is `color` with `primary`/`secondary`/`tertiary`/`quaternary`, absent = inherit.
 - `glass-text` is selectable (browser default).
@@ -274,15 +292,15 @@ Menu items using `glass-kbd` (S10), monogram lockup (C9-04), `<picture>` art dir
 - kbd glyph style follows the real device (`isApplePlatform`), not the size `platform` setting; Apple order ⌃⌥⇧⌘.
 - kbd key run stays left to right in RTL.
 
-## 17. Open questions
+## 17. Owner answers (were open questions)
 
-| # | Question | Options (recommended first) | Reason | Picture |
-|---|---|---|---|---|
-| Q1 | How should a changing number animate in `glass-text numeric`? | A. Roll digits; B. Cross-fade; C. No animation | A is Apple's numeric text change | yes |
-| Q2 | What does `glass-image` show when it fails to load? | A. Fill + icon; B. Fill only; C. Fill + alt text; D. Browser default | A is clear and ships no words | yes |
-| Q3 | What do avatar initials look like with no photo? | A. Grey gradient; B. Colour per person; C. Accent tint | A is Apple Contacts and Messages | yes |
-| Q4 | How is the avatar size set? | A. Names + px number (iOS 30/42/60 from kit list images, macOS 20/28/40 our own); B. Follow the text style; C. px number only | A matches `glass-surface` radius (G24a-d) and switches per platform | yes |
-| Q5 | What does a keyboard shortcut look like? | A. Plain, keycap as option; B. Plain only; C. Keycaps only | A is Apple's menu look, with a tip look for web pages | yes |
-| Q6 | How do shortcuts show on Windows, Linux and Android? | A. Follow the device (glyphs on Apple, `Ctrl+Shift+K` elsewhere, setting to force); B. Apple glyphs everywhere; C. Words everywhere | A shows the keys printed on the user's keyboard | yes |
-| Q7 | How does the app give the keys to `glass-kbd`? | A. `keys="mod+shift+k"` attribute, slot for free text; B. Slot only (app writes glyphs); C. One `<glass-kbd>` per key | A lets one string adapt per device (Q6) | no |
-| Q8 | Who supplies the spoken and non-Apple key names ("Command", "Shift", "Ctrl")? | A. Built-in English names, replaceable through `configure({ keyNames })`; B. App must pass them (like G16b-a); C. Glyphs only, no spoken names | A works out of the box and can be translated | no |
+| # | Question | Answer | Decision |
+|---|---|---|---|
+| Q1 | How should a changing number animate? | Roll digits | S03-a |
+| Q2 | What does an image show when it fails to load? | Per element `fallback`: `text` (default, grey fill + alt text) or `icon`; no alt text → icon; `alt=""` decorative; alt read once | S03-b |
+| Q3 | What do avatar initials look like? | Grey gradient default; `tint="name"` colour per person, white text ≥ 4.5:1, no name → grey | S03-c |
+| Q4 | How is the avatar size set? | `small`/`medium`/`large` (iOS 30/42/60, macOS 20/28/40) or px | S03-d |
+| Q5 | What does a shortcut look like? | Plain glyphs; `variant="keycap"` option | S03-e |
+| Q6 | Shortcuts on non-Apple devices? | Follow the device; `keyStyle` setting forces one | S03-f |
+| Q7 | How are keys given? | `keys="mod+shift+k"`, slot for free text | S03-g |
+| Q8 | Key names? | Built-in English, replaceable with `keyNames` | S03-h |
