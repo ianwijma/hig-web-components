@@ -50,6 +50,8 @@ const SOURCE_PROPERTIES = ['src', 'srcset'] as const;
  * @cssstate loading - The image is loading. The placeholder shows.
  * @cssstate loaded - The image has loaded and shows.
  * @cssstate error - The image failed to load. The error look shows.
+ * @cssstate fallback-text - With `error`: the error look is the alt text.
+ * @cssstate fallback-icon - With `error`: the error look is the "no picture" icon (`fallback="icon"`, or no alt text).
  * @cssstate platform-ios - The resolved platform is iOS. Radius names use the iOS values.
  * @cssstate platform-macos - The resolved platform is macOS. Radius names use the macOS values.
  *
@@ -128,6 +130,16 @@ export class GlassImage extends GlassElement {
   @property()
   accessor radius: GlassImageRadius | null = null;
 
+  /**
+   * What the box shows after a failure: `text` (the default) shows the `alt` text, `icon` shows a "no picture" icon.
+   * `text` with a missing or empty `alt` shows the icon too. An invalid value warns and uses `text`.
+   */
+  @property()
+  accessor fallback: 'text' | 'icon' = 'text';
+
+  /** True while the state is `error`. */
+  #errored = false;
+  #fitObserver: ResizeObserver | undefined;
   /** Counts loads. The result of a load that is not the latest is ignored. */
   #sequence = 0;
   /** The picture on show (loaded). `null` while nothing has loaded, or after a failure. */
@@ -166,11 +178,11 @@ export class GlassImage extends GlassElement {
   }
 
   /**
-   * FALLBACK LOOK (open question Q2): what the `fallback` part holds. Empty for now: the part is only the neutral fill.
-   * Fill this in when the error look is chosen (see also the `.fallback` rules in image.styles.ts).
+   * What the `fallback` part holds: the alt text and the "no picture" icon. CSS shows one of them by state
+   * (`fallback-text` or `fallback-icon`). The whole part is `aria-hidden`: the inner `<img alt>` is read, so the alt is heard once.
    */
   protected renderFallback(): TemplateResult | typeof nothing {
-    return nothing;
+    return html`<span class="fallback-text"><span class="fallback-copy">${this.alt}</span></span><span class="fallback-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.5"></circle><path d="m3.5 17 5-4.5 4 3.5 3-2.5 5 4.5"></path><path d="M4 4l16 16"></path></svg></span>`;
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -179,6 +191,50 @@ export class GlassImage extends GlassElement {
     if (changed.has('fit')) this.#parseFit();
     if (changed.has('position')) this.#parsePosition();
     if (changed.has('width') || changed.has('height')) this.#parseAspect();
+    if (changed.has('fallback')) {
+      const raw = String(this.fallback ?? '').trim();
+      if (raw !== '' && raw !== 'text' && raw !== 'icon') devWarn(`Invalid fallback "${raw}" on <glass-image>. Use "text" or "icon". Using text.`);
+    }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.hasUpdated) this.#observeFit();
+  }
+
+  override disconnectedCallback(): void {
+    this.#fitObserver?.disconnect();
+    this.#fitObserver = undefined;
+    super.disconnectedCallback();
+  }
+
+  /** Keeps the line clamp of the alt text in step with the box height. */
+  #observeFit(): void {
+    if (this.#fitObserver || typeof ResizeObserver === 'undefined') return;
+    const box = this.renderRoot.querySelector<HTMLElement>('.fallback-text');
+    if (!box) return;
+    this.#fitObserver = new ResizeObserver(() => this.#fitLines());
+    this.#fitObserver.observe(box);
+  }
+
+  /** Sets the number of lines of the alt text that fit the box (at least one). The rest is cut off. */
+  #fitLines(): void {
+    const box = this.renderRoot.querySelector<HTMLElement>('.fallback-text');
+    const copy = this.renderRoot.querySelector<HTMLElement>('.fallback-copy');
+    if (!box || !copy || !this.#errored) return;
+    const boxStyle = getComputedStyle(box);
+    const inner = box.clientHeight - parseFloat(boxStyle.paddingTop) - parseFloat(boxStyle.paddingBottom);
+    const copyStyle = getComputedStyle(copy);
+    const lineHeight = parseFloat(copyStyle.lineHeight) || (parseFloat(copyStyle.fontSize) || 13) * 1.25;
+    copy.style.setProperty('--_glass-image-lines', String(Math.max(1, Math.floor(inner / lineHeight))));
+  }
+
+  /** The look of the error state: `fallback-text` or `fallback-icon`. Neither outside the error state. */
+  #syncFallback(): void {
+    const icon = this.fallback === 'icon' || !this.alt?.trim();
+    this.setCustomState('fallback-text', this.#errored && !icon);
+    this.setCustomState('fallback-icon', this.#errored && icon);
+    if (this.#errored && !icon) this.#fitLines();
   }
 
   protected override firstUpdated(changed: PropertyValues): void {
@@ -196,6 +252,8 @@ export class GlassImage extends GlassElement {
     } else {
       for (const image of this.#images()) this.#applyPassive(image);
     }
+    this.#observeFit();
+    this.#syncFallback();
   }
 
   #base(): HTMLElement {
@@ -258,6 +316,8 @@ export class GlassImage extends GlassElement {
 
   #setState(name: (typeof STATES)[number] | null): void {
     for (const state of STATES) this.setCustomState(state, state === name);
+    this.#errored = name === 'error';
+    this.#syncFallback();
   }
 
   static #setAttribute(image: HTMLImageElement, name: string, value: string | number | null | undefined): void {

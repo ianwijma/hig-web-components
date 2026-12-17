@@ -49,11 +49,64 @@ export const imageStyles = css`
   .base.fading .fallback {
     display: block;
   }
-  /* FALLBACK LOOK (open question Q2): the error look is only the neutral fill above for now. Add the chosen look (icon, text) here and in renderFallback(). */
+  /* The error look: the alt text, or an icon. Both fill the box and are clipped to it. */
+  .fallback {
+    overflow: hidden;
+    font-size: var(--glass-font-footnote-size);
+    line-height: var(--glass-font-footnote-line-height);
+    font-weight: var(--glass-font-footnote-weight);
+    letter-spacing: var(--glass-font-footnote-tracking);
+  }
+  .fallback-text,
+  .fallback-icon {
+    position: absolute;
+    inset: 0;
+    display: none;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    padding: var(--glass-space-control-block-small);
+    overflow: hidden;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+  :host(:state(fallback-text)) .fallback-text,
+  :host(:state(fallback-icon)) .fallback-icon {
+    display: flex;
+  }
+  .fallback-text {
+    /* Spec 5.5 says label-secondary, but that is 3.3:1 on the placeholder fill (axe color-contrast fails at 4.5:1). */
+    color: var(--glass-color-label);
+    text-align: center;
+  }
+  .fallback-copy {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--_glass-image-lines, 1);
+    line-clamp: var(--_glass-image-lines, 1);
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .fallback-icon {
+    color: var(--glass-color-label-tertiary);
+  }
+  .fallback-icon svg {
+    display: block;
+    inline-size: 50%;
+    block-size: 50%;
+    max-inline-size: var(--glass-size-avatar-small);
+    max-block-size: var(--glass-size-avatar-small);
+  }
   @media (forced-colors: active) {
     .fallback {
       background: Canvas;
       border: var(--glass-width-separator) solid CanvasText;
+      color: CanvasText;
+    }
+    .fallback-text,
+    .fallback-icon {
       color: CanvasText;
     }
   }

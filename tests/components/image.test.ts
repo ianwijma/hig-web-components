@@ -684,6 +684,172 @@ test('I11: forced colours: the placeholder is Canvas with a CanvasText border', 
   expect(result).toEqual({ background: true, border: true, width: '1px', display: 'block' });
 });
 
+const FAIL = 'http://img.test/fail.png';
+
+/** What the error look shows: the resolved states, which of the two looks are visible, and the copy of the alt. */
+const errorLook = () =>
+  page.evaluate(() => {
+    const element = document.querySelector('glass-image')!;
+    const root = element.shadowRoot!;
+    const visible = (selector: string) => getComputedStyle(root.querySelector(selector)!).display !== 'none';
+    return {
+      states: ['loading', 'loaded', 'error', 'fallback-text', 'fallback-icon'].filter((name) => element.matches(`:state(${name})`)),
+      text: visible('.fallback-text'),
+      icon: visible('.fallback-icon'),
+      copy: root.querySelector('.fallback-copy')!.textContent,
+      hidden: root.querySelector('.fallback')!.getAttribute('aria-hidden'),
+    };
+  });
+
+test('E1: a failed image with alt shows the alt text: states error and fallback-text, copy hidden from screen readers', async () => {
+  await mount(`<glass-image src="${FAIL}" alt="A lighthouse at dusk" style="inline-size: 160px; block-size: 100px"></glass-image>`);
+  await untilState('error');
+  expect(await errorLook()).toEqual({ states: ['error', 'fallback-text'], text: true, icon: false, copy: 'A lighthouse at dusk', hidden: 'true' });
+  const style = await page.evaluate(() => {
+    const root = document.querySelector('glass-image')!.shadowRoot!;
+    // The tokens are defined for the shadow tree, so the probe goes into it.
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--glass-color-label)';
+    root.querySelector('.fallback')!.append(probe);
+    const copy = getComputedStyle(root.querySelector('.fallback-copy')!);
+    return { color: copy.color === getComputedStyle(probe).color, textAlign: getComputedStyle(root.querySelector('.fallback-text')!).textAlign, align: getComputedStyle(root.querySelector('.fallback-text')!).alignItems };
+  });
+  expect(style).toEqual({ color: true, textAlign: 'center', align: 'center' });
+});
+
+test('E2: fallback="icon" shows our own inline SVG icon even with alt text', async () => {
+  await mount(`<glass-image src="${FAIL}" alt="A lighthouse" fallback="icon" style="inline-size: 160px; block-size: 100px"></glass-image>`);
+  await untilState('error');
+  expect(await errorLook()).toMatchObject({ states: ['error', 'fallback-icon'], text: false, icon: true, hidden: 'true' });
+  const icon = await page.evaluate(() => {
+    const svg = document.querySelector('glass-image')!.shadowRoot!.querySelector<SVGElement>('.fallback-icon svg')!;
+    const rect = svg.getBoundingClientRect();
+    return { visible: rect.width > 0 && rect.height > 0, stroke: svg.getAttribute('stroke'), image: document.querySelector('glass-image')!.shadowRoot!.querySelectorAll('.fallback img').length };
+  });
+  expect(icon).toEqual({ visible: true, stroke: 'currentColor', image: 0 });
+});
+
+test('E3: alt="" and a missing alt give the icon, and alt="" announces nothing', async () => {
+  await mount(`<glass-image src="${FAIL}" alt="" style="inline-size: 80px; block-size: 80px"></glass-image>`);
+  await untilState('error');
+  expect(await errorLook()).toMatchObject({ states: ['error', 'fallback-icon'], text: false, icon: true });
+  expect(await page.locator('glass-image').ariaSnapshot()).not.toContain('img');
+  await mount(`<glass-image src="${FAIL}" style="inline-size: 80px; block-size: 80px"></glass-image>`);
+  await untilState('error');
+  expect(await errorLook()).toMatchObject({ states: ['error', 'fallback-icon'], text: false, icon: true });
+});
+
+test('E4: the alt is read once: only the inner img carries it, the visible copy is aria-hidden', async () => {
+  await mount(`<glass-image src="${FAIL}" alt="A lighthouse at dusk" style="inline-size: 160px; block-size: 100px"></glass-image>`);
+  await untilState('error');
+  const tree = await page.locator('glass-image').ariaSnapshot();
+  expect(tree.split('A lighthouse at dusk').length - 1).toBe(1);
+  expect(await page.evaluate(() => document.querySelector('glass-image')!.shadowRoot!.querySelector('.fallback-copy')!.closest('[aria-hidden="true"]') !== null)).toBe(true);
+});
+
+test('E5: a 40 x 40 box with a 300 character alt: nothing is outside the box, and no word spills sideways', async () => {
+  const alt = `${'Supercalifragilistic '.repeat(14)}${'x'.repeat(20)}`.slice(0, 300);
+  expect(alt.length).toBe(300);
+  await mount(`<glass-image src="${FAIL}" alt="${alt}" style="display: block; inline-size: 40px; block-size: 40px"></glass-image>`);
+  await untilState('error');
+  await frames();
+  const result = await page.evaluate(() => {
+    const element = document.querySelector('glass-image')!;
+    const box = element.getBoundingClientRect();
+    const copy = element.shadowRoot!.querySelector('.fallback-copy')!;
+    const range = document.createRange();
+    range.selectNodeContents(copy);
+    // Every line box the text makes that is painted (the clamp hides the rest from layout of lines, not from the range).
+    const copyRect = copy.getBoundingClientRect();
+    const inside = (rect: DOMRect) => rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5 && rect.top >= box.top - 0.5 && rect.bottom <= box.bottom + 0.5;
+    return {
+      box: [box.width, box.height],
+      copyInside: inside(copyRect),
+      hostOverflow: [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight],
+      lines: getComputedStyle(copy).getPropertyValue('--_glass-image-lines'),
+      lineClamp: getComputedStyle(copy).webkitLineClamp || getComputedStyle(copy).getPropertyValue('line-clamp'),
+      clipped: getComputedStyle(element.shadowRoot!.querySelector('.fallback')!).overflow,
+    };
+  });
+  expect(result.box).toEqual([40, 40]);
+  expect(result.copyInside).toBe(true);
+  expect(result.hostOverflow).toEqual([0, 0]);
+  expect(result.clipped).toBe('hidden');
+  expect(Number(result.lines)).toBeGreaterThanOrEqual(1);
+  expect(Number(result.lines)).toBeLessThanOrEqual(3);
+});
+
+test('E5: a taller box allows more lines: the clamp follows the box height', async () => {
+  const alt = 'word '.repeat(80);
+  await mount(`<glass-image src="${FAIL}" alt="${alt}" style="display: block; inline-size: 120px; block-size: 40px"></glass-image>`);
+  await untilState('error');
+  await frames();
+  const lines = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('glass-image')!.shadowRoot!.querySelector('.fallback-copy')!).getPropertyValue('--_glass-image-lines')));
+  const small = await lines();
+  await page.evaluate(() => ((document.querySelector('glass-image') as HTMLElement).style.blockSize = '160px'));
+  await frames(5);
+  expect(await lines()).toBeGreaterThan(small);
+});
+
+test('E6: properties set before the element is defined and connected, and several in one task, give the right look', async () => {
+  await page.evaluate((url) => {
+    const element = document.createElement('glass-image') as ImageEl & { fallback: string };
+    document.body.append(element);
+    // Upgraded from a plain element: the properties are own properties on it before `define()`.
+    element.fallback = 'icon';
+    element.alt = 'Before define';
+    element.src = url;
+    element.style.cssText = 'inline-size: 100px; block-size: 60px';
+    window.glassImage.defineAll();
+  }, FAIL);
+  await page.evaluate(() => (document.querySelector('glass-image') as ImageEl).updateComplete);
+  await untilState('error');
+  expect(await errorLook()).toMatchObject({ states: ['error', 'fallback-icon'], icon: true, text: false, copy: 'Before define' });
+});
+
+test('E7: fallback, alt and src changes update the look live, and a new src leaves the error look', async () => {
+  await mount(`<glass-image src="${FAIL}" alt="First" style="inline-size: 100px; block-size: 60px"></glass-image>`);
+  await untilState('error');
+  const set = (patch: Record<string, string>) =>
+    page.evaluate(async (values) => {
+      const element = document.querySelector('glass-image') as ImageEl;
+      Object.assign(element, values);
+      await element.updateComplete;
+    }, patch);
+  expect((await errorLook()).states).toEqual(['error', 'fallback-text']);
+  await set({ fallback: 'icon' });
+  expect((await errorLook()).states).toEqual(['error', 'fallback-icon']);
+  await set({ fallback: 'text', alt: '' });
+  expect((await errorLook()).states).toEqual(['error', 'fallback-icon']);
+  await set({ alt: 'Second' });
+  expect(await errorLook()).toMatchObject({ states: ['error', 'fallback-text'], copy: 'Second' });
+  await set({ src: URL_A });
+  await untilState('loaded');
+  expect(await errorLook()).toMatchObject({ states: ['loaded'], text: false, icon: false });
+});
+
+test('E8: an invalid fallback value warns and uses text', async () => {
+  await mount(`<glass-image src="${FAIL}" alt="A" fallback="banner" style="inline-size: 100px; block-size: 60px"></glass-image>`);
+  await untilState('error');
+  expect((await errorLook()).states).toEqual(['error', 'fallback-text']);
+  expect(glassWarnings().some((text) => text.includes('Invalid fallback "banner"'))).toBe(true);
+});
+
+test('E9: forced colours: the error icon and the alt text are CanvasText on a Canvas box', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(
+    `<glass-image id="t" src="${FAIL}" alt="Text look" style="inline-size: 100px; block-size: 60px"></glass-image><glass-image id="i" src="${FAIL}" alt="Icon" fallback="icon" style="inline-size: 100px; block-size: 60px"></glass-image><span id="probe" style="color: CanvasText; background: Canvas">x</span>`,
+  );
+  await until(() => page.evaluate(() => [...document.querySelectorAll('glass-image')].every((element) => element.matches(':state(error)'))), 'both to fail');
+  const result = await page.evaluate(() => {
+    const probe = getComputedStyle(document.querySelector('#probe')!);
+    const color = (id: string, selector: string) => getComputedStyle(document.querySelector(id)!.shadowRoot!.querySelector(selector)!).color === probe.color;
+    const box = getComputedStyle(document.querySelector('#t')!.shadowRoot!.querySelector('.fallback')!);
+    return { text: color('#t', '.fallback-copy'), icon: color('#i', '.fallback-icon svg'), background: box.backgroundColor === probe.backgroundColor, border: box.borderTopWidth };
+  });
+  expect(result).toEqual({ text: true, icon: true, background: true, border: '1px' });
+});
+
 test('the parts: base, image and fallback', async () => {
   await mount('<glass-image alt="A" src="http://img.test/a.png"></glass-image>');
   const parts = await page.evaluate(() => {

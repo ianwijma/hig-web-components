@@ -20,7 +20,8 @@ function picture(from: string, to: string, width = 320, height = 200): string {
 const SRC = picture('#ff9f0a', '#5e5ce6');
 /** A source that cannot be decoded, so the image takes the error path. */
 const BROKEN = 'data:image/png;base64,AAAA';
-const BOX = 'inline-size: 160px; block-size: 100px;';
+const LONG_ALT = 'A very long description of a picture that never arrived, long enough to need many lines and an unbroken Supercalifragilisticexpialidocious word '.repeat(2);
+const BOX ='inline-size: 160px; block-size: 100px;';
 
 // No glass in an image, so there are no renderer rows. Light and dark come from the toolbar.
 const stories: ComponentStories = {
@@ -31,7 +32,12 @@ const stories: ComponentStories = {
     { name: 'loaded', attributes: { src: SRC, alt: 'A gradient with a sun', width: '320', height: '200', style: BOX } },
     { name: 'no source', attributes: { alt: 'Nothing yet', style: BOX } },
     { name: 'error', attributes: { src: BROKEN, alt: 'A picture that failed to load', style: BOX } },
-    { name: 'decorative (alt="")', attributes: { src: SRC, alt: '', style: BOX } },
+    { name: 'error, decorative (icon)', attributes: { src: BROKEN, alt: '', style: BOX } },
+    { name: 'error, fallback icon', attributes: { src: BROKEN, alt: 'A picture that failed to load', fallback: 'icon', style: BOX } },
+    { name: 'error, tiny box, long alt', attributes: { src: BROKEN, alt: LONG_ALT, style: 'inline-size: 40px; block-size: 40px;' } },
+    { name: 'error, tiny box, icon', attributes: { src: BROKEN, alt: '', style: 'inline-size: 24px; block-size: 24px;' } },
+    { name: 'error, RTL', attributes: { src: BROKEN, alt: 'A picture that failed to load', dir: 'rtl', style: BOX } },
+    { name: 'decorative (alt="")',attributes: { src: SRC, alt: '', style: BOX } },
     ...(['fill', 'contain', 'cover', 'none', 'scale-down'] as const).map((fit) => ({
       name: `fit ${fit}`,
       attributes: { src: picture('#30d158', '#0a84ff', 120, 120), alt: `Fit ${fit}`, fit, style: BOX },
