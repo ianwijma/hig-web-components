@@ -285,7 +285,7 @@ Columns:
 | C4-06 | Menus | `glass-pop-up-button` | Pop-up buttons | Pick one option from a menu | optional | press, enter/exit, state | `<select>` (base-select where supported) | yes | C1-01 base, C4-02, G13 | iOS, macOS, visionOS |
 | C4-07 | Menus | `glass-context-menu` | Context menus | Right-click or long-press menu | yes | enter/exit, press (preview lift) | `contextmenu` event + menu | no | C4-02, G16 | all |
 | C4-08 | Menus | `glass-edit-menu` | Edit menus | Cut, copy, paste on selection | yes | enter/exit | native menu by default; custom on config | no | C4-02, G15 | iOS, macOS, visionOS |
-| C4-09 | Popovers and help | `glass-tooltip` | Help tags (inside Buttons, Toolbars) | Short hint on hover or focus | no | enter/exit | `popover=hint` / `title` fallback | no | G15 | macOS, iPad, visionOS |
+| C4-09 | Popovers and help | `glass-tooltip` | Help tags (inside Buttons, Toolbars) | Short hint on hover or focus | no | enter/exit | `popover=hint`, `popover=manual` fallback (own bubble, no `title`) | no | G15 | macOS, iPad, visionOS |
 | C4-10 | Popovers and help | `glass-popover-tip` | Offering help (popover tip) | Tip bubble pointing at a control | optional | enter/exit | `popover` | no | C4-01, C1-01 | all |
 | C4-11 | Popovers and help | `glass-inline-tip` | Offering help (inline tip) | Tip shown in the content flow | no | enter/exit | `<aside>` | no | C1-01, C0-03 | all |
 | C4-12 | Sheets | `glass-sheet` | Sheets | Bottom sheet with detents and grabber | yes | enter/exit, drag, state (detent) | `<dialog>` | no | G15, G16, C0-01 | iOS, macOS, visionOS |
@@ -410,7 +410,7 @@ Variants are separate tags; these rows share code through one base.
 | List base | C3-01, C3-09, C5-11 |
 | Row base | C3-03, C3-18, C5-12 |
 | Disclosure base | C3-11, C3-12, C3-13 |
-| Popover base (G15) | C4-01, C4-02, C4-09, C4-10, C4-21 |
+| Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`) | C4-01, C4-02, C4-09, C4-10, C4-21 |
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. |
 | Toolbar base | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Tab item base | C5-08, C5-09 |
