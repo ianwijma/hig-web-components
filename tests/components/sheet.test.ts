@@ -624,8 +624,10 @@ async function sampleTops(): Promise<void> {
     const tops: number[] = [];
     (window as unknown as { __tops: number[] }).__tops = tops;
     const step = () => {
+      // A closed dialog has no box (top 0): the frame after the close is not a sample.
+      if (!dialog.open) return;
       tops.push(dialog.getBoundingClientRect().top);
-      if (dialog.open) requestAnimationFrame(step);
+      requestAnimationFrame(step);
     };
     step();
   });
@@ -829,6 +831,24 @@ test('glass-detent-settle is not fired for a settle that a new change interrupts
   const seen = await settleLog();
   expect(seen.filter((entry) => entry.startsWith('change'))).toEqual(['change:large', 'change:medium']);
   expect(seen.filter((entry) => entry.startsWith('settle'))).toEqual([`settle:medium:${Math.round(MEDIUM)}:true:true:false`]);
+});
+
+test('glass-detent-settle still fires when the window resizes during the settle: the new layout takes the settle over', async () => {
+  await mount();
+  await open();
+  await recordSettle();
+  // A grabber click starts the settle to large; a frame later the window reports a resize (the keyboard or a rotation
+  // does the same): the sheet lays out again and its spring restarts to the same detent.
+  await onSheet(async (el) => {
+    (el.shadowRoot!.querySelector('[part~="grabber"]') as HTMLElement).click();
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    window.dispatchEvent(new Event('resize'));
+  });
+  expect(await settleLog()).toEqual(['change:large']);
+  await page.waitForFunction(() => (window as unknown as { __settle: string[] }).__settle.length === 2);
+  expect(await settleLog()).toEqual(['change:large', `settle:large:${Math.round(LARGE)}:true:true:false`]);
+  await pause(300);
+  expect(await settleLog()).toHaveLength(2);
 });
 
 test('glass-detent-settle is not fired when a new drag takes the sheet during the settle', async () => {
@@ -1269,6 +1289,56 @@ chromiumOnly('handoff: a scroller of the app inside the content scrolls first, t
   await rest();
 });
 
+chromiumOnly('handoff: a list at its top inside content that is scrolled down: a downward drag scrolls the content, the sheet stays', async () => {
+  const inner = `<div id="list" style="height:200px;overflow:auto"><div style="height:800px">Long list</div></div>${TALL}`;
+  await mount(sheetMarkup('detents="large"', inner));
+  await open();
+  await onSheet((el) => {
+    el.shadowRoot!.querySelector('[part~="content"]')!.scrollTop = 100;
+    el.querySelector('#list')!.scrollTop = 0;
+  });
+  const point = await onSheet((el) => {
+    const r = el.querySelector('#list')!.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.bottom - 40 };
+  });
+  const before = await box();
+  const finger = await fingerDrag(point, 60);
+  await pause(100);
+  expect(await box()).toEqual(before);
+  expect(await onSheet((el) => el.matches(':state(dragging)'))).toBe(false);
+  expect(await scrollTop()).toBeLessThan(100);
+  await finger.end();
+  await rest();
+  expect(await box()).toEqual(before);
+});
+
+chromiumOnly('inputs and text areas with real touch: a swipe on one starts no sheet drag, and the content scrolls under the finger', async () => {
+  const content = `<p style="height:60px">Space below the grabber.</p><input id="field" value="text" style="width:200px"><textarea id="area"></textarea>${TALL}`;
+  await mount(sheetMarkup('detents="medium large"', content));
+  await open();
+  for (const id of ['field', 'area']) {
+    await onSheet((el) => {
+      el.shadowRoot!.querySelector('[part~="content"]')!.scrollTop = 0;
+    });
+    await rest();
+    const before = await box();
+    const p = await onSheet((el, id) => {
+      const r = (el.querySelector(`#${id}`) as HTMLElement).getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, id);
+    const finger = await fingerDrag(p, -100);
+    await pause(100);
+    expect(await onSheet((el) => el.matches(':state(dragging)'))).toBe(false);
+    expect(await box()).toEqual(before);
+    // The browser panned the content: the swipe was not swallowed.
+    expect(await scrollTop()).toBeGreaterThan(20);
+    await finger.end();
+    await rest();
+    expect(await box()).toEqual(before);
+    expect(await detent()).toBe('medium');
+  }
+});
+
 test('the wheel never moves the sheet: it scrolls the content', async () => {
   await mount(sheetMarkup('detents="medium large"', TALL));
   await open();
@@ -1391,15 +1461,27 @@ const activeRenderer = (): Promise<string> => onSheet((el) => (el.shadowRoot!.qu
 
 const state = (name: string): Promise<boolean> => onSheet((el, name) => el.matches(`:state(${name})`), name);
 
+/**
+ * The renderer tests get 60 s, and the wait for a renderer to take over 25 s: the first WebGL context of a page in the
+ * software rasteriser of a busy CI runner takes more than the 10 s of a plain wait, and a test that times out takes the
+ * browser of the whole file with it (Bun kills the processes it left).
+ */
+const rendererTest = (name: string, run: () => Promise<void>): void => bunTest(name, run, 60_000);
+const RENDERER_WAIT = { timeout: 25_000 };
+
 for (const renderer of RENDERERS) {
-  test(`renderer ${renderer}: the custom states follow open, drag, pressed, detent and exit`, async () => {
+  rendererTest(`renderer ${renderer}: the custom states follow open, drag, pressed, detent and exit`, async () => {
     await page.evaluate(() => window.glassSheet.useWebgl('rgb(255, 150, 20)'));
     await mount(sheetMarkup(`detents="medium large" renderer="${renderer}"`, TALL));
     await open();
-    await page.waitForFunction((renderer) => {
-      const surface = document.getElementById('s')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string };
-      return surface.activeRenderer === renderer;
-    }, renderer);
+    await page.waitForFunction(
+      (renderer) => {
+        const surface = document.getElementById('s')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string };
+        return surface.activeRenderer === renderer;
+      },
+      renderer,
+      RENDERER_WAIT,
+    );
     expect(await state('has-grabber')).toBe(true);
     expect(await state('detent-medium')).toBe(true);
     expect(await state('at-largest')).toBe(false);
@@ -1438,7 +1520,7 @@ for (const renderer of RENDERERS) {
     expect(await isOpen()).toBe(false);
   });
 
-  test(`renderer ${renderer}: a switch of the renderer while open keeps the detent, the box and the drag`, async () => {
+  rendererTest(`renderer ${renderer}: a switch of the renderer while open keeps the detent, the box and the drag`, async () => {
     await page.evaluate(() => window.glassSheet.useWebgl('rgb(255, 150, 20)'));
     await mount(sheetMarkup(`detents="medium large" detent="large" renderer="${renderer}"`, TALL));
     await open();
@@ -1446,10 +1528,14 @@ for (const renderer of RENDERERS) {
     const before = await box();
     for (const next of RENDERERS.filter((name) => name !== renderer)) {
       await onSheet((el, next) => el.setAttribute('renderer', next), next);
-      await page.waitForFunction((next) => {
-        const surface = document.getElementById('s')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string };
-        return surface.activeRenderer === next;
-      }, next);
+      await page.waitForFunction(
+        (next) => {
+          const surface = document.getElementById('s')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string };
+          return surface.activeRenderer === next;
+        },
+        next,
+        RENDERER_WAIT,
+      );
       await rest();
       expect(await detent()).toBe('large');
       expect(await box()).toEqual(before);

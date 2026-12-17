@@ -2,13 +2,15 @@
  * Scroll handoff: who gets a vertical touch gesture inside a draggable panel, the panel or the content scroller (S11).
  *
  * A bottom sheet has two things that want the same finger: the sheet (drag to resize or dismiss) and a scroller in its
- * content. The decision is made once per gesture, on the first move past the slop, from the nearest scrollable
- * ancestor of the pressed element inside the panel (looking through shadow roots and slots):
+ * content. The decision is made once per gesture, on the first move past the slop, from the scrollable ancestors of
+ * the pressed element inside the panel (looking through shadow roots and slots):
  *
- * - no scroller (or one that cannot scroll) -> the sheet drags;
- * - the scroller is at its top and the finger moves down -> the sheet drags;
+ * - no scroller (or none that can scroll) -> the sheet drags;
+ * - every scroller is at its top and the finger moves down -> the sheet drags (one that is scrolled down, an inner list
+ *   or the content around it, scrolls first: the browser chains the scroll to it);
  * - the finger moves up and the sheet can still grow (`canExpand`) -> the sheet drags (expands, UIKit default);
  * - otherwise -> the scroller scrolls natively, and the sheet does nothing for this gesture;
+ * - a press that the panel does not drag from (`canDrag` false: a text field keeps its pointer) -> the browser's;
  * - a mouse or a pen cannot scroll by dragging, so the sheet drags; a mostly horizontal move is not the sheet's.
  *
  * When the answer is `drag`, the first `touchmove` is cancelled (a non-passive listener), so the browser does not start
@@ -44,6 +46,12 @@ export interface ScrollHandoffOptions {
   canExpand?: () => boolean;
   /** Whether the helper acts (the `gestures` setting). When it returns false every gesture is the content's. Default: always. */
   enabled?: () => boolean;
+  /**
+   * Whether the panel drags from this press at all. Give the same answer as `shouldStart` of the `DragTracker`: a press
+   * the panel does not drag from (a text field that keeps its pointer) is the content's, so the browser may scroll.
+   * Default: every press.
+   */
+  canDrag?: (event: PointerEvent) => boolean;
   /** Distance in px before a pointer move decides. Default `DEFAULT_SLOP`. */
   slop?: number;
   /** Called once per gesture, when it is decided. */
@@ -67,11 +75,23 @@ function scrollsVertically(element: HTMLElement): boolean {
  * @param root - The panel. The search stops there.
  */
 export function nearestScroller(path: readonly EventTarget[], root: Element): HTMLElement | null {
+  return scrollersInPath(path, root)[0] ?? null;
+}
+
+/**
+ * Every element that scrolls vertically on the way from the pressed element up to `root` (inclusive), nearest first, in
+ * the composed path (through shadow roots and slots).
+ *
+ * @param path - `event.composedPath()` of the press.
+ * @param root - The panel. The search stops there.
+ */
+export function scrollersInPath(path: readonly EventTarget[], root: Element): HTMLElement[] {
+  const found: HTMLElement[] = [];
   for (const node of path) {
-    if (node instanceof HTMLElement && scrollsVertically(node)) return node;
+    if (node instanceof HTMLElement && scrollsVertically(node)) found.push(node);
     if (node === root) break;
   }
-  return null;
+  return found;
 }
 
 /** What one gesture remembers. */
@@ -80,7 +100,8 @@ interface Gesture {
   readonly pointerType: string;
   readonly startX: number;
   readonly startY: number;
-  readonly scroller: HTMLElement | null;
+  /** The scrollers around the press, nearest first. */
+  readonly scrollers: readonly HTMLElement[];
   decision: HandoffDecision;
 }
 
@@ -148,9 +169,9 @@ export class ScrollHandoff implements ReactiveController {
     if (Math.abs(dx) > Math.abs(dy)) return 'scroll';
     // A mouse or a pen cannot pan a scroller by dragging.
     if (gesture.pointerType !== 'touch') return 'drag';
-    const scroller = gesture.scroller;
-    if (!scroller) return 'drag';
-    if (dy > 0) return scroller.scrollTop <= 0 ? 'drag' : 'scroll';
+    if (gesture.scrollers.length === 0) return 'drag';
+    // Down: the sheet's only when no scroller around the press can scroll up any more.
+    if (dy > 0) return gesture.scrollers.every((scroller) => scroller.scrollTop <= 0) ? 'drag' : 'scroll';
     return this.#options.canExpand?.() ? 'drag' : 'scroll';
   }
 
@@ -209,15 +230,18 @@ export class ScrollHandoff implements ReactiveController {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     // A pointer whose end was never seen: start over.
     this.#reset();
+    // A press the panel does not drag from is the browser's from the start: its `touchmove` is never cancelled.
+    const own = this.#options.canDrag ? !this.#options.canDrag(event) : false;
     this.#gesture = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
       startX: event.clientX,
       startY: event.clientY,
-      scroller: nearestScroller(event.composedPath(), target),
-      decision: 'pending',
+      scrollers: own ? [] : scrollersInPath(event.composedPath(), target),
+      decision: own ? 'scroll' : 'pending',
     };
     this.#listen(true);
+    if (own) this.#options.onDecision?.('scroll', event);
   };
 
   readonly #onMove = (event: PointerEvent): void => {

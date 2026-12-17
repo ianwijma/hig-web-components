@@ -213,6 +213,8 @@ export class GlassSheet extends GlassDialogBase {
     target: () => this.#dialogElement,
     canExpand: () => !this.#atLargest(),
     enabled: () => resolveSetting(this, 'gestures'),
+    // The same presses the drag refuses: a text field keeps its pointer, so the browser may scroll from it.
+    canDrag: (event) => !this.#hasOwnPointer(event),
   });
 
   #parsed: ParsedDetents = parseDetents(['large']);
@@ -236,6 +238,9 @@ export class GlassSheet extends GlassDialogBase {
   #keyPressed = false;
   #lastDetents = '';
   #watching = 0;
+  /** The detent whose `glass-detent-settle` is owed (its run has not ended), and the count of runs that carried one. */
+  #owedSettle: string | undefined;
+  #settleRun = 0;
 
   constructor() {
     super();
@@ -629,7 +634,11 @@ export class GlassSheet extends GlassDialogBase {
     const id = this.#target?.id;
     this.#layout();
     const entry = (id ? this.#entryFor(id) : undefined) ?? this.#heights[0];
-    if (entry) void this.#goTo(entry, 'programmatic');
+    if (entry) {
+      const moving = this.#goTo(entry, 'programmatic');
+      // A settle the user chose is still under way: the new run to the same detent carries it, it is not a new choice.
+      if (this.#owedSettle === entry.id) this.#expectSettle(moving, entry.id);
+    }
     this.requestUpdate();
   }
 
@@ -727,15 +736,26 @@ export class GlassSheet extends GlassDialogBase {
           composed: true,
         }),
       );
-      // The run ends with `true` when the sheet came to rest, with `false` when something took over (a new drag, key or change).
-      void moving.then((rested) => {
-        if (!rested || this.#target !== entry || this.#dragging || !this.isConnected) return;
-        this.dispatchEvent(
-          new CustomEvent<GlassDetentSettleDetail>('glass-detent-settle', { detail: { detent: entry.id }, bubbles: true, composed: true }),
-        );
-      });
+      this.#expectSettle(moving, entry.id);
     }
     this.requestUpdate();
+  }
+
+  /**
+   * Fires `glass-detent-settle` when this run of the sheet comes to rest at the detent the user chose. The run ends with
+   * `true` at rest, with `false` when something took over (a new drag, key or change): then the settle is not owed any
+   * more. A new layout (a resize, the keyboard) restarts the run to the same detent and takes the settle over (see {@link #relayout}).
+   */
+  #expectSettle(moving: Promise<boolean>, id: string): void {
+    const run = ++this.#settleRun;
+    this.#owedSettle = id;
+    void moving.then((rested) => {
+      // A later run took the settle over.
+      if (run !== this.#settleRun) return;
+      this.#owedSettle = undefined;
+      if (!rested || this.#target?.id !== id || this.#dragging || !this.isConnected) return;
+      this.dispatchEvent(new CustomEvent<GlassDetentSettleDetail>('glass-detent-settle', { detail: { detent: id }, bubbles: true, composed: true }));
+    });
   }
 
   // Grabber
