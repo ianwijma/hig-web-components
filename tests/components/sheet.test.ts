@@ -39,8 +39,13 @@ beforeAll(async () => {
   const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
   // The software rasteriser lets headless Chromium make a WebGL 2 context (the webgl renderer rows).
+  // `--disable-gpu-rasterization`: the page is painted by the CPU. With the software GPU the first frames of every page
+  // took seconds (it compiles the shaders of the blurs and the inset shadows of the full-window glass body, again for each
+  // page), which made one test last 10 to 20 s here and more than 40 s on a CI runner. WebGL canvases still use the GPU path.
   browser = await { chromium, webkit, firefox }[engineName].launch(
-    engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
+    engineName === 'chromium'
+      ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-rasterization'] }
+      : {},
   );
 });
 
@@ -300,9 +305,13 @@ const LARGE_GLASS_RENDERERS = engineName === 'chromium' ? ['css', 'svg', 'webgl'
 for (const renderer of LARGE_GLASS_RENDERERS) {
   for (const value of ['solid', 'frosted', 'same']) {
     test(`large-glass ${value} with the ${renderer} renderer: the overlay fades in with the height, and has its own look`, async () => {
+      // A small window (480px is the lowest where medium is still a detent): the overlay is a computed style, so the pixels it
+      // takes in the software rasteriser (the svg lens map, the webgl canvas) are only cost. No warm-up move of `open()` either.
+      await openPage({ ...PHONE, viewport: { width: 390, height: 480 } });
       await page.evaluate(() => window.glassSheet.useWebgl('rgb(255, 150, 20)'));
       await mount(sheetMarkup(`detents="medium large" renderer="${renderer}" large-glass="${value}"`));
-      await open();
+      expect(await onSheet((el) => el.show())).toBe(true);
+      await rest();
       await page.waitForFunction((renderer) => {
         const surface = document.getElementById('s')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string };
         return surface.activeRenderer === renderer;
