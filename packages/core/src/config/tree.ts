@@ -14,16 +14,12 @@ export function flatTreeParent(node: Node): Node | null {
 }
 
 /**
- * The shadow hosts a node sits in, nearest first: each host reached by stepping out of its shadow root.
- * A host that is only an ancestor in the light tree (the node is its light child) is not listed.
+ * The shadow hosts a node sits in, nearest first: the host of the shadow root the node belongs to, then the host of
+ * the root that host belongs to, and so on. A host whose light child the node is (a slotted node) is not listed:
+ * the node belongs to the tree the host lives in, not to the host's shadow tree.
  */
 export function* shadowHostsAbove(node: Node): Generator<Element> {
-  for (let current: Node | null = node; current; ) {
-    const next: Node | null = flatTreeParent(current);
-    const root: ParentNode | null = current.parentNode;
-    if (next && !(current as Element).assignedSlot && root && root.nodeType === 11 && (root as ShadowRoot).host === next) {
-      yield next as Element;
-    }
-    current = next;
+  for (let root = node.getRootNode(); (root as ShadowRoot).host; root = (root as ShadowRoot).host.getRootNode()) {
+    yield (root as ShadowRoot).host;
   }
 }

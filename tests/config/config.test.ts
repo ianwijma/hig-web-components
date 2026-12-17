@@ -203,6 +203,41 @@ test('a plain GlassElement in a shadow root follows the setting attributes of it
   expect(result.rendersAfterRemove).toBe(0);
 });
 
+test('a host\'s setting attributes reach its shadow tree only, not its slotted light children, live (G24b)', async () => {
+  await mount(
+    `<glass-shadow-host id="host" platform="ios" renderer="svg"><glass-config-test-element id="slotted"></glass-config-test-element></glass-shadow-host>`,
+  );
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById('host')!;
+    const inner = host.shadowRoot!.getElementById('inner') as TestElement;
+    const slotted = document.getElementById('slotted') as TestElement;
+    await Promise.all([inner.updateComplete, slotted.updateComplete]);
+    const out: Record<string, unknown> = {
+      innerStates: inner.metricStates(),
+      slottedStates: slotted.metricStates(),
+      innerRenderer: inner.resolve('renderer'),
+      slottedRenderer: slotted.resolve('renderer'),
+    };
+    host.setAttribute('platform', 'macos');
+    host.setAttribute('renderer', 'css');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all([inner.updateComplete, slotted.updateComplete]);
+    out.liveInner = inner.metricStates();
+    out.liveSlotted = slotted.metricStates();
+    out.liveSlottedRenderer = slotted.resolve('renderer');
+    return out;
+  });
+  expect(result).toEqual({
+    innerStates: ['platform-ios', 'control-size-medium'],
+    slottedStates: ['platform-macos', 'control-size-medium'],
+    innerRenderer: 'svg',
+    slottedRenderer: 'css',
+    liveInner: ['platform-macos', 'control-size-medium'],
+    liveSlotted: ['platform-macos', 'control-size-medium'],
+    liveSlottedRenderer: 'css',
+  });
+});
+
 test('findConfigArea still returns only <glass-config> areas, not a shadow host (G3)', async () => {
   await mount(`<glass-shadow-host id="host" renderer="svg"></glass-shadow-host>`);
   const found = await page.evaluate(() => {
