@@ -175,7 +175,7 @@ for (const [platform, variant, expected] of STYLES) {
       };
     });
     expect(m.state).toBe(`variant-${variant}`);
-    expect({ ...m, state: undefined }).toEqual({ ...expected, state: undefined });
+    expect({ ...m, state: undefined }).toEqual({ ...expected, main: [...expected.main], full: [...expected.full], state: undefined });
   });
 }
 
