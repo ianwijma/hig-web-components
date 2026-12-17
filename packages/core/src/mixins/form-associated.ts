@@ -210,8 +210,17 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
 
     override connectedCallback(): void {
       super.connectedCallback();
+      // Validity comes from the wrapped native control, which only exists after a render. Render the
+      // first time now, so `form.checkValidity()` and a submit in the task that inserted the control
+      // see `required` and the like, like a native control. Later updates stay batched.
+      this.#flushUpdate();
       // Send the form value now, so `new FormData(form)` sees the control before the first render.
       this.#syncForm();
+    }
+
+    /** Runs a pending update now, so the wrapped control has the current state. Only for a connected control. */
+    #flushUpdate(): void {
+      if (this.isConnected && this.isUpdatePending) this.performUpdate();
     }
 
     /** Validity state of the control. */
@@ -231,11 +240,14 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
 
     /** True when valid. When not, the host fires a native `invalid` event. */
     checkValidity(): boolean {
+      // A property set in this task (`required`, ...) reaches the native control in the update.
+      this.#flushUpdate();
       return this.internals.checkValidity();
     }
 
     /** Like `checkValidity()`, and shows the browser's message. */
     reportValidity(): boolean {
+      this.#flushUpdate();
       return this.internals.reportValidity();
     }
 

@@ -888,3 +888,26 @@ test('axe finds nothing on a labelled switch, on and off', async () => {
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
 });
+
+test('validity is current in the task: required then checkValidity, and form.checkValidity before the first render', async () => {
+  const result = await page.evaluate(async () => {
+    window.glassSwitch.defineAll();
+    document.body.innerHTML = '<form><glass-switch id="a" required></glass-switch><glass-switch id="b"></glass-switch></form>';
+    const form = document.querySelector('form')!;
+    const a = document.getElementById('a') as Sw;
+    const b = document.getElementById('b') as Sw & { required: boolean };
+    const formBeforeRender = form.checkValidity();
+    a.checked = true;
+    const formAfterOn = form.checkValidity();
+    b.required = true;
+    const sameTask = b.checkValidity();
+    b.checked = true;
+    const nowOn = b.checkValidity();
+    b.required = false;
+    b.checked = false;
+    const notRequired = b.checkValidity();
+    await Promise.all([a.updateComplete, b.updateComplete]);
+    return { formBeforeRender, formAfterOn, sameTask, nowOn, notRequired };
+  });
+  expect(result).toEqual({ formBeforeRender: false, formAfterOn: true, sameTask: false, nowOn: true, notRequired: true });
+});

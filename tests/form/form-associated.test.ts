@@ -512,12 +512,45 @@ test('a readonly attribute on the host bars it from validation', async () => {
   expect(result).toEqual({ willValidate: false, valid: true });
 });
 
-test('the form value is set on insertion, before the first render', async () => {
+test('the form value is set on insertion, in the same task', async () => {
   const result = await page.evaluate(() => {
     window.defineTestField();
     document.body.innerHTML = '<form><glass-test-field name="n" value="v"></glass-test-field></form>';
-    const el = document.querySelector<TestField>('glass-test-field')!;
-    return { rendered: el.hasUpdated, entries: [...new FormData(document.querySelector('form')!).entries()] };
+    return { entries: [...new FormData(document.querySelector('form')!).entries()] };
   });
-  expect(result).toEqual({ rendered: false, entries: [['n', 'v']] });
+  expect(result).toEqual({ entries: [['n', 'v']] });
+});
+
+test('validity is right in the task that inserted the control, before the microtask render', async () => {
+  const result = await page.evaluate(() => {
+    window.defineTestField();
+    document.body.innerHTML = '<form><glass-test-field name="n" required></glass-test-field></form>';
+    const form = document.querySelector('form')!;
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    return { form: form.checkValidity(), valueMissing: el.validity.valueMissing };
+  });
+  expect(result).toEqual({ form: false, valueMissing: true });
+});
+
+test('required set in the same task as checkValidity is seen, before and after the first render', async () => {
+  const result = await page.evaluate(async () => {
+    window.defineTestField();
+    document.body.innerHTML = '<form><glass-test-field name="n"></glass-test-field></form>';
+    const form = document.querySelector('form')!;
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    el.required = true;
+    const beforeRender = el.checkValidity();
+    await el.updateComplete;
+    el.required = false;
+    const cleared = el.checkValidity();
+    el.required = true;
+    const afterRender = el.checkValidity();
+    const reported = el.reportValidity();
+    // A control that is not in a form yet: set before it is connected.
+    const loose = document.createElement('glass-test-field') as TestField;
+    loose.required = true;
+    document.body.append(loose);
+    return { beforeRender, cleared, afterRender, reported, loose: loose.checkValidity(), form: form.checkValidity() };
+  });
+  expect(result).toEqual({ beforeRender: false, cleared: true, afterRender: false, reported: false, loose: false, form: false });
 });
