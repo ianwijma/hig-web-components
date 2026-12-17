@@ -195,3 +195,412 @@ test('T9: axe is clean', async () => {
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
 });
+
+// ---- numeric roll (spec 3.3, S03-a) ----
+
+interface RollSnap {
+  animating: boolean;
+  overlays: number;
+  down: boolean;
+  cells: [string, string][];
+  stills: string[];
+  text: string;
+  offset: number | null;
+  oldOpacity: number | null;
+  newOpacity: number | null;
+  ariaHidden: string | null | undefined;
+  animations: number;
+}
+type RollWindow = Window & { rollSnap: (index?: number) => RollSnap; rollFreeze: (index?: number, at?: number) => void };
+
+/** Page helpers: a snapshot of the roll of one glass-text, and a way to freeze (and seek) its animation. */
+const ROLL_HELPERS = `
+window.rollSnap = (index = 0) => {
+  const el = document.querySelectorAll('glass-text')[index];
+  const root = el.shadowRoot;
+  const overlay = root.querySelector('.overlay');
+  const cells = overlay ? [...overlay.querySelectorAll('[part=digit]')] : [];
+  const first = cells[0];
+  return {
+    animating: el.matches(':state(animating)'),
+    overlays: root.querySelectorAll('.overlay').length,
+    down: overlay ? overlay.classList.contains('down') : false,
+    cells: cells.map((c) => [c.querySelector('.old').textContent, c.querySelector('.new').textContent]),
+    stills: overlay ? [...overlay.children].filter((c) => !c.matches('[part=digit]')).map((c) => c.textContent) : [],
+    text: el.textContent,
+    offset: first ? first.querySelector('.new').getBoundingClientRect().top - first.getBoundingClientRect().top : null,
+    oldOpacity: first ? Number(getComputedStyle(first.querySelector('.old')).opacity) : null,
+    newOpacity: first ? Number(getComputedStyle(first.querySelector('.new')).opacity) : null,
+    ariaHidden: overlay ? overlay.getAttribute('aria-hidden') : undefined,
+    animations: root.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.classList.contains('overlay')).length,
+  };
+};
+window.rollFreeze = (index = 0, at) => {
+  for (const animation of document.querySelectorAll('glass-text')[index].shadowRoot.getAnimations()) {
+    animation.pause();
+    if (at !== undefined) animation.currentTime = animation.effect.getComputedTiming().endTime * at;
+  }
+};
+`;
+
+const snap = (index = 0) => page.evaluate((i) => (window as unknown as RollWindow).rollSnap(i), index);
+const freeze = (at?: number, index = 0) =>
+  page.evaluate(([i, a]) => (window as unknown as RollWindow).rollFreeze(i as number, a as number | undefined), [index, at] as const);
+
+async function mountNumeric(markup: string) {
+  await mount(markup);
+  await page.addScriptTag({ content: ROLL_HELPERS });
+}
+
+/** Changes the text of the first glass-text in the way a framework does, then waits one task (the observer has run). */
+async function change(value: string, how: 'node' | 'data' = 'node', index = 0) {
+  await page.evaluate(
+    async ([v, h, i]) => {
+      const el = document.querySelectorAll('glass-text')[i as number]!;
+      if (h === 'data') (el.firstChild as Text).data = v as string;
+      else el.textContent = v as string;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+    [value, how, index] as const,
+  );
+}
+
+test('T5: numeric uses tabular figures, a plain glass-text does not', async () => {
+  await mountNumeric('<glass-text numeric>12</glass-text><glass-text>12</glass-text>');
+  expect(await baseStyle('font-variant-numeric', 0)).toBe('tabular-nums');
+  expect(await baseStyle('font-variant-numeric', 1)).toBe('normal');
+});
+
+test('T5: changed digits animate, unchanged digits do not, and the roll ends with only the text', async () => {
+  await mountNumeric('<glass-text numeric>129</glass-text>');
+  expect((await snap()).animating).toBe(false);
+  await change('130');
+  const rolling = await snap();
+  expect(rolling.animating).toBe(true);
+  // 129 -> 130: the 1 stays, the 2 and the 9 roll.
+  expect(rolling.stills).toEqual(['1']);
+  expect(rolling.cells).toEqual([
+    ['2', '3'],
+    ['9', '0'],
+  ]);
+  expect(rolling.ariaHidden).toBe('true');
+  expect(rolling.down).toBe(false);
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  const done = await snap();
+  expect(done).toMatchObject({ animating: false, cells: [], stills: [], text: '130', animations: 0 });
+});
+
+test('T5: a smaller number rolls down, a larger one up, digits of any script count', async () => {
+  await mountNumeric('<glass-text numeric>20</glass-text>');
+  await change('19');
+  expect((await snap()).down).toBe(true);
+  await page.evaluate(() => (document.querySelector('glass-text')!.textContent = '٢٠'));
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await change('٢١');
+  expect(await snap()).toMatchObject({ down: false, cells: [['٠', '١']] });
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await change('٢٠');
+  expect((await snap()).down).toBe(true);
+});
+
+test('T5: a number that gets longer grows at the start, a shorter one loses the start', async () => {
+  await mountNumeric('<glass-text numeric>99</glass-text>');
+  await change('100');
+  expect((await snap()).cells).toEqual([
+    ['', '1'],
+    ['9', '0'],
+    ['9', '0'],
+  ]);
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await change('5');
+  expect((await snap()).cells).toEqual([
+    ['1', ''],
+    ['0', ''],
+    ['0', '5'],
+  ]);
+});
+
+test('T5: without numeric nothing animates and there is no overlay', async () => {
+  await mountNumeric('<glass-text>12</glass-text>');
+  await change('13');
+  expect(await snap()).toMatchObject({ animating: false, overlays: 0, text: '13', animations: 0 });
+});
+
+test('T5: the roll is aria-hidden, the real text is clipped and read once as a whole, also during the roll', async () => {
+  await mountNumeric('<main><h1>Counter</h1><p><glass-text numeric>12</glass-text></p></main>');
+  await page.evaluate(() => {
+    document.documentElement.lang = 'en';
+    document.title = 'text test';
+  });
+  await change('13');
+  await freeze(0.1);
+  expect((await snap()).animating).toBe(true);
+  const snapshot = await page.locator('p').ariaSnapshot();
+  expect(snapshot).toContain('13');
+  expect(snapshot).not.toContain('12');
+  expect(snapshot.match(/13/g)).toHaveLength(1);
+  // The text is clipped, not removed from the tree: no display none, no visibility hidden.
+  const text = await page.evaluate(() => {
+    const box = document.querySelector('glass-text')!.shadowRoot!.querySelector('.text')!;
+    const style = getComputedStyle(box);
+    return { display: style.display, visibility: style.visibility, clipPath: style.clipPath, overflow: style.overflow };
+  });
+  expect(text.display).not.toBe('none');
+  expect(text.visibility).toBe('visible');
+  expect(text.clipPath).not.toBe('none');
+  // Measured: the clipped text has no size on screen and takes no room next to the overlay (no "1313").
+  const boxes = await page.evaluate(() => {
+    const host = document.querySelector('glass-text')!;
+    const root = host.shadowRoot!;
+    const text = root.querySelector('.text')!.getBoundingClientRect();
+    return {
+      host: host.getBoundingClientRect().width,
+      overlay: root.querySelector('.overlay')!.getBoundingClientRect().width,
+      textWidth: text.width,
+      textHeight: text.height,
+    };
+  });
+  expect(boxes.overlay).toBeGreaterThan(0);
+  expect(boxes.host).toBeCloseTo(boxes.overlay, 0);
+  expect(boxes.textWidth).toBe(0);
+  expect(boxes.textHeight).toBe(0);
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+});
+
+test('T5: during the roll the selectable text is the new value once, and the overlay is hidden and cannot be selected', async () => {
+  await mountNumeric('<p><glass-text numeric>12</glass-text></p>');
+  await change('13');
+  await freeze(0.1);
+  const result = await page.evaluate(() => {
+    const el = document.querySelector('glass-text')!;
+    const overlay = el.shadowRoot!.querySelector('.overlay')!;
+    const style = getComputedStyle(overlay);
+    return {
+      light: el.textContent,
+      shadowText: Array.from(el.shadowRoot!.querySelectorAll('.text')).map((node) => node.textContent),
+      ariaHidden: overlay.getAttribute('aria-hidden'),
+      userSelect: style.userSelect || style.getPropertyValue('-webkit-user-select'),
+    };
+  });
+  // A copy takes the light DOM (selection.toString() never includes shadow text): the new value, once.
+  expect(result.light).toBe('13');
+  expect(result.shadowText).toEqual(['']);
+  expect(result.ariaHidden).toBe('true');
+  expect(result.userSelect).toBe('none');
+  // The accessible text is the new value once, not old plus new.
+  const snapshot = await page.locator('p').ariaSnapshot();
+  expect(snapshot.match(/1[23]/g)).toEqual(['13']);
+});
+
+test('T5: a live selection over the text makes the change instant', async () => {
+  await mountNumeric('<p><glass-text numeric>12</glass-text></p>');
+  // The selection reaches past the host, so it stays when the text node changes.
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('p')!));
+  await change('13', 'data');
+  expect(await snap()).toMatchObject({ animating: false, text: '13', animations: 0, cells: [] });
+  // A selection elsewhere does not stop it.
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<span id="other">other</span>');
+    getSelection()!.selectAllChildren(document.getElementById('other')!);
+  });
+  await change('14');
+  expect((await snap()).animating).toBe(true);
+});
+
+test('T5: an in-place edit of the same text node (Vue, React) and a replaced node both roll', async () => {
+  await mountNumeric('<glass-text numeric>12</glass-text>');
+  const node = await page.evaluate(() => document.querySelector('glass-text')!.firstChild!.nodeType);
+  expect(node).toBe(3);
+  await change('13', 'data');
+  expect(await snap()).toMatchObject({ animating: true, cells: [['2', '3']], text: '13' });
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await change('14', 'node');
+  expect(await snap()).toMatchObject({ animating: true, cells: [['3', '4']], text: '14' });
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  // A nested element that gets new text is part of the light DOM subtree.
+  await page.evaluate(() => (document.querySelector('glass-text')!.innerHTML = '<b>14</b>'));
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await page.evaluate(() => ((document.querySelector('glass-text b')!.firstChild as Text).data = '15'));
+  await page.waitForFunction(() => document.querySelector('glass-text')!.matches(':state(animating)'));
+  expect(await snap()).toMatchObject({ cells: [['4', '5']] });
+});
+
+test('T6: two changes in one task animate once, from the value on screen to the last one', async () => {
+  await mountNumeric('<glass-text numeric>12</glass-text>');
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-text')!;
+    el.textContent = '13';
+    el.textContent = '14';
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(await snap()).toMatchObject({ animating: true, overlays: 1, cells: [['2', '4']], stills: ['1'], text: '14' });
+  // A change that ends where it began does not roll at all.
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-text')!;
+    el.textContent = '15';
+    el.textContent = '14';
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(await snap()).toMatchObject({ animating: false, text: '14', cells: [] });
+});
+
+test('T6: ten changes in a row leave one overlay and the final value', async () => {
+  await mountNumeric('<glass-text numeric>10</glass-text>');
+  for (let value = 11; value <= 20; value += 1) {
+    await change(String(value));
+    const state = await snap();
+    expect(state.overlays).toBe(1);
+    expect(state.text).toBe(String(value));
+    // Each change starts from what is on screen (the roll has not moved yet), so the first value stays the start.
+    expect(state.animating).toBe(true);
+  }
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  expect(await snap()).toMatchObject({ overlays: 1, cells: [], stills: [], text: '20', animations: 0 });
+  // The same ten in one task.
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-text')!;
+    for (let value = 21; value <= 30; value += 1) el.textContent = String(value);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(await snap()).toMatchObject({ overlays: 1, cells: [['2', '3']], stills: ['0'], text: '30' });
+});
+
+test('T6: a change during a roll starts from the value on screen', async () => {
+  await mountNumeric('<glass-text numeric>10</glass-text>');
+  await change('50');
+  await freeze(0.02);
+  // Still at the start of the roll: 1 is on screen.
+  await change('90');
+  expect((await snap()).cells[0]).toEqual(['1', '9']);
+  await freeze(0.95);
+  // Far into the roll: the new character is on screen.
+  await change('30');
+  expect((await snap()).cells[0]).toEqual(['9', '3']);
+});
+
+test('T7: motion none changes the text at once, with no overlay and no animation', async () => {
+  await mountNumeric('<glass-text numeric motion="none">12</glass-text>');
+  // Checked in the microtask right after the observer: the overlay was never shown, not shown and removed again.
+  const early = await page.evaluate(async () => {
+    document.querySelector('glass-text')!.textContent = '13';
+    await Promise.resolve();
+    return (window as unknown as RollWindow).rollSnap();
+  });
+  expect(early).toMatchObject({ animating: false, cells: [], stills: [], text: '13', animations: 0 });
+  await change('13');
+  expect(await snap()).toMatchObject({ animating: false, cells: [], stills: [], text: '13', animations: 0 });
+  // Also through the global setting.
+  await page.evaluate(() => window.glassText.configure({ motion: 'none' }));
+  await page.evaluate(() => document.querySelector('glass-text')!.removeAttribute('motion'));
+  await change('14');
+  expect(await snap()).toMatchObject({ animating: false, cells: [], text: '14', animations: 0 });
+});
+
+test('T7: Reduce Motion turns the roll into a cross-fade in place', async () => {
+  await mountNumeric('<glass-text numeric motion="full">12</glass-text><glass-text numeric motion="reduced">12</glass-text>');
+  await change('13', 'node', 0);
+  await change('13', 'node', 1);
+  await freeze(0.1, 0);
+  await freeze(0.1, 1);
+  const full = await snap(0);
+  const reduced = await snap(1);
+  expect(full.animating).toBe(true);
+  expect(reduced.animating).toBe(true);
+  // Full: the new digit is still below its cell. Reduced: it is in place and fades.
+  expect(full.offset!).toBeGreaterThan(1);
+  expect(reduced.offset!).toBe(0);
+  expect(reduced.newOpacity!).toBeGreaterThan(0);
+  expect(reduced.newOpacity!).toBeLessThan(1);
+  expect(reduced.oldOpacity!).toBeGreaterThan(0);
+  expect(reduced.oldOpacity!).toBeLessThan(1);
+});
+
+test('T7: Reduce Motion switched on mid-roll finishes as a fade, switched off it works from the next change', async () => {
+  await mountNumeric('<glass-text numeric>12</glass-text>');
+  await change('13');
+  await freeze(0.1);
+  expect((await snap()).offset!).toBeGreaterThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => (window as unknown as RollWindow).rollSnap().offset === 0);
+  expect((await snap()).animating).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => (document.querySelector('glass-text')!.textContent = '13'));
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await change('14');
+  await freeze(0.1);
+  expect((await snap()).offset!).toBeGreaterThan(1);
+});
+
+test('T7: the mode is latched per roll, switching Reduce Motion off mid-roll does not make a fade slide', async () => {
+  await mountNumeric('<glass-text numeric>12</glass-text>');
+  // A frozen roll never ends by itself: finish it, then wait for the overlay to go.
+  const finish = async () => {
+    await page.evaluate(() => document.querySelector('glass-text')!.shadowRoot!.getAnimations().forEach((a) => a.finish()));
+    await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  };
+  const reducedState = (on: boolean) =>
+    page.waitForFunction((want) => document.querySelector('glass-text')!.matches(':state(motion-reduced)') === want, on);
+  // Started reduced, then switched off mid-roll: still a fade.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await reducedState(true);
+  await change('13');
+  await freeze(0.1);
+  expect((await snap()).offset!).toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await reducedState(false);
+  await freeze(0.2);
+  expect((await snap()).offset!).toBe(0);
+  await finish();
+  // Started full, switched on mid-roll (fade), then off again: stays a fade for this roll.
+  await change('14');
+  await freeze(0.1);
+  expect((await snap()).offset!).toBeGreaterThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => (window as unknown as RollWindow).rollSnap().offset === 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await reducedState(false);
+  await freeze(0.2);
+  expect((await snap()).offset!).toBe(0);
+  // The next change slides again.
+  await finish();
+  await change('15');
+  await freeze(0.1);
+  expect((await snap()).offset!).toBeGreaterThan(1);
+});
+
+test('numeric set before the element is defined, and set later, both work', async () => {
+  await page.evaluate(() => {
+    const element = document.createElement('glass-text') as HTMLElement & Record<string, unknown>;
+    element.textContent = '12';
+    element.numeric = true;
+    document.body.append(element);
+    window.glassText.defineAll();
+  });
+  await page.evaluate(() => (document.querySelector('glass-text') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+  await page.addScriptTag({ content: ROLL_HELPERS });
+  expect(await page.evaluate(() => document.querySelector('glass-text')!.hasAttribute('numeric'))).toBe(true);
+  await change('13');
+  expect((await snap()).cells).toEqual([['2', '3']]);
+  // Switched off, then on again with new text: no roll for the switch itself.
+  await page.waitForFunction(() => !document.querySelector('glass-text')!.matches(':state(animating)'));
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-text') as HTMLElement & { numeric: boolean; updateComplete: Promise<unknown> };
+    el.numeric = false;
+    await el.updateComplete;
+    el.textContent = '40';
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    el.numeric = true;
+    await el.updateComplete;
+  });
+  expect(await snap()).toMatchObject({ animating: false, text: '40' });
+  await change('41');
+  expect((await snap()).cells).toEqual([['0', '1']]);
+});
+
+test('the first text of an empty numeric glass-text appears without a roll', async () => {
+  await mountNumeric('<glass-text numeric></glass-text>');
+  await change('12');
+  expect(await snap()).toMatchObject({ animating: false, text: '12' });
+});

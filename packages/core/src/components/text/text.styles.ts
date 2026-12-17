@@ -125,6 +125,60 @@ export const textStyles = css`
   :host([monospaced]) .base {
     font-family: var(--glass-font-mono);
   }
+  :host([numeric]) .base {
+    font-variant-numeric: tabular-nums;
+  }
+  /* The slot wrapper adds no box. */
+  .text {
+    display: contents;
+  }
+  .overlay {
+    display: none;
+    user-select: none;
+    -webkit-user-select: none;
+    white-space: pre;
+    --_glass-text-travel: 1;
+    --_glass-text-direction: 1;
+  }
+  .overlay.down {
+    --_glass-text-direction: -1;
+  }
+  /* Numeric roll: the real text is only clipped away (it stays in the accessibility tree), the aria-hidden overlay shows. */
+  :host(:state(animating)) .text {
+    /* The wrapper needs a box here: clip and size have no effect on display: contents. */
+    display: inline-block;
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :host(:state(animating)) .overlay {
+    display: inline;
+  }
+  /* Reduce Motion: no movement, the old and the new character cross-fade in place. */
+  /* The class latches the fade for the running roll: Reduce Motion switched off mid-roll takes effect on the next change. */
+  :host(:state(motion-reduced)) .overlay,
+  .overlay.reduced {
+    --_glass-text-travel: 0;
+  }
+  .cell {
+    display: inline-grid;
+    overflow: clip;
+  }
+  .cell > * {
+    grid-area: 1 / 1;
+  }
+  /* --glass-text-roll runs from 0 to 1 on the overlay (motion map key "state"). */
+  .old {
+    translate: 0 calc(var(--glass-text-roll) * var(--_glass-text-direction) * var(--_glass-text-travel) * -100%);
+    opacity: calc(1 - var(--glass-text-roll));
+  }
+  .new {
+    translate: 0 calc((1 - var(--glass-text-roll)) * var(--_glass-text-direction) * var(--_glass-text-travel) * 100%);
+    opacity: var(--glass-text-roll);
+  }
   /* One line: ellipsis. */
   :host(:state(line-limited)) .base {
     display: block;
