@@ -1,7 +1,8 @@
 import { css } from 'lit';
 import { resolveSurfaceParams } from './renderer';
-import type { GlassRenderer, GlassSurfaceHandle, ResolvedGlassSurfaceParams } from './renderer';
-
+import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams, ResolvedGlassSurfaceParams } from './renderer';
+import { devWarn } from '../config/dev';
+import { getShapeSupport } from './shape-support';
 const TINT_PROPERTY = '--_glass-tint';
 const BLUR_PROPERTY = '--_glass-blur';
 const DIM_PROPERTY = '--_glass-dim';
@@ -20,7 +21,7 @@ const PROPERTIES = [
   REFRACT_DEPTH_PROPERTY,
   REFRACT_SHIFT_PROPERTY,
 ];
-const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed'];
+const CLASSES = ['glass', 'reduced-transparency', 'more-contrast', 'pressed', 'shaped', 'member'];
 
 /**
  * The token for the tint, blur and dim of a level in the current modes (D: G8b-a..d, Q7).
@@ -65,6 +66,56 @@ export function createDimAndGlow(): [dim: HTMLElement, glow: HTMLElement] {
   const glow = document.createElement('div');
   glow.className = 'glow';
   return [dim, glow];
+}
+
+/** True once the missing shape support was warned about. */
+let warnedNoSupport = false;
+
+/**
+ * Hands the shaped and member modes of a surface (S01) to the installed shape support, shared by the three renderers. Does nothing,
+ * and costs two class reads, for a surface that has no `shape`, is no `member` and was neither before. Without support
+ * (`installShapeSupport()` was never called) the surface stays plain and a dev warning says so once.
+ */
+function applyShape(surface: GlassSurfaceHandle, params: ResolvedGlassSurfaceParams, lensOffset: number): void {
+  const { layer } = surface;
+  if (!params.shape && !params.member && !layer.classList.contains('shaped') && !layer.classList.contains('member')) return;
+  const support = getShapeSupport();
+  if (support) support.applyShape(surface, params, lensOffset);
+  else if (!warnedNoSupport) {
+    warnedNoSupport = true;
+    devWarn('A glass surface got a shape or is a group member, but no shape support is installed. Drawing it plain.');
+  }
+}
+
+/**
+ * Sets the custom properties and classes of the css look on the layer. The css renderer's `update`, and the first step of the
+ * svg and webgl renderers' own. `lensOffset` is for a shaped lens that is larger than the surface (see `applyShape`).
+ */
+export function updateCssLayer(surface: GlassSurfaceHandle, input: GlassSurfaceParams, lensOffset = 0): void {
+  const { layer } = surface;
+  const params = resolveSurfaceParams(input);
+  const tokens = modeTokens(params);
+  layer.style.setProperty(BLUR_PROPERTY, `var(${tokens.blur})`);
+  layer.style.setProperty(REFRACT_DEPTH_PROPERTY, `var(--glass-material-${params.level}-refract-depth)`);
+  layer.style.setProperty(REFRACT_SHIFT_PROPERTY, `var(--glass-material-${params.level}-refract-shift)`);
+  if (tokens.dim) layer.style.setProperty(DIM_PROPERTY, `var(${tokens.dim})`);
+  else layer.style.removeProperty(DIM_PROPERTY);
+  // A custom tint replaces the level tint. Under Reduce Transparency or Increase Contrast it is drawn over the mode tint, so the surface stays near-solid.
+  const base = `var(${tokens.tint})`;
+  if (params.tint === null) layer.style.setProperty(TINT_PROPERTY, base);
+  else if (params.reducedTransparency || params.moreContrast) {
+    layer.style.setProperty(TINT_PROPERTY, `linear-gradient(${params.tint}, ${params.tint}), ${base}`);
+  } else layer.style.setProperty(TINT_PROPERTY, params.tint);
+  // A number cannot sit in `light-dark()`, so the light or the dark brightness token is picked here.
+  layer.style.setProperty(BRIGHTNESS_PROPERTY, `var(--glass-material-brightness-${params.dark ? 'dark' : 'light'})`);
+  if (params.press) {
+    layer.style.setProperty(PRESS_X_PROPERTY, `${params.press.x}px`);
+    layer.style.setProperty(PRESS_Y_PROPERTY, `${params.press.y}px`);
+  }
+  layer.classList.toggle('pressed', params.press !== null);
+  layer.classList.toggle('reduced-transparency', params.reducedTransparency);
+  layer.classList.toggle('more-contrast', params.moreContrast);
+  applyShape(surface, params, lensOffset);
 }
 
 /**
@@ -114,6 +165,27 @@ export const cssRenderer: GlassRenderer = {
           color-mix(in srgb, var(--glass-material-rim) 70%, transparent),
         var(--glass-material-rim-glow),
         inset 0 0 0 var(--glass-width-separator) var(--glass-material-edge);
+    }
+    /* A shaped surface (a merged group shape): the clip-path on lens, dim and glow is the outline, so no corner radius. The outline svg draws the rim and shadow. */
+    .glass.shaped {
+      box-shadow: none;
+    }
+    .glass.shaped .lens,
+    .glass.shaped .dim,
+    .glass.shaped .glow {
+      border-radius: 0;
+    }
+    .glass.shaped .rim {
+      display: none;
+    }
+    /* A member of a group draws its press glow only: the group's shape draws the glass. */
+    .glass.member {
+      box-shadow: none;
+    }
+    .glass.member .lens,
+    .glass.member .dim,
+    .glass.member .rim {
+      display: none;
     }
     .glass .rim::before {
       content: '';
@@ -166,29 +238,7 @@ export const cssRenderer: GlassRenderer = {
   },
 
   update(surface, _rect, input): void {
-    const { layer } = surface;
-    const params = resolveSurfaceParams(input);
-    const tokens = modeTokens(params);
-    layer.style.setProperty(BLUR_PROPERTY, `var(${tokens.blur})`);
-    layer.style.setProperty(REFRACT_DEPTH_PROPERTY, `var(--glass-material-${params.level}-refract-depth)`);
-    layer.style.setProperty(REFRACT_SHIFT_PROPERTY, `var(--glass-material-${params.level}-refract-shift)`);
-    if (tokens.dim) layer.style.setProperty(DIM_PROPERTY, `var(${tokens.dim})`);
-    else layer.style.removeProperty(DIM_PROPERTY);
-    // A custom tint replaces the level tint. Under Reduce Transparency or Increase Contrast it is drawn over the mode tint, so the surface stays near-solid.
-    const base = `var(${tokens.tint})`;
-    if (params.tint === null) layer.style.setProperty(TINT_PROPERTY, base);
-    else if (params.reducedTransparency || params.moreContrast) {
-      layer.style.setProperty(TINT_PROPERTY, `linear-gradient(${params.tint}, ${params.tint}), ${base}`);
-    } else layer.style.setProperty(TINT_PROPERTY, params.tint);
-    // A number cannot sit in `light-dark()`, so the light or the dark brightness token is picked here.
-    layer.style.setProperty(BRIGHTNESS_PROPERTY, `var(--glass-material-brightness-${params.dark ? 'dark' : 'light'})`);
-    if (params.press) {
-      layer.style.setProperty(PRESS_X_PROPERTY, `${params.press.x}px`);
-      layer.style.setProperty(PRESS_Y_PROPERTY, `${params.press.y}px`);
-    }
-    layer.classList.toggle('pressed', params.press !== null);
-    layer.classList.toggle('reduced-transparency', params.reducedTransparency);
-    layer.classList.toggle('more-contrast', params.moreContrast);
+    updateCssLayer(surface, input);
   },
 
   detach(surface: GlassSurfaceHandle): void {

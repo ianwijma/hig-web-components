@@ -7,6 +7,18 @@ import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
 import { onDprChange } from '../../glass/dpr';
 import { cancelFrame, requestFlush, requestFrame, type FrameClient } from '../../glass/frame-loop';
+import {
+  findGroup,
+  GROUP_ADOPT,
+  GROUP_CHANGED,
+  GROUP_OPT_OUT,
+  GROUP_RELEASE,
+  GROUP_SHAPE,
+  type GroupHost,
+  type GroupMember,
+  type GroupMemberInfo,
+} from '../../glass/group-link';
+import type { GlassShape } from '../../glass/shape';
 import { onSurfaceRedraw } from '../../glass/redraw';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
@@ -136,10 +148,86 @@ export class GlassSurface extends GlassElement {
   #due: { rect: DOMRectReadOnly; params: GlassSurfaceParams } | null = null;
   readonly #client: FrameClient = { read: () => this.#read(), write: () => this.#write() };
   readonly #onSchemeChange = (): void => this.#requestFrame();
+  /** The surface never joins a group (`GROUP_OPT_OUT`). */
+  #optOut = false;
+  /** The merged shape this surface draws for its group (`GROUP_SHAPE`), or `null`. */
+  #shape: GlassShape | null = null;
+  /** The group this surface is a member of, or `null`. */
+  #group: GroupHost | null = null;
+  /** The group draws the look: this surface forces `css` and draws only the press glow. */
+  #grouped = false;
+  /** The member values last seen, to tell the group when they change. `null` until the first read after adopting. */
+  #memberKey: string | null = null;
+  /** The group's view of this surface. A private object, so the surface gets no public member for it. */
+  readonly #member: GroupMember = {
+    host: this,
+    memberInfo: () => this.#memberInfo(),
+    setGrouped: (grouped) => this.#setGrouped(grouped),
+  };
 
   /** The renderer in use, or `null` when the surface is not connected. */
   get activeRenderer(): GlassRendererName | null {
     return this.#current?.name ?? null;
+  }
+
+  /** @internal Set by the component that owns this surface (such as the thumb of a switch): the surface is never a group member. */
+  get [GROUP_OPT_OUT](): boolean {
+    return this.#optOut;
+  }
+
+  set [GROUP_OPT_OUT](value: boolean) {
+    if (value === this.#optOut) return;
+    this.#optOut = value;
+    if (value) this.#leaveGroup();
+    else this.#joinGroup();
+  }
+
+  /** @internal Set by a group on its shape surfaces: the merged shape this surface draws. `null` draws the plain rounded rectangle. */
+  get [GROUP_SHAPE](): GlassShape | null {
+    return this.#shape;
+  }
+
+  set [GROUP_SHAPE](shape: GlassShape | null) {
+    if (shape === this.#shape) return;
+    this.#shape = shape;
+    // A surface with a shape never looks for a group.
+    if (shape) this.#leaveGroup();
+    else this.#joinGroup();
+    this.#dirty = true;
+    this.#requestFrame();
+  }
+
+  /** Looks for a group once. Without one nothing is observed and no frame is asked for. */
+  #joinGroup(): void {
+    if (!this.isConnected || this.#group || this.#optOut || this.#shape) return;
+    const found = findGroup(this);
+    if (!found) return;
+    this.#group = found.group;
+    this.#memberKey = null;
+    found.group[GROUP_ADOPT](this.#member, found.path);
+  }
+
+  #leaveGroup(): void {
+    const group = this.#group;
+    if (!group) return;
+    this.#group = null;
+    this.#memberKey = null;
+    group[GROUP_RELEASE](this.#member);
+    this.#setGrouped(false);
+  }
+
+  #setGrouped(grouped: boolean): void {
+    if (grouped === this.#grouped) return;
+    this.#grouped = grouped;
+    // A normal live renderer switch: detach and attach, nothing else is touched.
+    this.#sync();
+    this.#dirty = true;
+    this.#requestFrame();
+  }
+
+  #memberInfo(): GroupMemberInfo {
+    const { radius, dark, level } = this.#measure();
+    return { radius, level, tint: this.#tint, dark, renderer: resolveSetting(this, 'renderer') };
   }
 
   protected override render(): TemplateResult {
@@ -164,9 +252,11 @@ export class GlassSurface extends GlassElement {
       this.#radiusStale = true;
       this.#requestFrame();
     });
+    this.#joinGroup();
   }
 
   override disconnectedCallback(): void {
+    this.#leaveGroup();
     cancelFrame(this.#client);
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = undefined;
@@ -215,6 +305,8 @@ export class GlassSurface extends GlassElement {
     // The first update with `pressed` still false has nothing to run.
     if (changed.has('pressed') && (this.pressed || changed.get('pressed') === true)) {
       void this.#motion.run('press', { '--glass-press-glow': this.pressed ? 1 : 0 });
+      // The press scale starts now: the group measures again.
+      this.#group?.[GROUP_CHANGED](this.#member);
     }
     // A preference change also lands here: the auto-pick helper answers css for Reduce Transparency and Increase Contrast, so it is asked again.
     this.#sync();
@@ -291,7 +383,7 @@ export class GlassSurface extends GlassElement {
     if (!this.isConnected) return;
     const handle = this.#ensureHandle();
     if (!handle) return;
-    const next = chooseRenderer(resolveSetting(this, 'renderer'), this);
+    const next = chooseRenderer(this.#rendererSetting(), this);
     if (next === this.#current) return;
     this.#detachCurrent(next);
     this.#adoptStyles(next);
@@ -303,11 +395,16 @@ export class GlassSurface extends GlassElement {
       this.#detachCurrent();
       markBroken(next, error);
       // A broken renderer is skipped now, so this steps down. The built-in css renderer is never skipped.
-      if (chooseRenderer(resolveSetting(this, 'renderer'), this) !== next) this.#sync();
+      if (chooseRenderer(this.#rendererSetting(), this) !== next) this.#sync();
       return;
     }
     this.#dirty = true;
     this.#requestFrame();
+  }
+
+  /** The renderer setting in use: a group member always draws its glow with `css`. */
+  #rendererSetting(): GlassRendererSetting {
+    return this.#grouped ? 'css' : resolveSetting(this, 'renderer');
   }
 
   #adoptStyles(renderer: GlassRenderer): void {
@@ -324,12 +421,8 @@ export class GlassSurface extends GlassElement {
     if (root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((item) => item !== sheet);
   }
 
-  /** Read phase: layout reads only. Decides whether an update is due and keeps what `#write` needs. */
-  #read(): void {
-    this.#due = null;
-    const renderer = this.#current;
-    if (!renderer || !this.#handle) return;
-    const rect = this.getBoundingClientRect();
+  /** Layout reads of the look: the layout size, the clamped radius in px, the colour scheme and the level. */
+  #measure(): { width: number; height: number; radius: number; dark: boolean; level: GlassLevel } {
     // The layout box is not scaled by transforms (press scale, scaled ancestors); the rect is.
     const width = this.offsetWidth;
     const height = this.offsetHeight;
@@ -343,12 +436,43 @@ export class GlassSurface extends GlassElement {
     const radius = Math.min(Math.max(this.#radiusPx ?? (this.#radiusName !== null ? this.#namedPx : null) ?? half, 0), half);
     const scheme = resolveSetting(this, 'colorScheme');
     const dark = scheme === 'auto' ? (this.#schemeQuery?.matches ?? false) : scheme === 'dark';
+    return { width, height, radius, dark, level: resolveSetting(this, 'glassLevel') };
+  }
+
+  /** Tells the group when what it reads from this member changed. The first read after adopting only records the values. */
+  #notifyGroup(radius: number, level: GlassLevel, dark: boolean): void {
+    const key = `${radius}|${level}|${this.#tint}|${dark}|${resolveSetting(this, 'renderer')}`;
+    const previous = this.#memberKey;
+    this.#memberKey = key;
+    if (previous !== null && previous !== key) this.#group?.[GROUP_CHANGED](this.#member);
+  }
+
+  /** Read phase: layout reads only. Decides whether an update is due and keeps what `#write` needs. */
+  #read(): void {
+    this.#due = null;
+    const renderer = this.#current;
+    if (!renderer || !this.#handle) return;
+    const rect = this.getBoundingClientRect();
+    const { width, height, radius, dark, level } = this.#measure();
     const dpr = globalThis.devicePixelRatio;
-    const level = resolveSetting(this, 'glassLevel');
     // Cached by the controller: reading preferences calls `matchMedia`, and a call per frame stalls Firefox.
     const { reducedTransparency, moreContrast } = this.#preferences.value;
     const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
-    const params: GlassSurfaceParams = { width, height, radius, tint: this.#tint, dark, dpr, level, press, reducedTransparency, moreContrast };
+    const params: GlassSurfaceParams = {
+      width,
+      height,
+      radius,
+      tint: this.#tint,
+      dark,
+      dpr,
+      level,
+      press,
+      reducedTransparency,
+      moreContrast,
+      shape: this.#shape,
+      member: this.#grouped,
+    };
+    if (this.#group) this.#notifyGroup(radius, level, dark);
     const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;

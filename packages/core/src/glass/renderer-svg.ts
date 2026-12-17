@@ -1,8 +1,13 @@
 import { css, unsafeCSS } from 'lit';
 import { GLASS_LENS_MAP_MAX, GLASS_LENS_OVERSCAN } from '../tokens/material';
 import { detectEngine } from './engine';
-import { createDimAndGlow, cssRenderer, readRefraction } from './renderer-css';
+import { createDimAndGlow, cssRenderer, readRefraction, updateCssLayer } from './renderer-css';
 import type { GlassRenderer, GlassSurfaceHandle } from './renderer';
+import { getShapeSupport } from './shape-support';
+import type { GlassShape } from './shape';
+
+/** The signed distance (negative inside) of a merged shape at a point in the surface's local px. */
+type DistanceField = (x: number, y: number) => number;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const FILTER_PROPERTY = '--_glass-svg-filter';
@@ -56,16 +61,31 @@ interface SvgState {
  * x shift and green the y shift; 128 is zero. The map covers the surface plus the overscan on every
  * side. Sizes are in CSS px; the canvas has one pixel per CSS px, and at most `GLASS_LENS_MAP_MAX` pixels
  * per side (a bigger surface gets a downscaled map that the filter stretches).
+ * With a `field` (a merged group shape) the distance and the direction towards the outside come from it instead of the rounded rectangle.
  */
-function drawMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number, depth: number): string | null {
+function drawMap(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  radius: number,
+  depth: number,
+  field?: DistanceField,
+): string | null {
   try {
-    return paintMap(canvas, width, height, radius, depth);
+    return paintMap(canvas, width, height, radius, depth, field);
   } catch {
     return null;
   }
 }
 
-function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radius: number, depth: number): string | null {
+function paintMap(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  radius: number,
+  depth: number,
+  field?: DistanceField,
+): string | null {
   const totalX = width + 2 * GLASS_LENS_OVERSCAN;
   const totalY = height + 2 * GLASS_LENS_OVERSCAN;
   const fit = Math.min(1, GLASS_LENS_MAP_MAX / Math.max(totalX, totalY));
@@ -100,7 +120,21 @@ function paintMap(canvas: HTMLCanvasElement, width: number, height: number, radi
       let distance: number;
       let outX: number;
       let outY: number;
-      if (qx > 0 && qy > 0) {
+      if (field) {
+        // The field's own local px: the surface's top-left is the origin. Its gradient is the direction towards the outside, only needed in the bezel.
+        const x = px + halfX;
+        const y = py + halfY;
+        distance = field(x, y);
+        outX = 0;
+        outY = 0;
+        if (distance < 0 && distance > -bezel) {
+          const gradientX = field(x + 1, y) - field(x - 1, y);
+          const gradientY = field(x, y + 1) - field(x, y - 1);
+          const length = Math.hypot(gradientX, gradientY) || 1;
+          outX = gradientX / length;
+          outY = gradientY / length;
+        }
+      } else if (qx > 0 && qy > 0) {
         const length = Math.hypot(qx, qy);
         distance = length - radius;
         outX = (qx / length) * signX;
@@ -177,9 +211,11 @@ function buildMap(
   height: number,
   radius: number,
   depth: number,
+  shape: GlassShape | null,
 ): void {
   const canvas = (state.canvas ??= document.createElement('canvas'));
-  const href = drawMap(canvas, width, height, radius, depth);
+  const support = getShapeSupport();
+  const href = drawMap(canvas, width, height, radius, depth, shape && support ? (x, y) => support.shapeField(shape, x, y) : undefined);
   if (href === null) {
     // No map for this surface: it shows the plain CSS look until the next size change.
     removeMap(surface, state);
@@ -239,11 +275,16 @@ export const svgRenderer: GlassRenderer = {
       backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--_glass-blur))
         saturate(var(--glass-material-saturate)) brightness(var(--_glass-brightness, 1));
     }
-    .glass svg {
+    .glass svg:not(.outline) {
       position: absolute;
       width: 0;
       height: 0;
       overflow: hidden;
+    }
+    /* A shaped surface: the lens clips itself with the shape's path, so .clip must not cut it (a clip ancestor makes a Backdrop Root). */
+    .glass.shaped .clip {
+      border-radius: 0;
+      overflow: visible;
     }
   `,
 
@@ -297,8 +338,9 @@ export const svgRenderer: GlassRenderer = {
     state.displacement = displacement;
   },
 
-  update(surface, rect, params): void {
-    cssRenderer.update(surface, rect, params);
+  update(surface, _rect, params): void {
+    // A shaped lens is larger than the surface by the overscan, so its clip-path is moved by it.
+    updateCssLayer(surface, params, GLASS_LENS_OVERSCAN);
     const state = surface.state as SvgState;
     if (!state.filter || !state.image || !state.filterId || dataMapsBlocked) return;
     // The layout size, never the on-screen rect: the filter works in the lens's own unscaled px.
@@ -314,7 +356,10 @@ export const svgRenderer: GlassRenderer = {
       state.displacement?.setAttribute('scale', String(refraction.shift * 2));
     }
     const depth = state.depth;
-    const key = `${width}|${height}|${radius}|${depth}`;
+    // A merged shape has its own map: the key holds the shape's key.
+    // Without shape support (no group on the page) the shape is ignored: the plain map.
+    const shape = getShapeSupport() ? (params.shape ?? null) : null;
+    const key = shape ? `${width}|${height}|${radius}|${depth}|${shape.key}` : `${width}|${height}|${radius}|${depth}`;
     if (key === state.mapKey) return;
     // A map made at no size (mounted hidden) is not worth keeping: it would only stretch to nothing.
     const hadSize = state.mapWidth !== undefined && state.mapWidth > 0 && state.mapHeight !== undefined && state.mapHeight > 0;
@@ -340,11 +385,11 @@ export const svgRenderer: GlassRenderer = {
       const token = state.token;
       state.timer = setTimeout(() => {
         state.timer = undefined;
-        if (state.token === token) buildMap(surface, state, key, width, height, radius, depth);
+        if (state.token === token) buildMap(surface, state, key, width, height, radius, depth, shape);
       }, MAP_SETTLE_MS);
       return;
     }
-    buildMap(surface, state, key, width, height, radius, depth);
+    buildMap(surface, state, key, width, height, radius, depth, shape);
   },
 
   detach(surface: GlassSurfaceHandle): void {
