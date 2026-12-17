@@ -144,17 +144,9 @@ export class GlassInlineTip extends GlassElement {
           <div class="title" part="title"><slot name="title" @slotchange=${this.#label}></slot></div>
           <div class="message" part="message"><slot></slot></div>
         </div>
-        <glass-button
-          class="dismiss"
-          part="close"
-          type="button"
-          variant="borderless"
-          control-size="small"
-          aria-label=${this.closeLabel || DEFAULT_CLOSE_LABEL}
-          @click=${this.#onClose}
-        >
+        <button class="dismiss" part="close" type="button" aria-label=${this.closeLabel || DEFAULT_CLOSE_LABEL} @click=${this.#onClose}>
           <glass-tabler-icon .icon=${tablerX} aria-hidden="true"></glass-tabler-icon>
-        </glass-button>
+        </button>
         <div class=${classMap({ separator: true, empty: !this.#hasActions })} part="separator"></div>
         <div class=${classMap({ actions: true, empty: !this.#hasActions })} part="actions">
           <slot name="actions" @slotchange=${this.#measureSlots}></slot>

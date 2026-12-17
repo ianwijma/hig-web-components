@@ -57,12 +57,48 @@ export const tipLayoutStyles = css`
     font-weight: var(--glass-font-subheadline-weight);
     letter-spacing: var(--glass-font-subheadline-tracking);
   }
-  /* The small close button: a plain button with the secondary label colour, at the top inline end. */
+  /* The small close button: a grey circle with an X (kit look), at the top inline end. ::after grows the hit area to the hit target. */
   .dismiss {
     grid-area: dismiss;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    inline-size: var(--glass-tip-close-size);
+    block-size: var(--glass-tip-close-size);
     margin-inline-start: var(--glass-tip-gap);
-    margin-block-start: calc(-1 * var(--glass-tip-gap) / 4);
-    --_color: var(--glass-color-label-secondary);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--glass-color-fill);
+    color: var(--glass-color-label-secondary);
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    --glass-icon-text-size: calc(var(--glass-tip-close-size) / 2);
+  }
+  .dismiss::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: max(100%, var(--glass-size-hit-target));
+    block-size: max(100%, var(--glass-size-hit-target));
+    transform: translate(-50%, -50%);
+  }
+  .dismiss:dir(rtl)::after {
+    transform: translate(50%, -50%);
+  }
+  .dismiss:hover {
+    background: color-mix(in srgb, var(--glass-color-fill) 80%, var(--glass-color-label));
+  }
+  .dismiss:active {
+    background: color-mix(in srgb, var(--glass-color-fill) 60%, var(--glass-color-label));
+  }
+  .dismiss:focus-visible {
+    outline: var(--glass-width-focus-ring) solid var(--glass-color-accent);
+    outline-offset: var(--glass-width-focus-ring);
   }
   .separator {
     grid-area: separator;
@@ -93,7 +129,10 @@ export const tipLayoutStyles = css`
       background: CanvasText;
     }
     .dismiss {
-      --_color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+      /* glass-allow-value: a forced-colours border must stay visible, the hairline token can round to nothing */
+      border: 1px solid ButtonText;
     }
   }
 `;

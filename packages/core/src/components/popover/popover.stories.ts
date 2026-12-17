@@ -87,10 +87,14 @@ function cell(options: Cell): HTMLElement {
 }
 
 /** A page of cells on a backdrop. */
-function page(cells: HTMLElement[], columns = 3): HTMLElement {
+function page(cells: HTMLElement[], columns = 2): HTMLElement {
   const root = document.createElement('div');
   root.className = 'glass-story';
-  root.setAttribute('style', `${BACKDROP} display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content);`);
+  // `inline-size: max-content` keeps the backdrop behind every cell, also when the grid is wider than the window.
+  root.setAttribute(
+    'style',
+    `${BACKDROP} display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
+  );
   root.append(...cells);
   return root;
 }
@@ -210,7 +214,7 @@ function viewportEdgesStory(): StoryObj {
 }
 
 /** Narrow container: a popover that is a sheet. `sheet-by="container"` makes the container width decide. */
-function sheet(dismiss: 'grabber' | 'close' | 'both', hold?: Hold): StoryObj {
+function sheet(dismiss: 'default' | 'grabber' | 'close' | 'both', hold?: Hold): StoryObj {
   return {
     // The sheet is open on load and its grabber and close button are Tab stops inside the open popover. The keyboard run
     // walks Tab from the page start and Shift+Tab from the page end, which reach a top layer popover differently (the
@@ -224,7 +228,7 @@ function sheet(dismiss: 'grabber' | 'close' | 'both', hold?: Hold): StoryObj {
       const anchor = renderComponent('glass-button', { variant: 'glass', type: 'button' }, 'Anchor');
       const popover = renderComponent(
         'glass-popover',
-        { popover: 'manual', 'sheet-by': 'container', 'sheet-dismiss': dismiss, motion: 'none' },
+        { popover: 'manual', 'sheet-by': 'container', ...(dismiss === 'default' ? {} : { 'sheet-dismiss': dismiss }), motion: 'none' },
         '<p style="margin: 0">Share this album with people nearby. A sheet comes from the bottom edge of the window.</p>',
       ) as HTMLElement & { updateComplete: Promise<unknown> };
       root.append(anchor, popover);
@@ -233,6 +237,7 @@ function sheet(dismiss: 'grabber' | 'close' | 'both', hold?: Hold): StoryObj {
         // The close button is only shown (and so only focusable) once the sheet is open.
         void new Promise((resolve) => popover.addEventListener('toggle', resolve, { once: true })).then(async () => {
           const close = popover.shadowRoot!.querySelector('glass-button.close') as HTMLElement & { updateComplete: Promise<unknown> };
+          // (the sheet close button is a glass-button, so its hover and press are held like the button's)
           await close.updateComplete;
           const inner = close.shadowRoot!.querySelector('button')!;
           if (hold === 'hover') return holdHover(close);
@@ -304,6 +309,8 @@ export const Placements = placementsStory();
 export const Flipped = flippedStory();
 export const ViewportEdges = viewportEdgesStory();
 // The tags are written here, not inside `sheet()`: Storybook reads them from the export, not from a function result.
+/** No `sheet-dismiss`: the default (S09-a) is the grabber only. */
+export const SheetDefault: StoryObj = { ...sheet('default'), tags: ['keyboard-exempt'] };
 export const SheetGrabber: StoryObj = { ...sheet('grabber'), tags: ['keyboard-exempt'] };
 export const SheetClose: StoryObj = { ...sheet('close'), tags: ['keyboard-exempt'] };
 export const SheetBoth: StoryObj = { ...sheet('both'), tags: ['keyboard-exempt'] };

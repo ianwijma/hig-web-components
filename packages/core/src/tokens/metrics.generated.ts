@@ -221,6 +221,7 @@ export const metricTokenStyles = css`
   --glass-tip-padding: 16px;
   --glass-tip-gap: 12px;
   --glass-tip-icon-size: 34px;
+  --glass-tip-close-size: 28px;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
   --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
@@ -443,6 +444,7 @@ export const metricTokenStyles = css`
   --glass-tip-padding: 12px;
   --glass-tip-gap: 8px;
   --glass-tip-icon-size: 24px;
+  --glass-tip-close-size: 20px;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
   --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));

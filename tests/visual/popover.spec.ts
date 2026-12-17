@@ -143,6 +143,7 @@ test('renderers: css, svg and webgl each keep the arrow', async ({ page }) => {
 });
 
 for (const [story, grabber, close] of [
+  ['sheet-default', true, false],
   ['sheet-grabber', true, false],
   ['sheet-close', false, true],
   ['sheet-both', true, true],

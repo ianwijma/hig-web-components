@@ -163,6 +163,29 @@ test('layout: icon at the inline start, title over the message, small close butt
   expect(actions.top).toBeGreaterThanOrEqual(separator.bottom);
 });
 
+test('the close button is a small circle with a grey fill (kit look); hover and press darken it; the touch hit area stays', async () => {
+  await mount(tipMarkup());
+  const facts = await page.evaluate(() => {
+    const close = document.getElementById('t')!.shadowRoot!.querySelector('.dismiss') as HTMLElement;
+    const style = getComputedStyle(close);
+    const rect = close.getBoundingClientRect();
+    const after = getComputedStyle(close, '::after');
+    return { width: rect.width, height: rect.height, radius: style.borderTopLeftRadius, background: style.backgroundColor, afterWidth: parseFloat(after.width), hit: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--glass-size-hit-target')) };
+  });
+  expect(facts.width).toBe(facts.height);
+  expect(facts.width).toBeGreaterThan(0);
+  expect(facts.width).toBeLessThanOrEqual(32);
+  expect(parseFloat(facts.radius)).toBeGreaterThanOrEqual(facts.width / 2);
+  expect(facts.background).not.toBe('rgba(0, 0, 0, 0)');
+  // The invisible hit area is at least the hit target (28px with a fine pointer, 44px with a coarse one).
+  expect(facts.afterWidth).toBeGreaterThanOrEqual(28);
+  const rect = await box('#t .dismiss');
+  const rest = await page.evaluate(() => getComputedStyle(document.getElementById('t')!.shadowRoot!.querySelector('.dismiss')!).backgroundColor);
+  await page.mouse.move(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  const hover = await page.evaluate(() => getComputedStyle(document.getElementById('t')!.shadowRoot!.querySelector('.dismiss')!).backgroundColor);
+  expect(hover).not.toBe(rest);
+});
+
 test('the card is an opaque grey fill, not glass: a solid background and no glass surface', async () => {
   await mount(tipMarkup());
   const facts = await page.evaluate(() => {

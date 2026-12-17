@@ -487,6 +487,7 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'tip-padding', ios: '16px', macos: '12px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
+  { name: 'tip-close-size', ios: '28px', macos: '20px', ref: 'PROVISIONAL, TipKit is not in the kit' },
 ]);
 
 /**

@@ -2,8 +2,8 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { tablerSparkles } from '../../icons/tabler.generated';
-import { holdFocus, holdHover, holdPress } from '../../../../../stories/press';
 import { renderComponent } from '../../../../../stories/template';
+import { holdTipClose, tipCloseHoldStyle } from '../../../../../stories/tip-close';
 import { GlassButton } from '../button/button';
 import { GlassTablerIcon } from '../tabler-icon/tabler-icon';
 import { GlassInlineTip } from './inline-tip';
@@ -60,14 +60,7 @@ function buildTip(attributes: Record<string, string | boolean>, content: TipCont
 
 /** Holds the hover, pressed or focus look of the close button of a tip. */
 function holdClose(tip: GlassInlineTip, hold: Hold): void {
-  void tip.updateComplete.then(async () => {
-    const close = tip.shadowRoot!.querySelector('glass-button.dismiss') as HTMLElement & { updateComplete: Promise<unknown> };
-    await close.updateComplete;
-    const inner = close.shadowRoot!.querySelector('button')!;
-    if (hold === 'hover') return holdHover(close);
-    if (hold === 'press') return holdPress(inner);
-    return holdFocus(inner);
-  });
+  void holdTipClose(tip, hold);
 }
 
 interface Cell {
@@ -95,12 +88,12 @@ function cell(options: Cell): HTMLElement {
 }
 
 /** A page of cells on the plain page background. */
-function page(cells: HTMLElement[], columns = 3): HTMLElement {
+function page(cells: HTMLElement[], columns = 2): HTMLElement {
   register();
   const root = document.createElement('div');
   root.className = 'glass-story';
   root.setAttribute('style', `display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); align-items: start;`);
-  root.append(...cells);
+  root.append(tipCloseHoldStyle(), ...cells);
   return root;
 }
 
