@@ -131,7 +131,10 @@ export class GlassBadge extends GlassElement {
   @property()
   accessor text = '';
 
-  /** The highest number shown as it is (S05-g). */
+  /**
+   * The highest number shown as it is (S05-g). Default 99. `Infinity` (property, or the attribute "Infinity") means no limit.
+   * A fractional value is rounded down (9.5 shows "9+"). Empty, not a number, or below 1 gives 99.
+   */
   @property({ type: Number })
   accessor max = 99;
 
@@ -158,7 +161,7 @@ export class GlassBadge extends GlassElement {
     if (count <= 0) return EMPTY;
     const locale = resolveLocale(this);
     const limit = Number(this.max);
-    const max = Number.isFinite(limit) && limit >= 1 ? limit : DEFAULT_MAX;
+    const max = limit === Infinity ? Infinity : Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : DEFAULT_MAX;
     if (count > max) return { kind: 'number', text: `${formatNumber(max, locale)}+` };
     return { kind: 'number', text: formatNumber(count, locale) };
   }

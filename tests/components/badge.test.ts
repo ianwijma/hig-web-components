@@ -756,6 +756,37 @@ test('the plain exception does not hide slotted content, nor Increase Contrast',
   expect((await axeViolations(page)).some((found) => found.startsWith('color-contrast'))).toBe(true);
 });
 
+test('the red exception does not hide slotted content: pale text in a red badge is reported', async () => {
+  await mount('<main><h1>Test page</h1><glass-badge count="1"><span style="color:#bbb">pale text</span></glass-badge></main>');
+  await pageReady();
+  expect((await axeViolations(page)).some((found) => found.startsWith('color-contrast'))).toBe(true);
+});
+
+test('max Infinity (property or attribute) means no limit; a fractional max is rounded down', async () => {
+  await mount('<glass-badge count="1000000" max="Infinity"></glass-badge><glass-badge count="10" max="9.5" id="b"></glass-badge><glass-badge count="5" id="c"></glass-badge>');
+  expect((await shown()).text).toBe('1,000,000');
+  expect((await shown('#b')).text).toBe('9+');
+  await page.evaluate(async () => {
+    const element = document.querySelector('#c') as BadgeElement;
+    element.count = 123456;
+    element.max = Infinity;
+    await element.updateComplete;
+  });
+  expect((await shown('#c')).text).toBe('123,456');
+  await page.evaluate(async () => {
+    const element = document.querySelector('#c') as BadgeElement;
+    element.max = 99.9;
+    await element.updateComplete;
+  });
+  expect((await shown('#c')).text).toBe('99+');
+  await page.evaluate(async () => {
+    const element = document.querySelector('#c') as BadgeElement;
+    element.max = 1.5;
+    await element.updateComplete;
+  });
+  expect((await shown('#c')).text).toBe('1+');
+});
+
 // ---------------------------------------------------------------------------------------------------------------- review fixes
 
 test('a number reads left to right in right-to-left text: the limit is 99+; a short text isolates its own direction', async () => {
