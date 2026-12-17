@@ -71,12 +71,15 @@ export function registerModal(modal: ManagedModal): void {
 }
 
 /** Called after a modal left the stack. Used by a non-modal dialog that waits for the modals above it to go (see `setModal`). */
-const leaveListeners = new Set<() => void>();
+const leaveListeners: Array<() => void> = [];
 
 /** Listens for modals that leave the stack. Returns the function that stops listening. */
 export function onModalLeave(listener: () => void): () => void {
-  leaveListeners.add(listener);
-  return () => leaveListeners.delete(listener);
+  leaveListeners.push(listener);
+  return () => {
+    const index = leaveListeners.indexOf(listener);
+    if (index !== -1) leaveListeners.splice(index, 1);
+  };
 }
 
 /** Whether a modal is open (a modal in its exit motion counts: it is on the stack until it closed). */
