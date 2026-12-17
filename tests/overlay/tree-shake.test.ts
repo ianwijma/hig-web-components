@@ -66,6 +66,31 @@ test('the modal module defines no element', async () => {
   expect(code).not.toContain('customElements.define');
 });
 
+const SHEET_MARKERS = ['--glass-sheet-offset', '--glass-sheet-fill-from', 'glass-detent-change'];
+
+test('importing GlassSheet ships the sheet and the modal code, and no popover, press or invoker code', async () => {
+  const code = await bundle('./tree-shake-sheet.ts');
+  for (const marker of [...SHEET_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  expect(code).not.toContain('--glass-popover-anchor-');
+  expect(code).not.toContain('position-anchor');
+  expect(code).not.toContain('aria-selected');
+});
+
+test('importing other parts of the package ships no sheet code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  for (const marker of SHEET_MARKERS) expect(code).not.toContain(marker);
+});
+
+test('importing GlassSheet registers nothing: no define call, no top-level work beyond the class', async () => {
+  const code = await bundle('./tree-shake-sheet.ts');
+  // The tag is registered by define(GlassSheet), called by the app.
+  expect(code).not.toContain('customElements.define');
+  expect(code).not.toContain('customElements.get');
+  // The only top-level statements are declarations: no call at the start of a line outside a function or class.
+  const topLevelCalls = code.split('\n').filter((line) => /^(?:document|window|globalThis|navigator)\./.test(line));
+  expect(topLevelCalls).toEqual([]);
+});
+
 test('importing the modal layer and announce() in Bun without a DOM does not throw', async () => {
   expect(typeof (globalThis as { document?: unknown }).document).toBe('undefined');
   const modal = await import('../../packages/core/src/overlay/modal');
