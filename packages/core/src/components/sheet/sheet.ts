@@ -9,7 +9,7 @@ import { dragKeyDelta } from '../../gestures/keyboard';
 import { rubberBand } from '../../gestures/rubber-band';
 import { ScrollHandoff } from '../../gestures/scroll-handoff';
 import { FocusRingController, focusRingStyles } from '../../interaction/focus-ring';
-import { readKeyboardInset, trackKeyboardInset } from '../../layout/keyboard-inset';
+import { readKeyboardInset, trackKeyboardInset, type KeyboardInsetView } from '../../layout/keyboard-inset';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { parseDetents, pickDetent, resolveDetentHeights, shouldDismiss, type ParsedDetents, type ResolvedDetent } from '../../overlay/detents';
@@ -31,6 +31,16 @@ const OWN_POINTER = 'textarea, select, [contenteditable]:not([contenteditable="f
 
 /** The controls of the content that can take the initial focus. */
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
+
+/** The room a sheet lives in: see `GlassSheet.measureRoom()`. */
+export interface SheetRoom {
+  /** The height the detents are a part of, in px. */
+  height: number;
+  /** A compact height: `medium` acts as `large`. */
+  compact: boolean;
+  /** Where the on-screen keyboard is read from (its `visualViewport`). */
+  keyboard: KeyboardInsetView;
+}
 
 /** What `glass-detent-change` reports. */
 export interface GlassDetentChangeDetail {
@@ -272,8 +282,17 @@ export class GlassSheet extends GlassDialogBase {
 
   /** The id of the smallest detent, from the detent list alone (the order of the heights does not depend on the window). */
   #smallestId(): string {
-    const compact = this.verticalSizeClass === 'compact';
-    return resolveDetentHeights(this.#parsedDetents().detents, window.innerHeight, compact)[0]?.id ?? 'large';
+    const room = this.measureRoom();
+    return resolveDetentHeights(this.#parsedDetents().detents, room.height, room.compact)[0]?.id ?? 'large';
+  }
+
+  /**
+   * The room the sheet lives in: the height of the window, whether it is a compact height, and the window whose visual
+   * viewport tells the on-screen keyboard. A subclass overrides it to put the sheet in something else than the window
+   * (the story preview does, to show sheets in phone frames).
+   */
+  protected measureRoom(): SheetRoom {
+    return { height: window.innerHeight, compact: this.verticalSizeClass === 'compact', keyboard: window };
   }
 
   #entryFor(id: string): ResolvedDetent | undefined {
@@ -358,12 +377,12 @@ export class GlassSheet extends GlassDialogBase {
     const dialog = this.#dialogElement;
     const ruler = this.renderRoot.querySelector('.ruler');
     if (!dialog || !ruler) return;
-    this.#available = window.innerHeight;
+    const room = this.measureRoom();
+    this.#available = room.height;
     this.#largeTop = ruler.getBoundingClientRect().height;
-    this.#keyboard = readKeyboardInset();
+    this.#keyboard = readKeyboardInset(room.keyboard);
     const fraction = parseFloat(getComputedStyle(dialog).getPropertyValue('--glass-size-sheet-detent-medium'));
-    const compact = this.verticalSizeClass === 'compact';
-    const resolved = resolveDetentHeights(this.#parsedDetents().detents, this.#available, compact, {
+    const resolved = resolveDetentHeights(this.#parsedDetents().detents, this.#available, room.compact, {
       largeTop: this.#largeTop,
       mediumFraction: Number.isFinite(fraction) ? fraction : undefined,
     });
@@ -428,6 +447,7 @@ export class GlassSheet extends GlassDialogBase {
     this.#stopKeyboard?.();
     let first = true;
     this.#stopKeyboard = trackKeyboardInset(this, {
+      view: this.measureRoom().keyboard,
       onChange: () => {
         if (first) return;
         this.#onKeyboardInset();
@@ -476,7 +496,7 @@ export class GlassSheet extends GlassDialogBase {
     const rest = dialog.getBoundingClientRect().top - (this.#motion.current('y', dialog) ?? 0) - (this.#motion.current(OFFSET, dialog) ?? 0);
     const shadow = /(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px/.exec(getComputedStyle(dialog).boxShadow);
     const reach = shadow ? Math.abs(Number(shadow[2])) + Number(shadow[3]) : 0;
-    return Math.max(0, window.innerHeight - rest) + reach;
+    return Math.max(0, this.measureRoom().height - rest) + reach;
   }
 
   /** Q15: the autofocus element, else the first focusable element of the content, never the grabber, else the dialog. */

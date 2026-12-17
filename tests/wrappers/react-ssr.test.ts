@@ -15,6 +15,7 @@ import {
   GlassEffectGroup,
   GlassScrollView,
   GlassSeparator,
+  GlassSheet,
   GlassSpinner,
   GlassSurface,
   GlassSwitch,
@@ -42,7 +43,7 @@ test('the server never registers an element (Lit gives the server a `customEleme
 });
 
 test('importing the package does not throw and exports the wrappers', () => {
-  for (const w of [GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon]) expect(typeof w).toBe('function');
+  for (const w of [GlassButton, GlassSheet, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon]) expect(typeof w).toBe('function');
   expect(GlassButton.displayName).toBe('GlassButton');
 });
 
@@ -88,6 +89,22 @@ test('GlassSwitch: defaultChecked is the checked attribute, controlled checked p
   expect(controlled).not.toContain('CHECKED');
   const value = renderToString(createElement(GlassSwitch, { defaultValue: 'on' }));
   expect(attrs(value, 'glass-switch')).toEqual({ value: 'on' });
+});
+
+test('GlassSheet: primitives become attributes (closedby is lower case), the detent event handler is not printed, the server registers nothing', () => {
+  const html = renderToString(
+    createElement(GlassSheet, { detent: 'medium', grabber: 'visible', grabberLabel: 'Resize sheet', closedBy: 'none', open: true, 'aria-label': 'Sheet', onGlassDetentChange: () => {} }, 'Content'),
+  );
+  const a = attrs(html, 'glass-sheet');
+  expect(a.detent).toBe('medium');
+  expect(a.grabber).toBe('visible');
+  expect(a['grabber-label']).toBe('Resize sheet');
+  expect(a.closedby).toBe('none');
+  expect(a.open).toBe('');
+  expect(a['aria-label']).toBe('Sheet');
+  expect(html).not.toContain('onglass');
+  expect(html).not.toContain('[object');
+  expect(customElements.get('glass-sheet')).toBeUndefined();
 });
 
 test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {
