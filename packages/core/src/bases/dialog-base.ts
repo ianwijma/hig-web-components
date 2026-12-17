@@ -1,4 +1,4 @@
-import { css, html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
+import { css, html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { GlassLabelController } from '../a11y/label';
 import { devWarn } from '../config/dev';
@@ -32,7 +32,9 @@ const CLOSED_BY_VALUES: readonly GlassModalClosedBy[] = ['any', 'closerequest', 
  *   so the tag takes the custom names `--show`, `--show-modal`, `--close` and `--request-close`. A `--close` button
  *   passes its `value` as the return value.
  * - The accessible name comes from the host: `aria-label`, `aria-labelledby` and `aria-describedby` are wired onto the
- *   `<dialog>`. A dialog without a name warns in development when it opens. The base has no title slot.
+ *   `<dialog>`. A dialog without a name warns in development when it opens. The base has no title slot. A subclass that
+ *   renders its own title and message names the dialog with them (`dialogLabelElements()`, `dialogDescriptionElements()`);
+ *   host `aria-labelledby` and `aria-label` (and `aria-describedby`) still win. `dialogRole` makes it an `alertdialog`.
  *
  * A subclass overrides the protected hooks `renderDialog()`, `exitMotion()`, `didOpen()` and `didClose()`, and reaches the
  * layer as `modalLayer`. Add the styles of the base to the own ones: `static styles = [GlassDialogBase.styles, ownStyles]`.
@@ -118,8 +120,12 @@ export abstract class GlassDialogBase extends GlassElement {
       delete (this as { returnValue?: unknown }).returnValue;
       this.#returnValue = String(early ?? '');
     }
-    // Names the dialog from `aria-label`, `aria-labelledby` and `aria-describedby` of the host (G14).
-    new GlassLabelController(this, () => (this.renderRoot as ParentNode | undefined)?.querySelector('dialog'));
+    // Names the dialog from `aria-label`, `aria-labelledby` and `aria-describedby` of the host (G14), else from the own
+    // sources of the subclass (a title it renders).
+    new GlassLabelController(this, () => (this.renderRoot as ParentNode | undefined)?.querySelector('dialog'), {
+      fallbackLabel: () => this.dialogLabelElements(),
+      fallbackDescription: () => this.dialogDescriptionElements(),
+    });
     // The browser sends the built-in command names only to a native dialog, so the custom names are the way in.
     new CommandController(this, {
       commands: {
@@ -207,6 +213,27 @@ export abstract class GlassDialogBase extends GlassElement {
   }
 
   /**
+   * The role of the `<dialog>`: `dialog` (the native one, default) or `alertdialog` (an alert, an action sheet that
+   * asks to confirm). Read at every render, so a subclass may return either.
+   */
+  protected get dialogRole(): 'dialog' | 'alertdialog' {
+    return 'dialog';
+  }
+
+  /**
+   * Elements that name the dialog when the host has no `aria-labelledby` (that resolves) and no `aria-label`: a title the
+   * subclass renders in its shadow root or takes from a slot. Read after every render. Default: none.
+   */
+  protected dialogLabelElements(): readonly Element[] {
+    return [];
+  }
+
+  /** Elements that describe the dialog when the host has no `aria-describedby` (an alert's message). Read after every render. Default: none. */
+  protected dialogDescriptionElements(): readonly Element[] {
+    return [];
+  }
+
+  /**
    * Motion that the exit waits for besides the CSS transitions of the dialog (a spring, for example). Called once when
    * the exit starts, with `open` already `false`. Default: nothing.
    */
@@ -222,7 +249,8 @@ export abstract class GlassDialogBase extends GlassElement {
 
   protected override render(): TemplateResult {
     // `tabindex="-1"`: a dialog with nothing focusable inside takes the focus itself, as the platform intends.
-    return html`<dialog part="dialog" tabindex="-1">${this.renderDialog()}</dialog>`;
+    const role = this.dialogRole;
+    return html`<dialog part="dialog" tabindex="-1" role=${role === 'dialog' ? nothing : role}>${this.renderDialog()}</dialog>`;
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -288,7 +316,8 @@ export abstract class GlassDialogBase extends GlassElement {
     const root = this.getRootNode() as Document | ShadowRoot;
     const named =
       (this.getAttribute('aria-label') ?? '').trim() !== '' ||
-      (labelledBy ?? '').split(/\s+/).some((id) => id !== '' && root.getElementById?.(id) != null);
+      (labelledBy ?? '').split(/\s+/).some((id) => id !== '' && root.getElementById?.(id) != null) ||
+      this.dialogLabelElements().length > 0;
     if (named) return;
     this.#warnedName = true;
     devWarn(`<${this.localName}> has no accessible name. Set aria-label or aria-labelledby on it, so a screen reader can say what the dialog is.`);

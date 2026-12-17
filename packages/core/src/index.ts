@@ -102,7 +102,7 @@ export type {
   GlassAriaTarget,
   GlassAriaValues,
 } from './a11y/aria';
-export { wireLabel, GlassLabelController } from './a11y/label';
+export { wireLabel, GlassLabelController, type GlassLabelOptions } from './a11y/label';
 export {
   formatDate,
   formatNumber,

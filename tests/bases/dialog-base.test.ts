@@ -420,6 +420,63 @@ test('aria-labelledby that points at nothing counts as no name', async () => {
   expect(warnings.filter((text) => /no accessible name/.test(text)).length).toBe(1);
 });
 
+/** Role, name and description of the inner dialog of an element (element reflection, as the browser reads them). */
+const dialogSemantics = (id: string): Promise<{ role: string | null; label: string | null; labelledBy: string; describedBy: string }> =>
+  page.evaluate((id) => {
+    const dialog = document.getElementById(id)!.shadowRoot!.querySelector('dialog') as HTMLDialogElement & { ariaLabelledByElements?: Element[] | null; ariaDescribedByElements?: Element[] | null };
+    return {
+      role: dialog.getAttribute('role'),
+      label: dialog.getAttribute('aria-label'),
+      labelledBy: (dialog.ariaLabelledByElements ?? []).map((element) => element.id).join(' '),
+      describedBy: (dialog.ariaDescribedByElements ?? []).map((element) => element.id).join(' '),
+    };
+  }, id);
+
+test('a subclass sets the role and names the dialog from its own title and message; host aria-label and aria-labelledby win', async () => {
+  await page.evaluate(async () => {
+    window.glassDialog.define();
+    document.body.innerHTML = `<span id="host-title">From the host</span><span id="host-desc">Host description</span>
+      <glass-alert-test id="al"></glass-alert-test><glass-dialog-test id="a" aria-label="Plain"></glass-dialog-test>`;
+    await (document.getElementById('al') as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+    await (document.getElementById('a') as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+  });
+  // The base keeps the native role.
+  expect((await dialogSemantics('a')).role).toBeNull();
+  // Nothing on the host: the subclass's own title and message.
+  expect(await dialogSemantics('al')).toEqual({ role: 'alertdialog', label: null, labelledBy: 'title', describedBy: 'message' });
+  await onDialog((el) => el.show(), 'al');
+  expect(warnings.filter((text) => /no accessible name/.test(text))).toEqual([]);
+  // Host aria-label wins over the own title.
+  await onDialog((el) => el.setAttribute('aria-label', 'Host label'), 'al');
+  await page.waitForFunction(() => document.getElementById('al')!.shadowRoot!.querySelector('dialog')!.getAttribute('aria-label') === 'Host label');
+  expect(await dialogSemantics('al')).toEqual({ role: 'alertdialog', label: 'Host label', labelledBy: '', describedBy: 'message' });
+  // Host aria-labelledby and aria-describedby win over both.
+  await onDialog((el) => {
+    el.setAttribute('aria-labelledby', 'host-title');
+    el.setAttribute('aria-describedby', 'host-desc');
+  }, 'al');
+  await page.waitForFunction(() => !document.getElementById('al')!.shadowRoot!.querySelector('dialog')!.hasAttribute('aria-label'));
+  expect(await dialogSemantics('al')).toEqual({ role: 'alertdialog', label: null, labelledBy: 'host-title', describedBy: 'host-desc' });
+  // The host gives nothing again: back to the own title and message.
+  await onDialog((el) => {
+    el.removeAttribute('aria-label');
+    el.removeAttribute('aria-labelledby');
+    el.removeAttribute('aria-describedby');
+  }, 'al');
+  await page.waitForFunction(() => {
+    const dialog = document.getElementById('al')!.shadowRoot!.querySelector('dialog') as HTMLDialogElement & { ariaLabelledByElements?: Element[] | null };
+    return (dialog.ariaLabelledByElements ?? []).some((element) => element.id === 'title');
+  });
+  expect(await dialogSemantics('al')).toEqual({ role: 'alertdialog', label: null, labelledBy: 'title', describedBy: 'message' });
+  // A title the subclass stops rendering names nothing any more (read after every render).
+  await page.evaluate(async () => {
+    const el = document.getElementById('al') as unknown as { noTitle: boolean; updateComplete: Promise<unknown> };
+    el.noTitle = true;
+    await el.updateComplete;
+  });
+  expect((await dialogSemantics('al')).labelledBy).toBe('');
+});
+
 // Focus, scroll lock, removal
 
 test('focus goes into the dialog and returns to the opener on close', async () => {

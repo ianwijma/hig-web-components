@@ -70,8 +70,37 @@ export class GlassDialogTest extends GlassDialogBase {
   }
 }
 
+/**
+ * A subclass like an alert: role `alertdialog`, and a title and a message of its own that name and describe the dialog
+ * when the host gives nothing. The attribute `no-title` renders no title (nothing of its own then).
+ */
+export class GlassAlertTest extends GlassDialogBase {
+  static tagName = 'glass-alert-test';
+
+  static override properties = { noTitle: { type: Boolean, attribute: 'no-title' } };
+
+  declare noTitle: boolean;
+
+  protected override get dialogRole(): 'dialog' | 'alertdialog' {
+    return 'alertdialog';
+  }
+
+  protected override dialogLabelElements(): readonly Element[] {
+    return [...this.renderRoot.querySelectorAll('#title')];
+  }
+
+  protected override dialogDescriptionElements(): readonly Element[] {
+    return [...this.renderRoot.querySelectorAll('#message')];
+  }
+
+  protected override renderDialog(): TemplateResult {
+    return html`${this.noTitle ? '' : html`<h2 id="title">Delete?</h2>`}<p id="message">This cannot be undone.</p>
+      <button id="ok" type="button">OK</button>`;
+  }
+}
+
 const api = {
-  define: () => define(GlassDialogTest),
+  define: () => define(GlassDialogTest, GlassAlertTest),
 };
 
 declare global {
