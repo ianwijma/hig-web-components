@@ -52,6 +52,11 @@ function parseEdges(value: string): ReadonlySet<Edge> {
  * band is drawn in CSS in every renderer, and it sits above glass content in the slot without being a glass surface
  * itself (S04-h: it does not follow the glass level). `scrolling="ios"` adds the rubber band at the edges.
  *
+ * A band must not hide what the user focuses or scrolls to, so on every edge that can show a band the view sets
+ * `scroll-padding` of one band depth (`--glass-scroll-view-edge-size`, 48px by default). That padding is a normal scroll
+ * property: it also moves scroll snap points and where `scrollIntoView()` and focus stop an element. A `scroll-padding`
+ * the app sets on the element wins over it.
+ *
  * The view is a tab stop only while its content overflows (`tabindex="0"` is added after the first measure and
  * removed when the content fits again), so the keyboard can scroll it in every browser. A `tabindex` set by the app is
  * never changed. Name the view with `aria-label` or `aria-labelledby` on the element: with a name it is a `group`, and
@@ -148,6 +153,7 @@ export class GlassScrollView extends GlassElement {
 
   #stopEdges: (() => void) | undefined;
   #resize: ResizeObserver | undefined;
+  #resizeBorder: ResizeObserver | undefined;
   #pendingTabindex = 0;
   #pendingTabindexTimer: ReturnType<typeof setTimeout> | undefined;
   /** True while the component writes `tabindex`, so the attribute callback does not take that for the app's. */
@@ -266,6 +272,11 @@ export class GlassScrollView extends GlassElement {
     if (typeof ResizeObserver === 'function') {
       this.#resize = new ResizeObserver(() => this.#measure());
       this.#resize.observe(this);
+      // The border box as well as the content box (a second observer: one observer keeps one box per element). A padding
+      // change that leaves the content box alone (a height that comes from the content) moves the scrollport and the
+      // padding the overlay covers.
+      this.#resizeBorder = new ResizeObserver(() => this.#measure());
+      this.#resizeBorder.observe(this, { box: 'border-box' });
     }
     this.#measure();
     // A browser without `scrollend` gets one after the scrolling went quiet.
@@ -278,6 +289,8 @@ export class GlassScrollView extends GlassElement {
     this.#stopEdges = undefined;
     this.#resize?.disconnect();
     this.#resize = undefined;
+    this.#resizeBorder?.disconnect();
+    this.#resizeBorder = undefined;
     cancelAnimationFrame(this.#pendingTabindex);
     clearTimeout(this.#pendingTabindexTimer);
     clearTimeout(this.#scrollEndTimer);

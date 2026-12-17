@@ -129,6 +129,9 @@ export const scrollViewStyles = css`
     inset-block-start: calc(-1 * var(--_pt));
     inset-inline-start: calc(-1 * var(--_ps));
     inline-size: var(--_vw);
+    /* The measured width is one measure behind when a classic scrollbar has just appeared: capped at the live width of the
+       stage plus the padding it covers, the overlay never makes the view scroll sideways (and never loops the observer). */
+    max-inline-size: calc(100% + var(--_ps) + var(--_pe));
     block-size: var(--_vh);
     /* The stage sits inside the padding of the host, the overlay covers the whole scrollport. The negative margins pull
        it out over the padding (--_pt, --_ps, --_pe are the padding of the host), so its margin box fits the stage: no
@@ -138,7 +141,10 @@ export const scrollViewStyles = css`
     margin-block-start: calc(-1 * var(--_pt));
     margin-block-end: calc(var(--_pt) - var(--_vh));
     margin-inline-start: calc(-1 * var(--_ps));
-    margin-inline-end: calc(-1 * var(--_pe));
+    /* The inline margins add up to minus the width: the overlay adds nothing to the width of the stage (its own width is
+       one measure behind when a classic scrollbar has just appeared, and a definite width would hold the stage wide). The
+       end margin is ignored in the layout of a block with a width, so it only counts in the size of the stage. */
+    margin-inline-end: calc(var(--_ps) - var(--_vw));
     pointer-events: none;
     z-index: 1;
   }

@@ -654,9 +654,15 @@ test('observeScrollEdges: a watched wrapper in the shadow tree sees text grow in
     });
   const bottom = (): Promise<boolean | undefined> => page.evaluate(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom);
 
+  // A ResizeObserver reports once when it starts to observe, on the first frame, and that report measures the page as it is
+  // then. Wait for it before the text grows, or on a slow runner the growth lands first and is "seen" without the wrapper.
+  const settled = (): Promise<void> =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await setup(false);
+  await settled();
   await grow();
-  await page.waitForTimeout(150);
+  await settled();
+  await page.waitForTimeout(150); // a negative check has nothing to wait for: the time only gives a wrong report room to show
   expect(await bottom()).toBe(false); // without the wrapper the growth is not seen
 
   await setup(true);

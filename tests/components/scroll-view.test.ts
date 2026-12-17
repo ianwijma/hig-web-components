@@ -31,7 +31,10 @@ beforeAll(async () => {
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
   // The software rasteriser lets headless Chromium make a WebGL 2 context (the glass surface test with `renderer="webgl"`).
   browser = await { chromium, webkit, firefox }[engineName].launch(
-    engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
+    // Chromium keeps its scrollbars (no `--hide-scrollbars`): classic bars take room, the case the overlay sizing must survive.
+    engineName === 'chromium'
+      ? { ignoreDefaultArgs: ['--hide-scrollbars'], args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }
+      : {},
   );
 });
 
@@ -492,7 +495,7 @@ test('S-8 the bands follow the hidden content: top, middle, bottom, and wide con
 });
 
 test('S-9 right to left: the start band sits on the right once the content is scrolled to the inline end', async () => {
-  await mount(view(WIDE, 'dir="rtl" edges="all"'));
+  await mount(view(WIDE, 'dir="rtl" edges="all" scrollbar="hidden"')); // hidden: the bands are measured against the host
   // In right-to-left the view starts at the inline start (the right); nothing is hidden past it.
   expect(await states()).toContain('overflow-end');
   expect(await states()).not.toContain('overflow-start');
@@ -511,7 +514,7 @@ test('S-9 right to left: the start band sits on the right once the content is sc
 });
 
 test('S-12 the overlay holds still after scrolling far on both axes', async () => {
-  await mount(view('<div style="inline-size:4000px;block-size:4000px;background:linear-gradient(90deg,#fa0,#08f)">Huge</div>', 'edges="all"'));
+  await mount(view('<div style="inline-size:4000px;block-size:4000px;background:linear-gradient(90deg,#fa0,#08f)">Huge</div>', 'edges="all" scrollbar="hidden"')); // hidden: measured against the host
   const measure = () =>
     page.evaluate(() => {
       const el = document.querySelector('glass-scroll-view')!;
@@ -573,7 +576,8 @@ for (const dir of ['ltr', 'rtl'] as const) {
   });
 
   test(`S-31 padding on the host (${dir}): the bands sit on the outer edges at the start, in the middle and at the end`, async () => {
-    await mount(padded('<div style="inline-size:4000px;block-size:4000px;background:linear-gradient(90deg,#fa0,#08f)">Huge</div>', dir, 'edges="all"'));
+    // Hidden scrollbars: the bands are compared with the host rectangle, and a bar would take room inside it.
+    await mount(padded('<div style="inline-size:4000px;block-size:4000px;background:linear-gradient(90deg,#fa0,#08f)">Huge</div>', dir, 'edges="all" scrollbar="hidden"'));
     const sign = dir === 'rtl' ? -1 : 1;
     const measure = () =>
       page.evaluate(() => {
@@ -622,6 +626,139 @@ for (const dir of ['ltr', 'rtl'] as const) {
     expect(middle.scrollHeight).toBe(start.scrollHeight);
     expect(end.scrollWidth).toBe(start.scrollWidth);
   });
+}
+
+/**
+ * Makes the scrollbars of the views take room (15px), also in headless Chromium, which hides them. `scrollbar="auto"` must be
+ * set on the view: a custom `::-webkit-scrollbar` only counts when `scrollbar-width` is `auto`. Returns false where the engine
+ * has overlay scrollbars that take no room (the test then has nothing to see).
+ */
+async function classicScrollbars(): Promise<boolean> {
+  await page.addStyleTag({ content: 'glass-scroll-view::-webkit-scrollbar{width:15px;height:15px;display:block}glass-scroll-view::-webkit-scrollbar-thumb{background:#888}' });
+  await mount(view('<div style="block-size:900px">Tall</div>', 'scrollbar="auto"'));
+  return page.evaluate(() => {
+    const el = document.querySelector('glass-scroll-view') as HTMLElement;
+    return el.offsetWidth - el.clientWidth > 0;
+  });
+}
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  for (const padding of ['0', '10px 20px 30px 40px'] as const) {
+    test(`S-34 a classic scrollbar that appears with new content makes no horizontal overflow and no ResizeObserver loop (${dir}, padding ${padding})`, async () => {
+      if (!(await classicScrollbars())) return; // overlay scrollbars (some Firefox and WebKit setups): no bar takes room
+      await mount(
+        `<glass-scroll-view id="v" aria-label="List" platform="ios" dir="${dir}" scrollbar="auto" edges="all" style="block-size:200px;inline-size:300px;padding:${padding}"><div id="c" style="block-size:100px">Short</div></glass-scroll-view>`,
+      );
+      await frames(8);
+      await page.evaluate(() => {
+        const log = window as unknown as { __errors: string[] };
+        log.__errors = [];
+        window.addEventListener('error', (event) => log.__errors.push(event.message));
+      });
+      // Grow in one task and measure at once: no ResizeObserver report has run yet, so the overlay still has the old size.
+      const right = await page.evaluate(() => {
+        const el = document.querySelector('glass-scroll-view') as HTMLElement;
+        const before = el.clientWidth;
+        document.getElementById('c')!.style.blockSize = '900px';
+        return { before, after: el.clientWidth, scrollWidth: el.scrollWidth, bar: el.offsetWidth - el.clientWidth };
+      });
+      expect(right.bar).toBeGreaterThan(0);
+      expect(right.after).toBeLessThan(right.before); // the bar took room
+      expect(right.scrollWidth).toBe(right.after);
+      await frames(10);
+      const later = await page.evaluate(() => {
+        const el = document.querySelector('glass-scroll-view') as HTMLElement;
+        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, errors: (window as unknown as { __errors: string[] }).__errors };
+      });
+      expect(later.scrollWidth).toBe(later.clientWidth);
+      expect(later.errors.filter((message) => message.includes('ResizeObserver'))).toEqual([]);
+      expect(await states()).toEqual(['overflowing', 'overflow-bottom']);
+    });
+  }
+}
+
+test('S-35 a change of the padding that leaves the content box as it is moves the overlay (the border box is watched)', async () => {
+  await mount(
+    '<glass-scroll-view id="v" aria-label="List" platform="ios" edges="all" style="box-sizing:content-box;max-block-size:200px;inline-size:300px;padding:8px"><div style="block-size:100px">Short</div></glass-scroll-view>',
+  );
+  const padding = () =>
+    page.evaluate(() => {
+      const overlay = document.querySelector('glass-scroll-view')!.shadowRoot!.querySelector<HTMLElement>('.edges')!;
+      return { top: overlay.style.getPropertyValue('--_pt'), height: overlay.style.getPropertyValue('--_vh') };
+    });
+  await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.shadowRoot!.querySelector<HTMLElement>('.edges')!.style.getPropertyValue('--_pt') === '8px');
+  expect(await padding()).toEqual({ top: '8px', height: '116px' }); // 100 + 2 x 8
+  // content-box sizing and a height below the maximum: the content box stays 300 x 100, only the border box grows.
+  await page.evaluate(() => (document.querySelector('glass-scroll-view') as HTMLElement).style.setProperty('padding', '16px'));
+  await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.shadowRoot!.querySelector<HTMLElement>('.edges')!.style.getPropertyValue('--_pt') === '16px', undefined, { timeout: 3000 });
+  expect(await padding()).toEqual({ top: '16px', height: '132px' });
+});
+
+/** The padding box (the scrollport) of the first view and the rectangle of a band, in page pixels. */
+function bandsAndPort(): Promise<{ port: { left: number; right: number; top: number; bottom: number }; bands: Record<string, { left: number; right: number; top: number; bottom: number }> }> {
+  return page.evaluate(() => {
+    const el = document.querySelector('glass-scroll-view') as HTMLElement;
+    const host = el.getBoundingClientRect();
+    const port = { left: host.left + el.clientLeft, top: host.top + el.clientTop, right: host.left + el.clientLeft + el.clientWidth, bottom: host.top + el.clientTop + el.clientHeight };
+    const bands: Record<string, { left: number; right: number; top: number; bottom: number }> = {};
+    for (const name of ['top', 'bottom', 'leading', 'trailing']) {
+      const r = el.shadowRoot!.querySelector(`.edge.${name}`)!.getBoundingClientRect();
+      bands[name] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    }
+    return { port, bands };
+  });
+}
+
+const HUGE = '<div style="inline-size:4000px;block-size:4000px;background:linear-gradient(90deg,#fa0,#08f)">Huge</div>';
+
+for (const [name, style] of [
+  ['borders', 'border:6px solid #08f;padding:10px 20px 30px 40px'],
+  ['percent padding', 'padding:1% 2% 1.5% 3%'],
+  ['borders and percent padding', 'border:4px solid #08f;padding:1% 2% 1.5% 3%'],
+  ['a stable scrollbar gutter on both edges', 'scrollbar-gutter:stable both-edges;padding:10px 20px 30px 40px'],
+] as const) {
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`S-36 padding with ${name} (${dir}): the bands sit on the edges of the scrollport, and the overlay adds no overflow`, async () => {
+      await classicScrollbars();
+      await mount(
+        `<glass-scroll-view id="v" aria-label="List" platform="ios" dir="${dir}" scrollbar="auto" edges="all" style="block-size:200px;inline-size:300px;${style}">${HUGE}</glass-scroll-view>`,
+      );
+      const sign = dir === 'rtl' ? -1 : 1;
+      await scrollTo(1000, sign * 1000);
+      await page.waitForFunction(() => document.querySelector('glass-scroll-view')!.matches(':state(overflow-start):state(overflow-top)'));
+      await frames(5);
+      const { port, bands } = await bandsAndPort();
+      const near = (value: number, expected: number) => expect(Math.abs(value - expected)).toBeLessThanOrEqual(1);
+      // Everywhere: the bands are as wide as the scrollport and sit on its top and bottom.
+      near(bands.top!.right - bands.top!.left, port.right - port.left);
+      near(bands.bottom!.right - bands.bottom!.left, port.right - port.left);
+      near(bands.top!.top, port.top);
+      near(bands.bottom!.bottom, port.bottom);
+      near(bands.leading!.top, port.top);
+      near(bands.trailing!.bottom, port.bottom);
+      // Known engine differences, not asserted (reported with the task): the sticky box is placed from a different edge when
+      // a scrollbar gutter sits on the start side (Chromium: 15px off at the inline start; WebKit: half a gutter off), and
+      // in WebKit right-to-left with a classic bar on the right (the box ignores the bar: 15px off).
+      if (!name.includes('gutter') && !(engineName === 'webkit' && dir === 'rtl')) {
+        near(bands.top!.left, port.left);
+        near(bands.top!.right, port.right);
+        near(bands.bottom!.left, port.left);
+        near(bands.bottom!.right, port.right);
+        near(dir === 'rtl' ? bands.leading!.right : bands.leading!.left, dir === 'rtl' ? port.right : port.left);
+        near(dir === 'rtl' ? bands.trailing!.left : bands.trailing!.right, dir === 'rtl' ? port.left : port.right);
+      }
+      // The overlay adds no scrollable size: a view with fitting content has none.
+      await mount(
+        `<glass-scroll-view id="v" aria-label="List" platform="ios" dir="${dir}" scrollbar="auto" edges="all" style="block-size:200px;inline-size:300px;${style}"><div style="block-size:40px"></div></glass-scroll-view>`,
+      );
+      await frames(8);
+      const fit = await page.evaluate(() => {
+        const el = document.querySelector('glass-scroll-view') as HTMLElement;
+        return { sw: el.scrollWidth - el.clientWidth, sh: el.scrollHeight - el.clientHeight };
+      });
+      expect(fit).toEqual({ sw: 0, sh: 0 });
+    });
+  }
 }
 
 test('S-32 scroll padding keeps one band depth clear on the edges that can show a band; the app\'s own scroll-padding wins', async () => {
