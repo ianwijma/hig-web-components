@@ -197,3 +197,17 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | S01-h | 2026-12-17 | By rule P19: `spacing` is in px and does not grow with the text scale (Apple's spacing is in points). | packages/core/src/components/effect-group/effect-group.ts |
 | S01-i | 2026-12-17 | By rule P19: under Reduce Motion shapes still merge at rest and morphs jump; under Reduce Transparency the shape stays, the tint is frostier. | packages/core/src/components/effect-group/effect-group.ts |
 | S01-j | 2026-12-17 | By rule P19 and the task scope: Apple's `glassEffectUnion` and `glassEffectID` are left out for now; they can be added later without breaking changes. | docs/conventions.md |
+| S11-a | 2026-12-17 | Every dialog and sheet opens with `show()`. The tag decides whether it blocks the page. No `showModal()`. | packages/core/src/bases, docs/conventions.md |
+| S11-b | 2026-12-17 | `glass-sheet` can leave the page usable at small detents: `undimmed-detent="<detent>"`, up to and including that detent. Off by default. A tap on the usable page goes to the page and never closes the sheet; Escape closes it when focus is inside. | packages/core/src/components/sheet/sheet.ts, docs/conventions.md |
+| S11-c | 2026-12-17 | A tap on the dimmed page closes a sheet by default (`closedby="any"`); the app can turn it off. | packages/core/src/components/sheet/sheet.ts |
+| S11-d | 2026-12-17 | Detents are one list: `detents="medium large 40% 320px"`. No own names. | packages/core/src/components/sheet/sheet.ts |
+| S11-e | 2026-12-17 | Two detent events: `glass-detent-change` on release (not cancelable) and `glass-detent-settle` when the sheet stands still. Extends P17. | packages/core/src/components/sheet/sheet.ts |
+| S11-f | 2026-12-17 | Scrolling up in the content first grows the sheet to its largest detent, then scrolls. No switch. | packages/core/src/components/sheet/sheet.ts |
+| S11-g | 2026-12-17 | The sheet moves above the on-screen keyboard. | packages/core/src/components/sheet/sheet.ts |
+| S11-h | 2026-12-17 | Glass at the large detent is set per sheet: `large-glass="solid \| frosted \| same"`, default `solid`. It fades while the sheet grows. | packages/core/src/components/sheet/sheet.ts |
+| S11-i | 2026-12-17 | `grabber="auto \| visible \| hidden"`. `auto` shows it when there is more than one detent. Pressed: the colour gets darker (lighter in dark mode). | packages/core/src/components/sheet/sheet.ts |
+| S11-j | 2026-12-17 | Below the large detent the sheet floats 6 px from the edges with all corners round; at large it goes edge to edge. | packages/core/src/tokens/metrics.ts |
+| S11-k | 2026-12-17 | The large detent leaves the top safe area free, and at least 10 px. | packages/core/src/tokens/metrics.ts |
+| S11-l | 2026-12-17 | In a wide window the sheet is a centred bottom sheet of at most 640 px; the app can change that width. | packages/core/src/tokens/metrics.ts |
+| S11-m | 2026-12-17 | With the macOS look the sheet stays a bottom sheet with macOS sizes. The centred card is the form sheet (a later component). | packages/core/src/components/sheet/sheet.ts |
+| S11-n | 2026-12-17 | The sheet opens and closes without bounce (`spring.smooth`) and snaps to a detent with a little life (`spring.snappy`). Follows the rule "Apple's default"; the owner said "probably A" from the curves. | packages/core/src/components/sheet/sheet.ts |
