@@ -34,16 +34,18 @@ function releaseStartPoint(): void {
   releasing = true;
   const release = (event: KeyboardEvent): void => {
     if (event.key !== 'Tab') return;
-    document.removeEventListener('keydown', release, true);
+    window.removeEventListener('keydown', release);
     releasing = false;
     const marker = document.createElement('span');
     marker.tabIndex = -1;
     if (event.shiftKey) document.body.append(marker);
     else document.body.prepend(marker);
     marker.focus({ preventScroll: true });
-    marker.remove();
+    // Firefox moves the start point when the marker goes: it stays until the key's own focus move is done.
+    setTimeout(() => marker.remove());
   };
-  document.addEventListener('keydown', release, true);
+  // The bubble phase of the window: after `holdFocus` (a capture listener of the document) did its own move on the same key.
+  window.addEventListener('keydown', release);
 }
 
 /**

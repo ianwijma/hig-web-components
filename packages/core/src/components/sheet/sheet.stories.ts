@@ -48,6 +48,7 @@ export const Default: StoryObj = {
     const opener = document.createElement('button');
     opener.type = 'button';
     opener.textContent = 'Open sheet';
+    opener.setAttribute('style', 'background: var(--glass-color-fill); color: var(--glass-color-label); border: 1px solid var(--glass-color-label); padding: 8px 16px; font: inherit;');
     const attributes: Record<string, string> = { 'aria-label': NAME, 'grabber-label': GRABBER_LABEL };
     for (const [name, value] of Object.entries(args as Record<string, unknown>)) {
       if (value !== undefined && value !== '') attributes[name] = String(value);
