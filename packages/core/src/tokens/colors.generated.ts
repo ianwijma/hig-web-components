@@ -32,6 +32,7 @@ export const colorTokenStyles = css`
   --glass-color-fill-secondary: light-dark(rgb(120 120 128 / 0.16), rgb(120 120 128 / 0.32));
   --glass-color-fill-tertiary: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.24));
   --glass-color-fill-quaternary: light-dark(rgb(116 116 128 / 0.08), rgb(118 118 128 / 0.18));
+  --glass-color-separator: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.17));
   --glass-color-background: light-dark(rgb(255 255 255), rgb(0 0 0));
   --glass-color-background-secondary: light-dark(rgb(242 242 247), rgb(28 28 30));
   --glass-color-background-tertiary: light-dark(rgb(255 255 255), rgb(44 44 46));

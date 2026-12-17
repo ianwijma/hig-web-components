@@ -8,12 +8,14 @@ import Events from './fixtures/Events.vue';
 import Fake from './fixtures/Fake.vue';
 import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
+import HydrateScroll from './fixtures/HydrateScroll.vue';
 import Props from './fixtures/Props.vue';
+import Scroll from './fixtures/Scroll.vue';
 import Slots from './fixtures/Slots.vue';
 import Unmount from './fixtures/Unmount.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { ButtonForms, Events, Fake, Model, Props, Slots, Unmount };
+const components = { ButtonForms, Events, Fake, Model, Props, Scroll, Slots, Unmount };
 let app: App | undefined;
 let held: (() => void) | undefined;
 
@@ -33,6 +35,12 @@ const api = {
   hydrate(html: string) {
     document.body.innerHTML = `<div id="app">${html}</div>`;
     app = createSSRApp(Hydrate);
+    app.mount('#app');
+  },
+  /** Hydrates server-rendered markup with the HydrateScroll fixture (S04). */
+  hydrateScroll(html: string) {
+    document.body.innerHTML = `<div id="app">${html}</div>`;
+    app = createSSRApp(HydrateScroll);
     app.mount('#app');
   },
   unmount() {

@@ -6,10 +6,14 @@ import {
   GlassButton,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
+  GlassScrollView,
+  GlassSeparator,
   GlassSpinner,
   GlassSwitch,
   GlassSurface,
   type GlassButtonElement,
+  type GlassScrollViewElement,
+  type GlassSeparatorElement,
   type GlassSwitchElement,
 } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
@@ -37,6 +41,40 @@ export const wrongBadgeVariant = <GlassBadge variant="blue" />;
 
 // @ts-expect-error `open` is a boolean
 export const wrongOpen = <GlassDisclosureChevron open="yes" />;
+
+// The scroll view and the separator (S04): the settings are typed, `onScroll` and `onScrollEnd` are React's own handlers.
+const scrollRef = createRef<GlassScrollViewElement>();
+const separatorRef = createRef<GlassSeparatorElement>();
+export const layout = (
+  <>
+    <GlassScrollView
+      ref={scrollRef}
+      edgeEffect="none"
+      edges="top leading"
+      scrollbar="hidden"
+      scrolling="ios"
+      aria-label="Inbox"
+      onScroll={(e) => e.currentTarget.scrollTop}
+      onScrollEnd={(e) => e.currentTarget.scrollLeft}
+    >
+      <GlassSeparator ref={separatorRef} inset="leading" orientation="vertical" />
+    </GlassScrollView>
+  </>
+);
+export const scrollTop: number | undefined = scrollRef.current?.scrollTop;
+export const separatorInset: 'none' | 'leading' | 'trailing' | 'both' | undefined = separatorRef.current?.inset;
+
+// @ts-expect-error an edge effect that does not exist
+export const wrongEdgeEffect = <GlassScrollView edgeEffect="blurry" />;
+
+// @ts-expect-error a scrollbar that does not exist
+export const wrongScrollbar = <GlassScrollView scrollbar="fat" />;
+
+// @ts-expect-error an inset that does not exist
+export const wrongInset = <GlassSeparator inset="middle" />;
+
+// @ts-expect-error a separator has no edge effect
+export const separatorEdges = <GlassSeparator edgeEffect="soft" />;
 
 // @ts-expect-error a variant that does not exist
 export const wrongVariant = <GlassButton variant="nope" />;

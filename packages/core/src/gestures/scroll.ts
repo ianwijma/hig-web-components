@@ -9,13 +9,20 @@
  * `browser` or the host disconnects) and adds a rubber band at the edges: when the scroller sits at an edge and
  * the wheel or a finger pushes past it, the `content` element is moved with `rubberBand`, and when the input
  * stops it springs back with the `drag` entry of the host's motion map. Touch hands the finger velocity to the spring.
- * The bounce also runs on the sides (D: Q13), on the axes of the `axis` option.
+ * The bounce also runs on the sides (D: Q13), on the axes of the `axis` option. An axis whose computed `overflow` on the
+ * scroller is `hidden` or `clip` never bounces.
+ *
+ * `preventDefault()` (S04): a wheel or touchmove that is already `defaultPrevented` at the scroller (a descendant, or a
+ * capture-phase ancestor) does not bounce, because nothing scrolls. An ancestor in the bubble phase runs after the
+ * scroller, so one passive bubble-phase `window` listener (added in `ios` mode, removed on detach) checks the event
+ * afterwards: if it was prevented, the push is undone in the same task, so nothing paints. Limit: an ancestor that
+ * stops the propagation and prevents the default is not seen, because the event never reaches the window.
  *
  * ```ts
  * class GlassThing extends GlassElement {
  *   static motion: MotionMap = { drag: { token: 'spring.bouncy' } };
  *   readonly #motion = new MotionController(this); // private: a public `motion` would shadow the setting
- *   readonly scroll = new ScrollController(this, {
+ *   readonly #scroll = new ScrollController(this, { // private: a public `scroll` would shadow `Element.scroll()`
  *     scroller: () => this.renderRoot?.querySelector<HTMLElement>('.scroller'),
  *     content: () => this.renderRoot?.querySelector<HTMLElement>('.content'),
  *     motion: this.#motion,
@@ -80,6 +87,16 @@ export class ScrollController implements ReactiveController {
   /** The scroll position per axis where the bounce began: the edge. The scroller is held there while the bounce lasts. */
   readonly #anchor: Partial<Record<Axis, number>> = {};
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** State before the push of the event being handled, to undo it when a later ancestor prevents the event. */
+  #pending:
+    | {
+        event: Event;
+        raw: Record<Axis, number>;
+        anchor: Partial<Record<Axis, number>>;
+        shown: Record<Axis, number>;
+        releasing: boolean;
+      }
+    | undefined;
   #touchId: number | undefined;
   #touchX = 0;
   #touchY = 0;
@@ -204,7 +221,58 @@ export class ScrollController implements ReactiveController {
       if (add) scroller.addEventListener(type, listener, { passive: true });
       else scroller.removeEventListener(type, listener);
     }
+    // One passive bubble-phase listener per input type on the window: it sees what later ancestors did to the event.
+    for (const type of ['wheel', 'touchmove']) {
+      if (add) window.addEventListener(type, this.#onWindowInput, { passive: true });
+      else window.removeEventListener(type, this.#onWindowInput);
+    }
   }
+
+  /**
+   * Snapshot of the state before a push, kept for the push of the event that is being handled. An ancestor that
+   * calls `preventDefault()` later in the bubble phase makes the window listener undo the push from it.
+   */
+  #snapshot(event: Event, content: HTMLElement | undefined): void {
+    if (!event.cancelable) return;
+    const moved = this.#moved !== undefined && content !== undefined;
+    this.#pending = {
+      event,
+      raw: { x: this.#raw.x, y: this.#raw.y },
+      anchor: { ...this.#anchor },
+      shown: {
+        x: moved ? (this.#options.motion.current('x', content) ?? 0) : 0,
+        y: moved ? (this.#options.motion.current('y', content) ?? 0) : 0,
+      },
+      releasing: this.#releasing,
+    };
+  }
+
+  /**
+   * The event reached the window and an ancestor between the scroller and the window prevented it: the browser will not
+   * scroll, so the push is taken back in the same task and nothing paints. Limit: an ancestor that both stops the
+   * propagation and prevents the default is not seen here (the event never reaches the window), the bounce stays.
+   */
+  readonly #onWindowInput = (event: Event): void => {
+    const pending = this.#pending;
+    if (!pending || pending.event !== event) return;
+    this.#pending = undefined;
+    if (!event.defaultPrevented) return;
+    const content = this.#content();
+    for (const axis of ['x', 'y'] as const) {
+      this.#raw[axis] = pending.raw[axis];
+      const anchor = pending.anchor[axis];
+      if (anchor === undefined) delete this.#anchor[axis];
+      else this.#anchor[axis] = anchor;
+    }
+    if (content && this.#moved) this.#options.motion.track({ x: pending.shown.x, y: pending.shown.y }, { target: content });
+    if (pending.releasing) {
+      // The push had taken over from a spring back that ran: let it run on from where the content stands.
+      this.#springBack({});
+    } else if (event.type === 'wheel') {
+      clearTimeout(this.#timer);
+      this.#timer = this.#raw.x !== 0 || this.#raw.y !== 0 ? setTimeout(() => this.#springBack({}), WHEEL_IDLE_MS) : undefined;
+    }
+  };
 
   /** Back to native scrolling: no listeners, no styles, no offset. */
   #detach(): void {
@@ -219,6 +287,7 @@ export class ScrollController implements ReactiveController {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#touchId = undefined;
+    this.#pending = undefined;
     this.#velocity.reset();
     this.#run++;
     this.#releasing = false;
@@ -233,6 +302,10 @@ export class ScrollController implements ReactiveController {
 
   /** The scroller sits at the edge on the side the content moves away from: `start` is the top or the left. */
   #atEdge(scroller: HTMLElement, axis: Axis, side: 'start' | 'end'): boolean {
+    const style = getComputedStyle(scroller);
+    // An axis that is `hidden` or `clip` is not scrolled by the user, so it never bounces.
+    const overflow = axis === 'y' ? style.overflowY : style.overflowX;
+    if (overflow === 'hidden' || overflow === 'clip') return false;
     if (axis === 'y') {
       const max = scroller.scrollHeight - scroller.clientHeight;
       if (max <= EDGE_TOLERANCE) return false;
@@ -241,7 +314,7 @@ export class ScrollController implements ReactiveController {
     const max = scroller.scrollWidth - scroller.clientWidth;
     if (max <= EDGE_TOLERANCE) return false;
     // In right-to-left scrollLeft runs from 0 (the right edge) down to -max (the left edge).
-    const left = getComputedStyle(scroller).direction === 'rtl' ? scroller.scrollLeft + max : scroller.scrollLeft;
+    const left = style.direction === 'rtl' ? scroller.scrollLeft + max : scroller.scrollLeft;
     return side === 'start' ? left <= EDGE_TOLERANCE : left >= max - EDGE_TOLERANCE;
   }
 
@@ -377,6 +450,8 @@ export class ScrollController implements ReactiveController {
   readonly #onWheel = (event: WheelEvent): void => {
     const scroller = this.#listening;
     if (!scroller || event.ctrlKey) return; // ctrl + wheel is a pinch zoom
+    // A descendant or a capture-phase ancestor prevented the event already: nothing scrolls, so nothing bounces.
+    if (event.defaultPrevented) return;
     // A bounce that nobody asked for is movement: skipped in Reduce Motion (D: Q12).
     if (this.#options.motion.modeFor('drag') !== 'full') return;
     if (this.#touchId !== undefined) return;
@@ -385,6 +460,7 @@ export class ScrollController implements ReactiveController {
     const unitY = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? scroller.clientHeight : 1;
     // An inner iOS scroller bounced for this event already: the outer one stays still.
     const inner = bounced().has(event);
+    if (!inner) this.#snapshot(event, this.#content());
     const active = !inner && this.#push(scroller, -event.deltaX * unitX, -event.deltaY * unitY, event);
     if (active) bounced().add(event);
     clearTimeout(this.#timer);
@@ -423,6 +499,8 @@ export class ScrollController implements ReactiveController {
     this.#touchY = touch.clientY;
     this.#velocity.add(event.timeStamp, touch.clientX, touch.clientY);
     if (bounced().has(event)) return; // an inner iOS scroller bounced for this event already
+    if (event.defaultPrevented) return; // a descendant or a capture-phase ancestor prevented it: nothing scrolls
+    this.#snapshot(event, this.#content());
     if (this.#push(scroller, dx, dy, event)) bounced().add(event);
   };
 

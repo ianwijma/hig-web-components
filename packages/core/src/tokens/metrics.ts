@@ -288,6 +288,10 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-item-height', ios: 40, macos: 24, ref: 'D10:227 / D10:401' },
   { name: 'field-height', ios: 44, macos: 24, ref: 'D10:116 search capsule / D10:339' },
   { name: 'alert-width', ios: 300, macos: 260, ref: 'D10:210 / D10:408' },
+  // Scroll view (S04-f): edge effect band depth, owner choice 48 on both platforms; thin scrollbar for the
+  // `::-webkit-scrollbar` fallback (no kit value).
+  { name: 'scroll-edge', ios: 48, macos: 48, ref: 'S04-f' },
+  { name: 'scrollbar-thin', ios: 8, macos: 8, ref: 'S04-g, no kit value' },
 
   // Switch (G6, decisions G24b-j). Track: iOS 64x28 is the kit (D10:59); iOS small 44x20 and large 80x36 are
   // owner sizes (G24b-j, the kit's macOS Small / XL boxes, D10:302); macOS 44x20 / 54x24 / 64x28 are kit boxes.

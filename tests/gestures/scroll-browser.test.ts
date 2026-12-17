@@ -535,6 +535,81 @@ test('ios: an inner scroller that can still scroll takes the wheel, the outer on
   expect(await waitOverscroll('y', (value) => value > 0)).toBeGreaterThan(0);
 });
 
+/** Adds a non-passive listener for `type` on a target: `prevent` calls preventDefault, `stop` stops the propagation. */
+async function guard(
+  where: 'content' | 'body-capture' | 'body-bubble',
+  type: 'wheel' | 'touchmove',
+  options: { prevent: boolean; stop: boolean },
+): Promise<void> {
+  await page.evaluate(
+    ([place, eventType, opts]) => {
+      const target = place === 'content' ? (document.getElementById('el') as El).content : document.body;
+      target.addEventListener(
+        eventType,
+        (event) => {
+          if (opts.prevent) event.preventDefault();
+          if (opts.stop) event.stopPropagation();
+        },
+        { capture: place === 'body-capture', passive: false },
+      );
+    },
+    [where, type, options] as const,
+  );
+}
+
+test('ios: a wheel that a descendant prevents does not bounce (an ancestor that stops it hides it from the window)', async () => {
+  await mount(IOS);
+  await guard('content', 'wheel', { prevent: true, stop: false });
+  await guard('body-bubble', 'wheel', { prevent: false, stop: true });
+  await wheel(0, -100);
+  expect(await sampleMax('y', 300)).toBe(0);
+});
+
+test('ios: a wheel that a capture-phase ancestor prevents does not bounce', async () => {
+  await mount(IOS);
+  await guard('body-capture', 'wheel', { prevent: true, stop: false });
+  await guard('body-bubble', 'wheel', { prevent: false, stop: true });
+  await wheel(0, -100);
+  expect(await sampleMax('y', 300)).toBe(0);
+});
+
+test('ios: a wheel that a bubble-phase ancestor prevents (after the scroller) is taken back, nothing bounces', async () => {
+  await mount(IOS);
+  await guard('body-bubble', 'wheel', { prevent: true, stop: false });
+  await wheel(0, -100);
+  expect(await sampleMax('y', 300)).toBe(0);
+});
+
+test('ios touch: a touchmove that a descendant prevents does not bounce', async () => {
+  await mount(IOS);
+  await guard('content', 'touchmove', { prevent: true, stop: false });
+  await guard('body-bubble', 'touchmove', { prevent: false, stop: true });
+  const { send } = await touchSession();
+  await pullDown(send, 100);
+  expect((await overscroll()).y).toBe(0);
+  await send('touchEnd', []);
+});
+
+test('ios touch: a touchmove that a bubble-phase ancestor prevents (after the scroller) is taken back', async () => {
+  await mount(IOS);
+  await guard('body-bubble', 'touchmove', { prevent: true, stop: false });
+  const { send } = await touchSession();
+  await pullDown(send, 100);
+  expect((await overscroll()).y).toBe(0);
+  await send('touchEnd', []);
+});
+
+test('ios: an axis with overflow hidden never bounces, the other axis still does', async () => {
+  await mount(IOS);
+  await page.evaluate(() => {
+    (document.getElementById('el') as El).scroller.style.overflowX = 'hidden';
+  });
+  await wheel(-100, 0); // past the left edge: the x axis is hidden
+  expect(await sampleMax('x', 300)).toBe(0);
+  await wheel(0, -100); // past the top edge: y still bounces
+  expect(await waitOverscroll('y', (value) => value > 0)).toBeGreaterThan(0);
+});
+
 test('ios: a scroll by another input (keyboard, scrollbar) during the spring back is not pinned to the edge', async () => {
   await mount(IOS);
   await wheel(0, -100);
@@ -554,6 +629,45 @@ test('observeScrollEdges: content that grows without a scroll is measured again'
   });
   expect((await edgeLog()).at(-1)?.bottom).toBe(false);
   await page.evaluate(() => (document.getElementById('grow')!.style.height = '300px'));
+  await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
+  await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+});
+
+test('observeScrollEdges: a watched wrapper in the shadow tree sees text grow in place under a display: contents child', async () => {
+  // The only light child has no box (`display: contents`), so nothing that is watched by default changes size.
+  const setup = (watch: boolean): Promise<void> =>
+    page.evaluate((useWatch) => {
+      const host = document.createElement('div');
+      host.id = 'host';
+      host.setAttribute('style', 'display:block;overflow:auto;scrollbar-width:none;width:100px;height:100px');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<div id="wrapper"><slot></slot></div>';
+      host.innerHTML = '<span id="contents" style="display:contents">one</span>';
+      document.body.replaceChildren(host);
+      const log = window as unknown as { __log: Edges[]; __stop: () => void };
+      log.__log = [];
+      log.__stop = window.glassScroll.observeScrollEdges(host, (edges) => log.__log.push({ ...edges }), useWatch ? [root.getElementById('wrapper')!] : []);
+    }, watch);
+  const grow = (): Promise<void> =>
+    page.evaluate(() => {
+      document.getElementById('contents')!.innerHTML = 'line<br>'.repeat(30);
+    });
+  const bottom = (): Promise<boolean | undefined> => page.evaluate(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom);
+
+  // A ResizeObserver reports once when it starts to observe, on the first frame, and that report measures the page as it is
+  // then. Wait for it before the text grows, or on a slow runner the growth lands first and is "seen" without the wrapper.
+  const settled = (): Promise<void> =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await setup(false);
+  await settled();
+  await grow();
+  await settled();
+  await page.waitForTimeout(150); // a negative check has nothing to wait for: the time only gives a wrong report room to show
+  expect(await bottom()).toBe(false); // without the wrapper the growth is not seen
+
+  await setup(true);
+  expect(await bottom()).toBe(false);
+  await grow();
   await page.waitForFunction(() => (window as unknown as { __log: Edges[] }).__log.at(-1)?.bottom === true);
   await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
 });

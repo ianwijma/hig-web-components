@@ -7,7 +7,7 @@ import { openStory, stories } from './support/stories';
 // unless it is tagged `focusable`.
 for (const story of stories) {
   test(`${story.id} keyboard`, async ({ page }) => {
-    // A story tagged `keyboard-exempt` opens a modal on load (G15b). The modal takes focus at once, so Tab and Shift+Tab
+    // A story tagged `keyboard-exempt` moves focus by itself on load (the scroll view `Focused` story), or opens a modal (G15b). The modal takes focus at once, so Tab and Shift+Tab
     // start from different places, and the browser decides where Tab goes (D: G15b-c). The `Modal` story and the
     // browser test cover the keyboard.
     test.skip(story.tags?.includes('keyboard-exempt') ?? false, 'The story opens a modal; Tab follows the browser (G15b-c)');

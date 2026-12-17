@@ -58,9 +58,15 @@ function sameEdges(a: ScrollEdges, b: ScrollEdges): boolean {
  *
  * @param scroller - The scrolling element.
  * @param callback - Receives the edges.
+ * @param watch - Extra elements whose size changes are checked too, for example a wrapper in the shadow tree that holds
+ *   the content: text that grows in place, or a child with `display: contents`, has no box that is watched otherwise.
  * @returns A cleanup function that removes the listeners.
  */
-export function observeScrollEdges(scroller: Element, callback: (edges: ScrollEdges) => void): () => void {
+export function observeScrollEdges(
+  scroller: Element,
+  callback: (edges: ScrollEdges) => void,
+  watch: readonly Element[] = [],
+): () => void {
   let last = scrollEdges(scroller);
   callback(last);
   const check = (): void => {
@@ -74,17 +80,18 @@ export function observeScrollEdges(scroller: Element, callback: (edges: ScrollEd
   // The scroller and its content: a list that loads more rows grows the content, not the scroller.
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(check) : undefined;
   const observed = new Set<Element>();
-  const watch = (element: Element): void => {
+  const watchElement = (element: Element): void => {
     if (observed.has(element)) return;
     observed.add(element);
     resize?.observe(element);
   };
   const watchContent = (): void => {
-    const present = new Set<Element>();
+    const present = new Set<Element>(watch);
     const add = (element: Element): void => {
       present.add(element);
-      watch(element);
+      watchElement(element);
     };
+    for (const element of watch) add(element);
     for (const child of Array.from(scroller.children)) {
       // A slot has no box of its own: its assigned nodes are the content.
       if (child instanceof HTMLSlotElement) for (const node of child.assignedElements({ flatten: true })) add(node);
