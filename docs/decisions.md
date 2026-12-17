@@ -142,3 +142,4 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G25-d | 2026-12-17 | Custom events keep their full name as React props: `glass-detent-change` is `onGlassDetentChange`. | scripts/wrappers/react.ts |
 | G25-e | 2026-12-17 | Named slots in React are filled with a child that has `slot="icon"`. The wrappers add no slot props. | scripts/wrappers/react.ts |
 | G25-f | 2026-12-17 | A React wrapper registers its own element on first use, in the browser only, so the app does not call `define()`. Importing alone registers nothing. Same as Vue. | scripts/wrappers/react.ts |
+| G25-g | 2026-12-17 | A React wrapper also registers the elements its component uses inside (`GlassButton` registers `GlassSurface` and `GlassSpinner`). Core `define()` does this for the whole library (G26). | packages/core/src/define.ts, scripts/wrappers/react.ts |
