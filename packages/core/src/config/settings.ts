@@ -18,6 +18,54 @@ export const TRANSPARENCY_VALUES = ['auto', 'reduced', 'full'] as const;
 /** Values of the `contrast` setting (D: Q7). */
 export const CONTRAST_VALUES = ['auto', 'more'] as const;
 
+/** Values of the `keyStyle` setting (D: S03-f): glyphs like Apple, words like a PC, or follow the device. */
+export const KEY_STYLE_VALUES = ['auto', 'apple', 'pc'] as const;
+
+/**
+ * Names of the keys whose spoken or written name `keyNames` can replace (D: S03-h). Lower case, the same words as the
+ * `keys` tokens of `glass-kbd`. Letters, digits, other characters and `f1` to `f19` have no name: they read as themselves.
+ */
+export const GLASS_KEY_NAMES = [
+  'command',
+  'option',
+  'alt',
+  'control',
+  'shift',
+  'fn',
+  'win',
+  'super',
+  'enter',
+  'return',
+  'escape',
+  'tab',
+  'backspace',
+  'delete',
+  'space',
+  'up',
+  'down',
+  'left',
+  'right',
+  'home',
+  'end',
+  'pageup',
+  'pagedown',
+  'plus',
+  'comma',
+  'period',
+  'slash',
+  'backslash',
+  'semicolon',
+  'quote',
+  'leftbracket',
+  'rightbracket',
+  'minus',
+  'equals',
+  'backtick',
+] as const;
+
+/** Name of a key that `keyNames` can replace. */
+export type GlassKeyName = (typeof GLASS_KEY_NAMES)[number];
+
 /** Default cap of WebGL surfaces before the silent CSS fallback. */
 // Decided in G10-b: the cap counts only surfaces in view.
 export const DEFAULT_WEBGL_MAX_SURFACES = 16;
@@ -120,6 +168,10 @@ export interface GlassSettings {
   windowInactiveDim: boolean;
   /** `navigator.vibrate` on Chromium Android. */
   haptics: boolean;
+  /** How `glass-kbd` shows keys: `apple` glyphs (⌘⇧K), `pc` words (Ctrl+Shift+K), or `auto` (follow the device). */
+  keyStyle: (typeof KEY_STYLE_VALUES)[number];
+  /** Names of keys that replace the built-in English ones. Global only. */
+  keyNames: Partial<Record<GlassKeyName, string>>;
   /** BCP 47 language tag for formatting. Attribute `lang`. */
   locale: string;
   /** Text direction. Attribute `dir`. */
@@ -160,6 +212,17 @@ function parseTextScale(raw: unknown): number | undefined {
 function parseCount(raw: unknown): number | undefined {
   const n = parseNumber(raw);
   return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
+/** A plain object of known key names to non-empty strings. Other keys and values are dropped. Not an object: `undefined`. */
+function parseKeyNames(raw: unknown): Partial<Record<GlassKeyName, string>> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const names: Partial<Record<GlassKeyName, string>> = {};
+  for (const key of GLASS_KEY_NAMES) {
+    const value = parseString((raw as Record<string, unknown>)[key]);
+    if (value !== undefined) names[key] = value;
+  }
+  return names;
 }
 
 /** A BCP 47 tag, or `undefined` when empty or invalid (as `Intl.getCanonicalLocales` sees it), so the next level of the order is used (D: P1). */
@@ -432,6 +495,20 @@ export const SETTINGS = Object.freeze({
     attribute: 'haptics',
     default: false,
     parse: parseBoolean,
+  },
+  keyStyle: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'key-style',
+    default: 'auto',
+    parse: (raw) => parseEnum(raw, KEY_STYLE_VALUES),
+  },
+  keyNames: {
+    scope: 'global',
+    channel: 'behaviour',
+    attribute: 'key-names',
+    default: Object.freeze({}),
+    parse: parseKeyNames,
   },
   locale: {
     scope: 'three-levels',

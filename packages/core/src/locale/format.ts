@@ -4,6 +4,7 @@ import { cached, normalizeLocale, optionsKey, type LazyCache } from './cache';
 const dateFormats: LazyCache<Intl.DateTimeFormat> = {};
 const numberFormats: LazyCache<Intl.NumberFormat> = {};
 const listFormats: LazyCache<Intl.ListFormat> = {};
+const segmenters: LazyCache<Intl.Segmenter> = {};
 
 /** The cache key, or `undefined` for options that cannot be keyed safely (then no cache is used). */
 function keyOf(locale: string, options: object | undefined): string | undefined {
@@ -36,6 +37,17 @@ export function getNumberFormat(locale: string, options?: Intl.NumberFormatOptio
 export function getListFormat(locale: string, options?: Intl.ListFormatOptions): Intl.ListFormat {
   const tag = normalizeLocale(locale);
   return cached(listFormats, keyOf(tag, options), () => new Intl.ListFormat(tag, options));
+}
+
+/**
+ * Splits text into user-perceived characters (grapheme clusters) for a locale, so an emoji,
+ * a flag or a letter with combining marks stays one piece. Uses a cached `Intl.Segmenter`.
+ * An invalid locale falls back to the browser language. Internal, not exported from the package entry.
+ */
+export function getGraphemes(text: string, locale: string): string[] {
+  const tag = normalizeLocale(locale);
+  const segmenter = cached(segmenters, tag, () => new Intl.Segmenter(tag, { granularity: 'grapheme' }));
+  return Array.from(segmenter.segment(text), (part) => part.segment);
 }
 
 /**

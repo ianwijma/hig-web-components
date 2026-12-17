@@ -13,7 +13,8 @@ export type {
 } from './mixins/form-associated';
 export { GlassConfig } from './components/config/config';
 export { GlassIconBase } from './bases/icon-base';
-export type { GlassIconScale, GlassTextStyleName } from './bases/icon-base';
+export type { GlassIconScale } from './bases/icon-base';
+export type { GlassTextStyleName } from './tokens/metrics';
 export { GlassTablerIcon } from './components/tabler-icon/tabler-icon';
 export { GlassSvgIcon } from './components/svg-icon/svg-icon';
 export { GlassSpinner } from './components/spinner/spinner';
@@ -22,6 +23,8 @@ export type { GlassBadgeSize, GlassBadgeVariant } from './components/badge/badge
 export { GlassDisclosureGlyphBase } from './bases/disclosure-glyph-base';
 export { GlassDisclosureTriangle } from './components/disclosure-triangle/disclosure-triangle';
 export { GlassDisclosureChevron } from './components/disclosure-chevron/disclosure-chevron';
+export { GlassText } from './components/text/text';
+export type { GlassTextColor } from './components/text/text';
 export { GlassButtonBase, buttonBaseStyles } from './bases/button-base';
 export type { GlassButtonType } from './bases/button-base';
 export { GlassButton } from './components/button/button';
@@ -29,6 +32,13 @@ export type { GlassButtonRole, GlassButtonVariant } from './components/button/bu
 export { GlassToggleInputBase } from './bases/toggle-input-base';
 export type { GlassToggleInputOptions } from './bases/toggle-input-base';
 export { GlassSwitch } from './components/switch/switch';
+export { GlassImage } from './components/image/image';
+export type { GlassImageFit, GlassImageRadius } from './components/image/image';
+export { GlassAvatarBase } from './bases/avatar-base';
+export type { GlassAvatarSize, GlassAvatarTint, GlassAvatarTintName } from './bases/avatar-base';
+export { GlassAvatar } from './components/avatar/avatar';
+export { GlassKbd } from './components/kbd/kbd';
+export type { GlassKbdVariant } from './components/kbd/kbd';
 export { GlassSurface } from './components/surface/surface';
 export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
 export { GlassBackdrop } from './components/backdrop/backdrop';
@@ -54,8 +64,11 @@ export {
   TRANSPARENCY_VALUES,
   CONTRAST_VALUES,
   DEFAULT_WEBGL_MAX_SURFACES,
+  GLASS_KEY_NAMES,
+  KEY_STYLE_VALUES,
 } from './config/settings';
 export type {
+  GlassKeyName,
   GlassLevel,
   GlassSettings,
   GlassSettingName,
@@ -207,6 +220,8 @@ export { ModalController, modalStyles } from './overlay/modal';
 export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
 export { NAVIGATION_KEYS, navigationAction, hasPrimaryModifier, isApplePlatform } from './interaction/key-map';
 export type { GlassNavigationAction, GlassOrientation } from './interaction/key-map';
+export { parseKeys, spokenKeys } from './interaction/keys';
+export type { GlassKeyOptions, GlassKeyPart } from './interaction/keys';
 export { setWindowMaterial, clearWindowMaterial } from './native-window/native-window';
 export type {
   ElectronWindowLike,

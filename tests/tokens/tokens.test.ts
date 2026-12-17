@@ -3,6 +3,8 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
   ACCENT_COLORS,
+  AVATAR_COLORS,
+  AVATAR_GRAY_COLORS,
   BACKGROUND_COLORS,
   FILL_COLORS,
   GRAY_COLORS,
@@ -27,7 +29,17 @@ import {
 
 const css = generateColorCss(':host');
 const [base = '', contrast = ''] = css.split('@media (prefers-contrast: more)');
-const allTokens = [...ACCENT_COLORS, ...GRAY_COLORS, ...LABEL_COLORS, ...FILL_COLORS, ...BACKGROUND_COLORS, ...TEXT_COLORS, ...SOLID_COLORS];
+const allTokens = [
+  ...ACCENT_COLORS,
+  ...GRAY_COLORS,
+  ...LABEL_COLORS,
+  ...FILL_COLORS,
+  ...BACKGROUND_COLORS,
+  ...TEXT_COLORS,
+  ...SOLID_COLORS,
+  ...AVATAR_COLORS,
+  ...AVATAR_GRAY_COLORS,
+];
 
 function count(text: string, needle: string): number {
   return text.split(needle).length - 1;
@@ -55,10 +67,10 @@ test('12 accents x 4 variants', () => {
   }
 });
 
-test('contrast block holds the 12 accents, 6 grays and the solid fills only', () => {
+test('contrast block holds the 12 accents, 6 grays, the solid fills and 12 avatar fills only', () => {
   const declared = contrast.match(/--glass-color-[a-z0-9-]+:/g) ?? [];
-  expect(declared).toHaveLength(18 + SOLID_COLORS.length);
-  for (const token of [...ACCENT_COLORS, ...GRAY_COLORS, ...SOLID_COLORS]) expect(contrast).toContain(`--glass-color-${token.name}: light-dark(`);
+  expect(declared).toHaveLength(18 + SOLID_COLORS.length + AVATAR_COLORS.length);
+  for (const token of [...ACCENT_COLORS, ...GRAY_COLORS, ...SOLID_COLORS, ...AVATAR_COLORS]) expect(contrast).toContain(`--glass-color-${token.name}: light-dark(`);
   expect(contrast).not.toContain('--glass-color-label');
   expect(contrast).not.toContain('--glass-color-fill');
   expect(contrast).not.toContain('--glass-color-background');

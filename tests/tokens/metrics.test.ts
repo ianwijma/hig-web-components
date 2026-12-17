@@ -118,6 +118,20 @@ test('G6: button, switch and spinner tokens are in the iOS and macOS blocks, wit
   expect(root).toContain('--glass-size-spinner: var(--glass-size-spinner-small);');
 });
 
+test('S03: avatar sizes (iOS 30/42/60, macOS 20/28/40) and the keycap radius (iOS 6, macOS 4) per platform', () => {
+  const ios = block(host, ':host');
+  const macos = block(host, ':host(:state(platform-macos))');
+  expect(ios).toContain('--glass-size-avatar-small: 30px;');
+  expect(ios).toContain('--glass-size-avatar-medium: 42px;');
+  expect(ios).toContain('--glass-size-avatar-large: 60px;');
+  expect(ios).toContain('--glass-radius-keycap: 6px;');
+  expect(macos).toContain('--glass-size-avatar-small: 20px;');
+  expect(macos).toContain('--glass-size-avatar-medium: 28px;');
+  expect(macos).toContain('--glass-size-avatar-large: 40px;');
+  expect(macos).toContain('--glass-radius-keycap: 4px;');
+  expect(block(root, IOS_HEADER)).toContain('--glass-size-avatar-large: 60px;');
+});
+
 test('text lengths use the text unit and scale', () => {
   expect(host).toContain(
     '--glass-font-body-size: calc(17 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));',

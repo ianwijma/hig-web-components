@@ -44,6 +44,7 @@ import { CONTROL_SIZES, GlassElement, TOUCH_QUERY } from '../../glass-element';
  * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.
  * @attr {'browser' | 'apple'} context-menu - Native menu or the Apple long-press menu.
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
+ * @attr {'auto' | 'apple' | 'pc'} key-style - How `glass-kbd` shows keys: Apple glyphs, PC words, or `auto` (follow the device).
  * @attr {boolean} gestures - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
  */
 export class GlassConfig extends GlassElement {

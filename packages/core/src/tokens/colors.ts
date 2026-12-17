@@ -102,6 +102,44 @@ export const SOLID_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'red-solid', light: RED.light, dark: RED.dark, lightContrast: RED.lightContrast!, darkContrast: RED.dark },
 ]);
 
+/**
+ * Avatar fills with white initials (S03-c). One per system accent colour, in the same order. White text must reach 4.5:1
+ * in light, dark, light more-contrast and dark more-contrast. Where the accent colour of that mode already does, it is
+ * used as it is (every `lightContrast`, and light indigo / purple). Otherwise it is the same hue made darker, in linear
+ * RGB, until it just passes (about 4.6:1). tests/tokens/avatar-colors.test.ts checks every ratio and that a darker fill
+ * is used only where the accent colour fails.
+ */
+export const AVATAR_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'red-avatar', light: [222, 47, 51], dark: [217, 55, 57], lightContrast: [233, 21, 45], darkContrast: [200, 74, 78] },
+  { name: 'orange-avatar', light: [177, 96, 24], dark: [174, 98, 29], lightContrast: [197, 83, 0], darkContrast: [165, 102, 53] },
+  { name: 'yellow-avatar', light: [143, 113, 0], dark: [139, 115, 0], lightContrast: [161, 106, 0], darkContrast: [134, 116, 31] },
+  { name: 'green-avatar', light: [32, 134, 58], dark: [27, 134, 54], lightContrast: [0, 137, 50], darkContrast: [42, 133, 61] },
+  { name: 'mint-avatar', light: [0, 132, 118], dark: [0, 132, 118], lightContrast: [0, 133, 117], darkContrast: [45, 130, 117] },
+  { name: 'teal-avatar', light: [0, 130, 138], dark: [0, 130, 138], lightContrast: [0, 129, 152], darkContrast: [30, 129, 138] },
+  { name: 'cyan-avatar', light: [0, 128, 155], dark: [32, 127, 154], lightContrast: [0, 126, 174], darkContrast: [60, 125, 148] },
+  { name: 'blue-avatar', light: [0, 116, 220], dark: [0, 118, 210], lightContrast: [30, 110, 244], darkContrast: [59, 122, 171] },
+  { name: 'indigo-avatar', light: [97, 85, 245], dark: [93, 106, 220], lightContrast: [86, 74, 222], darkContrast: [110, 112, 170] },
+  { name: 'purple-avatar', light: [192, 45, 211], dark: [192, 44, 213], lightContrast: [176, 47, 194], darkContrast: [156, 92, 171] },
+  { name: 'pink-avatar', light: [224, 38, 74], dark: [220, 46, 81], lightContrast: [231, 18, 77], darkContrast: [171, 91, 131] },
+  { name: 'brown-avatar', light: [148, 109, 80], dark: [146, 109, 80], lightContrast: [149, 109, 81], darkContrast: [146, 109, 79] },
+]);
+
+/**
+ * The avatar grey gradient (S03-c, S03-r), top and bottom stop. Light mode is Apple's lighter grey (168 172 182 to
+ * 134 138 150); white initials reach only 2.3:1 and 3.5:1 on it, a documented axe exception (S03-r, conventions section 26).
+ * The dark stops (112 112 118, 80 80 86) pass (4.9:1, 8.0:1).
+ *
+ * The `-contrast` pair is what the avatar uses under Increase Contrast (the media query and the `contrast` setting, which
+ * is why it is its own pair and not a `lightContrast` value): the former darker light stops, 4.6:1 and 6.7:1. Its dark
+ * stops are the dark stops above.
+ */
+export const AVATAR_GRAY_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'avatar-gray-top', light: [168, 172, 182], dark: [112, 112, 118] },
+  { name: 'avatar-gray-bottom', light: [134, 138, 150], dark: [80, 80, 86] },
+  { name: 'avatar-gray-contrast-top', light: [114, 118, 128], dark: [112, 112, 118] },
+  { name: 'avatar-gray-contrast-bottom', light: [88, 92, 104], dark: [80, 80, 86] },
+]);
+
 /** The apple-blue text shade: what `--glass-color-accent-text` is when no custom accent applies. */
 export const ACCENT_TEXT_DEFAULT: ColorToken = {
   name: 'accent-text',

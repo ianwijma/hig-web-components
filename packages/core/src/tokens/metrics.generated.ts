@@ -124,6 +124,7 @@ export const metricTokenStyles = css`
   --glass-radius-medium: 26px;
   --glass-radius-large: 38px;
   --glass-radius-focus-ring: 6px;
+  --glass-radius-keycap: 6px;
   --glass-size-control-height-small: 28px;
   --glass-size-control-height-medium: 34px;
   --glass-size-control-height-large: 50px;
@@ -166,6 +167,9 @@ export const metricTokenStyles = css`
   --glass-size-badge-dot-small: calc(8 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-badge-dot-medium: calc(10 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-badge-dot-large: calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-avatar-small: 30px;
+  --glass-size-avatar-medium: 42px;
+  --glass-size-avatar-large: 60px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
@@ -304,6 +308,7 @@ export const metricTokenStyles = css`
   --glass-radius-medium: 12px;
   --glass-radius-large: 20px;
   --glass-radius-focus-ring: 6px;
+  --glass-radius-keycap: 4px;
   --glass-size-control-height-small: 20px;
   --glass-size-control-height-medium: 24px;
   --glass-size-control-height-large: 32px;
@@ -346,6 +351,9 @@ export const metricTokenStyles = css`
   --glass-size-badge-dot-small: calc(7 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-badge-dot-medium: calc(8 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-badge-dot-large: calc(10 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-avatar-small: 20px;
+  --glass-size-avatar-medium: 28px;
+  --glass-size-avatar-large: 40px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
