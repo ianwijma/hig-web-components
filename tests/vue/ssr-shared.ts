@@ -10,6 +10,9 @@ export interface SsrResult {
   switch: string;
   button: string;
   icon: string;
+  /** A scroll view with children and a vertical separator (S04). */
+  scrollView: string;
+  separator: string;
   /** A backdrop given a gradient object, and one given its JSON text. */
   backdropObject: string;
   backdropText: string;
@@ -40,6 +43,9 @@ export function expectServerOutput(result: SsrResult): void {
   expect(result.switch).toBe('<glass-switch name="wifi" disabled motion="none"></glass-switch>');
   expect(result.button).toBe('<glass-button name="action" value="save">Save</glass-button>');
   expect(result.icon).toBe('<glass-tabler-icon></glass-tabler-icon>');
+  // S04 W-3: the plain tag, its attributes and the light children; no `tabindex` (the element adds it after it measured).
+  expect(result.scrollView).toBe('<glass-scroll-view edge-effect="hard" edges="top leading" scrollbar="hidden" aria-label="Inbox">Row 1</glass-scroll-view>');
+  expect(result.separator).toBe('<glass-separator orientation="vertical" inset="leading"></glass-separator>');
   // An object for a prop that also has an attribute is a property: the server writes no attribute for it (no
   // "[object Object]", no literal ".gradient"), while the JSON text is the attribute.
   expect(result.backdropObject).toBe('<glass-backdrop></glass-backdrop>');

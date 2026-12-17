@@ -1056,3 +1056,49 @@ describe.each([false, true])('hydration of server HTML, StrictMode %p', (strict)
     expect(reported()).toEqual([]);
   });
 });
+
+describe('scroll view and separator (S04)', () => {
+  const defined = () =>
+    page.evaluate(() => Object.fromEntries(['glass-scroll-view', 'glass-separator'].map((t) => [t, customElements.get(t) !== undefined])));
+
+  test('W-5 rendering the wrappers registers the elements on first use, not on import', async () => {
+    expect(await defined()).toEqual({ 'glass-scroll-view': false, 'glass-separator': false });
+    await mount('scroll');
+    expect(await defined()).toEqual({ 'glass-scroll-view': true, 'glass-separator': true });
+    const upgraded = await page.evaluate(() => document.getElementById('sv') instanceof (customElements.get('glass-scroll-view') as CustomElementConstructor));
+    expect(upgraded).toBe(true);
+  });
+
+  test('W-1 onScroll and onScrollEnd fire on a real scroll, and edgeEffect reaches the attribute', async () => {
+    await mount('scroll');
+    expect(await page.evaluate(() => document.getElementById('sv')!.getAttribute('edge-effect'))).toBe('hard');
+    await page.evaluate(() => {
+      document.getElementById('sv')!.scrollTop = 80;
+    });
+    await page.waitForFunction(() => (window.reactFixture.counts.scroll ?? 0) >= 1 && (window.reactFixture.counts.scrollend ?? 0) >= 1);
+    expect(await page.evaluate(() => document.getElementById('sv')!.scrollTop)).toBe(80);
+    expect(reported()).toEqual([]);
+  });
+
+  // Does not prove the timing of the tab stop (first frame): React hydrates before the first report.
+  test('W-4 hydration of server HTML: no React warning, the overflowing view has its tab stop afterwards, and onScroll works', async () => {
+    const { ScrollApp } = await import('./react-app');
+    const html = renderToString(createElement(ScrollApp, { bump: () => {} }));
+    expect(html).not.toContain('tabindex');
+    expect(html).toContain('<glass-scroll-view');
+    await page.evaluate(async (h) => {
+      document.getElementById('root')!.innerHTML = h;
+      window.reactFixture.hydrateApp('scroll', {});
+      await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+    }, html);
+    await wait(100);
+    expect(reported()).toEqual([]);
+    // Measured after hydration: the view overflows (12 rows of 30px in 100px) and is a tab stop now.
+    await page.waitForFunction(() => document.getElementById('sv')!.getAttribute('tabindex') === '0');
+    await page.evaluate(() => {
+      document.getElementById('sv')!.scrollTop = 50;
+    });
+    await page.waitForFunction(() => (window.reactFixture.counts.scroll ?? 0) >= 1);
+    expect(reported()).toEqual([]);
+  });
+});

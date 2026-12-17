@@ -3,8 +3,31 @@
 import { Suspense, use, useState } from 'react';
 import type { TablerIconData } from '../../packages/core/src/index';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
+import { GlassBackdrop, GlassButton, GlassScrollView, GlassSeparator, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
 import { GlassTestEvents } from 'virtual:test-wrapper';
+
+/** A scroll view that overflows, with a separator in it (S04). It runs on the server and in the page (hydration). */
+export function ScrollApp({ bump }: { bump: (name: string) => void }) {
+  return (
+    <div id="app">
+      <GlassScrollView
+        id="sv"
+        aria-label="Inbox"
+        edgeEffect="hard"
+        style={{ display: 'block', blockSize: '100px' }}
+        onScroll={() => bump('scroll')}
+        onScrollEnd={() => bump('scrollend')}
+      >
+        {Array.from({ length: 12 }, (_, index) => (
+          <div key={index} style={{ blockSize: '30px' }}>
+            Row {index}
+          </div>
+        ))}
+        <GlassSeparator id="sep" inset="leading" />
+      </GlassScrollView>
+    </div>
+  );
+}
 
 export interface HydrationAppProps {
   /** Object values: dropped from the server HTML, so hydration must set them. */

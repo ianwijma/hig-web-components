@@ -12,6 +12,8 @@ import {
   GlassButton,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
+  GlassScrollView,
+  GlassSeparator,
   GlassSpinner,
   GlassSurface,
   GlassSwitch,
@@ -116,6 +118,29 @@ test('S05: GlassBadge prints its number and look as attributes and keeps its chi
   expect(attrs(renderToString(createElement(GlassDisclosureTriangle, { open: true })), 'glass-disclosure-triangle')).toEqual({ open: '' });
   expect(attrs(renderToString(createElement(GlassDisclosureChevron, { open: false })), 'glass-disclosure-chevron')).toEqual({});
   expect(customElements.get('glass-badge')).toBeUndefined();
+});
+
+test('GlassScrollView and GlassSeparator (S04): the plain tag, its attributes and the light children; no tabindex, no handlers', () => {
+  const html = renderToString(
+    createElement(
+      GlassScrollView,
+      { edgeEffect: 'hard', edges: 'top leading', scrollbar: 'hidden', 'aria-label': 'Inbox', onScroll: () => {}, onScrollEnd: () => {} },
+      createElement('p', null, 'Row 1'),
+      createElement(GlassSeparator, { inset: 'leading', orientation: 'vertical' }),
+    ),
+  );
+  const view = attrs(html, 'glass-scroll-view');
+  expect(view).toEqual({ 'edge-effect': 'hard', edges: 'top leading', scrollbar: 'hidden', 'aria-label': 'Inbox' });
+  // The element adds `tabindex` after it measured, on the client: the server markup never has it.
+  expect('tabindex' in view).toBe(false);
+  expect(html).toContain('<p>Row 1</p>');
+  expect(attrs(html, 'glass-separator')).toEqual({ inset: 'leading', orientation: 'vertical' });
+  expect(html).toMatch(/^<glass-scroll-view [^>]*>.*<\/glass-scroll-view>$/);
+  expect(html).not.toContain('onscroll');
+  expect(html).not.toContain('[object');
+  // The defaults print nothing.
+  expect(renderToString(createElement(GlassScrollView))).toBe('<glass-scroll-view></glass-scroll-view>');
+  expect(renderToString(createElement(GlassSeparator))).toBe('<glass-separator></glass-separator>');
 });
 
 test('function props (events) are not in the HTML', () => {

@@ -36,9 +36,11 @@ const result = {
   icon: await render(mod.GlassTablerIcon, { icon }),
   backdropObject: await render(mod.GlassBackdrop, { gradient }),
   backdropText: await render(mod.GlassBackdrop, { gradient: JSON.stringify(gradient) }),
+  scrollView: await render(mod.GlassScrollView, { edgeEffect: 'hard', edges: 'top leading', scrollbar: 'hidden', 'aria-label': 'Inbox' }, 'Row 1'),
+  separator: await render(mod.GlassSeparator, { inset: 'leading', orientation: 'vertical' }),
   after: globalsOf(),
   // Lit's Node build puts a `customElements` shim on the global when core loads. Setup on the server must not
   // register anything in it.
-  registered: ['glass-switch', 'glass-button', 'glass-tabler-icon'].filter((tag) => typeof customElements !== 'undefined' && customElements.get(tag) !== undefined),
+  registered: ['glass-switch', 'glass-button', 'glass-tabler-icon', 'glass-scroll-view', 'glass-separator'].filter((tag) => typeof customElements !== 'undefined' && customElements.get(tag) !== undefined),
 };
 console.log(`RESULT ${JSON.stringify(result)}`);

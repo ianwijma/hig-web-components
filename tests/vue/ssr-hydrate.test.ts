@@ -71,6 +71,22 @@ test('B13: the wrappers register the elements while hydrating: no mismatch warni
   expect(await hostAttributes()).toEqual(serverAttributes(html));
 });
 
+// Proves: the server markup has no tab stop, hydration warns nothing, and the overflowing view has its tab stop after it.
+// Does not prove the timing (that the tab stop waits for the first frame): Vue hydrates before the first report.
+test('S04 W-4: an overflowing scroll view hydrates with no warning and has its tab stop afterwards', async () => {
+  const scrollHtml = await ((await import(await serverBundle('./hydrate-scroll-ssr-entry.ts'))) as typeof import('./hydrate-scroll-ssr-entry')).html();
+  expect(scrollHtml).toContain('<glass-scroll-view');
+  expect(scrollHtml).toContain('<glass-separator inset="leading"></glass-separator>');
+  expect(scrollHtml).not.toContain('tabindex');
+  await h.page.evaluate((markup) => window.vueFixture.hydrateScroll(markup), scrollHtml);
+  await h.settle();
+  expect(h.messages).toEqual([]);
+  // Measured after hydration (12 rows of 30px in 100px): the element adds the attribute itself.
+  await h.page.waitForFunction(() => document.getElementById('sv')!.getAttribute('tabindex') === '0');
+  expect(h.messages).toEqual([]);
+  expect(await h.page.evaluate(() => window.vueFixture.registered('glass-scroll-view'))).toBe(true);
+});
+
 test('B13: the attributes of the props passed are the ones the server wrote', () => {
   expect(serverAttributes(html)).toEqual({ name: 'wifi', disabled: '', motion: 'none', gestures: 'off' });
 });

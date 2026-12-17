@@ -185,3 +185,4 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | S04-f | 2026-12-17 | The edge effect is 48 px deep on both platforms and can be overridden. Chosen from a picture. | packages/core/src/tokens/metrics.ts |
 | S04-g | 2026-12-17 | The scrollbar of a scroll view is configurable: browser default, thin or hidden. The default is thin. Chosen from a picture. | packages/core/src/components/scroll-view/scroll-view.ts |
 | S04-h | 2026-12-17 | The edge effect does not change with the glass level. Chosen from a picture. | packages/core/src/components/scroll-view/scroll-view.styles.ts |
+| S04-i | 2026-12-17 | Separator colours are Apple's kit values, light and dark. Not asked; follows the owner's rule "Apple's default, configurable". | packages/core/src/tokens |

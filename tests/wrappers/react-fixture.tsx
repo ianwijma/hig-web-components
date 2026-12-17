@@ -7,7 +7,7 @@ import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
 import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
-import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, SuspenseApp, TextApp } from './react-app';
+import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
   strict?: boolean;
@@ -50,7 +50,7 @@ const fixture = {
     fixture.root = hydrateRoot(document.getElementById('root')!, options.strict ? <StrictMode>{app}</StrictMode> : app);
   },
   /** Hydrates server HTML already in #root with a named app of react-app.tsx. */
-  hydrateApp(name: 'conflict' | 'suspense' | 'text' | 'gradient' | 'nd' | 'reset', options: { label?: string; on?: string[]; capture?: string[]; controlled?: boolean } = {}): void {
+  hydrateApp(name: 'conflict' | 'suspense' | 'text' | 'gradient' | 'nd' | 'reset' | 'scroll', options: { label?: string; on?: string[]; capture?: string[]; controlled?: boolean } = {}): void {
     fixture.unmount(false);
     fixture.counts = {};
     fixture.seen = { recoverable: [] as string[] };
@@ -62,6 +62,8 @@ const fixture = {
         <GradientApp />
       ) : name === 'text' ? (
         <TextApp label={options.label ?? ''} />
+      ) : name === 'scroll' ? (
+        <ScrollApp bump={fixture.bump} />
       ) : name === 'reset' ? (
         <ResetApp controlled={!!options.controlled} prevent={false} bump={fixture.bump} />
       ) : name === 'nd' ? (
@@ -212,6 +214,8 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
     </div>
   ),
   backdrop: () => <GlassBackdrop id="bd" gradient={gradientValue as never} />,
+  // a scroll view with handlers for the native scroll and scrollend (S04)
+  scroll: () => <ScrollApp bump={bump} />,
   // a form-associated switch whose default value can be removed
   defaults: (o) => (
     <form id="f">
