@@ -293,6 +293,75 @@ test('detent large goes edge to edge; the opaque overlay follows the height (cle
   expect((await box()).left).toBeCloseTo(INSET, 0);
 });
 
+// large-glass: the overlay of the largest detent, in every renderer the engine can draw
+
+const LARGE_GLASS_RENDERERS = engineName === 'chromium' ? ['css', 'svg', 'webgl'] : ['css'];
+
+for (const renderer of LARGE_GLASS_RENDERERS) {
+  for (const value of ['solid', 'frosted', 'same']) {
+    test(`large-glass ${value} with the ${renderer} renderer: the overlay fades in with the height, and has its own look`, async () => {
+      await page.evaluate(() => window.glassSheet.useWebgl('rgb(255, 150, 20)'));
+      await mount(sheetMarkup(`detents="medium large" renderer="${renderer}" large-glass="${value}"`));
+      await open();
+      await page.waitForFunction((renderer) => {
+        const surface = document.getElementById('s')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string };
+        return surface.activeRenderer === renderer;
+      }, renderer);
+      const look = (): Promise<{ opacity: number; background: string; blur: string; display: string }> =>
+        onSheet((el) => {
+          const style = getComputedStyle(el.shadowRoot!.querySelector('.opaque')!);
+          return { opacity: parseFloat(style.opacity), background: style.backgroundColor, blur: style.backdropFilter, display: style.display };
+        });
+      const atMedium = await look();
+      await onSheet((el) => {
+        el.detent = 'large';
+      });
+      await rest();
+      const atLarge = await look();
+      // Between the two detents the overlay is between the two looks (the fill follows the height).
+      if (value === 'same') {
+        expect(atMedium.display).toBe('none');
+        expect(atLarge.display).toBe('none');
+        return;
+      }
+      expect(atMedium.opacity).toBeCloseTo(0, 1);
+      expect(atLarge.opacity).toBeCloseTo(1, 1);
+      if (value === 'solid') {
+        expect(atLarge.background).toBe('rgb(255, 255, 255)');
+        expect(atLarge.blur).toBe('none');
+      } else {
+        expect(atLarge.background).toBe('rgba(255, 255, 255, 0.92)');
+        expect(atLarge.blur).toContain('blur(40px)');
+      }
+    });
+  }
+}
+
+test('large-glass defaults to solid, and a change of the property moves the look', async () => {
+  await mount();
+  await open();
+  expect(await onSheet((el) => el.largeGlass)).toBe('solid');
+  expect(await onSheet((el) => el.getAttribute('large-glass'))).toBe('solid');
+  await onSheet((el) => {
+    el.largeGlass = 'same';
+    el.detent = 'large';
+  });
+  await rest();
+  expect(await onSheet((el) => getComputedStyle(el.shadowRoot!.querySelector('.opaque')!).display)).toBe('none');
+});
+
+test('large-glass fades by height: halfway between medium and large the overlay is halfway', async () => {
+  await mount(sheetMarkup('detents="medium large" large-glass="frosted"'));
+  await open();
+  const g = await grabberPoint();
+  await mouseDrag(g, g.y - (LARGE - MEDIUM) / 2);
+  const opacity = await onSheet((el) => parseFloat(getComputedStyle(el.shadowRoot!.querySelector('.opaque')!).opacity));
+  expect(opacity).toBeGreaterThan(0.3);
+  expect(opacity).toBeLessThan(0.7);
+  await pause(150);
+  await page.mouse.up();
+});
+
 test('detents are sorted by height, duplicates dropped, and an invalid entry warns once and is dropped', async () => {
   await mount(sheetMarkup('detents="large banana medium 40% 40% 320px"', FILLER));
   await open();

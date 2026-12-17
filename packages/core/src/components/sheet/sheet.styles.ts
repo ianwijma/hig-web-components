@@ -74,6 +74,20 @@ export const sheetStyles = css`
     pointer-events: none;
   }
 
+  /* \`large-glass="frosted"\`: the tint and blur of the frosted level over the glass, by the same fill. */
+  :host([large-glass='frosted']) .opaque {
+    background: var(--glass-material-frosted-tint);
+    -webkit-backdrop-filter: blur(var(--glass-material-frosted-blur));
+    backdrop-filter: blur(var(--glass-material-frosted-blur));
+  }
+  :host([large-glass='frosted']:state(more-contrast)) .opaque {
+    background: var(--glass-material-frosted-tint-contrast);
+  }
+  /* \`large-glass="same"\`: no overlay. */
+  :host([large-glass='same']) .opaque {
+    display: none;
+  }
+
   .content {
     position: relative;
     box-sizing: border-box;
@@ -159,9 +173,12 @@ export const sheetStyles = css`
       color: CanvasText;
       border: var(--glass-width-stroke) solid CanvasText;
     }
-    .opaque {
+    .opaque,
+    :host([large-glass='frosted']) .opaque,
+    :host([large-glass='frosted']:state(more-contrast)) .opaque {
       background: Canvas;
       opacity: 1;
+      backdrop-filter: none;
     }
     .capsule {
       background: CanvasText;

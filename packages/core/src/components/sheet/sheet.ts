@@ -59,6 +59,9 @@ export interface GlassDetentSettleDetail {
 /** How the grabber is shown (`grabber` attribute). */
 export type GlassSheetGrabber = 'auto' | 'visible' | 'hidden';
 
+/** The look of the sheet at its largest detent (`large-glass` attribute). */
+export type GlassSheetLargeGlass = 'solid' | 'frosted' | 'same';
+
 /**
  * A modal bottom sheet: it rises from the bottom edge, rests at a detent (a height), and the user can drag it between
  * detents or down to dismiss it (S11, C4-12). It is a native `<dialog>` in the top layer (see {@link GlassDialogBase}: `open`,
@@ -123,6 +126,7 @@ export type GlassSheetGrabber = 'auto' | 'visible' | 'hidden';
  * @attr {string} grabber-label - Accessible name of the grabber button. A development build warns when it is missing.
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method of the body (setting).
  * @attr {string} glass-level - See-through level of the body (setting). Default `regular`.
+ * @attr {'solid' | 'frosted' | 'same'} large-glass - The look that fades in while the sheet grows from the second largest to the largest detent, in every renderer. `solid` (default) is the system background, `frosted` the tint and blur of the `frosted` level laid over the glass, `same` keeps the glass as it is.
  * @attr {boolean} gestures - `off` turns the pointer drag off (setting). The grabber and its keys still work.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
  * @attr {string} motion-drag - Motion override of the detent change after a drag (setting).
@@ -169,6 +173,10 @@ export class GlassSheet extends GlassDialogBase {
   /** `auto` shows the grabber with more than one detent, `visible` always, `hidden` as a focus-only button. */
   @property()
   accessor grabber: GlassSheetGrabber = 'auto';
+
+  /** The look that fades in while the sheet grows to its largest detent: `solid` (system background), `frosted` (frosted tint and blur) or `same` (nothing). */
+  @property({ attribute: 'large-glass', reflect: true })
+  accessor largeGlass: GlassSheetLargeGlass = 'solid';
 
   /** Accessible name of the grabber button. */
   @property({ attribute: 'grabber-label' })
