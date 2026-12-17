@@ -494,7 +494,7 @@ Record the result in the PR.
 - Dialog removed or moved: when a re-render removes the `<dialog>` while the host stays connected, or moves it (it keeps `open` but loses `:modal`), the controller ends the session like a disconnect (no events, lock and stack slot given back, modals above closed). It is noticed by a `MutationObserver` on the render root while open, on `hostUpdated`, and by the modal stack before it is used, so `show()` of another modal always resolves.
 - Android Back (D: G15b-b): it cannot be intercepted. After a refused guard it closes without asking. Save a draft on `close`; do not rely on `cancel` alone.
 - Tab (D: G15b-c): follows the browser. No wrap, no setting. Focus never reaches the page behind.
-- `announce()` (G14): while a managed modal is open, the live regions sit inside the dialog of the top modal, because everything outside is inert. They return to `document.body` for the first message after it closes.
+- `announce()` (G14): while a managed modal is open, the live regions sit inside the dialog of the top modal, because everything outside is inert. They return to `document.body` for the first message after it closes. Messages of the same politeness announced in the same task are joined in order (identical text once); a message of a later task replaces one that is still waiting.
 - Disconnect: if the host leaves the document while open, the controller closes the dialog without `cancel`, releases the scroll lock and leaves the stack.
 - Test elements live in `stories/overlay/`; the browser test runs in Chromium, Firefox and WebKit (D: Q21). The I3 accessibility-tree check and the real touch test run in Chromium only.
 

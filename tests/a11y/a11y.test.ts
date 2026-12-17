@@ -171,7 +171,7 @@ test('announce creates one region per politeness, lazily', async () => {
   });
 });
 
-test('announce repeats the same message: cleared first, then set; the latest message wins', async () => {
+test('announce repeats the same message: cleared first, then set; a message of a later task replaces a waiting one', async () => {
   const result = await page.evaluate(async () => {
     window.glassA11y.announce('Same');
     const region = document.querySelector('[data-glass-announcer="polite"]')!;
@@ -183,18 +183,38 @@ test('announce repeats the same message: cleared first, then set; the latest mes
     await window.__waitFor(() => region.textContent === 'Same');
     const again = region.textContent;
     window.glassA11y.announce('First');
+    // A microtask does not end the task.
+    await Promise.resolve();
     window.glassA11y.announce('Second');
-    await window.__waitFor(() => region.textContent === 'Second');
-    return { cleared, again, latest: region.textContent, shownFirst: seen.includes('First') };
+    await window.__waitFor(() => region.textContent !== '');
+    return { cleared, again, shown: region.textContent, shownFirst: seen.includes('First') };
   });
-  expect(result).toEqual({ cleared: '', again: 'Same', latest: 'Second', shownFirst: false });
+  // A microtask is the same task: the two are joined (see the joining tests below). Nothing shows one alone.
+  expect(result).toEqual({ cleared: '', again: 'Same', shown: 'First. Second', shownFirst: false });
 });
 
-test('announce: the latest of two quick messages wins on a new region too', async () => {
+test('announce: messages of the same politeness from the same task are joined in order, identical text once', async () => {
+  const result = await page.evaluate(async () => {
+    window.glassA11y.announce('Alpha');
+    window.glassA11y.announce('Beta');
+    window.glassA11y.announce('Alpha');
+    window.glassA11y.announce('Gamma!');
+    window.glassA11y.announce('Delta');
+    window.glassA11y.announce('Urgent', { politeness: 'assertive' });
+    const polite = document.querySelector('[data-glass-announcer="polite"]')!;
+    const assertive = document.querySelector('[data-glass-announcer="assertive"]')!;
+    await window.__waitFor(() => polite.textContent !== '' && assertive.textContent !== '');
+    return { polite: polite.textContent, assertive: assertive.textContent };
+  });
+  expect(result).toEqual({ polite: 'Alpha. Beta. Gamma! Delta', assertive: 'Urgent' });
+});
+
+test('announce: a message of a later task still replaces a waiting one (a new region waits 150 ms)', async () => {
   const result = await page.evaluate(async () => {
     window.glassA11y.announce('First');
-    window.glassA11y.announce('Second');
     const region = document.querySelector('[data-glass-announcer="polite"]')!;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    window.glassA11y.announce('Second');
     await window.__waitFor(() => region.textContent !== '');
     return region.textContent;
   });
