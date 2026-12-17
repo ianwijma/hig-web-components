@@ -31,6 +31,7 @@ import {
   ICON_SCALES,
   iconStrokeWidth,
   OPACITIES,
+  OVERLAY_METRICS,
   RADII,
   SHEET_VALUES,
   SIZES,
@@ -201,6 +202,7 @@ function lengthDeclarations(platform: MetricPlatform): string[] {
     ...RADII.map((t) => `--glass-radius-${t.name}: ${t[platform]}px;`),
     ...SIZES.map((t) => `--glass-size-${t.name}: ${t.scales ? textLength(t[platform]) : `${t[platform]}px`};`),
     ...WIDTHS.map((t) => `--glass-width-${t.name}: ${t[platform]}px;`),
+    ...OVERLAY_METRICS.map((t) => `--glass-${t.name}: ${t[platform]};`),
   ];
 }
 

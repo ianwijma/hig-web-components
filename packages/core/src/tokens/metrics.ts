@@ -429,6 +429,66 @@ export const WIDTHS: readonly PlatformLength[] = Object.freeze([
   { name: 'focus-ring-inner', ios: 1, macos: 1, ref: 'iOS not in kit, macOS value per G4b-d / D10:341, D10:682' },
 ]);
 
+/** A value that differs by platform, as a CSS string (a length, a shadow, a weight). */
+export interface PlatformValue {
+  /** The full name without `--glass-`, for example `popover-arrow-width`. */
+  readonly name: string;
+  /** CSS value on iOS. */
+  readonly ios: string;
+  /** CSS value on macOS. */
+  readonly macos: string;
+  /** Where the values come from (doc line references). */
+  readonly ref: string;
+}
+
+/** 11 and 13 text points as lengths that follow the text settings (`text-sizing`, `text-scale`), like the font sizes. */
+const TEXT_11 = 'calc(11 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_13 = 'calc(13 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+
+/**
+ * Popover, tooltip and tip metrics (S09), named in full (`--glass-<name>`).
+ *
+ * Popover arrow: width is the kit (iOS 56, D10:218; macOS 39, D10:407). The iOS height 13 is the kit. The macOS
+ * visible height 10.5 is derived, NOT from the kit: the kit "Cartouche" node is 30.5 high and overlaps the body corner
+ * radius 20, so 30.5 - 20 = 10.5. Shadows: iOS `0 10px 100px` (D10:217); macOS two shadows (D10:406), where the
+ * kit's 8 px / spread 6 is approximated by a 15 px blur without spread, because a CSS `drop-shadow()` has no spread.
+ *
+ * Tooltip: the kit has the macOS help tag only (D10:412), iOS reuses it. Height 18, padding 3/6/2/6, font 11 / 510
+ * / line height 13, blur 20, shadow `0 2px 8px 0.2 + 0 0 2px 0.4`. NOT from the kit (placeholders): the radius 5 and the
+ * maximum width 280.
+ *
+ * Popover width: NOT from the kit, placeholder (iOS 375, macOS 400). Tip padding, gap and icon size: NOT from the
+ * kit (TipKit is not in it), placeholders.
+ */
+export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
+  { name: 'popover-arrow-width', ios: '56px', macos: '39px', ref: 'D10:218 / D10:407' },
+  { name: 'popover-arrow-height', ios: '13px', macos: '10.5px', ref: 'D10:218 / macOS derived 30.5 - 20, not from the kit' },
+  {
+    name: 'shadow-popover',
+    ios: '0 10px 100px rgb(0 0 0 / 0.3)',
+    macos: '0 8px 15px rgb(0 0 0 / 0.18), 0 2px 4px rgb(0 0 0 / 0.15)',
+    ref: 'D10:217 / D10:406 (spread approximated)',
+  },
+  { name: 'width-popover', ios: '375px', macos: '400px', ref: 'PROVISIONAL, not in the kit' },
+  { name: 'tooltip-min-height', ios: '18px', macos: '18px', ref: 'iOS not in kit, macOS value / D10:412' },
+  { name: 'tooltip-padding', ios: '3px 6px 2px', macos: '3px 6px 2px', ref: 'iOS not in kit, macOS value / D10:412 (3, 6, 2, 6)' },
+  { name: 'tooltip-font-size', ios: TEXT_11, macos: TEXT_11, ref: 'iOS not in kit, macOS value / D10:412' },
+  { name: 'tooltip-line-height', ios: TEXT_13, macos: TEXT_13, ref: 'iOS not in kit, macOS value / D10:412' },
+  { name: 'tooltip-font-weight', ios: '510', macos: '510', ref: 'iOS not in kit, macOS value / D10:412' },
+  { name: 'tooltip-radius', ios: '5px', macos: '5px', ref: 'PROVISIONAL, not in the kit' },
+  { name: 'tooltip-max-width', ios: '280px', macos: '280px', ref: 'PROVISIONAL, not in the kit' },
+  { name: 'tooltip-blur', ios: '20px', macos: '20px', ref: 'iOS not in kit, macOS value / D10:412' },
+  {
+    name: 'shadow-tooltip',
+    ios: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 2px rgb(0 0 0 / 0.4)',
+    macos: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 2px rgb(0 0 0 / 0.4)',
+    ref: 'iOS not in kit, macOS value / D10:412',
+  },
+  { name: 'tip-padding', ios: '16px', macos: '12px', ref: 'PROVISIONAL, TipKit is not in the kit' },
+  { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
+  { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
+]);
+
 /**
  * Aliases that follow the control size (`small`, `medium`, `large`). The alias
  * `--glass-<base>` is `var(--glass-<base>-<step>)`. Each base names a group (`size` or `space`).
