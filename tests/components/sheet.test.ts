@@ -663,6 +663,41 @@ test('closedby any dismisses by a drag as well (a drag is a close request)', asy
   expect(await isOpen()).toBe(false);
 });
 
+test('closedby defaults to any on a sheet: a tap on the dimmed page closes it, through cancel', async () => {
+  await mount();
+  await open();
+  await record();
+  expect(await onSheet((el) => el.closedBy)).toBe('any');
+  await page.mouse.click(195, 100);
+  await closed();
+  expect(await log()).toEqual(['cancel', 'close']);
+  expect(await isOpen()).toBe(false);
+});
+
+test('a guard that prevents cancel keeps the sheet open after a tap on the dimmed page', async () => {
+  await mount();
+  await open();
+  await record();
+  await page.evaluate(() => document.getElementById('s')!.addEventListener('cancel', (event) => event.preventDefault()));
+  await page.mouse.click(195, 100);
+  await pause(300);
+  expect(await log()).toEqual(['cancel']);
+  expect(await isOpen()).toBe(true);
+});
+
+for (const value of ['closerequest', 'none']) {
+  test(`closedby ${value}: a tap on the dimmed page does not close the sheet`, async () => {
+    await mount(sheetMarkup(`detents="medium large" closedby="${value}"`));
+    await open();
+    await record();
+    expect(await onSheet((el) => el.closedBy)).toBe(value);
+    await page.mouse.click(195, 100);
+    await pause(300);
+    expect(await log()).toEqual([]);
+    expect(await isOpen()).toBe(true);
+  });
+}
+
 test('a drag down from large stops at medium when it is not far enough to dismiss (no dismissal above the smallest detent)', async () => {
   await mount(sheetMarkup('detents="medium large" detent="large"'));
   await open();

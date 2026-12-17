@@ -40,7 +40,7 @@ const page = 'padding: 24px; background: var(--glass-color-background); color: v
 export const Default: StoryObj = {
   // The opener is a Tab stop, so the story carries the `focusable` tag (G21).
   tags: ['focusable'],
-  args: { detents: 'medium large', detent: 'medium', grabber: 'auto', closedby: 'closerequest', 'glass-level': 'regular' },
+  args: { detents: 'medium large', detent: 'medium', grabber: 'auto', closedby: 'any', 'glass-level': 'regular' },
   render: (args) => {
     register();
     const root = document.createElement('div');

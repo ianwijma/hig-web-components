@@ -113,6 +113,7 @@ export type GlassSheetGrabber = 'auto' | 'visible' | 'hidden';
  * @attr {string} detents - Space separated list of detents: `medium`, `large`, `N%` of the window height, `Npx`. Default `large`.
  * @attr {string} detent - The detent the sheet rests at, one of `detents`. Empty: the smallest. Changing it while open moves the sheet and fires no event.
  * @attr {'auto' | 'visible' | 'hidden'} grabber - `auto` shows the grabber with more than one detent. `hidden` keeps a focusable button that shows while it has focus. Default `auto`.
+ * @attr {'any' | 'closerequest' | 'none'} closedby - Who may close the sheet besides the code. The sheet's default is `any`: Esc, and a tap on the dimmed page, ask it to close through the `cancel` guard (the base default is `closerequest`). `closerequest` leaves the tap out (Esc only). `none` also stops the drag dismissal.
  * @attr {string} grabber-label - Accessible name of the grabber button. A development build warns when it is missing.
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method of the body (setting).
  * @attr {string} glass-level - See-through level of the body (setting). Default `regular`.
@@ -211,6 +212,8 @@ export class GlassSheet extends GlassDialogBase {
 
   constructor() {
     super();
+    // A tap on the dimmed page closes a sheet (through the `cancel` guard). The base default stays `closerequest`.
+    this.closedBy = 'any';
     // The browser picks the first focusable element when it opens the dialog, and the grabber comes first (Q15): keep it out of the way for that moment.
     this.addEventListener('beforetoggle', (event) => {
       const toggle = event as ToggleEvent;
