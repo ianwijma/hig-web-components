@@ -18,11 +18,27 @@ export const GROUP_OPT_OUT = Symbol('glass.group.optOut');
 export const GROUP_SHAPE = Symbol('glass.group.shape');
 
 /**
- * `surface[GROUP_BOX] = cssText`: a group's shape surface gets its box (a `style` text) together with the shape it is drawn with. The
- * surface applies it at the start of its next read and measures the new box in the same frame, so the new box and the new outline
- * reach the screen together (the frame loop runs what a client asks for inside a write in the next frame). A setter only.
+ * `surface[GROUP_BOX] = box`: a group's shape surface gets its new box together with the shape it is drawn with. The surface writes
+ * the `style` text in its next write phase (never in a read) and draws with the rect it derives from the old box and the new one, so
+ * the new box and the new outline reach the screen together (the frame loop runs what a client asks for inside a write in the next
+ * frame). A setter only.
  */
 export const GROUP_BOX = Symbol('glass.group.box');
+
+/** A box in the group's px (relative to the group's padding box). */
+export interface GroupBoxRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** What a group hands a shape surface that has a box already: the `style` text, the box that is applied now and the one that replaces it. */
+export interface GroupBox {
+  css: string;
+  from: GroupBoxRect;
+  to: GroupBoxRect;
+}
 
 /** `surface[GROUP_JOINED]`: true while the surface is a member of a group (the group draws its glass, so it is no auto-pick host and uses no WebGL slot). */
 export const GROUP_JOINED = Symbol('glass.group.joined');

@@ -6,6 +6,7 @@ import {
   findGroup,
   GROUP_ADOPT,
   GROUP_BOX,
+  type GroupBoxRect,
   GROUP_CHANGED,
   GROUP_DRAWN,
   GROUP_MARK,
@@ -184,6 +185,8 @@ interface Slot {
   attributes: string;
   /** The shape last handed to the surface. */
   shape: GlassShape | null;
+  /** The box last written (or handed over) to the surface, in px. */
+  box: GroupBoxRect | null;
 }
 
 /** What a shape handed to a shape surface stands for: when it was made (a counter) and the members it draws. */
@@ -326,6 +329,9 @@ export class GlassEffectGroup extends GlassElement {
   #armed = 0;
   /** A style, class or text change touched a member path: the next read compares the sizes of the slide targets, and arms a slide when one changed. */
   #resizeCheck = false;
+  /** The host's layout size at the last read, and whether it had changed since the read before: a host in motion (a width transition, a drag). */
+  #hostSize = { w: -1, h: -1 };
+  #hostMoving = false;
   /** The next read only records places: a setting change or a window resize moved the members, which is no reason to slide. */
   #quiet = false;
   #tokenSpacing = FALLBACK_SPACING;
@@ -445,6 +451,8 @@ export class GlassEffectGroup extends GlassElement {
     this.#ready = false;
     this.#armed = 0;
     this.#resizeCheck = false;
+    this.#hostSize = { w: -1, h: -1 };
+    this.#hostMoving = false;
     this.#idle = 0;
     super.disconnectedCallback();
   }
@@ -716,9 +724,18 @@ export class GlassEffectGroup extends GlassElement {
     const frame: Frame = { shown: [], events: [], slides: [], animating: false, spacing: this.#effectiveSpacing() };
 
     // A member that changed its own size (a style, class or text change since the last read) can move its neighbours: they slide.
+    // A host that is in motion (it changed its size in this read and in the read before: a width transition, a drag) resizes its flex
+    // members every frame: their change since the last read is the host's, no slide (S01-b). The first step of a host is still checked:
+    // a shrink-wrapped host grows with a member that changed its own size.
+    const hostW = this.offsetWidth;
+    const hostH = this.offsetHeight;
+    const hostChanged = this.#hostSize.w >= 0 && (hostW !== this.#hostSize.w || hostH !== this.#hostSize.h);
+    const hostInMotion = hostChanged && this.#hostMoving;
+    this.#hostMoving = hostChanged;
+    this.#hostSize = { w: hostW, h: hostH };
     if (this.#resizeCheck) {
       this.#resizeCheck = false;
-      if (this.#targetResized()) this.#armed = ARM_READS;
+      if (!hostInMotion && this.#targetResized()) this.#armed = ARM_READS;
     }
     // A setting change or a window resize moved the members without anything in the page moving them: only record places.
     const quiet = this.#quiet;
@@ -1163,7 +1180,7 @@ export class GlassEffectGroup extends GlassElement {
       el[GROUP_OPT_OUT] = true;
       el.setAttribute('aria-hidden', 'true');
       el.setAttribute('inert', '');
-      const slot: Slot = { el, refs: new Set(), geometry: '', quality: null, attributes: '', shape: null };
+      const slot: Slot = { el, refs: new Set(), geometry: '', quality: null, attributes: '', shape: null, box: null };
       this.#slots.push(slot);
       shapes.append(el);
       assigned[cluster] = slot;
@@ -1213,10 +1230,13 @@ export class GlassEffectGroup extends GlassElement {
       if (geometry[index] !== slot.geometry) {
         // glass-allow-value: a measured px position and size of the merged shape, there is no token for it
         const cssText = `inset-inline-start: ${round(cluster.box.x)}px; inset-block-start: ${round(cluster.box.y)}px; inline-size: ${round(cluster.box.w)}px; block-size: ${round(cluster.box.h)}px${opacity === '1' ? '' : `; opacity: ${opacity}`}`;
+        const to = { x: round(cluster.box.x), y: round(cluster.box.y), w: round(cluster.box.w), h: round(cluster.box.h) };
         // A surface that has drawn no shape yet has no old outline to mismatch: its box is set at once. Else it is handed over with the
-        // shape and applied in the surface's next read, so box and outline reach the screen in the same frame.
-        if (slot.shape) el[GROUP_BOX] = cssText;
+        // shape and written in the surface's next write phase, drawn with the rect derived from both boxes: box and outline reach the
+        // screen in the same frame, and nothing is written in a read.
+        if (slot.shape && slot.box) el[GROUP_BOX] = { css: cssText, from: slot.box, to };
         else el.style.cssText = cssText;
+        slot.box = to;
       }
       slot.geometry = geometry[index]!;
       slot.quality = quality;

@@ -17,6 +17,7 @@ import {
   GROUP_OPT_OUT,
   GROUP_RELEASE,
   GROUP_SHAPE,
+  type GroupBox,
   type GroupHost,
   type GroupMember,
   type GroupMemberInfo,
@@ -172,8 +173,8 @@ export class GlassSurface extends GlassElement {
     setGrouped: (grouped) => this.#setGrouped(grouped),
     hasOwnGlass: () => !this.#grouped && this.#ownDrawn,
   };
-  /** The box a group handed over with its shape (`GROUP_BOX`), applied at the start of the next read. */
-  #pendingBox: string | null = null;
+  /** The box a group handed over with its shape (`GROUP_BOX`): drawn with from the next read, written to the style in the next write. */
+  #pendingBox: GroupBox | null = null;
   /** The shape handed to the renderer in the last write, or `null` (`GROUP_DRAWN`). */
   #drawnShape: GlassShape | null = null;
   /** The last write drew the surface's own glass (no shape, not a member). */
@@ -221,8 +222,9 @@ export class GlassSurface extends GlassElement {
     this.#requestFrame();
   }
 
-  set [GROUP_BOX](cssText: string) {
-    this.#pendingBox = cssText;
+  set [GROUP_BOX](box: GroupBox) {
+    // Handed again before the first one was written: the style still holds the older box, so the rect is derived from that one.
+    this.#pendingBox = this.#pendingBox ? { css: box.css, from: this.#pendingBox.from, to: box.to } : box;
     this.#dirty = true;
     this.#requestFrame();
   }
@@ -463,10 +465,11 @@ export class GlassSurface extends GlassElement {
   }
 
   /** Layout reads of the look: the layout size, the clamped radius in px, the colour scheme and the level. */
-  #measure(): { width: number; height: number; radius: number; dark: boolean; level: GlassLevel } {
-    // The layout box is not scaled by transforms (press scale, scaled ancestors); the rect is.
-    const width = this.offsetWidth;
-    const height = this.offsetHeight;
+  #measure(size?: { w: number; h: number }): { width: number; height: number; radius: number; dark: boolean; level: GlassLevel } {
+    // The layout box is not scaled by transforms (press scale, scaled ancestors); the rect is. A box that is about to be written is
+    // taken from the group (it measured it): the style still holds the old one.
+    const width = size ? Math.round(size.w) : this.offsetWidth;
+    const height = size ? Math.round(size.h) : this.offsetHeight;
     const half = Math.min(width, height) / 2;
     if (this.#radiusName !== null && this.#radiusStale) {
       // The token as the host resolves it now (platform, CSS override). Read again only after a change that can move it, not every frame.
@@ -491,15 +494,20 @@ export class GlassSurface extends GlassElement {
   /** Read phase: layout reads only. Decides whether an update is due and keeps what `#write` needs. */
   #read(): void {
     this.#due = null;
-    if (this.#pendingBox !== null) {
-      // The box of a shape surface changes with its shape: written here, so the measure below sees it and both reach the screen in this frame.
-      this.style.cssText = this.#pendingBox;
-      this.#pendingBox = null;
-    }
     const renderer = this.#current;
     if (!renderer || !this.#handle) return;
-    const rect = this.getBoundingClientRect();
-    const { width, height, radius, dark, level } = this.#measure();
+    let rect = this.getBoundingClientRect();
+    const pending = this.#pendingBox;
+    if (pending) {
+      // The box of a shape surface changes with its shape. It is written in this frame's write phase (a style write in a read would
+      // make every later read of the frame lay out again), so the rect it will have is derived from the old box, which the style
+      // still holds, and the new one: scale and position follow the rendered old box, transforms and scroll included.
+      const { from, to } = pending;
+      const sx = from.w > 0 ? rect.width / from.w || 1 : 1;
+      const sy = from.h > 0 ? rect.height / from.h || 1 : 1;
+      rect = new DOMRectReadOnly(rect.x + (to.x - from.x) * sx, rect.y + (to.y - from.y) * sy, to.w * sx, to.h * sy);
+    }
+    const { width, height, radius, dark, level } = this.#measure(pending?.to);
     const dpr = globalThis.devicePixelRatio;
     // Cached by the controller: reading preferences calls `matchMedia`, and a call per frame stalls Firefox.
     const { reducedTransparency, moreContrast } = this.#preferences.value;
@@ -529,6 +537,11 @@ export class GlassSurface extends GlassElement {
 
   /** Write phase: calls the renderer, no layout reads. A renderer that throws is marked broken and not handed back. */
   #write(): GlassRenderer | null {
+    if (this.#pendingBox) {
+      // With the outline drawn below from the same box: both reach the screen in this frame.
+      this.style.cssText = this.#pendingBox.css;
+      this.#pendingBox = null;
+    }
     const renderer = this.#current;
     const handle = this.#handle;
     if (!renderer || !handle) return null;

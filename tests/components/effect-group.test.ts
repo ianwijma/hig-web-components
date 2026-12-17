@@ -1496,6 +1496,59 @@ test('one frame: the leftmost member slides away with a transition, and a member
   expect(misses).toEqual([]);
 });
 
+test('one frame: a morph writes no style between the reads of a frame (the box is written in the write phase)', async () => {
+  // Fails when the shape surface writes its box in its read: the group's reads after it (layout, computed style) force a layout.
+  await mount(placed([{ id: 'b1', left: 200 }, { id: 'b2', left: 262 }]));
+  const late = await page.evaluate(async () => {
+    const log: string[] = [];
+    const nativeFrame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      nativeFrame((time) => {
+        log.push('frame');
+        callback(time);
+      });
+    const style = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText')!;
+    Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+      configurable: true,
+      get: style.get,
+      set(value: string) {
+        log.push('write');
+        style.set!.call(this, value);
+      },
+    });
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      log.push('read');
+      return rect.call(this);
+    };
+    const b = document.createElement('glass-button');
+    b.id = 'b0';
+    b.setAttribute('variant', 'glass');
+    b.textContent = 'b0';
+    b.style.cssText = 'position:absolute; top:50px; left:138px; width:50px';
+    document.getElementById('g')!.append(b);
+    for (let frame = 0; frame < 30; frame++) await new Promise((resolve) => nativeFrame(() => setTimeout(resolve, 0)));
+    window.requestAnimationFrame = nativeFrame;
+    Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', style);
+    Element.prototype.getBoundingClientRect = rect;
+    // A read after a write inside one frame callback.
+    let wrote = false;
+    let reads = 0;
+    let after = 0;
+    for (const entry of log) {
+      if (entry === 'frame') wrote = false;
+      else if (entry === 'write') wrote = true;
+      else {
+        reads++;
+        if (wrote) after++;
+      }
+    }
+    return { reads, after };
+  });
+  expect(late.reads).toBeGreaterThan(10);
+  expect(late.after).toBe(0);
+});
+
 // ---------------------------------------------------------------------------------------------------------------- never a frame without glass
 
 /**
@@ -1618,6 +1671,19 @@ test('slide: a host that resizes (flex members in a resized pane) slides nothing
   expect(await slides()).toEqual([]);
   await page.evaluate(() => (document.getElementById('g')!.style.width = '90%'));
   await frames(4);
+  await settle();
+  expect(await slides()).toEqual([]);
+});
+
+test('slide: a style change on a member while the host resizes (flex members, width transition) slides nothing', async () => {
+  // Fails when the size check compares this frame's sizes with the records of the last frame in a frame where the host resized.
+  await mount(row(3, 8, '', 'variant="glass" style="flex:1"').replace('width:max-content', 'width:100%; transition:width 600ms linear'));
+  await page.evaluate(() => (document.getElementById('g')!.style.width = '50%'));
+  await frames(5);
+  for (let index = 0; index < 4; index++) {
+    await page.evaluate((step) => (document.getElementById('b1')!.style.color = `rgb(${step * 40}, 0, 0)`), index);
+    await frames(2);
+  }
   await settle();
   expect(await slides()).toEqual([]);
 });
