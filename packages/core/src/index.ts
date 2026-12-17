@@ -51,6 +51,7 @@ export {
   DEFAULT_WEBGL_MAX_SURFACES,
 } from './config/settings';
 export type {
+  GlassLevel,
   GlassSettings,
   GlassSettingName,
   GlassSettingDefinition,

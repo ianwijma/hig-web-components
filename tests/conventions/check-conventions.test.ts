@@ -26,6 +26,9 @@ describe('checkConventions', () => {
     ['tag-prefix', ['side-effects/top-level', 'tag/prefix']],
     ['tag-missing', ['tag/missing']],
     ['tag-mismatch', ['tag/mismatch']],
+    ['dependencies-missing', ['dependencies/missing']],
+    ['dependencies-listed', []],
+    ['dependencies-getter', []],
     ['event-dynamic-name', ['event/dynamic-name', 'event/dynamic-name']],
     ['event-prefix', ['event/prefix', 'event/prefix']],
     [

@@ -3,6 +3,8 @@ import { property } from 'lit/decorators.js';
 import { GlassButtonBase, buttonBaseStyles } from '../../bases/button-base';
 import { devWarn } from '../../config/dev';
 import { materialTokenStyles } from '../../tokens/material.generated';
+import { GlassSpinner } from '../spinner/spinner';
+import { GlassSurface } from '../surface/surface';
 import { buttonStyles } from './button.styles';
 
 /** The looks of a button, with the names of Apple's kit (G24b-a). */
@@ -78,6 +80,9 @@ const ROLES: readonly GlassButtonRole[] = ['normal', 'primary', 'destructive', '
  */
 export class GlassButton extends GlassButtonBase {
   static tagName = 'glass-button';
+
+  /** @internal The elements the template uses. `define(GlassButton)` registers them first (G26-e). */
+  static dependencies = [GlassSurface, GlassSpinner];
 
   static override styles: CSSResultGroup = [materialTokenStyles, buttonBaseStyles, buttonStyles];
 

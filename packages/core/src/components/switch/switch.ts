@@ -6,6 +6,7 @@ import { focusRingStyles } from '../../interaction/focus-ring';
 import { resolveDirection } from '../../locale/resolve';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
+import { GlassSurface } from '../surface/surface';
 import { switchStyles } from './switch.styles';
 
 /** Where the thumb is between off (0) and on (1), along the inline axis. A motion channel on `.base`. */
@@ -64,6 +65,9 @@ const GROW = '--glass-switch-grow';
  */
 export class GlassSwitch extends GlassToggleInputBase {
   static tagName = 'glass-switch';
+
+  /** @internal The elements the template uses. `define(GlassSwitch)` registers them first (G26-e). */
+  static dependencies = [GlassSurface];
 
   static override styles = [focusRingStyles, switchStyles];
 
