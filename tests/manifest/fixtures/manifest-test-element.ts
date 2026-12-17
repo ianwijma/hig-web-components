@@ -4,6 +4,8 @@ import { html } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { GlassElement } from '../../../packages/core/src/glass-element';
 
+const INTERNAL_LINK = Symbol('internal link');
+
 /**
  * A test element that documents every kind of public API.
  *
@@ -50,6 +52,15 @@ export class GlassManifestTest extends GlassElement {
 
   _refresh(): void {
     this._cache++;
+  }
+
+  /** @internal A member keyed by a symbol is the internal link between glass components (S01); it is not API either. */
+  get [INTERNAL_LINK](): number {
+    return this._cache;
+  }
+
+  set [INTERNAL_LINK](value: number) {
+    this._cache = value;
   }
 
   protected override render() {

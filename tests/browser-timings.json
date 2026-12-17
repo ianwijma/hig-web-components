@@ -12,6 +12,7 @@
     "tests/glass/auto-pick.browser.test.ts": 64800,
     "tests/glass/webgl.test.ts": 8100,
     "tests/glass/glass.test.ts": 20200,
+    "tests/components/effect-group.test.ts": 200900,
     "tests/tokens/metrics-browser.test.ts": 1700,
     "tests/tokens/accent.test.ts": 1500,
     "tests/layout/layout.test.ts": 3100,
