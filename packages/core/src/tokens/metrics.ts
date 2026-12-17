@@ -232,6 +232,8 @@ export const TARGET_GAPS: readonly FixedLength[] = Object.freeze([
   { name: 'target-gap-bezeled', value: 12, ref: 'D1:192' },
   { name: 'target-gap-unbezeled', value: 24, ref: 'D1:192' },
   { name: 'effect-group', value: 16, ref: 'S01-a' },
+  // The gap between the buttons of a `glass-button-group` (S06-f): Apple groups toolbar items in one capsule, no gap, iOS and macOS the same.
+  { name: 'button-group', value: 0, ref: 'S06-f' },
 ]);
 
 /**

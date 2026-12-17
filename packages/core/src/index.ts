@@ -47,6 +47,8 @@ export { GlassEffectGroup } from './components/effect-group/effect-group';
 export { GlassDialogBase } from './bases/dialog-base';
 export { GlassSheet } from './components/sheet/sheet';
 export type { GlassDetentChangeDetail, GlassDetentSettleDetail, GlassSheetGrabber, GlassSheetLargeGlass, SheetRoom } from './components/sheet/sheet';
+export { GlassButtonGroup } from './components/button-group/button-group';
+export type { GlassButtonGroupOrientation } from './components/button-group/button-group';
 export { GlassSurface } from './components/surface/surface';
 export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
 export { GlassBackdrop } from './components/backdrop/backdrop';

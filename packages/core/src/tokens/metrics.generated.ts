@@ -11,6 +11,7 @@ export const metricTokenStyles = css`
   --glass-space-target-gap-bezeled: 12px;
   --glass-space-target-gap-unbezeled: 24px;
   --glass-space-effect-group: 16px;
+  --glass-space-button-group: 0px;
   --glass-icon-scale-small: 0.8;
   --glass-icon-scale-medium: 1;
   --glass-icon-scale-large: 1.25;

@@ -5,6 +5,7 @@ import { tablerSettings } from '../../core/src/icons/tabler';
 import {
   GlassBadge,
   GlassButton,
+  GlassButtonGroup,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
   GlassEffectGroup,
@@ -16,6 +17,7 @@ import {
   GlassSwitch,
   GlassSurface,
   type GlassButtonElement,
+  type GlassButtonGroupElement,
   type GlassEffectGroupElement,
   type GlassIconButtonElement,
   type GlassLinkElement,
@@ -78,6 +80,17 @@ export const effectGroupDefault = <GlassEffectGroup spacing={null} />;
 
 // @ts-expect-error `spacing` is a number
 export const wrongSpacing = <GlassEffectGroup spacing="wide" />;
+
+// S06: the button group takes `orientation`, `spacing` and buttons; its ref is the element class.
+export const buttonGroup = (
+  <GlassButtonGroup ref={createRef<GlassButtonGroupElement>()} orientation="vertical" spacing={8} aria-label="Style">
+    <GlassButton variant="glass">Bold</GlassButton>
+    <GlassButton variant="glass">Italic</GlassButton>
+  </GlassButtonGroup>
+);
+
+// @ts-expect-error `orientation` is horizontal or vertical
+export const wrongOrientation = <GlassButtonGroup orientation="diagonal" />;
 
 // @ts-expect-error `open` is a boolean
 export const wrongOpen = <GlassDisclosureChevron open="yes" />;
