@@ -562,17 +562,20 @@ function templateTags(node: AnyNode | undefined | null, found: Array<{ tag: stri
 function checkDependencies(cls: AnyNode, ownTag: string, parsed: ParsedFile, violations: Violation[]): void {
   const found: Array<{ tag: string; line?: number }> = [];
   templateTags(cls.body, found);
-  const field = (cls.body.body as AnyNode[]).find(
-    (m) =>
-      (m.type === 'ClassProperty' || m.type === 'ClassAccessorProperty') &&
-      m.static === true &&
-      !m.computed &&
-      m.key.type === 'Identifier' &&
-      m.key.name === 'dependencies',
+  const isStaticDependencies = (m: AnyNode): boolean =>
+    m.static === true && !m.computed && m.key?.type === 'Identifier' && m.key.name === 'dependencies';
+  const members = cls.body.body as AnyNode[];
+  const field = members.find(
+    (m) => (m.type === 'ClassProperty' || m.type === 'ClassAccessorProperty') && isStaticDependencies(m),
   );
+  // The lazy form: `static get dependencies() { return [X]; }` (needed when two modules import each other).
+  const getter = members.find((m) => m.type === 'ClassMethod' && m.kind === 'get' && isStaticDependencies(m));
+  const list: AnyNode | undefined = field
+    ? field.value
+    : (getter?.body?.body as AnyNode[] | undefined)?.find((s) => s.type === 'ReturnStatement')?.argument;
   const listed = new Set<string>();
-  if (field?.value?.type === 'ArrayExpression') {
-    for (const el of field.value.elements as AnyNode[]) if (el?.type === 'Identifier') listed.add(el.name);
+  if (list?.type === 'ArrayExpression') {
+    for (const el of list.elements as AnyNode[]) if (el?.type === 'Identifier') listed.add(el.name);
   }
   const reported = new Set<string>();
   for (const { tag, line } of found) {

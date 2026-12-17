@@ -60,6 +60,22 @@ test('is safe with a cycle', () => {
   expect(order.sort()).toEqual(['glass-a', 'glass-b']);
 });
 
+test('accepts a lazy `static get dependencies()`, also for a pair that needs each other', () => {
+  const makeGetter = (tagName: string, other: () => GlassElementClass): GlassElementClass => {
+    const cls = class {
+      static get dependencies() {
+        return [other()];
+      }
+    } as unknown as GlassElementClass;
+    Object.defineProperty(cls, 'tagName', { value: tagName });
+    return cls;
+  };
+  const a: GlassElementClass = makeGetter('glass-a', () => b);
+  const b: GlassElementClass = makeGetter('glass-b', () => a);
+  define(a);
+  expect(order.sort()).toEqual(['glass-a', 'glass-b']);
+});
+
 test('a subclass inherits the parts of its parent', () => {
   const surface = element('glass-surface');
   const parent = element('glass-parent', [surface]);
