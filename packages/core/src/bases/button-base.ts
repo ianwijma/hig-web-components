@@ -136,7 +136,12 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     new FocusRingController(this, {
       onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple'),
     });
-    new GlassLabelController(this, () => this.nativeButton);
+    new GlassLabelController(this, () => this.nativeButton, { fallbackName: () => this.ownLabel });
+  }
+
+  /** The component's own accessible name, used when the host gives none (`aria-label`, `aria-labelledby`, a `<label>`). `null` for none. */
+  protected get ownLabel(): string | null {
+    return null;
   }
 
   /** What a click does: `submit` (default), `reset` or `button`. Any other value counts as `submit`. */
