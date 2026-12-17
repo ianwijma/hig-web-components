@@ -32,10 +32,19 @@ const TAB_STOP_FALLBACK_MS = 100;
 /** The five blur steps of the soft band, each an `<i>` (the radii come from the styles). */
 const SOFT_LAYERS = html`<i></i><i></i><i></i><i></i><i></i>`;
 
-/** Reads the `edges` value: space-separated tokens. Unknown tokens are ignored; nothing valid means the default. */
-function parseEdges(value: string): ReadonlySet<Edge> {
+/**
+ * The component's own tab stop carries this marker. Markup can be copied with the tab stop in it (`cloneNode`, a
+ * template, saved `innerHTML`): the copy then knows the `tabindex` is the component's, not the app's.
+ */
+const OWN_TAB_STOP = 'data-glass-tab-stop';
+
+/**
+ * Reads the `edges` value: space-separated tokens. Unknown tokens are ignored; nothing valid means the default. A removed
+ * attribute (or a framework binding of `null` or `undefined`) reaches the property as no string at all.
+ */
+function parseEdges(value: string | null | undefined): ReadonlySet<Edge> {
   const found = new Set<Edge>();
-  for (const token of value.toLowerCase().split(/\s+/)) {
+  for (const token of String(value ?? '').toLowerCase().split(/\s+/)) {
     if (token === 'all') for (const edge of EDGES) found.add(edge);
     else if ((EDGES as readonly string[]).includes(token)) found.add(token as Edge);
   }
@@ -59,7 +68,8 @@ function parseEdges(value: string): ReadonlySet<Edge> {
  *
  * The view is a tab stop only while its content overflows (`tabindex="0"` is added after the first measure and
  * removed when the content fits again), so the keyboard can scroll it in every browser. A `tabindex` set by the app is
- * never changed. Name the view with `aria-label` or `aria-labelledby` on the element: with a name it is a `group`, and
+ * never changed. The component's own tab stop comes with a `data-glass-tab-stop` attribute, so copied markup (`cloneNode`,
+ * saved `innerHTML`) is not taken for a `tabindex` of the app. Name the view with `aria-label` or `aria-labelledby` on the element: with a name it is a `group`, and
  * a development build warns when it becomes focusable without one.
  *
  * `scroll` and `scrollend` do not bubble. A delegated listener on an ancestor needs `{ capture: true }`. Browsers
@@ -154,6 +164,8 @@ export class GlassScrollView extends GlassElement {
   #stopEdges: (() => void) | undefined;
   #resize: ResizeObserver | undefined;
   #resizeBorder: ResizeObserver | undefined;
+  /** The content box as the resize observer last reported it: not rounded, and without the scrollbars. */
+  #contentBox: DOMRectReadOnly | undefined;
   #pendingTabindex = 0;
   #pendingTabindexTimer: ReturnType<typeof setTimeout> | undefined;
   /** True while the component writes `tabindex`, so the attribute callback does not take that for the app's. */
@@ -179,10 +191,16 @@ export class GlassScrollView extends GlassElement {
   override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
     super.attributeChangedCallback(name, old, value);
     if (name === 'tabindex' && !this.#writingTabindex) {
+      if (old === null && value === '0' && !this.#ownTabindex && !this.#appTabindex && this.hasAttribute(OWN_TAB_STOP)) {
+        // A copy of a view that had the component's tab stop: it is ours here too, and goes when the content fits.
+        this.#ownTabindex = true;
+        return;
+      }
       // Also the same value as ours: an app that sets tabindex="0" while ours is there takes it over.
       this.#appTabindex = true;
       this.#ownTabindex = false;
       this.#removeOnBlur = false;
+      this.removeAttribute(OWN_TAB_STOP);
     } else if ((name === 'aria-label' || name === 'aria-labelledby') && old !== value) this.requestUpdate();
   }
 
@@ -270,7 +288,10 @@ export class GlassScrollView extends GlassElement {
       }
     }, content ? [content] : []);
     if (typeof ResizeObserver === 'function') {
-      this.#resize = new ResizeObserver(() => this.#measure());
+      this.#resize = new ResizeObserver((entries) => {
+        this.#contentBox = entries[entries.length - 1]?.contentRect;
+        this.#measure();
+      });
       this.#resize.observe(this);
       // The border box as well as the content box (a second observer: one observer keeps one box per element). A padding
       // change that leaves the content box alone (a height that comes from the content) moves the scrollport and the
@@ -289,6 +310,7 @@ export class GlassScrollView extends GlassElement {
     this.#stopEdges = undefined;
     this.#resize?.disconnect();
     this.#resize = undefined;
+    this.#contentBox = undefined;
     this.#resizeBorder?.disconnect();
     this.#resizeBorder = undefined;
     cancelAnimationFrame(this.#pendingTabindex);
@@ -306,10 +328,23 @@ export class GlassScrollView extends GlassElement {
     const overlay = this.#overlay;
     if (!overlay) return;
     const style = getComputedStyle(this);
+    // `clientWidth` and `clientHeight` are whole pixels. A size like 200.6px (browser zoom) is rounded up, and an overlay
+    // 0.4px larger than the scrollport gives a scroll range of its own (Firefox). The observed content box plus the
+    // padding is the exact size. It only takes the rounding away (less than a pixel): where the two differ by more (WebKit
+    // with `scrollbar-gutter: stable both-edges` leaves both gutters out of the content box), the client size stands.
+    let width = this.clientWidth;
+    let height = this.clientHeight;
+    const box = this.#contentBox;
+    if (box) {
+      const exactWidth = box.width + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const exactHeight = box.height + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      if (exactWidth < width && width - exactWidth < 1) width = exactWidth;
+      if (exactHeight < height && height - exactHeight < 1) height = exactHeight;
+    }
     // glass-allow-value: the overlay is as big as the scrollport, a measured size in px that no token can hold
-    overlay.style.setProperty('--_vw', `${this.clientWidth}px`);
+    overlay.style.setProperty('--_vw', `${width}px`);
     // glass-allow-value: same measured size, the other axis
-    overlay.style.setProperty('--_vh', `${this.clientHeight}px`);
+    overlay.style.setProperty('--_vh', `${height}px`);
     // glass-allow-value: the padding of the host, measured in px
     overlay.style.setProperty('--_pt', style.paddingBlockStart);
     // glass-allow-value: same, the inline start side (the right in right-to-left text)
@@ -365,8 +400,13 @@ export class GlassScrollView extends GlassElement {
   #writeTabindex(value: string | null): void {
     this.#writingTabindex = true;
     try {
-      if (value === null) this.removeAttribute('tabindex');
-      else this.setAttribute('tabindex', value);
+      if (value === null) {
+        this.removeAttribute('tabindex');
+        this.removeAttribute(OWN_TAB_STOP);
+      } else {
+        this.setAttribute(OWN_TAB_STOP, '');
+        this.setAttribute('tabindex', value);
+      }
     } finally {
       this.#writingTabindex = false;
     }

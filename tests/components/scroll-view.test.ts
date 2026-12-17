@@ -386,6 +386,56 @@ test('S-6b an app that sets the same tabindex="0" while the component\'s own is 
   expect(await tabindex()).toBe('0');
 });
 
+test('S-6d a copy of a view takes the copied tab stop as the component\'s own: it goes when the content of the copy fits', async () => {
+  await mount(view(rows()));
+  await hasTabindex(true);
+  const copyTabindex = (): Promise<string | null> => page.evaluate(() => document.getElementById('copy')!.getAttribute('tabindex'));
+  // cloneNode: the copy is made with tabindex="0" in its markup, and its content fits.
+  await page.evaluate(() => {
+    const copy = document.querySelector('glass-scroll-view')!.cloneNode(true) as HTMLElement;
+    copy.id = 'copy';
+    while (copy.children.length > 2) copy.lastElementChild!.remove();
+    document.body.append(copy);
+  });
+  await page.waitForFunction(() => !document.getElementById('copy')!.hasAttribute('tabindex'));
+  // Saved markup, parsed again, still overflowing: the tab stop stays, and goes once the content fits.
+  await page.evaluate(() => {
+    document.getElementById('copy')!.remove();
+    const markup = document.querySelector('glass-scroll-view')!.outerHTML.replace('id="v"', 'id="copy"');
+    document.body.insertAdjacentHTML('beforeend', markup);
+  });
+  await page.waitForFunction(() => document.getElementById('copy')!.matches(':state(overflowing)'));
+  await frames(5);
+  expect(await copyTabindex()).toBe('0');
+  await page.evaluate(() => {
+    const copy = document.getElementById('copy')!;
+    while (copy.children.length > 2) copy.lastElementChild!.remove();
+  });
+  await page.waitForFunction(() => !document.getElementById('copy')!.hasAttribute('tabindex'));
+  // The app's own tabindex="0" in the markup is still the app's.
+  await mount(view(rows(2), 'tabindex="0"'));
+  await frames(5);
+  expect(await tabindex()).toBe('0');
+});
+
+test('S-6e a height that is not a whole pixel adds no scroll range when the content fits', async () => {
+  for (const size of ['200.6px', '200.4px', '199.5px']) {
+    await mount(view('Short'));
+    await page.evaluate((blockSize) => {
+      const el = document.querySelector<HTMLElement>('glass-scroll-view')!;
+      el.style.blockSize = blockSize;
+      el.style.inlineSize = '300.6px';
+    }, size);
+    await frames(5);
+    const result = await page.evaluate(() => {
+      const el = document.querySelector('glass-scroll-view')!;
+      el.scrollTo(50, 50);
+      return { top: el.scrollTop, left: el.scrollLeft, overflowing: el.matches(':state(overflowing)'), tabindex: el.getAttribute('tabindex') };
+    });
+    expect({ size, ...result }).toEqual({ size, top: 0, left: 0, overflowing: false, tabindex: null });
+  }
+});
+
 /** Waits until the first view has stopped moving (a focus scroll can be animated): the position is the same for 6 ticks of 30 ms (timers, not frames: WebKit runs no frame in a page that is not focused). */
 function scrollSettled(): Promise<void> {
   return page.evaluate(
@@ -1388,6 +1438,43 @@ test('S-26 edges: top and bottom by default; leading, trailing and all are opt-i
   });
   expect((await bands()).length).toBe(4);
   expect(await page.evaluate(() => document.querySelector('glass-scroll-view')!.getAttribute('edges'))).toBe('all');
+});
+
+test('S-26d edges removed (the attribute, or null or undefined from a framework binding) is the default, and the view keeps updating', async () => {
+  const bands = () =>
+    page.evaluate(() => [...document.querySelector('glass-scroll-view')!.shadowRoot!.querySelectorAll('.edge')].map((node) => node.getAttribute('part')));
+  const errors: string[] = [];
+  const onError = (error: Error): void => void errors.push(error.message);
+  page.on('pageerror', onError);
+  try {
+    await mount(view(WIDE, 'edges="leading"'));
+    await page.evaluate(async () => {
+      const el = document.querySelector('glass-scroll-view') as View;
+      el.removeAttribute('edges');
+      await el.updateComplete.catch(() => {});
+    });
+    expect(await bands()).toEqual(['edge edge-top', 'edge edge-bottom']);
+    for (const value of [null, undefined]) {
+      await page.evaluate(async (empty) => {
+        const el = document.querySelector('glass-scroll-view') as View;
+        el.edges = 'leading';
+        await el.updateComplete;
+        (el as unknown as { edges: unknown }).edges = empty === 'null' ? null : undefined;
+        await el.updateComplete.catch(() => {});
+      }, String(value));
+      expect(await bands()).toEqual(['edge edge-top', 'edge edge-bottom']);
+    }
+    // Not stuck on its last render.
+    await page.evaluate(async () => {
+      const el = document.querySelector('glass-scroll-view') as View;
+      el.edges = 'all';
+      await el.updateComplete;
+    });
+    expect((await bands()).length).toBe(4);
+    expect(errors).toEqual([]);
+  } finally {
+    page.off('pageerror', onError);
+  }
 });
 
 test('S-26b edges in right-to-left text: leading is the right side', async () => {
