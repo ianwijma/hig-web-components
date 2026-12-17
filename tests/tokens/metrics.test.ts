@@ -8,6 +8,7 @@ import {
   FONT_FAMILIES,
   HIT_TARGETS,
   RADII,
+  SHEET_VALUES,
   SIZES,
   SPACING,
   TARGET_GAPS,
@@ -82,6 +83,7 @@ test('the host sheet declares every token name', () => {
   for (const t of SIZES) names.push(`--glass-size-${t.name}`);
   for (const t of HIT_TARGETS) names.push(`--glass-size-${t.name}`);
   for (const t of WIDTHS) names.push(`--glass-width-${t.name}`);
+  for (const t of SHEET_VALUES) names.push(t.name);
   for (const base of CONTROL_ALIASES) names.push(`--glass-${base}`);
   expect(names.length).toBeGreaterThan(90);
   for (const name of names) {
@@ -270,6 +272,28 @@ test('root sheet: control size aliases are scoped, so the nearest [control-size]
     expect(scoped).toContain(`:where(:scope, [platform]${EXCLUDE_HOSTS}) {`);
     expect(scoped).toContain(`--glass-size-control-height: var(--glass-size-control-height-${step});`);
   }
+});
+
+test('S11: sheet metric tokens are declared with the recommended values, in both platform blocks', () => {
+  const ios = block(host, ':host');
+  const macos = block(host, ':host(:state(platform-macos))');
+  for (const platform of [ios, macos]) {
+    expect(platform).toContain('--glass-size-sheet-grabber-width: 60px;');
+    expect(platform).toContain('--glass-size-sheet-grabber-height: 4px;');
+    expect(platform).toContain('--glass-space-sheet-grabber-top: 6px;');
+    expect(platform).toContain('--glass-space-sheet-inset: 6px;');
+    expect(platform).toContain('--glass-size-sheet-max-inline-size: 640px;');
+  }
+  // The shared ones are in the :host block once (the macOS block inherits them).
+  expect(ios).toContain('--glass-size-sheet-detent-medium: 0.5252;');
+  expect(ios).toContain('--glass-space-sheet-large-top: max(var(--glass-space-safe-area-top, 0px), 10px);');
+  expect(ios).toContain('--glass-radius-sheet-grabber: var(--glass-radius-capsule);');
+  for (const token of SHEET_VALUES) {
+    expect(host).toContain(`  ${token.name}: ${token.value};`);
+    expect(root).toContain(`  ${token.name}: ${token.value};`);
+  }
+  // The radius is the iOS 38 and macOS 16 that already exist.
+  expect(RADII.find((t) => t.name === 'sheet')).toMatchObject({ ios: 38, macos: 16 });
 });
 
 test('the combined stylesheet has colours, then metrics', () => {

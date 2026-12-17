@@ -78,6 +78,16 @@ export const BACKGROUND_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'background-grouped-tertiary', light: [242, 242, 247], dark: [44, 44, 46] },
 ]);
 
+/**
+ * Overlay colours (S11). `scrim` is the dim behind a modal: black at 20% in both schemes (Apple kit, hig/10 "Sheet iPhone
+ * background overlay" {10525:1634} and macOS "Dialogs > Overlay" {682:4331}). `sheet-grabber` is the grabber capsule of a sheet
+ * (kit #CCCCCC light, #333333 dark). The sheet's other two colours reference tokens, see `MATERIAL_VALUE_TOKENS`.
+ */
+export const OVERLAY_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'scrim', light: [0, 0, 0, 0.2], dark: [0, 0, 0, 0.2] },
+  { name: 'sheet-grabber', light: [204, 204, 204], dark: [51, 51, 51] },
+]);
+
 /** The dark text shades reuse the Increase Contrast dark colours of red (index 0) and blue (index 7) above (G24b-s); tests/tokens/accent.test.ts checks that. */
 const RED_DARK_CONTRAST = ACCENT_COLORS[0]!.darkContrast!;
 const BLUE_DARK_CONTRAST = ACCENT_COLORS[7]!.darkContrast!;

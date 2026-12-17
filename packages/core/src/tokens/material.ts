@@ -166,6 +166,12 @@ export const MATERIAL_VALUE_TOKENS: readonly MaterialValueToken[] = Object.freez
     name: '--glass-material-shadow',
     value: '0 10px 30px var(--_glass-material-shadow-1), 0 2px 6px var(--_glass-material-shadow-2)',
   },
+  // Sheet look (S11, Apple kit): the "Large shadow" of a sheet (hig/10), identical in both schemes.
+  { name: '--glass-shadow-sheet', value: '0 15px 75px rgb(0 0 0 / 0.18)' },
+  // The sheet when it is opaque at its largest detent (Q5): the system background colour.
+  { name: '--glass-color-sheet-opaque', value: 'var(--glass-color-background)' },
+  // The grabber while pressed (Q18, the kit has none): the secondary label colour, which is darker in light and lighter in dark.
+  { name: '--glass-color-sheet-grabber-pressed', value: 'var(--glass-color-label-secondary)' },
 ]);
 
 /** Colour tokens with a light and a dark value, in output order. */

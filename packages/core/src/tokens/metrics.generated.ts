@@ -17,6 +17,9 @@ export const metricTokenStyles = css`
   --glass-size-spinner-tick-width-ratio: 0.13335;
   --glass-size-spinner-tick-length-ratio: 0.33335;
   --glass-opacity-disabled: 0.5;
+  --glass-size-sheet-detent-medium: 0.5252;
+  --glass-space-sheet-large-top: max(var(--glass-space-safe-area-top, 0px), 10px);
+  --glass-radius-sheet-grabber: var(--glass-radius-capsule);
   --glass-font-large-title-size: calc(34 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-font-large-title-line-height: calc(41 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-font-large-title-weight: 400;
@@ -114,6 +117,8 @@ export const metricTokenStyles = css`
   --glass-space-button-gap-small: 3px;
   --glass-space-button-gap-medium: 4px;
   --glass-space-button-gap-large: 4px;
+  --glass-space-sheet-grabber-top: 6px;
+  --glass-space-sheet-inset: 6px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 1000px;
   --glass-radius-field: 26px;
@@ -173,6 +178,9 @@ export const metricTokenStyles = css`
   --glass-size-avatar-small: 30px;
   --glass-size-avatar-medium: 42px;
   --glass-size-avatar-large: 60px;
+  --glass-size-sheet-grabber-width: 60px;
+  --glass-size-sheet-grabber-height: 4px;
+  --glass-size-sheet-max-inline-size: 640px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
@@ -300,6 +308,8 @@ export const metricTokenStyles = css`
   --glass-space-button-gap-small: 3px;
   --glass-space-button-gap-medium: 4px;
   --glass-space-button-gap-large: 4px;
+  --glass-space-sheet-grabber-top: 6px;
+  --glass-space-sheet-inset: 6px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 6px;
   --glass-radius-field: 6px;
@@ -359,6 +369,9 @@ export const metricTokenStyles = css`
   --glass-size-avatar-small: 20px;
   --glass-size-avatar-medium: 28px;
   --glass-size-avatar-large: 40px;
+  --glass-size-sheet-grabber-width: 60px;
+  --glass-size-sheet-grabber-height: 4px;
+  --glass-size-sheet-max-inline-size: 640px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;

@@ -9,6 +9,7 @@ import {
   FILL_COLORS,
   GRAY_COLORS,
   LABEL_COLORS,
+  OVERLAY_COLORS,
   SOLID_COLORS,
   TEXT_COLORS,
   type ColorTuple,
@@ -35,6 +36,7 @@ const allTokens = [
   ...LABEL_COLORS,
   ...FILL_COLORS,
   ...BACKGROUND_COLORS,
+  ...OVERLAY_COLORS,
   ...TEXT_COLORS,
   ...SOLID_COLORS,
   ...AVATAR_COLORS,
@@ -98,6 +100,21 @@ test('solid fills: Increase Contrast never lowers the contrast of white text, in
 
 test('alpha colours use the slash form', () => {
   expect(base).toContain('--glass-color-label-secondary: light-dark(rgb(60 60 67 / 0.6), rgb(235 235 245 / 0.6));');
+});
+
+test('S11: scrim and sheet colour tokens have the kit values', () => {
+  expect(base).toContain('--glass-color-scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.2));');
+  expect(base).toContain('--glass-color-sheet-grabber: light-dark(rgb(204 204 204), rgb(51 51 51));');
+  // Not in the Increase Contrast block.
+  expect(contrast).not.toContain('--glass-color-scrim');
+  const values = new Map(MATERIAL_VALUE_TOKENS.map((token) => [token.name, token.value]));
+  expect(values.get('--glass-shadow-sheet')).toBe('0 15px 75px rgb(0 0 0 / 0.18)');
+  // The overlay of the sheet at its largest detent is the existing system background colour; pressed is the secondary label.
+  expect(values.get('--glass-color-sheet-opaque')).toBe('var(--glass-color-background)');
+  expect(base).toContain('--glass-color-background: ');
+  expect(values.get('--glass-color-sheet-grabber-pressed')).toBe('var(--glass-color-label-secondary)');
+  expect(base).toContain('--glass-color-label-secondary: ');
+  expect(generateMaterialCss(':host')).toContain('--glass-shadow-sheet: 0 15px 75px rgb(0 0 0 / 0.18);');
 });
 
 test('accent falls back to blue and color-scheme to light dark', () => {
