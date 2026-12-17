@@ -109,13 +109,48 @@ const reported = () => problems.filter((p) => !p.includes('Lit is in dev mode'))
 describe('registration (D: G25-f)', () => {
   const defined = () =>
     page.evaluate(() =>
-      Object.fromEntries(['glass-switch', 'glass-button', 'glass-spinner'].map((t) => [t, customElements.get(t) !== undefined])),
+      Object.fromEntries(['glass-switch', 'glass-button', 'glass-spinner', 'glass-surface'].map((t) => [t, customElements.get(t) !== undefined])),
     );
-  test('importing the wrappers registers nothing; rendering one registers only its element', async () => {
+  test('importing the wrappers registers nothing; rendering one registers its element and the parts it is made of, no more', async () => {
     // The page has loaded the bundle, which imports every wrapper of packages/react.
-    expect(await defined()).toEqual({ 'glass-switch': false, 'glass-button': false, 'glass-spinner': false });
-    await mount('events'); // renders only GlassSwitch
-    expect(await defined()).toEqual({ 'glass-switch': true, 'glass-button': false, 'glass-spinner': false });
+    expect(await defined()).toEqual({ 'glass-switch': false, 'glass-button': false, 'glass-spinner': false, 'glass-surface': false });
+    await mount('events'); // renders only GlassSwitch, which draws a glass-surface lens
+    expect(await defined()).toEqual({ 'glass-switch': true, 'glass-button': false, 'glass-spinner': false, 'glass-surface': true });
+  });
+
+  test('a glass button has its glass: glass-surface is defined and the surface inside the button is upgraded', async () => {
+    await mount('button', { variant: 'glass' });
+    expect(await defined()).toMatchObject({ 'glass-button': true, 'glass-surface': true });
+    const upgraded = await page.evaluate(() => {
+      const surface = document.getElementById('btn')!.shadowRoot!.querySelector('glass-surface');
+      return !!surface && surface instanceof (customElements.get('glass-surface') as CustomElementConstructor);
+    });
+    expect(upgraded).toBe(true);
+  });
+
+  test('a loading button has its spinner: glass-spinner is defined and the spinner inside the button is upgraded', async () => {
+    await mount('button', { loading: true });
+    expect((await defined())['glass-spinner']).toBe(true);
+    const upgraded = await page.evaluate(() => {
+      const spinner = document.getElementById('btn')!.shadowRoot!.querySelector('glass-spinner');
+      return !!spinner && spinner instanceof (customElements.get('glass-spinner') as CustomElementConstructor);
+    });
+    expect(upgraded).toBe(true);
+  });
+
+  test('a switch has its lens: glass-surface is defined and the lens that shows while the thumb is pressed is upgraded', async () => {
+    await mount('events');
+    expect((await defined())['glass-surface']).toBe(true);
+    const box = (await page.locator('#sw').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await wait(100);
+    const upgraded = await page.evaluate(() => {
+      const lens = document.getElementById('sw')!.shadowRoot!.querySelector('glass-surface');
+      return !!lens && lens instanceof (customElements.get('glass-surface') as CustomElementConstructor);
+    });
+    await page.mouse.up();
+    expect(upgraded).toBe(true);
   });
 });
 
@@ -149,12 +184,12 @@ describe('props: property or attribute', () => {
     expect(r).toEqual({ colorScheme: 'dark', motionPress: 'snappy', lower: false, junk: false });
   });
 
-  test('an attribute-only boolean is "" when true and gone when false or null', async () => {
+  test('an attribute-only boolean that is on by default (gestures): "" when true, "off" when false (gone would mean inherit, which is on), gone when null', async () => {
     await mount('props', { gestures: true });
     const has = () => page.evaluate(() => [document.getElementById('btn')!.getAttribute('gestures'), document.getElementById('btn')!.hasAttribute('gestures')]);
     expect(await has()).toEqual(['', true]);
     await page.evaluate(() => window.reactFixture.update({ gestures: false }));
-    expect(await has()).toEqual([null, false]);
+    expect(await has()).toEqual(['off', true]);
     await page.evaluate(() => window.reactFixture.update({ gestures: true }));
     expect(await has()).toEqual(['', true]);
     await page.evaluate(() => window.reactFixture.update({ gestures: null }));
@@ -199,6 +234,21 @@ describe('props: property or attribute', () => {
       };
     });
     expect(r).toEqual({ icon: true, iconAttr: false, pressOrigin: { x: 1, y: 2 }, pressOriginAttr: false, under: true, underAttr: false });
+  });
+
+  test('removing a property prop restores its default, without a warning', async () => {
+    await mount('button', { variant: 'glass' });
+    const read = () =>
+      page.evaluate(() => {
+        const btn = document.getElementById('btn') as HTMLElement & { variant: string };
+        return { variant: btn.variant, attr: btn.getAttribute('variant') };
+      });
+    expect(await read()).toEqual({ variant: 'glass', attr: 'glass' });
+    await page.evaluate(() => window.reactFixture.update({ variant: undefined }));
+    expect(await read()).toEqual({ variant: 'bordered', attr: 'bordered' });
+    await page.evaluate(() => window.reactFixture.update({ variant: 'glass' }));
+    expect((await read()).variant).toBe('glass');
+    expect(reported()).toEqual([]);
   });
 
   test('a boolean property (disabled) is a property: true sets it, false clears it', async () => {
@@ -315,6 +365,38 @@ describe.each([false, true])('controlled and uncontrolled value, StrictMode %p',
   });
 });
 
+describe.each([false, true])('a controlled text field (value, input), StrictMode %p', (strict) => {
+  // The browser fires the native `input` of the field's inner <input> itself, so the listener of the wrapper
+  // on the host runs with no script on the stack: a microtask it queues runs before React's own listener.
+  const read = () =>
+    page.evaluate(() => {
+      const el = document.getElementById('tf') as HTMLElement & { value: string; writes: string[] };
+      return { value: el.value, writes: [...el.writes], seen: window.reactFixture.seen.inputValue };
+    });
+
+  test('accepting a typed character never puts the old value back: the handler reads the typed value and the element is written only by React', async () => {
+    await mount('field', { strict, mode: 'accept' });
+    const mounted = (await read()).writes.length; // React's own first assignment, of ''
+    await page.locator('#tf input').pressSequentially('abc');
+    await wait();
+    const r = await read();
+    expect(r.seen).toBe('abc');
+    expect(r.value).toBe('abc');
+    // every write after the mount is a typed prefix that React sets after the commit; none is the old value
+    expect(r.writes.slice(mounted).filter((w) => w === '' || !'abc'.startsWith(w))).toEqual([]);
+    expect(await counts()).toEqual({ input: 3 });
+    expect(reported()).toEqual([]);
+  });
+
+  test('ignoring a typed character puts the old value back', async () => {
+    await mount('field', { strict, mode: 'revert' });
+    await page.locator('#tf input').pressSequentially('ab');
+    await wait();
+    expect((await read()).value).toBe('');
+    expect(await counts()).toEqual({ input: 2 });
+  });
+});
+
 describe.each([false, true])('refs, StrictMode %p', (strict) => {
   test('the ref is the element: its class from the registry, a method call works', async () => {
     await mount('refs', { strict });
@@ -392,6 +474,49 @@ describe('slots', () => {
       return { slot: icon.assignedSlot?.name, label: label.assignedNodes().map((n) => n.textContent) };
     });
     expect(r).toEqual({ slot: 'icon', label: ['Label'] });
+  });
+});
+
+describe('hydration: values only a property can carry', () => {
+  test('a controlled `checked={false}` beats the server `checked` attribute that `defaultChecked` printed', async () => {
+    const { ConflictApp } = await import('./react-app');
+    const html = renderToString(createElement(ConflictApp));
+    expect(html).toContain('CHECKED=""'); // what the server can say: the switch is on
+    await page.evaluate(
+      async (h) => {
+        document.getElementById('root')!.innerHTML = h;
+        window.reactFixture.hydrateApp('conflict');
+        await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+      },
+      html,
+    );
+    await wait(100);
+    expect(await page.evaluate(() => (document.getElementById('sw') as HTMLElement & { checked: boolean }).checked)).toBe(false);
+    expect(reported()).toEqual([]);
+  });
+});
+
+describe('hydration: a Suspense boundary that hydrates after the shell', () => {
+  test('defining the elements for the shell does not make the still dehydrated button inside the boundary mismatch', async () => {
+    const { SuspenseApp } = await import('./react-app');
+    const html = renderToString(createElement(SuspenseApp));
+    expect(html).toContain('id="late"');
+    await page.evaluate(
+      async (h) => {
+        document.getElementById('root')!.innerHTML = h;
+        window.reactFixture.hydrateApp('suspense');
+        await Promise.all([...document.querySelectorAll('*')].map((e) => (e as { updateComplete?: Promise<unknown> }).updateComplete));
+      },
+      html,
+    );
+    await wait(100);
+    // The shell is hydrated and its wrapper defined glass-button: the late one is upgraded and writes to its own host.
+    expect(await page.evaluate(() => customElements.get('glass-button') !== undefined)).toBe(true);
+    expect(reported()).toEqual([]);
+    await page.evaluate(() => window.reactFixture.openGate());
+    await wait(150);
+    expect(await page.evaluate(() => document.getElementById('late')!.textContent)).toBe('Late');
+    expect(reported()).toEqual([]);
   });
 });
 

@@ -18,6 +18,28 @@ export class GlassTestEvents extends Base {
   attributeChangedCallback(name, _old, value) { if (name === 'level') this.level = Number(value); }
   fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
 }
+
+// A text field like the one the library will have: a native <input> in its shadow root. The browser fires
+// the native \`input\` event itself (composed, so it reaches the host), outside any script. \`value\` is a
+// property without an attribute and \`defaultValue\` is the \`value\` attribute (the pair the model reads as the
+// form value). \`writes\` records what is assigned to \`value\`, which is how a wrapper that reverts and then
+// sets again shows up.
+export class GlassTestField extends Base {
+  static tagName = 'glass-test-field';
+  static formAssociated = true;
+  static observedAttributes = ['value'];
+  writes = [];
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML = '<input>';
+  }
+  get #input() { return this.shadowRoot.querySelector('input'); }
+  get value() { return this.#input.value; }
+  set value(v) { this.writes.push(v); this.#input.value = v; }
+  get defaultValue() { return this.getAttribute('value') ?? ''; }
+  set defaultValue(v) { this.setAttribute('value', v); }
+  attributeChangedCallback(name, _old, value) { if (name === 'value' && !this.#input.matches(':focus')) this.#input.defaultValue = value ?? ''; }
+}
 `;
 
 const component: ComponentModel = {
@@ -40,10 +62,28 @@ const component: ComponentModel = {
   methods: [],
   form: null,
 };
-export const syntheticModel: WrapperModel = { packageName: 'virtual:test-element', components: [component], problems: [] };
+
+const field: ComponentModel = {
+  tag: 'glass-test-field',
+  className: 'GlassTestField',
+  importPath: 'virtual:test-element',
+  module: 'test',
+  description: 'A text field: a form value that fires `input`.',
+  summary: '',
+  properties: [
+    { name: 'defaultValue', attribute: 'value', type: t('string'), default: "''", description: 'The value attribute.', readonly: false, reflects: false, inheritedFrom: null },
+    { name: 'value', attribute: null, type: t('string'), default: "''", description: 'The live value.', readonly: false, reflects: false, inheritedFrom: null },
+  ],
+  attributeOnly: [],
+  events: [],
+  slots: [],
+  methods: [],
+  form: { associated: true, value: { property: 'value', defaultProperty: 'defaultValue', attribute: 'value', type: t('string'), kind: 'value' }, firesInput: true, firesChange: true, firesInvalid: false },
+};
+export const syntheticModel: WrapperModel = { packageName: 'virtual:test-element', components: [component, field], problems: [] };
 
 /** The generated wrapper module, its import of the runtime made absolute (it has no folder of its own). */
 export async function wrapperSource(): Promise<string> {
   const [file] = await generator.generate(syntheticModel);
-  return file!.contents.replace("from './runtime'", `from '${resolve(root, 'packages/react/src/runtime')}'`);
+  return file!.contents.replace("from './runtime.js'", `from '${resolve(root, 'packages/react/src/runtime')}'`);
 }

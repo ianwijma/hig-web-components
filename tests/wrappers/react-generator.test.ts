@@ -118,7 +118,48 @@ describe('properties', () => {
   });
 });
 
+describe('defaults', () => {
+  const withDefaults = comp({
+    properties: [
+      prop('variant', { attribute: 'variant', default: "'bordered'" }),
+      prop('label', { default: '"Go"' }),
+      prop('level', { default: '0' }),
+      prop('ratio', { default: '-1.5' }),
+      prop('loading', { default: 'false' }),
+      prop('selected', { default: 'true' }),
+      prop('icon', { default: 'null' }),
+      prop('tracker', { default: 'new DragTracker(this)' }),
+      prop('escaped', { default: "'it\\'s'" }),
+      prop('computed', { default: '1 + 1' }),
+      prop('noDefault'),
+      prop('readOnly', { readonly: true, default: '5' }),
+    ],
+  });
+  test('a plain literal (string, number, true, false, null) is kept', async () => {
+    const out = await gen(withDefaults);
+    expect(out).toContain("    variant: 'bordered',\n    label: 'Go',\n    level: 0,\n    ratio: -1.5,\n    loading: false,\n    selected: true,\n    icon: null,\n  },");
+    expect(out).toContain('  defaults: {\n');
+  });
+  test('an expression, an escaped string, a missing default and a readonly property are skipped', async () => {
+    const out = await gen(withDefaults);
+    const block = out.slice(out.indexOf('  defaults: {'), out.indexOf('  attributes:'));
+    for (const skipped of ['tracker', 'escaped', 'computed', 'noDefault', 'readOnly']) expect(block).not.toContain(skipped);
+  });
+  test('a component without defaults gets an empty block', async () => {
+    expect(await gen(comp())).toContain('  defaults: {},');
+  });
+});
+
 describe('attribute-only settings', () => {
+  const bool = (name: string, type: string, def: string | null) => ({ name, type: t(type), default: def, description: '', inheritedFrom: null });
+  test('a boolean that is on by default (gestures) is listed to write `off` for false', async () => {
+    const out = await gen(comp({ attributeOnly: [bool('gestures', 'boolean', 'true'), bool('plain', 'boolean', null), bool('opt-in', 'boolean', 'false'), bool('mode', "'on' | 'off'", 'true')] }));
+    expect(out).toContain("  offWhenFalse: ['gestures'],");
+  });
+  test('none: an empty list', async () => {
+    expect(await gen(comp())).toContain('  offWhenFalse: [],');
+  });
+
   const withAttrs = comp({
     properties: [prop('form', { readonly: true })],
     attributeOnly: [

@@ -21,6 +21,14 @@ function doc(text: string, indent = ''): string {
   return `${indent}/**\n${lines.map((l) => `${indent} *${l.trim() ? ` ${l.trimEnd()}` : ''}`).join('\n')}\n${indent} */\n`;
 }
 
+/** The source text of a default value when it is a plain literal (a string, a number, true, false or null); else null (skip it). */
+function literal(text: string | null): string | null {
+  const t = (text ?? '').trim();
+  const string = /^'([^'\\\n]*)'$|^"([^"\\\n]*)"$/.exec(t); // an escape is not a plain literal: skipped
+  if (string) return quote(string[1] ?? string[2] ?? '');
+  return /^-?\d+(?:\.\d+)?$/.test(t) || t === 'true' || t === 'false' || t === 'null' ? t : null;
+}
+
 interface Prop {
   name: string;
   /** The type text. */
@@ -68,20 +76,26 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
   };
 
   const propertyMap: string[] = [];
+  const defaultMap: string[] = [];
   const own: string[] = [];
   for (const p of c.properties) {
     if (p.readonly) continue;
     claim(p.name, `property ${p.name}`);
     own.push(p.name);
+    const def = literal(p.default);
+    if (def !== null) defaultMap.push(`    ${p.name}: ${def},`);
     propertyMap.push(`    ${p.name}: ${p.attribute ? quote(hostKey(p.attribute, p.name)) : 'null'},`);
     props.push({ name: p.name, type: `${element}[${quote(p.name)}]`, description: p.description || `The \`${p.name}\` property.` });
   }
 
   const attributeMap: string[] = [];
+  const offList: string[] = [];
   for (const a of c.attributeOnly) {
     const name = camelCase(a.name);
     claim(name, `attribute ${a.name}`);
     own.push(name);
+    // A boolean setting that is on by default: no attribute means "inherit" (on), so `false` must write `off`.
+    if (a.type.text === 'boolean' && literal(a.default) === 'true') offList.push(quote(name));
     attributeMap.push(`    ${name}: ${quote(hostKey(a.name, null))},`);
     addTypeImports(imports, a.type);
     props.push({ name, type: a.type.text || 'string', description: a.description || `The \`${a.name}\` attribute.` });
@@ -123,7 +137,7 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
   out += doc(description + slotDoc);
   out += `export const ${c.className} = /* @__PURE__ */ createWrapper<${element}, ${propsName}>({\n`;
   out += `  tag: ${quote(c.tag)},\n  element: ${klass},\n  displayName: ${quote(c.className)},\n`;
-  out += `  properties: ${block(propertyMap)},\n  attributes: ${block(attributeMap)},\n  events: ${block(eventMap)},\n`;
+  out += `  properties: ${block(propertyMap)},\n  defaults: ${block(defaultMap)},\n  attributes: ${block(attributeMap)},\n  offWhenFalse: [${offList.join(', ')}],\n  events: ${block(eventMap)},\n`;
   out += `  value: ${value},\n});\n`;
   return out;
 }
@@ -144,7 +158,7 @@ function generate(model: WrapperModel): GeneratedFile[] {
   for (const [from, names] of [...imports.types].sort((a, b) => (a[0] < b[0] ? -1 : 1))) out += `import type { ${sorted(names).join(', ')} } from ${quote(from)};\n`;
   for (const [from, names] of [...imports.values].sort((a, b) => (a[0] < b[0] ? -1 : 1))) out += `import { ${sorted(names).join(', ')} } from ${quote(from)};\n`;
   if (model.components.length === 0) return [{ path: OUT, contents: `${out}export {};\n` }];
-  out += "import { createWrapper, type WrapperProps } from './runtime';\n\n";
+  out += "import { createWrapper, type WrapperProps } from './runtime.js';\n\n"; // `.js`: the built package must load in Node ESM and under nodenext
   out += `export type { ${model.components.map((c) => `${c.className}Element`).join(', ')} };\n\n`;
   out += bodies.join('\n');
   return [{ path: OUT, contents: out }];

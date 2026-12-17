@@ -1,2 +1,3 @@
 // The React components are generated from the Custom Elements Manifest (scripts/wrappers/react.ts).
-export * from './components';
+// Relative specifiers end in `.js`: Node ESM and `moduleResolution: nodenext` need it (tests/wrappers/react-dist.test.ts).
+export * from './components.js';

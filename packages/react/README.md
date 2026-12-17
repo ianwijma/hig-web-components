@@ -26,10 +26,10 @@ export function Example() {
 }
 ```
 
-**Registration.** A wrapper registers its own element the first time it renders, in the browser only.
+**Registration.** Rendering a wrapper registers its element and the parts it is made of (a `GlassButton` brings
+`glass-surface` and `glass-spinner`), the first time it renders, in the browser only. You never call `define()`.
 Importing `@hig-design/react` registers nothing (it is side-effect free, so unused wrappers are tree-shaken),
-and server rendering registers nothing either. Elements a component uses inside (`GlassSurface` for the glass looks of a
-button, `GlassSpinner` for `loading`) are defined when you render their wrapper, or with `define(...)` from the core.
+and server rendering registers nothing either.
 
 ## The rules
 

@@ -4,10 +4,10 @@
 import { createRef, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { GlassTestEvents } from 'virtual:test-wrapper';
+import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassSwitchElement } from '../../packages/react/src/index';
-import { HydrationApp } from './react-app';
+import { GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { closeGate, ConflictApp, gate, HydrationApp, SuspenseApp } from './react-app';
 
 export interface MountOptions {
   strict?: boolean;
@@ -45,6 +45,18 @@ const fixture = {
     const under = document.getElementById('under-target');
     const app = <HydrationApp icon={tablerHome} under={under} bump={fixture.bump} />;
     fixture.root = hydrateRoot(document.getElementById('root')!, options.strict ? <StrictMode>{app}</StrictMode> : app);
+  },
+  /** Hydrates server HTML already in #root with a named app of react-app.tsx. */
+  hydrateApp(name: 'conflict' | 'suspense'): void {
+    fixture.unmount(false);
+    fixture.counts = {};
+    if (name === 'suspense') closeGate();
+    const app = name === 'conflict' ? <ConflictApp /> : <SuspenseApp />;
+    fixture.root = hydrateRoot(document.getElementById('root')!, app);
+  },
+  /** Lets the content of the Suspense boundary of the `suspense` app render. */
+  openGate(): void {
+    gate.open();
   },
   unmount(clear = true): void {
     const root = fixture.root;
@@ -95,7 +107,24 @@ function Controlled({ mode }: { mode: string }) {
   return <GlassSwitch id="sw" defaultChecked onChange={() => bump('change')} />;
 }
 
+/** A controlled text field of the synthetic wrapper: `accept` takes what is typed, `revert` ignores it. */
+function Field({ mode }: { mode: string }) {
+  const [text, setText] = useState('');
+  return (
+    <GlassTestField
+      id="tf"
+      value={text}
+      onInput={(e) => {
+        bump('input');
+        fixture.seen.inputValue = e.currentTarget.value;
+        if (mode === 'accept') setText(e.currentTarget.value);
+      }}
+    />
+  );
+}
+
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
+  field: (o) => <Field mode={o.mode as string} />,
   // property or attribute, for each kind of prop
   props: (o) => (
     <div>
@@ -174,6 +203,12 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
       onGlassBarBaz={o.noBarBaz ? undefined : (e) => bump(`glass-bar-baz:${e.detail.a}`)}
       onClick={() => bump('click')}
     />
+  ),
+  // one button: what it is made of depends on `variant` and `loading`
+  button: (o) => (
+    <GlassButton id="btn" variant={o.variant as GlassButtonProps['variant']} loading={o.loading as boolean | undefined}>
+      Go
+    </GlassButton>
   ),
   slots: () => (
     <GlassButton id="btn">

@@ -38,6 +38,7 @@ jobs:
       - run: bun run tokens:check
       - run: bun run test:unit
       - run: bun run build
+      - run: bun run test:dist
       - run: bun run manifest:check
       - run: bun run typecheck
 

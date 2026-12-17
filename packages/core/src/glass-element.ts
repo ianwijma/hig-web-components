@@ -118,7 +118,7 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @attr {'declared' | 'html-in-canvas' | 'none'} webgl-backdrop - Backdrop source of the WebGL renderer.
  * @attr {'browser' | 'apple'} context-menu - Native menu or the Apple long-press menu.
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
- * @attr {boolean} gestures - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
+ * @attr {boolean} [gestures=true] - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
  */
 export abstract class GlassElement extends LitElement {
   static override shadowRootOptions: ShadowRootInit = {
