@@ -23,6 +23,12 @@
     "tests/a11y/a11y.test.ts": 6500,
     "tests/icons/icons.test.ts": 800,
     "tests/fonts/inter-browser.test.ts": 600,
-    "tests/navigation/navigation-browser.test.ts": 22400
+    "tests/navigation/navigation-browser.test.ts": 22400,
+    "tests/vue/props.test.ts": 3000,
+    "tests/vue/model.test.ts": 4200,
+    "tests/vue/button.test.ts": 2400,
+    "tests/vue/events.test.ts": 2500,
+    "tests/vue/slots.test.ts": 2500,
+    "tests/vue/ssr-hydrate.test.ts": 2600
   }
 }
