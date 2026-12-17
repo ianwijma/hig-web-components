@@ -357,6 +357,9 @@ Playwright runs against every story in `storybook-static/index.json`. A new stor
 | css (default, P4) | Chromium, Firefox, WebKit | ios, macos | light, dark | axe, snapshot |
 | svg | Chromium only | ios, macos | light, dark | axe, snapshot |
 
+- Size of the baselines: keep a story picture small (a PNG over a smooth gradient or noise is 5 to 10 times the size of one over flat colours). A story that needs a backdrop for the glass uses flat colour bands (`stories/glass-page.ts`), one backdrop per cell instead of one over the whole window.
+- The popover and the popover tip (S09) have large pictures (the arrow, the big shadow, the glass of every popover). Their svg and WebGL pictures are taken only of the `placements` and `renderers` stories (the arrow on every side and with each renderer); the css pictures of all their stories stay. The rule is in `tests/visual/stories.spec.ts`.
+
 Every story also gets these runs, in all three browsers (Q21):
 
 - Reduced motion, two ways: the OS preference (`reducedMotion: 'reduce'`) and the `motion: reduced` global. While tabbing through the story (sampled on every frame, so short animations count), no animation may move anything (transform, translate, rotate, scale, offset, inset, top, right, bottom, left, and the controller channels `--glass-motion-x`, `-y`, `-scale`). Fades are allowed (Q12).

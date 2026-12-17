@@ -76,6 +76,21 @@ export async function nextFrame(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 }
 
+/**
+ * Waits until no animation or transition runs, also in shadow roots. A fade that is half way (a tooltip that opens or closes
+ * after the focus moved) blends its colours with the page, and axe would measure the contrast of that blend.
+ */
+export async function animationsSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const running = (animation: Animation) => animation.pending || animation.playState === 'running';
+    const scan = (root: Document | ShadowRoot): boolean => {
+      if (root.getAnimations().some(running)) return false;
+      return [...root.querySelectorAll('*')].every((element) => !element.shadowRoot || scan(element.shadowRoot));
+    };
+    return scan(document);
+  });
+}
+
 /** Everything the watcher has seen so far, without stopping it. Poll it to wait for a movement to show up. */
 export async function peekWatchedMovingAnimations(page: Page): Promise<string[]> {
   return page.evaluate<string[], Mode>(run, 'peek');

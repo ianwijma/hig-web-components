@@ -122,10 +122,10 @@ test('popover tip compact: a tip in a narrow container stays a popover with its 
 
 test('popover tip rtl: start and end swap sides, the icon is at the right and the close button at the left', async ({ page }) => {
   await openStory(page, 'components-popover-tip--rtl', base);
-  await ready(page, 4);
+  await ready(page, 2);
   const all = await facts(page);
-  // bottom, start, end, top
-  expect(all.map((entry) => entry.side)).toEqual(['top', 'left', 'right', 'bottom']);
+  // start, end
+  expect(all.map((entry) => entry.side)).toEqual(['left', 'right']);
   const order = await page.evaluate(() => {
     const root = document.querySelector('glass-popover-tip')!.shadowRoot!;
     const icon = root.querySelector('.icon')!.getBoundingClientRect();
@@ -159,29 +159,30 @@ test('popover tip default: closed at first, the button opens it, thick', async (
 
 test('popover tip sizes: iOS is roomier than macOS (padding comes from the platform token)', async ({ page }) => {
   await openStory(page, 'components-popover-tip--sizes', base);
-  await ready(page, 4);
+  await ready(page, 2);
   const padding = await page.evaluate(() =>
     [...document.querySelectorAll('glass-popover-tip')].map((tip) => parseFloat(getComputedStyle(tip.shadowRoot!.querySelector('.tip')!).paddingTop)),
   );
-  // ios, macos, ios, macos
+  // ios, macos
   expect(padding[0]).toBeGreaterThan(padding[1]!);
-  expect(padding[2]).toBe(padding[0]);
-  expect(padding[3]).toBe(padding[1]);
 });
 
 test('popover tip close button: hover and pressed are held', async ({ page }) => {
   await openStory(page, 'components-popover-tip--close-states', base);
   await ready(page, 3);
-  // Cell 1 is hover, cell 2 pressed (document order).
+  // Cell 1 is hover, cell 2 pressed (document order). The close button is a native button in the shadow root, so its
+  // look is held by a class on the tip (`stories/tip-close.ts`) that restyles `::part(close)`.
   const states = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll('glass-popover-tip')].map((tip) => {
-        const close = tip.shadowRoot!.querySelector('glass-button.dismiss')!;
-        return { hover: close.matches(':state(hover)'), pressed: close.matches(':state(pressed)') };
-      }),
+      [...document.querySelectorAll('glass-popover-tip')].map((tip) => ({
+        hover: tip.classList.contains('hold-close-hover'),
+        pressed: tip.classList.contains('hold-close-press'),
+        part: !!tip.shadowRoot!.querySelector('button.dismiss[part="close"]'),
+      })),
     );
   await expect.poll(async () => (await states())[0]!.hover).toBe(true);
   await expect.poll(async () => (await states())[1]!.pressed).toBe(true);
+  expect((await states()).every((entry) => entry.part)).toBe(true);
 });
 
 test('popover tip close button: focus-visible is held', async ({ page, browserName }) => {
@@ -191,8 +192,7 @@ test('popover tip close button: focus-visible is held', async ({ page, browserNa
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const close = document.querySelectorAll('glass-popover-tip')[2]!.shadowRoot!.querySelector('glass-button.dismiss')!;
-        return close.shadowRoot!.querySelector('button')!.matches(':focus-visible');
+        return document.querySelectorAll('glass-popover-tip')[2]!.shadowRoot!.querySelector('button.dismiss')!.matches(':focus-visible');
       }),
     )
     .toBe(true);
@@ -201,8 +201,8 @@ test('popover tip close button: focus-visible is held', async ({ page, browserNa
 for (const story of ['accessibility-reduce-transparency', 'accessibility-increase-contrast', 'accessibility-reduce-motion']) {
   test(`popover tip ${story}: the tips open and keep their arrow`, async ({ page }) => {
     await openStory(page, `components-popover-tip--${story}`, base);
-    await ready(page, 2);
-    expect((await facts(page)).map((entry) => entry.side)).toEqual(['top', 'bottom']);
+    await ready(page, 1);
+    expect((await facts(page)).map((entry) => entry.side)).toEqual(['top']);
   });
 }
 
@@ -259,10 +259,10 @@ test('inline tip close button: hover and pressed are held', async ({ page }) => 
   await openStory(page, 'components-inline-tip--states', base);
   const states = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll('glass-inline-tip')].map((tip) => {
-        const close = tip.shadowRoot!.querySelector('glass-button.dismiss')!;
-        return { hover: close.matches(':state(hover)'), pressed: close.matches(':state(pressed)') };
-      }),
+      [...document.querySelectorAll('glass-inline-tip')].map((tip) => ({
+        hover: tip.classList.contains('hold-close-hover'),
+        pressed: tip.classList.contains('hold-close-press'),
+      })),
     );
   await expect.poll(async () => (await states())[7]!.hover).toBe(true);
   await expect.poll(async () => (await states())[8]!.pressed).toBe(true);
@@ -274,8 +274,7 @@ test('inline tip close button: focus-visible is held', async ({ page, browserNam
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const close = document.querySelectorAll('glass-inline-tip')[9]!.shadowRoot!.querySelector('glass-button.dismiss')!;
-        return close.shadowRoot?.querySelector('button')?.matches(':focus-visible') ?? false;
+        return document.querySelectorAll('glass-inline-tip')[9]!.shadowRoot!.querySelector('button.dismiss')?.matches(':focus-visible') ?? false;
       }),
     )
     .toBe(true);
@@ -313,10 +312,8 @@ for (const scheme of ['light', 'dark']) {
     await openStory(page, 'components-inline-tip--states', { platform: 'macos', colorScheme: scheme });
     await inlineFacts(page);
     // The story labels are scaffolding of the story page (Firefox measures them against the light page in the dark scheme), not the tip.
-    // One exception per rule: the contrast rule runs once, with both selectors left out.
-    const exceptions = AXE_EXCEPTIONS.map((exception) =>
-      scheme === 'dark' && exception.rule === 'color-contrast' ? { ...exception, selector: `${exception.selector}, .glass-story-label` } : exception,
-    );
+    // The contrast rule runs once with every selector of its exceptions left out, so one more entry is enough.
+    const exceptions = scheme === 'dark' ? [...AXE_EXCEPTIONS, { rule: 'color-contrast', selector: '.glass-story-label' }] : AXE_EXCEPTIONS;
     expect(await axeViolations(page, exceptions)).toEqual([]);
   });
 }

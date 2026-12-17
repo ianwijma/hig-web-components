@@ -89,12 +89,12 @@ test('placements: the arrow is on the edge that faces the anchor', async ({ page
 
 test('rtl: start and end swap sides, the arrow side stays physical', async ({ page }) => {
   await openStory(page, 'components-popover--rtl', base);
-  await ready(page, 4);
+  await ready(page, 2);
   const all = await facts(page);
-  // bottom, start, end, top: in right-to-left text start is the right side of the anchor.
-  expect(all.map((entry) => entry.side)).toEqual(['top', 'left', 'right', 'bottom']);
-  expect(all[1]!.box.left).toBeGreaterThan(all[1]!.anchor!.right);
-  expect(all[2]!.box.right).toBeLessThan(all[2]!.anchor!.left);
+  // start, end: in right-to-left text start is the right side of the anchor.
+  expect(all.map((entry) => entry.side)).toEqual(['left', 'right']);
+  expect(all[0]!.box.left).toBeGreaterThan(all[0]!.anchor!.right);
+  expect(all[1]!.box.right).toBeLessThan(all[1]!.anchor!.left);
 });
 
 test('flipped: a popover without room goes to the other side and the arrow flips with it', async ({ page }) => {
@@ -144,7 +144,6 @@ test('renderers: css, svg and webgl each keep the arrow', async ({ page }) => {
 
 for (const [story, grabber, close] of [
   ['sheet-default', true, false],
-  ['sheet-grabber', true, false],
   ['sheet-close', false, true],
   ['sheet-both', true, true],
 ] as const) {
@@ -190,7 +189,7 @@ test('sheet close button: focus-visible is held', async ({ page, browserName }) 
 for (const story of ['accessibility-reduce-transparency', 'accessibility-increase-contrast', 'accessibility-reduce-motion']) {
   test(`${story}: the popovers open and keep their arrow`, async ({ page }) => {
     await openStory(page, `components-popover--${story}`, base);
-    await ready(page, 2);
-    expect((await facts(page)).map((entry) => entry.side)).toEqual(['top', 'bottom']);
+    await ready(page, 1);
+    expect((await facts(page)).map((entry) => entry.side)).toEqual(['top']);
   });
 }

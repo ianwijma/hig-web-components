@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { axeViolations } from './support/axe';
-import { nextFrame, peekWatchedMovingAnimations, watchMovingAnimations, watchedMovingAnimations } from './support/motion';
+import { animationsSettled, nextFrame, peekWatchedMovingAnimations, watchMovingAnimations, watchedMovingAnimations } from './support/motion';
 import { openStory, stories } from './support/stories';
 
 const base = { platform: 'ios', colorScheme: 'light' };
@@ -39,6 +39,7 @@ for (const story of stories) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openStory(page, story.id, base);
     expect(await tabThrough(page), 'moving animations').toEqual([]);
+    await animationsSettled(page);
     expect(await axeViolations(page), 'axe violations').toEqual([]);
   });
 
@@ -46,6 +47,7 @@ for (const story of stories) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openStory(page, story.id, { ...base, motion: 'reduced' });
     expect(await tabThrough(page), 'moving animations').toEqual([]);
+    await animationsSettled(page);
     expect(await axeViolations(page), 'axe violations').toEqual([]);
   });
 }

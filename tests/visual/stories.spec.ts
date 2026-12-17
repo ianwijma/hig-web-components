@@ -58,14 +58,19 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // the toolbar globals only. Renderer `css` is the default (P4); SVG snapshots run in Chromium only. WebGL snapshots
 // run in Chromium only and only for the stories that declare a backdrop (`glass-backdrop`): without one a surface
 // uses CSS, so the snapshot would repeat the CSS one.
-// The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` page: their
-// full-page stories run with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
+// The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` of flat bands in
+// each cell: their placements and renderers stories run with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
 const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip)--/;
-const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--(states|sizes|placements|renderers|glass-levels)$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--(states|sizes|placements|renderers|glass-levels)$/;
+// A popover or tip story picture is 4 to 6 times the size of a surface one (the arrow, the big shadow and the glass of every
+// popover), so the svg and WebGL pictures are taken only of the two stories that draw the arrow on every side and with
+// each renderer; every other popover story repeats what those show. The css pictures of all stories stay.
+const POPOVER_STORIES = /^components-popover(-tip)?--/;
+const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--(placements|renderers)$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--(placements|renderers)$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'svg' && POPOVER_STORIES.test(story.id) && !POPOVER_WEBGL_STORIES.test(story.id)) continue;
     for (const platform of PLATFORMS) {
       for (const scheme of SCHEMES) {
         test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {

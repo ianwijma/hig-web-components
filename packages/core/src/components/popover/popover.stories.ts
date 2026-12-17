@@ -3,8 +3,8 @@ import { GLASS_LEVELS } from '../../config/settings';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { holdFocus, holdHover, holdPress } from '../../../../../stories/press';
-import { glassPage } from '../../../../../stories/glass-page';
-import { defaultStory, renderComponent, type ComponentStories } from '../../../../../stories/template';
+import { BAND_BACKGROUND, glassPage } from '../../../../../stories/glass-page';
+import { defaultStory, renderComponent, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassButton } from '../button/button';
 import { GlassSurface } from '../surface/surface';
 import { GlassTablerIcon } from '../tabler-icon/tabler-icon';
@@ -23,9 +23,8 @@ const CONTENT = '<p style="margin: 0; inline-size: 200px">Share this album with 
 const LONG_CONTENT =
   '<p style="margin: 0; inline-size: 320px">A longer text wraps inside the popover. The popover is as wide as its content, up to its maximum width, and then the lines break.</p>';
 
-/** A colourful backdrop, so the glass shows (like the surface stories). */
-const BACKDROP =
-  'padding: var(--glass-space-content); background: linear-gradient(135deg, var(--glass-color-yellow), var(--glass-color-pink) 55%, var(--glass-color-indigo)); color: var(--glass-color-label);';
+/** A colourful backdrop of flat bands, so the glass shows (the same bands as the `glass-backdrop` of the cells). */
+const BACKDROP = `padding: var(--glass-space-content); ${BAND_BACKGROUND} color: var(--glass-color-label);`;
 
 const stories: ComponentStories = {
   tag: 'glass-popover',
@@ -60,9 +59,9 @@ interface Cell {
   closed?: boolean;
 }
 
-const CELL_STYLE = 'position: relative; inline-size: 380px; flex: none;';
+const CELL_STYLE = 'display: flex; flex-direction: column; inline-size: 380px; flex: none;';
 
-/** Builds a cell: its label, its anchor and its open popover. */
+/** Builds a cell: its label above a stage (a backdrop of bands) with its anchor and its open popover. */
 function cell(options: Cell): HTMLElement {
   register();
   const root = document.createElement('div');
@@ -70,11 +69,20 @@ function cell(options: Cell): HTMLElement {
   if (options.dir) root.dir = options.dir;
   const label = document.createElement('div');
   label.className = 'glass-story-label';
+  label.setAttribute('style', 'inline-size: auto;');
   label.textContent = options.label;
+  const stage = glassPage();
+  stage.setAttribute('style', 'position: relative; flex: 1;');
   const anchor = renderComponent('glass-button', { variant: 'glass', type: 'button' }, 'Anchor');
   anchor.setAttribute('style', `position: absolute; ${options.at ?? 'inset-block-start: 20px; inset-inline-start: 150px;'}`);
   const popover = renderComponent('glass-popover', { popover: 'manual', ...options.attributes }, options.content ?? CONTENT);
-  root.append(label, anchor, popover);
+  // The anchor and the popover go in a plain box inside the backdrop, not straight into its slot: in WebKit the `anchor()`
+  // inset of the `start` and `end` placements finds no anchor when both are slotted children of a custom element.
+  const inner = document.createElement('div');
+  inner.setAttribute('style', 'position: relative; block-size: 100%;');
+  inner.append(anchor, popover);
+  stage.append(inner);
+  root.append(label, stage);
   if (!options.closed) openOn(popover as HTMLElement & { updateComplete: Promise<unknown> }, anchor);
   if (options.hold) {
     void (anchor as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete.then(() => {
@@ -87,14 +95,12 @@ function cell(options: Cell): HTMLElement {
   return root;
 }
 
-/** A page of cells on a backdrop. */
+/** A page of cells. Each cell has its own backdrop, so the page stays small (a PNG of flat bands compresses well). */
 function page(cells: HTMLElement[], columns = 2): HTMLElement {
-  const root = glassPage();
-  root.className = 'glass-story';
-  // `inline-size: max-content` keeps the backdrop behind every cell, also when the grid is wider than the window.
+  const root = wrapper();
   root.setAttribute(
     'style',
-    `${BACKDROP} display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
+    `display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
   );
   root.append(...cells);
   return root;
@@ -136,15 +142,13 @@ function statesStory(): StoryObj {
   };
 }
 
-/** The same popover on iOS and on macOS: size, radius, arrow and shadow come from the tokens of the platform. */
+/** The same popover on iOS and on macOS: size, radius, arrow and shadow come from the tokens of the platform. (Long content is in the States story.) */
 function sizesStory(): StoryObj {
   return {
     render: () =>
       page([
         cell({ label: 'ios', attributes: { platform: 'ios' } }),
         cell({ label: 'macos', attributes: { platform: 'macos' } }),
-        cell({ label: 'ios, long content', attributes: { platform: 'ios' }, content: LONG_CONTENT }),
-        cell({ label: 'macos, long content', attributes: { platform: 'macos' }, content: LONG_CONTENT }),
       ], 2),
   };
 }
@@ -251,16 +255,14 @@ function sheet(dismiss: 'default' | 'grabber' | 'close' | 'both', hold?: Hold): 
   };
 }
 
-/** Right-to-left: `start` and `end` swap sides, the arrow side stays physical and the layout is mirrored. */
+/** Right-to-left: `start` and `end` swap sides, the arrow side stays physical and the layout is mirrored. (`top` and `bottom` do not change, see Placements.) */
 function rtlStory(): StoryObj {
   return {
     render: () =>
       page(
         [
-          cell({ label: 'bottom', dir: 'rtl' }),
           cell({ label: 'start (right)', dir: 'rtl', attributes: { placement: 'start' }, at: 'inset-block-start: 60px; inset-inline-end: 20px;' }),
           cell({ label: 'end (left)', dir: 'rtl', attributes: { placement: 'end' }, at: 'inset-block-start: 60px; inset-inline-start: 20px;' }),
-          cell({ label: 'top', dir: 'rtl', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: 150px;' }),
         ],
         2,
       ),
@@ -287,7 +289,7 @@ function accessibility(settings: Parameters<typeof configure>[0]): StoryObj {
     render: () => {
       register();
       configure(settings);
-      return page([cell({ label: 'bottom' }), cell({ label: 'top', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: 150px;' })], 2);
+      return page([cell({ label: 'bottom' })], 1);
     },
   };
 }
@@ -310,9 +312,8 @@ export const Placements = placementsStory();
 export const Flipped = flippedStory();
 export const ViewportEdges = viewportEdgesStory();
 // The tags are written here, not inside `sheet()`: Storybook reads them from the export, not from a function result.
-/** No `sheet-dismiss`: the default (S09-a) is the grabber only. */
+/** No `sheet-dismiss`: the default (S09-a) is the grabber only. `sheet-dismiss="grabber"` looks the same, so it has no story of its own. */
 export const SheetDefault: StoryObj = { ...sheet('default'), tags: ['keyboard-exempt'] };
-export const SheetGrabber: StoryObj = { ...sheet('grabber'), tags: ['keyboard-exempt'] };
 export const SheetClose: StoryObj = { ...sheet('close'), tags: ['keyboard-exempt'] };
 export const SheetBoth: StoryObj = { ...sheet('both'), tags: ['keyboard-exempt'] };
 export const SheetCloseHover: StoryObj = { ...sheet('close', 'hover'), tags: ['keyboard-exempt'] };

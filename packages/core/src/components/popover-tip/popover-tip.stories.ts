@@ -3,8 +3,8 @@ import { GLASS_LEVELS } from '../../config/settings';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { tablerSparkles } from '../../icons/tabler.generated';
-import { glassPage } from '../../../../../stories/glass-page';
-import { renderComponent } from '../../../../../stories/template';
+import { BAND_BACKGROUND, glassPage } from '../../../../../stories/glass-page';
+import { renderComponent, wrapper } from '../../../../../stories/template';
 import { holdTipClose, tipCloseHoldStyle } from '../../../../../stories/tip-close';
 import { GlassButton } from '../button/button';
 import { GlassSurface } from '../surface/surface';
@@ -20,9 +20,8 @@ export default meta;
 
 const register = (): void => define(GlassPopoverTip, GlassButton, GlassSurface, GlassTablerIcon);
 
-/** A colourful backdrop, so the glass shows (like the popover stories). */
-const BACKDROP =
-  'padding: var(--glass-space-content); background: linear-gradient(135deg, var(--glass-color-yellow), var(--glass-color-pink) 55%, var(--glass-color-indigo)); color: var(--glass-color-label);';
+/** A colourful backdrop of flat bands, so the glass shows (the same bands as the popover stories). */
+const BACKDROP = `padding: var(--glass-space-content); ${BAND_BACKGROUND} color: var(--glass-color-label);`;
 
 const TITLE = 'Try the new search';
 const MESSAGE = 'Search all your albums at once, by place, person or date.';
@@ -90,9 +89,9 @@ interface Cell {
 }
 
 /** Wide enough for a tip (up to 340px) on either side of the anchor, so no tip reaches into its neighbour. */
-const CELL_STYLE = 'position: relative; inline-size: var(--tip-cell); flex: none;';
+const CELL_STYLE = 'display: flex; flex-direction: column; inline-size: var(--tip-cell); flex: none;';
 
-/** One labelled cell: an anchor button and a tip opened on it. */
+/** One labelled cell: its label above a stage (a backdrop of bands) with an anchor button and a tip opened on it. */
 function cell(options: Cell): HTMLElement {
   register();
   const root = document.createElement('div');
@@ -100,11 +99,20 @@ function cell(options: Cell): HTMLElement {
   if (options.dir) root.dir = options.dir;
   const label = document.createElement('div');
   label.className = 'glass-story-label';
+  label.setAttribute('style', 'inline-size: auto;');
   label.textContent = options.label;
+  const stage = glassPage();
+  stage.setAttribute('style', 'position: relative; flex: 1;');
   const anchor = renderComponent('glass-button', { variant: 'glass', type: 'button' }, 'Anchor');
   anchor.setAttribute('style', `position: absolute; ${options.at ?? 'inset-block-start: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);'}`);
   const tip = buildTip(options.attributes ?? {}, options.content);
-  root.append(label, anchor, tip);
+  // A plain box inside the backdrop (see the popover stories): in WebKit the `anchor()` inset of `start` and `end` fails
+  // when the anchor and the tip are slotted children of a custom element.
+  const inner = document.createElement('div');
+  inner.setAttribute('style', 'position: relative; block-size: 100%;');
+  inner.append(anchor, tip);
+  stage.append(inner);
+  root.append(label, stage);
   openOn(tip, anchor);
   if (options.hold) holdClose(tip, options.hold);
   return root;
@@ -112,15 +120,14 @@ function cell(options: Cell): HTMLElement {
 
 /** A page of cells on a backdrop. */
 function page(cells: HTMLElement[], columns = 3): HTMLElement {
-  const root = glassPage();
-  root.className = 'glass-story';
+  const root = wrapper();
   // Three columns of 380px (a tip is 375px wide) fit the 1280px window; with two columns a side placement has room too.
   // Every cell stays within two rows, so a tip near the bottom of the window never flips over its neighbour.
-  const cellWidth = columns >= 3 ? '380px' : '480px';
-  // `inline-size: max-content` keeps the backdrop behind every cell, also when the grid is wider than the window.
+  const cellWidth = columns >= 3 ? '380px' : '520px';
+  // Each cell has its own backdrop, so the page stays small (a PNG of flat bands compresses well).
   root.setAttribute(
     'style',
-    `${BACKDROP} --tip-cell: ${cellWidth}; display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
+    `--tip-cell: ${cellWidth}; display: grid; grid-template-columns: repeat(${columns}, max-content); gap: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box;`,
   );
   root.append(tipCloseHoldStyle(), ...cells);
   return root;
@@ -169,7 +176,7 @@ export const CloseStates: StoryObj = {
     ]),
 };
 
-/** The same tip on iOS and on macOS: padding, gap, icon size, radius, arrow and shadow come from the tokens of the platform. */
+/** The same tip on iOS and on macOS: padding, gap, icon size, radius, arrow and shadow come from the tokens of the platform. (A long message is in the States story.) */
 export const Sizes: StoryObj = {
   tags: ['keyboard-exempt'],
   render: () =>
@@ -177,8 +184,6 @@ export const Sizes: StoryObj = {
       [
         cell({ label: 'ios', attributes: { platform: 'ios' } }),
         cell({ label: 'macos', attributes: { platform: 'macos' } }),
-        cell({ label: 'ios, long message', attributes: { platform: 'ios' }, content: { message: LONG_MESSAGE } }),
-        cell({ label: 'macos, long message', attributes: { platform: 'macos' }, content: { message: LONG_MESSAGE } }),
       ],
       2,
     ),
@@ -246,25 +251,15 @@ export const RTL: StoryObj = {
     const content: TipContent = { title: 'جرّب البحث الجديد', message: 'ابحث في كل ألبوماتك دفعة واحدة.' };
     return page(
       [
-        cell({ label: 'bottom', dir: 'rtl', content }),
         cell({ label: 'start (right)', dir: 'rtl', content, attributes: { placement: 'start' }, at: 'inset-block-start: 60px; inset-inline-end: 20px;' }),
         cell({ label: 'end (left)', dir: 'rtl', content, attributes: { placement: 'end' }, at: 'inset-block-start: 60px; inset-inline-start: 20px;' }),
-        cell({ label: 'top', dir: 'rtl', content, attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);' }),
       ],
       2,
     );
   },
 };
 
-/** Dark colour scheme. */
-export const Dark: StoryObj = {
-  tags: ['keyboard-exempt'],
-  render: () => {
-    const root = page([cell({ label: 'dark' }), cell({ label: 'dark, no icon', content: { icon: false } })], 2);
-    root.style.colorScheme = 'dark';
-    return root;
-  },
-};
+// There is no Dark story: the snapshot matrix runs every story in the dark colour scheme.
 
 /** The five glass levels. The tip is `thick` unless it is told otherwise. */
 export const GlassLevels: StoryObj = {
@@ -285,7 +280,7 @@ function accessibility(settings: Parameters<typeof configure>[0]): StoryObj {
     render: () => {
       register();
       configure(settings);
-      return page([cell({ label: 'bottom' }), cell({ label: 'top', attributes: { placement: 'top' }, at: 'inset-block-end: 20px; inset-inline-start: calc(var(--tip-cell) / 2 - 35px);' })], 2);
+      return page([cell({ label: 'bottom' })], 1);
     },
   };
 }
