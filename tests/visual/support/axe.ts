@@ -4,7 +4,8 @@ import type { Page } from '@playwright/test';
 /** One accepted axe finding: the rule is not checked inside the elements that match `selector`, and nowhere else is it relaxed. */
 export interface AxeException {
   readonly rule: string;
-  readonly selector: string;
+  /** A CSS selector, or a path into shadow roots (`fromShadowDom`: the host selector first, then a selector inside its shadow root). */
+  readonly selector: string | { readonly fromShadowDom: readonly string[] };
 }
 
 /**
@@ -22,6 +23,12 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: 'glass-badge:not([variant="plain"])',
   },
+  // The plain badge keeps the secondary label colour, about 3.4:1 on white (S05-j). Only its own text (a path into its
+  // shadow root, so slotted content is still checked), and not under Increase Contrast, where it uses the primary label colour.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-badge[variant="plain"]:not(:state(more-contrast))', '.text'] },
+  },
 ];
 
 /**
@@ -33,7 +40,7 @@ export async function axeViolations(page: Page, exceptions: readonly AxeExceptio
   const passes = [new AxeBuilder({ page }).include('#storybook-root').disableRules(exceptions.map((exception) => exception.rule))];
   for (const rule of new Set(exceptions.map((exception) => exception.rule))) {
     const pass = new AxeBuilder({ page }).include('#storybook-root').withRules([rule]);
-    for (const exception of exceptions) if (exception.rule === rule) pass.exclude(exception.selector);
+    for (const exception of exceptions) if (exception.rule === rule) pass.exclude(typeof exception.selector === 'string' ? exception.selector : ({ fromShadowDom: [...exception.selector.fromShadowDom] } as unknown as string));
     passes.push(pass);
   }
   const found: string[] = [];

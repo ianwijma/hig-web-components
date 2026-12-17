@@ -4,6 +4,7 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { announce } from '../../a11y/announce';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
+import { explicitDir } from '../../bases/icon-base';
 import { GlassElement } from '../../glass-element';
 import { formatNumber } from '../../locale/format';
 import { resolveLocale } from '../../locale/resolve';
@@ -22,6 +23,9 @@ const POP_SCALE_FROM = 0.8;
 
 /** Opacity a badge starts from when its content changes under Reduce Motion: a fade instead of the pop. */
 const POP_OPACITY_FROM = 0.4;
+
+/** The limit when `max` is empty, not a number or below 1 (S05-g). */
+const DEFAULT_MAX = 99;
 
 /** What a badge shows. `empty` shows nothing. */
 interface Shown {
@@ -66,14 +70,20 @@ const EMPTY: Shown = { kind: 'empty', text: '' };
  * @cssstate empty - Nothing is shown (the count is 0 or less), after the exit animation has finished.
  * @cssstate dot - The badge shows a dot.
  * @cssstate single - The badge shows one character. It has no side padding, so it is a circle (a digit plus the padding can be wider than the height).
- * @cssstate anchored -The default slot has content, so the badge overhangs its top inline-end corner.
+ * @cssstate anchored - The default slot has content, so the badge overhangs its top inline-end corner.
+ * @cssstate dir-rtl - The `dir` setting is set explicitly (attribute, `<glass-config>` or `configure()`) to `rtl`. The badge sits at the left corner.
+ * @cssstate dir-ltr - The `dir` setting is set explicitly to `ltr`. Without an explicit `dir` setting neither state is set and the page direction decides.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting). A plain badge uses the primary label colour.
  * @cssstate platform-ios - The resolved platform is iOS. The badge is 16 / 20 / 24 high.
  * @cssstate platform-macos - The resolved platform is macOS. The badge is 14 / 16 / 20 high.
  *
- * @attr {number} count - The number to show. Not set: no number. 0 or less shows nothing, above `max` shows the limit with a plus.
+ * @attr {number} count - The number to show. Not set, empty or not a number (`NaN`, "abc"): no number, so a dot. 0 or less shows nothing, above `max` (also `Infinity`) shows the limit with a plus.
  * @attr {string} text - A short text such as "New". It wins over `count`.
- * @attr {number} max - The highest number shown as it is. Default 99 (S05-g).
+ * @attr {number} max - The highest number shown as it is. Default 99 (S05-g). Empty, not a number or below 1: 99.
+ * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting). `reduced`: the pop is a fade. `none`: no animation.
+ * @attr {string} motion-state - Motion override of the pop when the content changes (setting).
+ * @attr {string} motion-enter - Motion override of the grow-in when the badge gets content (setting).
+ * @attr {string} motion-exit - Motion override of the shrink-out when the badge loses its content (setting).
  * @attr {'small' | 'medium' | 'large'} size - Size of the badge (S05-c). Default medium.
  * @attr {'red' | 'plain'} variant - The look (S05-e). Default red.
  * @attr {string} label - The complete accessible text, supplied by the app (S05-h). It replaces the visible text for assistive technology and is announced when it or the content changes.
@@ -104,6 +114,9 @@ export class GlassBadge extends GlassElement {
   #lastTarget: Shown = EMPTY;
   #lastLabel = '';
   #lastBadge: HTMLElement | undefined;
+  /** Counts the exit runs and every start of content: only the newest owner of the badge may clear it. */
+  #owner = 0;
+  #warnedDot = false;
 
   /** The number to show. Not set (or `NaN`, or the attribute removed): no number. */
   @property({
@@ -138,11 +151,15 @@ export class GlassBadge extends GlassElement {
   #compute(): Shown {
     const text = this.text.trim();
     if (text !== '') return { kind: 'text', text };
-    const count = this.count;
-    if (count === undefined || count === null || Number.isNaN(count)) return { kind: 'dot', text: '' };
+    // A property can hold anything: "", "abc" and NaN are "no number", like the attribute.
+    const raw = this.count as unknown;
+    const count = raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '') ? NaN : Number(raw);
+    if (Number.isNaN(count)) return { kind: 'dot', text: '' };
     if (count <= 0) return EMPTY;
     const locale = resolveLocale(this);
-    if (count > this.max) return { kind: 'number', text: `${formatNumber(this.max, locale)}+` };
+    const limit = Number(this.max);
+    const max = Number.isFinite(limit) && limit >= 1 ? limit : DEFAULT_MAX;
+    if (count > max) return { kind: 'number', text: `${formatNumber(max, locale)}+` };
     return { kind: 'number', text: formatNumber(count, locale) };
   }
 
@@ -157,20 +174,22 @@ export class GlassBadge extends GlassElement {
     this.setCustomState('dot', this.#shown?.kind === 'dot');
     this.setCustomState('single', this.#shown !== undefined && this.#shown.kind !== 'dot' && [...this.#shown.text].length === 1);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
-  }
-
-  protected override firstUpdated(changed: PropertyValues): void {
-    super.firstUpdated(changed);
-    if (this.#target.kind === 'dot' && !this.label && this.getAttribute('aria-hidden') !== 'true') {
-      devWarn(
-        '<glass-badge> shows a dot without a label, so it says nothing to assistive technology. Set label="..." to name it, or aria-hidden="true" when it is decoration.',
-      );
-    }
+    // An explicit `dir` setting decides the corner, whatever the page direction is (like the glyphs).
+    const dir = explicitDir(this);
+    this.setCustomState('dir-rtl', dir === 'rtl');
+    this.setCustomState('dir-ltr', dir === 'ltr');
   }
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     const target = this.#target;
+    // Once per badge, also when the dot only appears later (the count is removed).
+    if (!this.#warnedDot && target.kind === 'dot' && !this.label && this.getAttribute('aria-hidden') !== 'true') {
+      this.#warnedDot = true;
+      devWarn(
+        '<glass-badge> shows a dot without a label, so it says nothing to assistive technology. Set label="..." to name it, or aria-hidden="true" when it is decoration.',
+      );
+    }
     const badge = this.renderRoot.querySelector<HTMLElement>('.badge') ?? undefined;
     if (this.#ready) {
       const contentChanged = target.kind !== this.#lastTarget.kind || target.text !== this.#lastTarget.text;
@@ -205,8 +224,9 @@ export class GlassBadge extends GlassElement {
   /** Pop, grow in or shrink out, by what the content did. Fast changes interrupt each other and the last one wins. */
   #animate(target: Shown, badge: HTMLElement): void {
     const previous = this.#lastTarget;
+    const owner = ++this.#owner;
     if (target.kind === 'empty') {
-      void this.#exit(badge);
+      void this.#exit(badge, owner);
     } else if (previous.kind === 'empty') {
       // A new capsule starts from nothing. One that is still shrinking out grows back from where it is.
       const fresh = badge !== this.#lastBadge;
@@ -215,15 +235,17 @@ export class GlassBadge extends GlassElement {
       void this.#motion.run('enter', { scale: 1, opacity: 1 }, { target: badge, ...(from && { from }) });
     } else {
       const mode = this.#motion.modeFor('state');
-      const from: MotionValues | undefined = mode === 'full' ? { scale: POP_SCALE_FROM } : mode === 'reduced' ? { opacity: POP_OPACITY_FROM } : undefined;
+      // A pop that interrupts a grow-in or a shrink-out goes on from where the badge is: no jump to the start value.
+      const moving = this.#motion.isRunning('enter') || this.#motion.isRunning('exit');
+      const from: MotionValues | undefined = moving ? undefined : mode === 'full' ? { scale: POP_SCALE_FROM } : mode === 'reduced' ? { opacity: POP_OPACITY_FROM } : undefined;
       void this.#motion.run('state', { scale: 1, opacity: 1 }, { target: badge, ...(from && { from }) });
     }
   }
 
-  async #exit(badge: HTMLElement): Promise<void> {
-    const finished = await this.#motion.run('exit', { scale: 0, opacity: 0 }, { target: badge });
-    // A run that something else took over (the count is back) did not finish: the content stays.
-    if (finished && this.#target.kind === 'empty') {
+  async #exit(badge: HTMLElement, owner: number): Promise<void> {
+    await this.#motion.run('exit', { scale: 0, opacity: 0 }, { target: badge });
+    // However the run ended (finished, motion turned to none, stopped, disconnected), the badge is empty now, unless a newer change owns it.
+    if (owner === this.#owner && this.#target.kind === 'empty') {
       this.#shown = undefined;
       this.requestUpdate();
     }
@@ -237,7 +259,7 @@ export class GlassBadge extends GlassElement {
     return html`<slot @slotchange=${this.#onSlotChange}></slot>${shown
       ? html`<span class="badge" part="badge" aria-hidden=${ifDefined(gone ? 'true' : undefined)}>${shown.kind === 'dot'
           ? nothing
-          : html`<span class="text" part="text" aria-hidden=${ifDefined(label ? 'true' : undefined)}>${shown.text}</span>`}${label
+          : html`<span class="text kind-${shown.kind}" part="text" aria-hidden=${ifDefined(label ? 'true' : undefined)}>${shown.text}</span>`}${label
           ? html`<span class="label">${label}</span>`
           : nothing}</span>`
       : nothing}`;

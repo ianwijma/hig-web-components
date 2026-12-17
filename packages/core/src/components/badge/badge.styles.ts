@@ -90,6 +90,22 @@ export const badgeStyles = css`
   .text {
     display: block;
   }
+  /* A number reads left to right in right-to-left text too, so the limit is "99+" (S05-g). */
+  .kind-number {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  /* A short text takes the direction of its own letters. */
+  .kind-text {
+    unicode-bidi: plaintext;
+  }
+  /* The dir setting (not the page) decides the corner, like the glyphs: the inset below follows the badge's own direction. */
+  :host(:state(dir-rtl)) .badge {
+    direction: rtl;
+  }
+  :host(:state(dir-ltr)) .badge {
+    direction: ltr;
+  }
   /* Read by assistive technology, not seen: the app's label (S05-h). */
   .label {
     position: absolute;
@@ -102,10 +118,9 @@ export const badgeStyles = css`
     white-space: nowrap;
   }
   @media (forced-colors: active) {
-    :host {
-      forced-color-adjust: none;
-    }
     .badge {
+      /* Only the badge: on the host it would be inherited by the slotted content. */
+      forced-color-adjust: none;
       background: Canvas;
       color: CanvasText;
       border: var(--glass-width-stroke) solid CanvasText;

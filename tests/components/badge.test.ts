@@ -722,13 +722,247 @@ test('axe is clean (the red badge has the documented colour contrast exception)'
   expect(await axeViolations(page)).toEqual([]);
 });
 
-test('axe is clean for a plain badge under Increase Contrast (the primary label colour)', async () => {
-  await mount('<main><h1>Test page</h1><p>Row <glass-badge variant="plain" count="12" label="12 items"></glass-badge></p></main>');
-  await page.evaluate(async () => {
+const PLAIN_ROW = '<main><h1>Test page</h1><p>Row <glass-badge variant="plain" count="12" label="12 items"></glass-badge></p></main>';
+
+async function pageReady(contrast?: 'more') {
+  await page.evaluate(async (c) => {
     document.documentElement.lang = 'en';
     document.title = 'badge test';
-    window.glassBadge.configure({ contrast: 'more' });
+    if (c) window.glassBadge.configure({ contrast: c });
+    await Promise.all([...document.querySelectorAll('glass-badge')].map((e) => (e as BadgeElement).updateComplete));
+  }, contrast);
+}
+
+test('axe is clean for a plain badge under Increase Contrast (the primary label colour)', async () => {
+  await mount(PLAIN_ROW);
+  await pageReady('more');
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+test('the plain badge text has its own narrow axe exception (S05-j): clean without Increase Contrast, flagged without the exception', async () => {
+  await mount(PLAIN_ROW);
+  await pageReady();
+  expect(await axeViolations(page)).toEqual([]);
+  expect((await axeViolations(page, [])).some((found) => found.startsWith('color-contrast'))).toBe(true);
+});
+
+test('the plain exception does not hide slotted content, nor Increase Contrast', async () => {
+  await mount('<main><h1>Test page</h1><glass-badge variant="plain" count="1"><span style="color:#bbb">pale text</span></glass-badge></main>');
+  await pageReady();
+  expect((await axeViolations(page)).some((found) => found.startsWith('color-contrast'))).toBe(true);
+  // Under Increase Contrast the badge text is not excepted: a pale label colour is found.
+  await mount('<main><h1>Test page</h1><glass-badge variant="plain" count="12" style="--glass-color-label: #ccc"></glass-badge></main>');
+  await pageReady('more');
+  expect((await axeViolations(page)).some((found) => found.startsWith('color-contrast'))).toBe(true);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- review fixes
+
+test('a number reads left to right in right-to-left text: the limit is 99+; a short text isolates its own direction', async () => {
+  await mount('<div dir="rtl"><glass-badge count="120"></glass-badge><glass-badge text="New" id="t"></glass-badge></div>');
+  const order = await page.evaluate(() => {
+    const text = document.querySelector('glass-badge')!.shadowRoot!.querySelector('.text')!;
+    const node = [...text.childNodes].find((child) => child.nodeType === Node.TEXT_NODE && child.textContent!.length === 3)!;
+    const left = (i: number) => {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      return range.getBoundingClientRect().left;
+    };
+    return { string: text.textContent, plusAfterDigits: left(2) > left(1) && left(1) > left(0) };
+  });
+  expect([order.string, order.plusAfterDigits]).toEqual(['99+', true]);
+  // The number is its own left-to-right isolate (the engines already order "99+" right here, but not in every context);
+  // the short text takes the direction of its own letters.
+  const bidi = await page.evaluate(() => {
+    const style = (selector: string) => {
+      const css = getComputedStyle(document.querySelector(selector)!.shadowRoot!.querySelector('.text')!);
+      return [css.direction, css.unicodeBidi];
+    };
+    return { number: style('glass-badge'), text: style('#t') };
+  });
+  expect(bidi.number).toEqual(['ltr', 'isolate']);
+  expect(bidi.text[1]).toBe('plaintext');
+});
+
+test('forced colours: the slotted content keeps forced-color-adjust auto, only the capsule opts out', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<glass-badge count="3"><span id="under">icon</span></glass-badge>');
+  const adjust = await page.evaluate(() => ({
+    under: getComputedStyle(document.querySelector('#under')!).forcedColorAdjust,
+    capsule: getComputedStyle(document.querySelector('glass-badge')!.shadowRoot!.querySelector('.badge')!).forcedColorAdjust,
+  }));
+  if (adjust.under === undefined) return; // WebKit does not expose forced-color-adjust in the computed style.
+  expect(adjust).toEqual({ under: 'auto', capsule: 'none' });
+});
+
+test('motion turned to none in the middle of the exit still ends empty: no invisible box, state empty', async () => {
+  await mount('<glass-badge count="3"></glass-badge>');
+  await page.evaluate(async () => {
+    const element = document.querySelector('glass-badge') as BadgeElement;
+    element.count = 0;
+    await element.updateComplete;
+    element.setAttribute('motion', 'none');
+  });
+  await settled(false);
+  expect(await shown()).toMatchObject({ capsule: false, empty: true });
+  expect((await rects()).badge.width).toBe(0);
+});
+
+test('a disconnect in the middle of the exit, then a reconnect: empty, no box', async () => {
+  await mount('<glass-badge count="3"></glass-badge>');
+  await page.evaluate(async () => {
+    const element = document.querySelector('glass-badge') as BadgeElement;
+    element.count = 0;
+    await element.updateComplete;
+    element.remove();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    document.querySelector('#storybook-root')!.append(element);
+    await element.updateComplete;
+  });
+  await settled(false);
+  expect(await shown()).toMatchObject({ capsule: false, empty: true });
+});
+
+test('a property that is not a number behaves like the attribute: a dot, never "NaN"; Infinity is above the limit', async () => {
+  await mount('<glass-badge count="3" aria-hidden="true"></glass-badge>');
+  for (const value of [NaN, 'abc', '', null]) {
+    await page.evaluate(async (v) => {
+      const element = document.querySelector('glass-badge') as BadgeElement;
+      (element as unknown as { count: unknown }).count = 3;
+      await element.updateComplete;
+      (element as unknown as { count: unknown }).count = v;
+      await element.updateComplete;
+    }, value);
+    expect(await shown()).toMatchObject({ capsule: true, text: null, dot: true });
+  }
+  await page.evaluate(async () => {
+    const element = document.querySelector('glass-badge') as BadgeElement;
+    element.count = Infinity;
+    await element.updateComplete;
+  });
+  expect((await shown()).text).toBe('99+');
+  await page.evaluate(async () => {
+    const element = document.querySelector('glass-badge') as BadgeElement;
+    element.count = -Infinity;
+    await element.updateComplete;
+  });
+  await settled(false);
+  expect(await shown()).toMatchObject({ capsule: false, empty: true });
+});
+
+test('an invalid max (empty, NaN, below 1, not a number) falls back to 99, as property and as attribute', async () => {
+  await mount('<glass-badge count="120" max=""></glass-badge><glass-badge count="120" max="0" id="b"></glass-badge><glass-badge count="120" max="abc" id="c"></glass-badge><glass-badge count="120" id="d"></glass-badge>');
+  expect([(await shown()).text, (await shown('#b')).text, (await shown('#c')).text]).toEqual(['99+', '99+', '99+']);
+  for (const value of [NaN, '', 0, -3, 'abc']) {
+    await page.evaluate(async (v) => {
+      const element = document.querySelector('#d') as BadgeElement;
+      (element as unknown as { max: unknown }).max = v;
+      await element.updateComplete;
+    }, value);
+    expect((await shown('#d')).text).toBe('99+');
+  }
+  await page.evaluate(async () => {
+    const element = document.querySelector('#d') as BadgeElement;
+    element.max = 1;
+    await element.updateComplete;
+  });
+  expect((await shown('#d')).text).toBe('1+');
+});
+
+test('a content change in the middle of the grow-in goes on from the current scale: no jump up to the pop start', async () => {
+  await mount('<glass-badge count="0"></glass-badge>');
+  const scales = await page.evaluate(async () => {
+    const element = document.querySelector('glass-badge') as BadgeElement;
+    const scale = () => parseFloat(getComputedStyle(element.shadowRoot!.querySelector('.badge')!).getPropertyValue('--glass-motion-scale') || '1');
+    element.count = 3;
+    await element.updateComplete;
+    const before = scale();
+    element.count = 4;
+    await element.updateComplete;
+    const after = scale();
+    const out: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      out.push(scale());
+    }
+    return { before, after, out };
+  });
+  expect(scales.before).toBeLessThan(0.1);
+  // Not reset to the pop start (0.8): it is where the grow-in was.
+  expect(scales.after).toBeLessThan(0.15);
+  // And no frame drops below the one before by more than a spring wobble.
+  let previous = scales.after;
+  for (const value of scales.out) {
+    expect(value).toBeGreaterThan(previous - 0.1);
+    previous = value;
+  }
+  await settled(true);
+});
+
+test('the explicit dir setting decides the corner, whatever the page direction is', async () => {
+  await mount(`<glass-badge count="3" platform="ios" size="large">${ICON}</glass-badge>`);
+  await page.evaluate(async () => {
+    window.glassBadge.configure({ dir: 'rtl' });
     await (document.querySelector('glass-badge') as BadgeElement).updateComplete;
   });
-  expect(await axeViolations(page)).toEqual([]);
+  let { badge, under } = await rects();
+  expect(badge.left).toBeCloseTo(under.left - 12, 1);
+  expect(await page.evaluate(() => document.querySelector('glass-badge')!.matches(':state(dir-rtl)'))).toBe(true);
+  // The dir setting ltr on a right-to-left page.
+  await page.evaluate(() => window.glassBadge.resetConfig());
+  await mount(`<div dir="rtl"><glass-badge count="3" platform="ios" size="large">${ICON}</glass-badge></div>`);
+  await page.evaluate(async () => {
+    window.glassBadge.configure({ dir: 'ltr' });
+    await (document.querySelector('glass-badge') as BadgeElement).updateComplete;
+  });
+  ({ badge, under } = await rects());
+  expect(badge.right).toBeCloseTo(under.right + 12, 1);
+  // The dir attribute (a setting too) on the badge.
+  await page.evaluate(() => window.glassBadge.resetConfig());
+  await mount(`<div dir="rtl"><glass-badge dir="ltr" count="3" platform="ios" size="large">${ICON}</glass-badge></div>`);
+  ({ badge, under } = await rects());
+  expect(badge.right).toBeCloseTo(under.right + 12, 1);
+});
+
+test('a dot that appears later (the count is removed) warns once per badge', async () => {
+  await mount('<glass-badge count="3"></glass-badge>');
+  expect(glassWarnings()).toEqual([]);
+  const toggle = async (count: number | undefined) => {
+    await page.evaluate(async (c) => {
+      const element = document.querySelector('glass-badge') as BadgeElement;
+      element.count = c;
+      await element.updateComplete;
+    }, count);
+  };
+  await toggle(undefined);
+  await toggle(5);
+  await toggle(undefined);
+  expect(glassWarnings().filter((text) => text.includes('shows a dot without a label'))).toHaveLength(1);
+});
+
+test('the text sits in the middle of the capsule (ink within half a pixel), every size and platform', async () => {
+  const cases = ['ios', 'macos'].flatMap((platform) => ['small', 'medium', 'large'].map((size) => [platform, size] as const));
+  await mount(cases.map(([platform, size]) => `<glass-badge count="8" platform="${platform}" size="${size}"></glass-badge>`).join(''));
+  const offsets = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-badge')].map((element) => {
+      const badge = element.shadowRoot!.querySelector('.badge') as HTMLElement;
+      const text = element.shadowRoot!.querySelector('.text') as HTMLElement;
+      // The baseline: the bottom of a zero-size inline box.
+      const probe = document.createElement('span');
+      probe.style.cssText = 'display:inline-block;inline-size:0;block-size:0';
+      text.append(probe);
+      const baseline = probe.getBoundingClientRect().bottom;
+      probe.remove();
+      const style = getComputedStyle(text);
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const m = context.measureText('8');
+      const box = badge.getBoundingClientRect();
+      const inkCentre = baseline - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+      return inkCentre - (box.top + box.height / 2);
+    }),
+  );
+  console.log('INK OFFSETS', cases.map(([p, s], i) => `${p}-${s}: ${offsets[i]!.toFixed(2)}`).join(', '));
+  for (const offset of offsets) expect(Math.abs(offset)).toBeLessThanOrEqual(0.5);
 });
