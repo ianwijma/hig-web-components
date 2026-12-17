@@ -58,7 +58,24 @@ uniform float u_lod;
 uniform float u_sat;
 uniform float u_bright;
 uniform vec4 u_tint;
+uniform vec4 u_under;
+uniform vec4 u_underBox;
+uniform float u_underRadius;
 out vec4 o;
+
+// How much of the "under" element covers a viewport point (0 without one: its alpha is 0 then).
+float underAt(vec2 q) {
+  vec2 h = u_underBox.zw * 0.5;
+  vec2 r = abs(q - u_underBox.xy - h) - h + u_underRadius;
+  float d = min(max(r.x, r.y), 0.0) + length(max(r, 0.0)) - u_underRadius;
+  return clamp(0.5 - d, 0.0, 1.0) * u_under.a;
+}
+
+// A position in surface units (0 to 1 is inside), folded back into 0 to 1 by mirroring at the edges.
+vec2 mirrorIn(vec2 t) {
+  vec2 m = mod(t, 2.0);
+  return min(m, 2.0 - m);
+}
 
 float sd(vec2 p) {
   vec2 q = abs(p) - u_size * 0.5 + u_radius;
@@ -86,7 +103,9 @@ void main() {
     // between the two (stripes at 60px, 120px and 20px periods, thick to thin), so sigma is ${BLUR_SIGMA} * N.
     float r = ${BLUR_SIGMA} * sqrt(-2.0 * log(1.0 - (float(i) + 0.5) / ${BLUR_TAPS}.0));
     float a = float(i) * 2.39996323;
-    sum += textureLod(u_tex, uvOf(centre + vec2(cos(a), sin(a)) * r * u_blur), u_lod).rgb;
+    // Like css, the blur only takes in what is inside the surface: past its edge the picture is mirrored back in.
+    vec2 q = u_pos + mirrorIn((centre + vec2(cos(a), sin(a)) * r * u_blur - u_pos) / u_size) * u_size;
+    sum += mix(textureLod(u_tex, uvOf(q), u_lod).rgb, u_under.rgb, underAt(q));
   }
   vec3 c = sum / ${BLUR_TAPS}.0;
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, u_sat) * u_bright;
@@ -110,6 +129,9 @@ const UNIFORMS = [
   'u_sat',
   'u_bright',
   'u_tint',
+  'u_under',
+  'u_underBox',
+  'u_underRadius',
 ] as const;
 
 interface Resources {
@@ -142,6 +164,15 @@ interface Material {
   tint: [number, number, number, number];
 }
 
+/** The element behind a surface (`GlassSurfaceHandle.under`): its box in the viewport, its corner radius and its background colour. */
+interface Under {
+  box: Box;
+  radius: number;
+  color: [number, number, number, number];
+  /** Everything above in one string, to see whether it changed. */
+  key: string;
+}
+
 interface Rec {
   readonly handle: GlassSurfaceHandle;
   readonly host: HTMLElement;
@@ -162,6 +193,7 @@ interface Rec {
   params: GlassSurfaceParams | null;
   material: Material | null;
   materialKey: string;
+  under: Under | null;
   styleDirty: boolean;
   needsMeasure: boolean;
   dirty: boolean;
@@ -509,6 +541,28 @@ function readMaterial(rec: Rec): Material | null {
   return { blur, depth, shift, saturate, brightness, tint };
 }
 
+/**
+ * Reads the element behind the surface (`handle.under`): where it is, how round it is and its background colour.
+ * Layout and style reads, so it runs in the read phase of the frame. A change redraws the surface.
+ */
+function readUnder(rec: Rec): void {
+  const element = rec.handle.under?.() ?? null;
+  let next: Under | null = null;
+  if (element?.isConnected) {
+    const style = getComputedStyle(element);
+    const color = parseColor(style.backgroundColor);
+    const box = element.getBoundingClientRect();
+    if (color && color[3] > 0 && box.width > 0 && box.height > 0) {
+      const radius = Math.min(Number.parseFloat(style.borderTopLeftRadius) || 0, box.width / 2, box.height / 2);
+      const key = `${box.x}|${box.y}|${box.width}|${box.height}|${radius}|${color.join(',')}`;
+      next = { box: { x: box.x, y: box.y, width: box.width, height: box.height }, radius, color, key };
+    }
+  }
+  if (rec.under?.key === next?.key) return;
+  rec.under = next;
+  rec.dirty = true;
+}
+
 function resolveMaterials(current: World): void {
   for (const rec of current.recs.values()) {
     if (!rec.styleDirty || !rec.params) continue;
@@ -639,6 +693,11 @@ function draw(shared: SharedGl, resources: Resources, rec: Rec, tex: Tex, target
   gl.uniform1f(u.u_sat, material.saturate);
   gl.uniform1f(u.u_bright, material.brightness);
   gl.uniform4f(u.u_tint, material.tint[0], material.tint[1], material.tint[2], material.tint[3]);
+  const under = rec.under;
+  const colour = under?.color ?? [0, 0, 0, 0];
+  gl.uniform4f(u.u_under, colour[0]!, colour[1]!, colour[2]!, colour[3]!);
+  gl.uniform4f(u.u_underBox, under?.box.x ?? 0, under?.box.y ?? 0, under?.box.width ?? 0, under?.box.height ?? 0);
+  gl.uniform1f(u.u_underRadius, under?.radius ?? 0);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -738,6 +797,8 @@ function createWorld(): World {
           rec.rect = rec.host.getBoundingClientRect();
           rec.dirty = true;
         }
+        // Every surface, not only those in GL: one that is promoted in `endFrame` is drawn in that same frame.
+        for (const rec of created.recs.values()) readUnder(rec);
       },
       write() {
         // Keeps the loop going while GL surfaces exist, so a moving backdrop element is followed.
@@ -831,6 +892,7 @@ export const webglRenderer: GlassRenderer = {
       params: null,
       material: null,
       materialKey: '',
+      under: null,
       styleDirty: true,
       needsMeasure: false,
       dirty: true,

@@ -344,3 +344,54 @@ test('config hook subscribes on connect and unsubscribes on disconnect', async (
   expect(result.connected).toEqual([1, 0]);
   expect(result.disconnected).toEqual([1, 1]);
 });
+
+/** The duration, easing and motion states of the plain CSS transition of the test element. */
+const readTransition = (id: string) =>
+  page.evaluate((elementId) => {
+    const el = document.getElementById(elementId) as TestElement;
+    const inner = el.shadowRoot!.getElementById('inner')!;
+    const style = getComputedStyle(inner);
+    const states = ['motion-full', 'motion-reduced', 'motion-none'].filter((state) => el.matches(`:state(${state})`));
+    return { duration: style.transitionDuration, linear: style.transitionTimingFunction.startsWith('linear('), states };
+  }, id);
+
+const MOTION_HOSTS = `
+  <glass-test-element id="auto"></glass-test-element>
+  <glass-test-element id="full" motion="full"></glass-test-element>
+  <glass-test-element id="reduced" motion="reduced"></glass-test-element>
+  <glass-test-element id="none" motion="none"></glass-test-element>`;
+
+async function mountMotionHosts(): Promise<void> {
+  await page.evaluate(async (markup) => {
+    window.defineTestElement();
+    document.body.innerHTML = markup;
+    await Promise.all([...document.querySelectorAll<TestElement>('glass-test-element')].map((el) => el.updateComplete));
+  }, MOTION_HOSTS);
+}
+
+test('plain CSS transitions on --glass-motion-* tokens follow the motion setting (G5)', async () => {
+  await mountMotionHosts();
+  expect(await readTransition('auto')).toEqual({ duration: '0.697s', linear: true, states: ['motion-full'] });
+  expect(await readTransition('full')).toEqual({ duration: '0.697s', linear: true, states: ['motion-full'] });
+  // Reduced: the spring tokens take the fade token (441 ms, no overshoot).
+  expect(await readTransition('reduced')).toEqual({ duration: '0.441s', linear: true, states: ['motion-reduced'] });
+  expect(await readTransition('none')).toEqual({ duration: '0s', linear: true, states: ['motion-none'] });
+});
+
+test('motion auto follows prefers-reduced-motion live, and a changed attribute updates the states', async () => {
+  await mountMotionHosts();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => document.getElementById('auto')!.matches(':state(motion-reduced)'), undefined, { timeout: 3000 });
+  expect(await readTransition('auto')).toEqual({ duration: '0.441s', linear: true, states: ['motion-reduced'] });
+  // `motion="full"` ignores the query.
+  expect(await readTransition('full')).toEqual({ duration: '0.697s', linear: true, states: ['motion-full'] });
+  await page.evaluate(async () => {
+    const el = document.getElementById('full') as TestElement;
+    el.setAttribute('motion', 'none');
+    await el.updateComplete;
+  });
+  expect(await readTransition('full')).toEqual({ duration: '0s', linear: true, states: ['motion-none'] });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForFunction(() => document.getElementById('auto')!.matches(':state(motion-full)'), undefined, { timeout: 3000 });
+  expect(await readTransition('auto')).toEqual({ duration: '0.697s', linear: true, states: ['motion-full'] });
+});

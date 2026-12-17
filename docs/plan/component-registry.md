@@ -114,7 +114,7 @@ Not a setting: the icon set. Each set has its own wrapper tag and sets mix freel
 | Step | Source | Example |
 |---|---|---|
 | 1 | Setting on the component | `<glass-button renderer="webgl">` |
-| 2 | Nearest `<glass-config>` area | `<glass-config renderer="svg">...</glass-config>` |
+| 2 | Nearest area: a `<glass-config>`, or a shadow host for its shadow tree (G3) | `<glass-config renderer="svg">...</glass-config>`, `<glass-button renderer="svg">` for the glass inside the button |
 | 3 | Global config | `configure({ renderer: 'css' })` |
 | 4 | Built-in default | table above |
 

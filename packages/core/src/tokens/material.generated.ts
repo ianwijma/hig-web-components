@@ -27,6 +27,11 @@ export const materialTokenStyles = css`
   --glass-material-clear-blur: 1px;
   --glass-material-clear-blur-reduced: 30px;
   --glass-material-clear-dim: rgb(0 0 0 / 0.35);
+  --glass-material-clear-label: rgb(255 255 255);
+  --glass-material-clear-label-secondary: rgb(235 235 245 / 0.6);
+  --glass-material-clear-label-tertiary: rgb(235 235 245 / 0.3);
+  --glass-material-clear-label-quaternary: rgb(235 235 245 / 0.18);
+  --glass-material-clear-red-text: rgb(255 97 101);
   --glass-material-clear-refract-depth: 30px;
   --glass-material-clear-refract-shift: 22px;
   --glass-material-reduced-blur: 30px;

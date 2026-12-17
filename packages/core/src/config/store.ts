@@ -1,5 +1,6 @@
 import { syncAutoPick } from '../glass/auto-pick-loader';
 import { devWarn } from './dev';
+import { shadowHostsAbove } from './tree';
 import { SETTINGS, type GlassSettingDefinition, type GlassSettingName, type GlassSettings } from './settings';
 
 // Plain object literal: no `new` at module load. The listener set is created on first use.
@@ -69,6 +70,20 @@ export function onConfigChange(listener: () => void): () => void {
   return () => {
     state.listeners?.delete(listener);
   };
+}
+
+/**
+ * Calls back when a setting attribute changes on a shadow host the node sits in (a shadow host acts as an area for its
+ * shadow tree, see `resolveSetting`). Meant for a glass element in a shadow root, which calls it on connect. Returns a function
+ * that stops it. Does nothing outside a shadow root.
+ */
+export function onShadowHostSettingChange(node: Node, listener: () => void): () => void {
+  const hosts = [...shadowHostsAbove(node)];
+  if (hosts.length === 0 || typeof MutationObserver === 'undefined') return () => {};
+  const observer = new MutationObserver(listener);
+  const attributeFilter = Object.values(SETTINGS).map((definition) => definition.attribute);
+  for (const host of hosts) observer.observe(host, { attributes: true, attributeFilter });
+  return () => observer.disconnect();
 }
 
 /** Calls every listener. Used by `<glass-config>` when an area changes. */

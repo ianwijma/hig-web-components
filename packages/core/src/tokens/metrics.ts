@@ -185,6 +185,16 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'control-block-small', ios: 4, macos: 0, ref: 'D10:30 / D10:284' },
   { name: 'control-block-medium', ios: 7, macos: 0, ref: 'D10:31 / D10:284' },
   { name: 'control-block-large', ios: 14, macos: 0, ref: 'D10:32 / D10:284' },
+  // Button paddings and icon-to-label gaps (G6). iOS: D10:30-32 (padding 10/14/20, gap 3/4/4).
+  // macOS medium: D10:284 (padding 16). The kit has no macOS icon-to-label gap in a push button.
+  // PROVISIONAL (not in the kit): macOS small 12 and large 20 (the 16 scaled by the height steps 20/24 and
+  // 32/24, rounded to even), and every macOS gap (the iOS gap values reused).
+  { name: 'button-inline-small', ios: 10, macos: 12, ref: 'D10:30 / macOS small PROVISIONAL' },
+  { name: 'button-inline-medium', ios: 14, macos: 16, ref: 'D10:31 / D10:284' },
+  { name: 'button-inline-large', ios: 20, macos: 20, ref: 'D10:32 / macOS large PROVISIONAL' },
+  { name: 'button-gap-small', ios: 3, macos: 3, ref: 'D10:30 / macOS PROVISIONAL (iOS reused)' },
+  { name: 'button-gap-medium', ios: 4, macos: 4, ref: 'D10:31 / macOS PROVISIONAL (iOS reused)' },
+  { name: 'button-gap-large', ios: 4, macos: 4, ref: 'D10:32 / macOS PROVISIONAL (iOS reused)' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -260,6 +270,37 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-item-height', ios: 40, macos: 24, ref: 'D10:227 / D10:401' },
   { name: 'field-height', ios: 44, macos: 24, ref: 'D10:116 search capsule / D10:339' },
   { name: 'alert-width', ios: 300, macos: 260, ref: 'D10:210 / D10:408' },
+
+  // Switch (G6, decisions G24b-j). Track: iOS 64x28 is the kit (D10:59); iOS small 44x20 and large 80x36 are
+  // owner sizes (G24b-j, the kit's macOS Small / XL boxes, D10:302); macOS 44x20 / 54x24 / 64x28 are kit boxes.
+  { name: 'switch-track-width-small', ios: 44, macos: 44, ref: 'G24b-j / D10:302' },
+  { name: 'switch-track-width-medium', ios: 64, macos: 54, ref: 'D10:59 / D10:300' },
+  { name: 'switch-track-width-large', ios: 80, macos: 64, ref: 'G24b-j / D10:302' },
+  { name: 'switch-track-height-small', ios: 20, macos: 20, ref: 'G24b-j / D10:302' },
+  { name: 'switch-track-height-medium', ios: 28, macos: 24, ref: 'D10:59 / D10:300' },
+  { name: 'switch-track-height-large', ios: 36, macos: 28, ref: 'G24b-j / D10:302' },
+  // Knob at rest. Kit: iOS medium 38x24 (D10:63), macOS medium 32x20 (D10:300). PROVISIONAL (scaled from the
+  // medium kit ratio by track width and height, rounded): every other size.
+  { name: 'switch-knob-width-small', ios: 26, macos: 26, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'switch-knob-width-medium', ios: 38, macos: 32, ref: 'D10:63 / D10:300' },
+  { name: 'switch-knob-width-large', ios: 48, macos: 38, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'switch-knob-height-small', ios: 17, macos: 17, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'switch-knob-height-medium', ios: 24, macos: 20, ref: 'D10:63 / D10:300' },
+  { name: 'switch-knob-height-large', ios: 31, macos: 23, ref: 'PROVISIONAL, kit ratio' },
+  // Knob while pressed. Kit: iOS medium 58x38 (D10:64), macOS medium 50x31 (D10:303). PROVISIONAL: scaled
+  // from those by the track size, rounded.
+  { name: 'switch-knob-pressed-width-small', ios: 40, macos: 41, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'switch-knob-pressed-width-medium', ios: 58, macos: 50, ref: 'D10:64 / D10:303' },
+  { name: 'switch-knob-pressed-width-large', ios: 73, macos: 59, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'switch-knob-pressed-height-small', ios: 27, macos: 26, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'switch-knob-pressed-height-medium', ios: 38, macos: 31, ref: 'D10:64 / D10:303' },
+  { name: 'switch-knob-pressed-height-large', ios: 49, macos: 36, ref: 'PROVISIONAL, kit ratio' },
+
+  // Spinner box (G6, G24b-q). iOS 14 / 20 / 35 (D10:129). macOS small 16 and large 32 (D10:352); macOS medium
+  // 24 is the owner's choice (G24b-q), not in the kit.
+  { name: 'spinner-small', ios: 14, macos: 16, ref: 'D10:129 / D10:352' },
+  { name: 'spinner-medium', ios: 20, macos: 24, ref: 'D10:129 / G24b-q' },
+  { name: 'spinner-large', ios: 35, macos: 32, ref: 'D10:129 / D10:352' },
 ]);
 
 /**
@@ -284,6 +325,65 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-control-height',
   'space-control-inline',
   'space-control-block',
+  'space-button-inline',
+  'space-button-gap',
+  'size-switch-track-width',
+  'size-switch-track-height',
+  'size-switch-knob-width',
+  'size-switch-knob-height',
+  'size-switch-knob-pressed-width',
+  'size-switch-knob-pressed-height',
+  'size-spinner',
+  'font-button-label-size',
+  'font-button-label-line-height',
+  'font-button-label-weight',
+  'font-button-label-tracking',
+]);
+
+/** One button label text style: which text style it uses per platform, and an optional weight. */
+export interface ButtonLabelStyle {
+  /** The control size step. */
+  readonly step: (typeof CONTROL_SIZE_STEPS)[number];
+  /** Text style name (in {@link TEXT_STYLES}) per platform. */
+  readonly ios: string;
+  readonly macos: string;
+  /** Weight that replaces the text style's own, per platform. */
+  readonly macosWeight?: number;
+  readonly ref: string;
+}
+
+/**
+ * Button label text style per control size (`--glass-font-button-label-<part>-<step>`, part = size, line-height, weight, tracking).
+ * iOS: subheadline for small and medium, body for large (D10:39-40), weight 400.
+ * macOS: SF Pro 13 / 510, lh 16 (D10:290) is `body` with weight 510 (the kit weight; no weight token
+ * has 510). PROVISIONAL (not in the kit): macOS small uses `subheadline` (11/14) and large `body`.
+ */
+export const BUTTON_LABEL_STYLES: readonly ButtonLabelStyle[] = Object.freeze([
+  { step: 'small', ios: 'subheadline', macos: 'subheadline', macosWeight: 510, ref: 'D10:40 / macOS PROVISIONAL' },
+  { step: 'medium', ios: 'subheadline', macos: 'body', macosWeight: 510, ref: 'D10:40 / D10:290' },
+  { step: 'large', ios: 'body', macos: 'body', macosWeight: 510, ref: 'D10:39 / macOS PROVISIONAL' },
+]);
+
+/** A unitless number that is the same everywhere. */
+export interface FixedNumber {
+  readonly name: string;
+  readonly value: number;
+  readonly ref: string;
+}
+
+/**
+ * Spinner tick geometry as ratios of the spinner box (`--glass-size-spinner-tick-*-ratio`).
+ * Kit: tick rect 2.667x6.667 in a 20 box (D10:130), so the ratios are 0.13335 and 0.33335.
+ * A component multiplies them by `--glass-size-spinner`.
+ */
+export const SPINNER_TICK_RATIOS: readonly FixedNumber[] = Object.freeze([
+  { name: 'size-spinner-tick-width-ratio', value: 0.13335, ref: 'D10:130 2.667 / 20' },
+  { name: 'size-spinner-tick-length-ratio', value: 0.33335, ref: 'D10:130 6.667 / 20' },
+]);
+
+/** Opacities (`--glass-opacity-*`), platform independent. */
+export const OPACITIES: readonly FixedNumber[] = Object.freeze([
+  { name: 'opacity-disabled', value: 0.5, ref: 'D10:62 / D10:52 disabled node opacity 0.5' },
 ]);
 
 /** The control size steps in order. */

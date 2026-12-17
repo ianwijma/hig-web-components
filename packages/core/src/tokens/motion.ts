@@ -22,6 +22,27 @@ export interface MotionTokenDef {
 /** The names a motion map can use. */
 export type MotionTokenName = 'spring.smooth' | 'spring.snappy' | 'spring.bouncy' | 'fade';
 
+/** The names of the loop tokens a `loop` entry of a motion map can use. */
+export type LoopTokenName = 'loop.spinner';
+
+/**
+ * A loop token: an endless, linear animation (not a spring). The controller plays it with the Web Animations API,
+ * `iterations: Infinity`, `easing: linear` and `duration: period`.
+ */
+export interface LoopTokenDef {
+  readonly id: LoopTokenName;
+  /** Name for CSS and docs, without a prefix. */
+  readonly name: string;
+  /** Time of one cycle in milliseconds. */
+  readonly period: number;
+}
+
+/** Every loop token. Periods are provisional until the owner measures the Apple spinner (G24b-o). */
+export const LOOP_TOKENS: readonly LoopTokenDef[] = Object.freeze([
+  // Provisional: one turn of the eight-tick spinner takes 1000 ms.
+  { id: 'loop.spinner', name: 'spinner', period: 1000 },
+]);
+
 /** The three presets; Apple's `.smooth`, `.snappy`, `.bouncy` (docs/hig/02-motion.md 2.2). */
 export const SPRING_PRESETS = ['smooth', 'snappy', 'bouncy'] as const;
 

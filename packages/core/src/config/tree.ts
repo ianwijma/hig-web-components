@@ -12,3 +12,14 @@ export function flatTreeParent(node: Node): Node | null {
   }
   return parent;
 }
+
+/**
+ * The shadow hosts a node sits in, nearest first: the host of the shadow root the node belongs to, then the host of
+ * the root that host belongs to, and so on. A host whose light child the node is (a slotted node) is not listed:
+ * the node belongs to the tree the host lives in, not to the host's shadow tree.
+ */
+export function* shadowHostsAbove(node: Node): Generator<Element> {
+  for (let root = node.getRootNode(); (root as ShadowRoot).host; root = (root as ShadowRoot).host.getRootNode()) {
+    yield (root as ShadowRoot).host;
+  }
+}

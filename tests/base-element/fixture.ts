@@ -1,10 +1,17 @@
 // Bundled and loaded in a real browser by glass-element.test.ts.
-import { html } from 'lit';
+import { css, html } from 'lit';
 import { property } from 'lit/decorators.js';
 import { define, GlassElement } from '../../packages/core/src/index';
 
 export class GlassTestElement extends GlassElement {
   static tagName = 'glass-test-element';
+
+  /** A plain CSS transition on motion tokens, as a component without a motion map would write it (G5). */
+  static override styles = css`
+    #inner {
+      transition: opacity var(--glass-motion-snappy-duration) var(--glass-motion-snappy-easing);
+    }
+  `;
 
   @property({ reflect: true })
   accessor label = '';

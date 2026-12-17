@@ -602,3 +602,184 @@ test('non-finite targets and velocities never hang a run', async () => {
   });
   expect(result).toEqual({ nanTarget: true, infinityVelocity: true, nanVelocity: true, x: 5, running: false });
 });
+
+const LOOP_EL = '<glass-motion-test id="el"><i id="tick"></i></glass-motion-test>';
+
+test('loop: an endless linear animation over the token period, started at its phase, stopped by stop()', async () => {
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const m = el.motion;
+    const run = m.run('loop', { opacity: 0.25 }, { target: tick, from: { opacity: 1 }, loop: { phase: 0.375 } });
+    const animations = tick.getAnimations();
+    const timing = animations[0]!.effect!.getTiming();
+    const out: Record<string, unknown> = {
+      count: animations.length,
+      timing: [timing.duration, timing.iterations, timing.easing, timing.iterationStart],
+      running: [m.isRunning('loop'), m.isRunning('enter')],
+    };
+    // 0.375 into a cycle from 1 to 0.25: 0.71875.
+    out.sampled = Math.abs(m.current('opacity', tick)! - 0.71875) < 0.05;
+    m.stop();
+    out.settled = await run;
+    out.after = [tick.getAnimations().length, m.isRunning(), m.current('opacity', tick), getComputedStyle(tick).opacity];
+    return out;
+  });
+  expect(result).toEqual({
+    count: 1,
+    timing: [1000, Infinity, 'linear', 0.375],
+    running: [true, false],
+    sampled: true,
+    settled: false,
+    after: [0, false, 1, '1'],
+  });
+});
+
+test('loop: alternate goes there and back; a newer loop run on the channel replaces the old one', async () => {
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const m = el.motion;
+    const first = m.run('loop', { opacity: 0 }, { target: tick, from: { opacity: 1 }, loop: { alternate: true, phase: 0.5 } });
+    const turned = Math.abs(m.current('opacity', tick)! - 0) < 0.05;
+    const second = m.run('loop', { opacity: 0.5 }, { target: tick, from: { opacity: 1 } });
+    const out = { turned, firstSettled: await first, animations: tick.getAnimations().length };
+    m.stop();
+    return { ...out, secondSettled: await second };
+  });
+  expect(result).toEqual({ turned: true, firstSettled: false, animations: 1, secondSettled: false });
+});
+
+test('loop: disconnecting the host stops it', async () => {
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const run = el.motion.run('loop', { opacity: 0.25 }, { target: tick, from: { opacity: 1 } });
+    const anim = tick.getAnimations()[0]!;
+    const before = [tick.getAnimations().length, anim.playState];
+    el.remove();
+    return { before, settled: await run, playState: anim.playState, running: el.motion.isRunning(), opacity: el.motion.current('opacity', tick) };
+  });
+  expect(result).toEqual({ before: [1, 'running'], settled: false, playState: 'idle', running: false, opacity: 1 });
+});
+
+test('loop and Reduce Motion: opacity keeps running unchanged, movement channels stay still (G24b-p)', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const m = el.motion;
+    const mode = m.modeFor('loop');
+    const opacity = m.run('loop', { opacity: 0.25 }, { target: tick, from: { opacity: 1 }, loop: { phase: 0.5 } });
+    const opacityTiming = tick.getAnimations()[0]!.effect!.getTiming();
+    const out: Record<string, unknown> = { mode, opacity: [tick.getAnimations().length, opacityTiming.duration, opacityTiming.iterations] };
+    m.stop();
+    await opacity;
+    const moving = await m.run('loop', { x: 10, y: 10, scale: 2, rotate: 360 }, { target: tick, from: { x: 1, y: 2, scale: 0.5, rotate: 90 } });
+    out.movement = [moving, tick.getAnimations().length, m.isRunning('loop'), m.current('x', tick), m.current('y', tick), m.current('scale', tick), m.current('rotate', tick)];
+    // A loop that mixes both: only the opacity part moves.
+    const mixed = m.run('loop', { opacity: 0.25, rotate: 360 }, { target: tick, from: { opacity: 1, rotate: 0 } });
+    out.mixed = [tick.getAnimations().length, m.current('rotate', tick)];
+    m.stop();
+    await mixed;
+    return out;
+  });
+  expect(result).toEqual({
+    mode: 'reduced',
+    opacity: [1, 1000, Infinity],
+    movement: [true, 0, false, 1, 2, 0.5, 90],
+    mixed: [1, 0],
+  });
+});
+
+test('a custom channel a map entry lists in `movement` jumps under Reduce Motion, a plain one fades; a loop on it stays still', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const m = el.motion;
+    const out: Record<string, unknown> = { mode: m.modeFor('state') };
+    // state: `--glass-test-move` is declared movement, `--glass-test-progress` is not.
+    const move = m.run('state', { '--glass-test-move': 1 });
+    out.move = [m.current('--glass-test-move'), m.isRunning('state')];
+    await move;
+    const fade = m.run('state', { '--glass-test-progress': 1 });
+    out.fade = [m.current('--glass-test-progress'), m.isRunning('state')];
+    m.stop();
+    await fade;
+    // loop: the declared channel stays at `from`, the other one runs.
+    const still = m.run('loop', { '--glass-test-move': 1 }, { target: tick, from: { '--glass-test-move': 0.25 } });
+    out.loopMove = [tick.getAnimations().length, m.current('--glass-test-move', tick), m.isRunning('loop')];
+    await still;
+    const running = m.run('loop', { '--glass-test-fade': 1 }, { target: tick, from: { '--glass-test-fade': 0 } });
+    out.loopFade = [tick.getAnimations().length, m.isRunning('loop')];
+    m.stop();
+    await running;
+    return out;
+  });
+  expect(result).toEqual({
+    mode: 'reduced',
+    move: [1, false],
+    fade: [0, true],
+    loopMove: [0, 0.25, false],
+    loopFade: [1, true],
+  });
+});
+
+test('loop: a running movement loop stops when Reduce Motion switches on, an opacity loop does not', async () => {
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const m = el.motion;
+    const fade = m.run('loop', { opacity: 0.25 }, { target: tick, from: { opacity: 1 } });
+    const spin = m.run('loop', { rotate: 360 }, { target: tick, from: { rotate: 0 } });
+    const before = tick.getAnimations().length;
+    el.setAttribute('motion', 'reduced');
+    await el.updateComplete;
+    const out = { before, after: tick.getAnimations().length, spin: await spin, rotate: m.current('rotate', tick) };
+    m.stop();
+    return { ...out, fade: await fade };
+  });
+  expect(result).toEqual({ before: 2, after: 1, spin: false, rotate: 0, fade: false });
+});
+
+test('loop: motion="none" and motion-loop="none" do not animate and leave the first frame', async () => {
+  await mount(`<glass-motion-test id="none" motion="none"><i></i></glass-motion-test><glass-motion-test id="key" motion-loop="none"><i></i></glass-motion-test>`);
+  const result = await page.evaluate(async () => {
+    const out: Record<string, unknown> = {};
+    for (const id of ['none', 'key']) {
+      const el = document.getElementById(id) as El;
+      const tick = el.querySelector('i') as HTMLElement;
+      const settled = await el.motion.run('loop', { opacity: 0.25, rotate: 360 }, { target: tick, from: { opacity: 1, rotate: 45 }, loop: { phase: 0.5 } });
+      out[id] = [settled, tick.getAnimations().length, el.motion.isRunning(), el.motion.current('opacity', tick), el.motion.current('rotate', tick), getComputedStyle(tick).opacity];
+    }
+    // A loop key set to none does not stop the other keys.
+    const key = document.getElementById('key') as El;
+    const enter = key.motion.run('enter', { opacity: 1 }, { from: { opacity: 0 } });
+    out.enterStillRuns = [key.motion.isRunning('enter'), key.getAnimations().length];
+    await enter;
+    return out;
+  });
+  expect(result).toEqual({
+    none: [true, 0, false, 1, 45, '1'],
+    key: [true, 0, false, 1, 45, '1'],
+    enterStillRuns: [true, 1],
+  });
+});
+
+test('loop: non-finite targets are ignored and the map token of a loop is a loop token', async () => {
+  await mount(LOOP_EL);
+  const result = await page.evaluate(async () => {
+    const el = document.getElementById('el') as El;
+    const tick = document.getElementById('tick') as HTMLElement;
+    const settled = await el.motion.run('loop', { opacity: Number.NaN }, { target: tick });
+    return { settled, animations: tick.getAnimations().length, token: el.motion.tokenFor('loop') };
+  });
+  expect(result).toEqual({ settled: true, animations: 0, token: 'loop.spinner' });
+});

@@ -1,7 +1,14 @@
 // Unit tests for the colour token generator. No browser needed.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ACCENT_COLORS, BACKGROUND_COLORS, FILL_COLORS, GRAY_COLORS, LABEL_COLORS } from '../../packages/core/src/tokens/colors';
+import {
+  ACCENT_COLORS,
+  BACKGROUND_COLORS,
+  FILL_COLORS,
+  GRAY_COLORS,
+  LABEL_COLORS,
+  TEXT_COLORS,
+} from '../../packages/core/src/tokens/colors';
 import {
   generateColorCss,
   generateColorModule,
@@ -18,7 +25,7 @@ import {
 
 const css = generateColorCss(':host');
 const [base = '', contrast = ''] = css.split('@media (prefers-contrast: more)');
-const allTokens = [...ACCENT_COLORS, ...GRAY_COLORS, ...LABEL_COLORS, ...FILL_COLORS, ...BACKGROUND_COLORS];
+const allTokens = [...ACCENT_COLORS, ...GRAY_COLORS, ...LABEL_COLORS, ...FILL_COLORS, ...BACKGROUND_COLORS, ...TEXT_COLORS];
 
 function count(text: string, needle: string): number {
   return text.split(needle).length - 1;
@@ -30,7 +37,9 @@ test('every token name is declared once in the base block, plus accent', () => {
   for (const token of allTokens) expect(count(base, `  --glass-color-${token.name}: `)).toBe(1);
   expect(count(base, '  --glass-color-accent: ')).toBe(1);
   const declared = base.match(/^ {2}--glass-color-[a-z0-9-]+:/gm) ?? [];
-  expect(declared).toHaveLength(allTokens.length + 1);
+  // The accent and its text shade (`accent-text`) follow `--glass-accent`, so they have no colour of their own here.
+  expect(count(base, '  --glass-color-accent-text: ')).toBe(1);
+  expect(declared).toHaveLength(allTokens.length + 2);
 });
 
 test('12 accents x 4 variants', () => {

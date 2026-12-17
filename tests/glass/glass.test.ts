@@ -648,6 +648,42 @@ for (const [engine, type] of ENGINES) {
       expect(await radiusOf('a')).toEqual({ css: '20px', renderer: 20 });
     });
 
+    /** The surface inside the shadow root of the test host (G3), after it rendered and drew. */
+    const innerState = () =>
+      page.evaluate(async () => {
+        const inner = document.querySelector('glass-surface-host-test')!.shadowRoot!.getElementById('inner') as GlassSurface;
+        await inner.updateComplete;
+        await window.__frames(3);
+        return {
+          active: inner.activeRenderer,
+          css: getComputedStyle(inner).borderTopLeftRadius,
+          renderer: window.__fake!.calls.byHost.inner?.radius,
+        };
+      });
+
+    test('a setting attribute on a shadow host reaches the surface in its shadow root, and follows live changes (G3)', async () => {
+      await mountNamed('<glass-surface-host-test style="display:block;width:200px;height:60px"></glass-surface-host-test>');
+      expect((await innerState()).active).toBe('css');
+      await page.evaluate(() => document.querySelector('glass-surface-host-test')!.setAttribute('renderer', 'svg'));
+      expect((await innerState()).active).toBe('svg');
+      await page.evaluate(() => document.querySelector('glass-surface-host-test')!.setAttribute('renderer', 'css'));
+      expect((await innerState()).active).toBe('css');
+      await page.evaluate(() => document.querySelector('glass-surface-host-test')!.setAttribute('renderer', 'svg'));
+      expect((await innerState()).active).toBe('svg');
+      // Removing the attribute falls through to the next level (here the default).
+      await page.evaluate(() => document.querySelector('glass-surface-host-test')!.removeAttribute('renderer'));
+      expect((await innerState()).active).toBe('css');
+    });
+
+    test('a platform switch on a shadow host moves the radius of the surface inside, in the host and in the renderer (G7)', async () => {
+      await mountNamed('<glass-surface-host-test platform="ios" renderer="svg" style="display:block;width:200px;height:60px"></glass-surface-host-test>');
+      expect(await innerState()).toEqual({ active: 'svg', css: '12px', renderer: 12 });
+      await page.evaluate(() => document.querySelector('glass-surface-host-test')!.setAttribute('platform', 'macos'));
+      expect(await innerState()).toEqual({ active: 'svg', css: '6px', renderer: 6 });
+      await page.evaluate(() => document.querySelector('glass-surface-host-test')!.setAttribute('platform', 'ios'));
+      expect(await innerState()).toEqual({ active: 'svg', css: '12px', renderer: 12 });
+    });
+
     test('radius: a px number and capsule still work, an invalid value or a non-radius token name warns and uses capsule', async () => {
       await mountNamed(
         `<glass-surface id="n" radius="14" renderer="svg" style="${SIZE}"></glass-surface>` +

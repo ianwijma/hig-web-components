@@ -15,10 +15,23 @@
  *
  * Driver rule (docs/hig/02-motion.md 3.4): a gesture (`drag`) or an interruptible entry is a JS spring,
  * everything else is a CSS `linear()` easing played with the Web Animations API over the settle time.
- * Reduce Motion (D: Q12): movement (`x`, `y`, `scale`) jumps (on `exit` it stays put while the element fades),
+ * Reduce Motion (D: Q12): movement (`x`, `y`, `scale`, and the custom channels a map entry lists in `movement`) jumps (on `exit` it stays put while the element fades),
  * other channels fade and never cross their target, a drag still follows the finger 1:1 and its release
  * spring has no overshoot. G3 settings `motion` and
  * `motion-<key>` are read live, on every run and when they change.
+ *
+ * Loops (G24b-p): `run('loop', { opacity: 0.15 }, { from: { opacity: 1 }, loop: { phase: 3 / 8 } })` plays an endless
+ * linear Web Animations API animation of one cycle per loop token period (`loop.spinner`, 1000 ms, provisional).
+ * One cycle goes from `from` (default: the value the channel has) to the target and starts again (a sawtooth);
+ * `loop: { alternate: true }` goes there and back instead. `loop: { phase }` starts the cycle that fraction in
+ * (0 to 1, Web Animations `iterationStart`), so several nodes can share one token and still be out of step: a spinner
+ * runs one `run('loop', ..., { target: tick, loop: { phase: i / 8 } })` per tick, each with its own `from` and target.
+ * The promise of a loop never resolves `true`: it resolves `false` when `stop()`, a newer run on the channel, an outside
+ * `cancel()` or a disconnect ends it. Reduce Motion: a loop that animates only non-movement channels (opacity,
+ * `--custom`) runs unchanged, a loop channel of `x`, `y`, `scale` or `rotate` stays at its `from` value. `motion="none"` or
+ * `motion-loop="none"`: no animation, every channel stays at its `from` value (the first frame). Changing the
+ * mode to `none` (or, for a movement channel, `reduced`) while a loop runs stops it; the other way round it does not restart,
+ * call `run` again.
  *
  * Nothing here runs at load (D: Q24): listeners and frames start only when a host connects or `run` is called.
  */
@@ -27,16 +40,16 @@ import { REDUCED_MOTION_QUERY } from '../a11y/preferences';
 import { devWarn } from '../config/dev';
 import { resolveSetting } from '../config/resolve';
 import { onConfigChange } from '../config/store';
-import type { MotionTokenName } from '../tokens/motion';
+import { LOOP_TOKENS, type LoopTokenName, type MotionTokenName } from '../tokens/motion';
 import { MOTION_TOKEN_DATA } from '../tokens/motion.generated';
 import { MOTION_KEY_SETTINGS, type MotionEntry, type MotionKey, type MotionMap } from './motion-map';
 import { Spring, springValue, withoutBounce, type SpringPhysical, type SpringState, type SpringToken } from './spring';
 
 /**
  * An animated number. `x` and `y` are pixels, `scale` and `opacity` are plain numbers.
- * A name that starts with `--` is a custom property written as a unitless number.
+ * `rotate` is degrees. A name that starts with `--` is a custom property written as a unitless number.
  */
-export type MotionChannelName = 'x' | 'y' | 'scale' | 'opacity' | `--${string}`;
+export type MotionChannelName = 'x' | 'y' | 'scale' | 'rotate' | 'opacity' | `--${string}`;
 
 /** A value for some channels. */
 export type MotionValues = Partial<Record<MotionChannelName, number>>;
@@ -52,11 +65,21 @@ export interface MotionRunOptions {
   from?: MotionValues;
   /** Start velocity per channel, in units per second. Used by the JS spring. */
   velocity?: MotionValues;
+  /** Only for `run('loop', ...)`. */
+  loop?: MotionLoopOptions;
 }
 
-/** Movement channels. Reduce Motion makes them jump (D: Q12). */
-function isMovement(name: MotionChannelName): boolean {
-  return name === 'x' || name === 'y' || name === 'scale';
+/** Options of a `loop` run (see the file comment). */
+export interface MotionLoopOptions {
+  /** Where in its cycle the loop starts, as a fraction of one period (0 to 1, default 0). Other values wrap. Lets nodes that share a token run out of step. */
+  phase?: number;
+  /** Go from `from` to the target and back within one period, instead of from `from` to the target and jump back. */
+  alternate?: boolean;
+}
+
+/** Movement channels. Reduce Motion makes them jump (D: Q12) and keeps loops on them still (G24b-p). */
+function isMovement(name: MotionChannelName, entry?: MotionEntry): boolean {
+  return name === 'x' || name === 'y' || name === 'scale' || name === 'rotate' || entry?.movement?.includes(name as `--${string}`) === true;
 }
 
 interface CssRun {
@@ -66,14 +89,23 @@ interface CssRun {
   readonly physical: SpringPhysical;
 }
 
+interface LoopRun {
+  readonly anim: Animation;
+  /** The values of one cycle, evenly spaced. The first is the resting value. */
+  readonly frames: readonly number[];
+}
+
 interface Channel {
   readonly target: HTMLElement;
   readonly name: MotionChannelName;
   key: MotionKey;
+  /** True when the last run declared this channel as movement (`x`, `y`, `scale`, `rotate` or `MotionEntry.movement`). */
+  movement: boolean;
   /** The last value written. While a CSS run plays, this is already the end value. */
   value: number;
   spring?: Spring;
   css?: CssRun;
+  loop?: LoopRun;
   /** Resolvers of the runs waiting on this channel: `true` when the run reached its end, `false` when it was cut short. */
   waiters: ((completed: boolean) => void)[];
 }
@@ -89,6 +121,7 @@ interface CssBinding {
 
 const PX = (value: number) => `${value}px`;
 const PLAIN = (value: number) => String(value);
+const DEG = (value: number) => `${value}deg`;
 
 /** How a channel is stored in CSS. `x`, `y` and `scale` are registered custom properties read by `translate` and `scale`. */
 function bindingOf(name: MotionChannelName): CssBinding {
@@ -99,6 +132,8 @@ function bindingOf(name: MotionChannelName): CssBinding {
       return { property: '--glass-motion-y', syntax: '<length>', initial: '0px', inherits: false, format: PX };
     case 'scale':
       return { property: '--glass-motion-scale', syntax: '<number>', initial: '1', inherits: false, format: PLAIN };
+    case 'rotate':
+      return { property: '--glass-motion-rotate', syntax: '<angle>', initial: '0deg', inherits: false, format: DEG };
     case 'opacity':
       return { property: 'opacity', syntax: '', initial: '', inherits: false, format: PLAIN };
     default:
@@ -120,7 +155,7 @@ function register(binding: CssBinding): void {
 }
 
 function initialValue(target: HTMLElement, name: MotionChannelName): number {
-  if (name === 'x' || name === 'y') return 0;
+  if (name === 'x' || name === 'y' || name === 'rotate') return 0;
   if (name === 'scale') return 1;
   const style = getComputedStyle(target);
   const read = parseFloat(name === 'opacity' ? style.opacity : style.getPropertyValue(name));
@@ -182,7 +217,9 @@ export class MotionController implements ReactiveController {
   }
 
   /** The token a key uses before Reduce Motion: the `motion-<key>` preset if set, else the map's token. */
-  tokenFor(key: MotionKey): MotionTokenName {
+  tokenFor(key: MotionKey): MotionTokenName | LoopTokenName {
+    // A loop is not a spring: the spring presets of `motion-loop` do not apply to it.
+    if (key === 'loop') return this.#entry(key).token;
     const override = resolveSetting(this.host, MOTION_KEY_SETTINGS[key]);
     if (override === 'smooth' || override === 'snappy' || override === 'bouncy') return `spring.${override}`;
     return this.#entry(key).token;
@@ -202,10 +239,11 @@ export class MotionController implements ReactiveController {
     const target = options.target ?? this.host;
     const entry = this.#entry(key);
     const mode = this.modeFor(key);
-    const useSpring = key === 'drag' || entry.interruptible === true;
-    const token = this.tokenFor(key);
     const values: MotionValues = { ...to };
     const from: MotionValues = { ...options.from };
+    if (key === 'loop') return this.#runLoop(target, entry, mode, values, from, options.loop);
+    const useSpring = key === 'drag' || entry.interruptible === true;
+    const token = this.tokenFor(key) as MotionTokenName;
     if (mode === 'reduced' && (key === 'enter' || key === 'exit') && values.opacity === undefined) {
       // Appear and disappear become a fade (D: Q12). An enter that interrupts a running fade continues from where it is.
       const running = this.#channels.get(target)?.get('opacity');
@@ -222,9 +260,10 @@ export class MotionController implements ReactiveController {
       const given = options.velocity?.[name];
       const velocity = given !== undefined && Number.isFinite(given) ? given : undefined;
       const channel = this.#channel(target, name, key);
+      channel.movement = isMovement(name, entry);
       const start = from[name];
       if (start !== undefined && Number.isFinite(start)) this.#jump(channel, start);
-      const instant = mode === 'none' || (mode === 'reduced' && key !== 'drag' && isMovement(name));
+      const instant = mode === 'none' || (mode === 'reduced' && key !== 'drag' && channel.movement);
       if (instant) {
         // A reduced exit fades in place (D: Q12): its movement is not applied, so the element does not
         // jump away while it is still visible. It ends invisible at its last position.
@@ -288,11 +327,68 @@ export class MotionController implements ReactiveController {
     this.#reevaluate();
   };
 
-  /** A key that became `none` finishes at once. */
+  /** A key that became `none` finishes at once. A loop on a movement channel also stops when the mode becomes `reduced`. */
   #reevaluate(): void {
     for (const channel of [...this.#active]) {
-      if (this.modeFor(channel.key) === 'none') this.#jump(channel, this.#targetOf(channel));
+      const mode = this.modeFor(channel.key);
+      if (mode === 'none' || (mode === 'reduced' && channel.loop && channel.movement)) {
+        this.#jump(channel, this.#targetOf(channel));
+      }
     }
+  }
+
+  /** `run('loop', ...)`: one endless linear animation per channel. See the file comment. */
+  #runLoop(
+    target: HTMLElement,
+    entry: MotionEntry,
+    mode: MotionMode,
+    values: MotionValues,
+    from: MotionValues,
+    options: MotionLoopOptions = {},
+  ): Promise<boolean> {
+    const token = LOOP_TOKENS.find((candidate) => candidate.id === entry.token);
+    if (!token) devWarn(`<${this.host.localName}> loop token "${entry.token}" is not a loop token. loop.spinner is used.`);
+    const period = (token ?? LOOP_TOKENS[0]!).period;
+    const phase = Number.isFinite(options.phase) ? (((options.phase as number) % 1) + 1) % 1 : 0;
+    const waits: Promise<boolean>[] = [];
+    for (const name of Object.keys(values) as MotionChannelName[]) {
+      const end = values[name]!;
+      if (!Number.isFinite(end)) {
+        devWarn(`<${this.host.localName}> ignores the non-finite target ${end} for "${name}".`);
+        continue;
+      }
+      const channel = this.#channel(target, name, 'loop');
+      channel.movement = isMovement(name, entry);
+      const given = from[name];
+      const begin = given !== undefined && Number.isFinite(given) ? given : (channel.loop?.frames[0] ?? channel.value);
+      // The first frame is the resting value: it stays when the loop does not run, and after it stops.
+      this.#jump(channel, begin);
+      const still = mode === 'none' || (mode === 'reduced' && channel.movement);
+      if (still || typeof target.animate !== 'function') continue;
+      const binding = bindingOf(name);
+      const frames = options.alternate ? [begin, end, begin] : [begin, end];
+      const anim = target.animate(
+        frames.map((value) => ({ [binding.property]: binding.format(value) })),
+        { duration: period, iterations: Infinity, easing: 'linear', iterationStart: phase },
+      );
+      channel.loop = { anim, frames };
+      this.#active.add(channel);
+      anim.oncancel = () => {
+        if (channel.loop?.anim === anim) this.#finish(channel, false);
+      };
+      waits.push(new Promise<boolean>((resolve) => channel.waiters.push(resolve)));
+    }
+    return Promise.all(waits).then((results) => results.every(Boolean));
+  }
+
+  /** The value of a loop channel now, read from the animation progress. */
+  #sampleLoop(run: LoopRun): number {
+    const progress = run.anim.effect?.getComputedTiming().progress;
+    const frames = run.frames;
+    if (typeof progress !== 'number' || !Number.isFinite(progress)) return frames[0]!;
+    const position = Math.min(Math.max(progress, 0), 1) * (frames.length - 1);
+    const index = Math.min(Math.floor(position), frames.length - 2);
+    return frames[index]! + (frames[index + 1]! - frames[index]!) * (position - index);
   }
 
   #entry(key: MotionKey): MotionEntry {
@@ -317,8 +413,10 @@ export class MotionController implements ReactiveController {
         target.style.translate = 'var(--glass-motion-x) var(--glass-motion-y)';
       } else if (name === 'scale') {
         target.style.scale = 'var(--glass-motion-scale)';
+      } else if (name === 'rotate') {
+        target.style.rotate = 'var(--glass-motion-rotate)';
       }
-      channel = { target, name, key, value: initialValue(target, name), waiters: [] };
+      channel = { target, name, key, movement: isMovement(name), value: initialValue(target, name), waiters: [] };
       map.set(name, channel);
     }
     channel.key = key;
@@ -338,11 +436,13 @@ export class MotionController implements ReactiveController {
   }
 
   #sample(channel: Channel): number {
+    if (channel.loop) return this.#sampleLoop(channel.loop);
     return channel.css ? this.#solve(channel.css).value : channel.value;
   }
 
+  /** Where `stop()` leaves a channel: the target of a spring or CSS run, the first frame of a loop. */
   #targetOf(channel: Channel): number {
-    return channel.spring?.target ?? channel.css?.to ?? channel.value;
+    return channel.loop?.frames[0] ?? channel.spring?.target ?? channel.css?.to ?? channel.value;
   }
 
   #resolveWaiters(channel: Channel, completed: boolean): void {
@@ -365,6 +465,7 @@ export class MotionController implements ReactiveController {
   #finish(channel: Channel, completed: boolean): void {
     channel.spring = undefined;
     channel.css = undefined;
+    channel.loop = undefined;
     this.#active.delete(channel);
     this.#resolveWaiters(channel, completed);
   }
@@ -372,6 +473,7 @@ export class MotionController implements ReactiveController {
   /** Sets a value at once and stops whatever ran on the channel. Its waiters get `false`. */
   #jump(channel: Channel, value: number): void {
     channel.css?.anim.cancel();
+    channel.loop?.anim.cancel();
     this.#write(channel, value);
     this.#finish(channel, false);
   }
@@ -384,6 +486,13 @@ export class MotionController implements ReactiveController {
     reduced = false,
   ): void {
     this.#resolveWaiters(channel, false); // the previous run is superseded: it did not reach its end
+    if (channel.loop) {
+      // A loop on the channel ends where it is; the new run goes on from there.
+      const now = this.#sample(channel);
+      channel.loop.anim.cancel();
+      channel.loop = undefined;
+      this.#write(channel, now);
+    }
     if ('spring' in driver) {
       // A CSS run that this spring interrupts hands over its velocity, so the motion does not stall.
       const carried = channel.css ? this.#solve(channel.css).velocity : undefined;

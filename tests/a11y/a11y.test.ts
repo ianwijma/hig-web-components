@@ -363,7 +363,7 @@ test('wireLabel: stays current after attribute and text changes', async () => {
   expect(await buttonNames()).toEqual(['Late']);
 });
 
-test('wireLabel: a form-associated host skips label elements', async () => {
+test('wireLabel: a form-associated host without `labels` falls back to the label elements (hosts with `labels`: face-label.test.ts)', async () => {
   await mount(`<label for="el">Used</label><glass-a11y-test-element id="el"></glass-a11y-test-element>`);
   expect(await buttonNames()).toEqual(['Used']);
   const result = await page.evaluate(async () => {
@@ -376,7 +376,7 @@ test('wireLabel: a form-associated host skips label elements', async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     return el.button.ariaLabelledByElements?.length ?? 0;
   });
-  expect(result).toBe(0);
+  expect(result).toBe(1);
 });
 
 test('wireLabel: the returned function stops observing and clears what it set', async () => {

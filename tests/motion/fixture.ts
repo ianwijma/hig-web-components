@@ -3,7 +3,7 @@ import { html } from 'lit';
 import { define, GlassConfig, GlassElement, MotionController, type MotionMap } from '../../packages/core/src/index';
 import { MOTION_TOKEN_DATA } from '../../packages/core/src/tokens/motion.generated';
 
-/** Declares enter, exit, press, state and drag. Press and drag run as a JS spring, the others as CSS `linear()`. */
+/** Declares enter, exit, press, state, drag and loop. Press and drag run as a JS spring, loop as an endless linear animation, the others as CSS `linear()`. */
 export class GlassMotionTest extends GlassElement {
   static tagName = 'glass-motion-test';
 
@@ -11,8 +11,9 @@ export class GlassMotionTest extends GlassElement {
     enter: { token: 'spring.snappy' },
     exit: { token: 'spring.smooth' },
     press: { token: 'spring.snappy', interruptible: true },
-    state: { token: 'spring.bouncy' },
+    state: { token: 'spring.bouncy', movement: ['--glass-test-move'] },
     drag: { token: 'spring.bouncy' },
+    loop: { token: 'loop.spinner', movement: ['--glass-test-move'] },
   };
 
   readonly motion = new MotionController(this);
