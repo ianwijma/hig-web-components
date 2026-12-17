@@ -227,7 +227,7 @@ export const scrollViewStyles = css`
     :host(:not(:state(reduced-transparency))) .edges[data-style='soft'] .edge::before {
       display: block;
       backdrop-filter: none;
-      background: linear-gradient(var(--_inner), color-mix(in srgb, var(--_fill) 30%, transparent), transparent);
+      background: linear-gradient(var(--_inner), color-mix(in srgb, var(--_fill) 60%, transparent), transparent);
     }
   }
 
