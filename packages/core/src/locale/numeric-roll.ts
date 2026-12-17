@@ -18,12 +18,40 @@ export function digitValue(character: string): number | undefined {
   return (code - start) % 10;
 }
 
+const symbolCache = new Map<string, { decimal: string; group: string }>();
+
+/** The decimal and group separator of a locale, such as `,` and `.` for `de`. Empty strings when the locale is unknown. */
+function localeSymbols(locale: string): { decimal: string; group: string } {
+  let symbols = symbolCache.get(locale);
+  if (!symbols) {
+    symbols = { decimal: '', group: '' };
+    try {
+      for (const part of new Intl.NumberFormat(locale, { useGrouping: true }).formatToParts(11111.1)) {
+        if (part.type === 'decimal') symbols.decimal = part.value;
+        else if (part.type === 'group') symbols.group = part.value;
+      }
+    } catch {
+      // An invalid locale tag: the guess below is used.
+    }
+    symbolCache.set(locale, symbols);
+  }
+  return symbols;
+}
+
 /**
- * Reads the number in a text, with digits of any script, a leading minus (`-` or U+2212) and one decimal separator
- * (`.` or `,`). A last separator followed by exactly three digits counts as a group separator, unless an earlier one
- * of the other kind is there ("1,234" is 1234, "1,234.567" is 1234.567). Returns `NaN` when there is no digit.
+ * Reads the number in a text, with digits of any script, a leading minus (`-` or U+2212) and one decimal separator.
+ *
+ * With a `locale` the separators are the ones of that locale ("1.234,5" is 1234.5 in `de`, "1,234.5" in `en`, and
+ * "1.234" is 1234 in `de` but 1.234 in `en`). Without one (or when the locale has no separators) the text is guessed:
+ * a last `.` or `,` followed by exactly three digits counts as a group separator, unless an earlier one of the other
+ * kind is there or the number before it is 0 ("1,234" is 1234, "1,234.567" is 1234.567, "0.125" is 0.125).
+ * Returns `NaN` when there is no digit.
  */
-export function parseRollNumber(text: string): number {
+export function parseRollNumber(text: string, locale?: string): number {
+  const symbols = locale ? localeSymbols(locale) : { decimal: '', group: '' };
+  const known = symbols.decimal !== '';
+  const isSeparator = (character: string): boolean =>
+    known ? character === symbols.decimal : character === '.' || character === ',';
   let digits = '';
   let negative = false;
   const separators: { kind: string; at: number }[] = [];
@@ -31,18 +59,22 @@ export function parseRollNumber(text: string): number {
     const value = digitValue(character);
     if (value !== undefined) digits += String(value);
     else if ((character === '-' || character === '−') && digits === '') negative = true;
-    else if (character === '.' || character === ',') {
+    else if (isSeparator(character)) {
       separators.push({ kind: character, at: digits.length });
-      digits += character;
+      digits += '.';
     }
   }
   if (!/\d/.test(digits)) return Number.NaN;
   const last = separators.at(-1);
   let decimalAt = -1;
   if (last) {
-    const after = digits.length - last.at - 1;
-    const otherKindBefore = separators.some((separator) => separator.kind !== last.kind);
-    if (after !== 3 || otherKindBefore) decimalAt = last.at;
+    if (known) decimalAt = last.at;
+    else {
+      const after = digits.length - last.at - 1;
+      const otherKindBefore = separators.some((separator) => separator.kind !== last.kind);
+      const zeroBefore = /^0*$/.test(digits.slice(0, last.at).replaceAll('.', ''));
+      if (after !== 3 || otherKindBefore || zeroBefore) decimalAt = last.at;
+    }
   }
   let plain = '';
   for (let index = 0; index < digits.length; index += 1) {
@@ -72,8 +104,8 @@ export function alignRoll(from: string, to: string, locale: string): RollColumn[
 }
 
 /** True when the roll moves up: the new number is larger than the old one. Texts without a number roll up. */
-export function rollsUp(from: string, to: string): boolean {
-  const before = parseRollNumber(from);
-  const after = parseRollNumber(to);
+export function rollsUp(from: string, to: string, locale?: string): boolean {
+  const before = parseRollNumber(from, locale);
+  const after = parseRollNumber(to, locale);
   return !(Number.isFinite(before) && Number.isFinite(after) && after < before);
 }

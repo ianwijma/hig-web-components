@@ -207,10 +207,11 @@ export class GlassText extends GlassElement {
       this.#settle();
       return;
     }
-    const columns = alignRoll(from, next, resolveLocale(this));
+    const locale = resolveLocale(this);
+    const columns = alignRoll(from, next, locale);
     const sequence = ++this.#sequence;
     this.#columns = columns;
-    overlay.classList.toggle('down', !rollsUp(from, next));
+    overlay.classList.toggle('down', !rollsUp(from, next, locale));
     // The mode is latched for this roll: Reduce Motion switched off mid-roll waits for the next change.
     overlay.classList.toggle('reduced', this.#motion.modeFor('state') === 'reduced');
     overlay.replaceChildren(...columns.map(buildColumn));

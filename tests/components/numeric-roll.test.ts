@@ -41,3 +41,27 @@ test('rollsUp is false only when both numbers parse and the new one is smaller',
   expect(rollsUp('abc', 'abd')).toBe(true);
   expect(rollsUp('1,000', '999')).toBe(false);
 });
+
+test('decimals compare as real numbers: 0.125 to 0.5 rolls up', () => {
+  expect(parseRollNumber('0.125')).toBe(0.125);
+  expect(parseRollNumber('0,125')).toBe(0.125);
+  expect(rollsUp('0.125', '0.5')).toBe(true);
+  expect(rollsUp('0.5', '0.125')).toBe(false);
+  expect(rollsUp('0,125', '0,5', 'nl')).toBe(true);
+});
+
+test('separators follow the locale when one is given', () => {
+  expect(parseRollNumber('1.234,5', 'de')).toBe(1234.5);
+  expect(parseRollNumber('1,234.5', 'en')).toBe(1234.5);
+  expect(parseRollNumber('1.234', 'de')).toBe(1234);
+  expect(parseRollNumber('1.234', 'en')).toBe(1.234);
+  expect(parseRollNumber('1,234', 'de')).toBe(1.234);
+  expect(parseRollNumber('1,234', 'en')).toBe(1234);
+  expect(parseRollNumber('1 234,5', 'fr')).toBe(1234.5);
+  expect(parseRollNumber('١٬٢٣٤٫٥', 'ar-EG')).toBe(1234.5);
+  // 1.5 is bigger than 1.234 in English; in German 1.234 is 1234 and so the roll goes down.
+  expect(rollsUp('1.234', '1.5', 'en')).toBe(true);
+  expect(rollsUp('1.234', '1,5', 'de')).toBe(false);
+  expect(rollsUp('1,234.5', '1,234.25', 'en')).toBe(false);
+  expect(rollsUp('1.234,5', '1.234,25', 'de')).toBe(false);
+});
