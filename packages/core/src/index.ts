@@ -40,6 +40,7 @@ export { GlassAvatar } from './components/avatar/avatar';
 export { GlassKbd } from './components/kbd/kbd';
 export type { GlassKbdVariant } from './components/kbd/kbd';
 export { GlassEffectGroup } from './components/effect-group/effect-group';
+export { GlassDialogBase } from './bases/dialog-base';
 export { GlassSurface } from './components/surface/surface';
 export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
 export { GlassBackdrop } from './components/backdrop/backdrop';
