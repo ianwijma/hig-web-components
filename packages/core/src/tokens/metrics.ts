@@ -301,6 +301,22 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'spinner-small', ios: 14, macos: 16, ref: 'D10:129 / D10:352' },
   { name: 'spinner-medium', ios: 20, macos: 24, ref: 'D10:129 / G24b-q' },
   { name: 'spinner-large', ios: 35, macos: 32, ref: 'D10:129 / D10:352' },
+
+  // Badge (S05-c). The kit has one badge, 24 high with 16 text and 7 side padding; the other heights are the
+  // owner's sizes (S05-c). Text, padding and dot are PROVISIONAL (the kit ratio, rounded); the dot is half the height.
+  // The badge has its own `size` attribute, so these are not control aliases.
+  { name: 'badge-height-small', ios: 16, macos: 14, ref: 'S05-c' },
+  { name: 'badge-height-medium', ios: 20, macos: 16, ref: 'S05-c' },
+  { name: 'badge-height-large', ios: 24, macos: 20, ref: 'S05-c / kit 24' },
+  { name: 'badge-text-small', ios: 11, macos: 10, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-text-medium', ios: 13, macos: 11, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-text-large', ios: 16, macos: 13, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-padding-small', ios: 5, macos: 4, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-padding-medium', ios: 6, macos: 5, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-padding-large', ios: 7, macos: 6, ref: 'PROVISIONAL, kit ratio' },
+  { name: 'badge-dot-small', ios: 8, macos: 7, ref: 'PROVISIONAL, half the height' },
+  { name: 'badge-dot-medium', ios: 10, macos: 8, ref: 'PROVISIONAL, half the height' },
+  { name: 'badge-dot-large', ios: 12, macos: 10, ref: 'PROVISIONAL, half the height' },
 ]);
 
 /**

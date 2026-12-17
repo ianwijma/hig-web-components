@@ -143,3 +143,12 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | G25-e | 2026-12-17 | Named slots in React are filled with a child that has `slot="icon"`. The wrappers add no slot props. | scripts/wrappers/react.ts |
 | G25-f | 2026-12-17 | A React wrapper registers its own element on first use, in the browser only, so the app does not call `define()`. Importing alone registers nothing. Same as Vue. | scripts/wrappers/react.ts |
 | G25-g | 2026-12-17 | A React wrapper also registers the elements its component uses inside (`GlassButton` registers `GlassSurface` and `GlassSpinner`). Core `define()` does this for the whole library (G26). | packages/core/src/define.ts, scripts/wrappers/react.ts |
+| S05-a | 2026-12-17 | The disclosure triangle is drawn as a chevron (right when closed, down when open), like Apple's kit, not as a filled triangle. Chosen from a picture. | packages/core/src/components/disclosure-triangle/disclosure-triangle.ts |
+| S05-b | 2026-12-17 | The disclosure chevron flips by turning half a circle. Chosen from a picture. | packages/core/src/components/disclosure-chevron/disclosure-chevron.ts |
+| S05-c | 2026-12-17 | `glass-badge` has three sizes: iOS 16 / 20 / 24 px, macOS 14 / 16 / 20 px, default medium. Apple's kit only has 24. Chosen from a picture. | packages/core/src/components/badge/badge.styles.ts |
+| S05-d | 2026-12-17 | On an icon the badge overhangs the top end corner by half its height, and a longer number grows inward over the icon, like Apple's app icons. Chosen from a picture. | packages/core/src/components/badge/badge.styles.ts |
+| S05-e | 2026-12-17 | The badge has two looks: red (default) and plain grey text for counts in rows. Chosen from a picture. | packages/core/src/components/badge/badge.ts |
+| S05-f | 2026-12-17 | The red badge keeps Apple's red with white text (about 3.5), the same exception as the filled buttons (G24b-s). Chosen from a picture. | packages/core/src/components/badge/badge.styles.ts |
+| S05-g | 2026-12-17 | The badge hides at 0 and shows "99+" above 99. The app can change the limit. | packages/core/src/components/badge/badge.ts |
+| S05-h | 2026-12-17 | A badge with a `label` announces every change politely. The app supplies the full text. Without a label nothing is announced. | packages/core/src/components/badge/badge.ts |
+| S05-i | 2026-12-17 | A badge shows a number, a short text ("New") or a dot. | packages/core/src/components/badge/badge.ts |

@@ -6,7 +6,17 @@ import { expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassBackdrop, GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/react/src/index';
+import {
+  GlassBackdrop,
+  GlassBadge,
+  GlassButton,
+  GlassDisclosureChevron,
+  GlassDisclosureTriangle,
+  GlassSpinner,
+  GlassSurface,
+  GlassSwitch,
+  GlassTablerIcon,
+} from '../../packages/react/src/index';
 
 /** Opening tag text of the first element called `tag`, lower-cased like an HTML parser does with attribute names. */
 function attrs(html: string, tag: string): Record<string, string> {
@@ -95,6 +105,17 @@ test('GlassBackdrop: an object value of a property that has an attribute (gradie
 test('GlassTablerIcon: the icon object is not in the HTML', () => {
   const html = renderToString(createElement(GlassTablerIcon, { icon: tablerHome, textStyle: 'body' }));
   expect(attrs(html, 'glass-tabler-icon')).toEqual({ 'text-style': 'body' });
+});
+
+test('S05: GlassBadge prints its number and look as attributes and keeps its child; the disclosure glyphs print open', () => {
+  const badge = renderToString(
+    createElement(GlassBadge, { count: 3, max: 9, variant: 'plain', size: 'small', label: '3 new' }, createElement(GlassTablerIcon, { icon: tablerHome })),
+  );
+  expect(attrs(badge, 'glass-badge')).toEqual({ count: '3', max: '9', variant: 'plain', size: 'small', label: '3 new' });
+  expect(badge).toContain('<glass-tabler-icon></glass-tabler-icon></glass-badge>');
+  expect(attrs(renderToString(createElement(GlassDisclosureTriangle, { open: true })), 'glass-disclosure-triangle')).toEqual({ open: '' });
+  expect(attrs(renderToString(createElement(GlassDisclosureChevron, { open: false })), 'glass-disclosure-chevron')).toEqual({});
+  expect(customElements.get('glass-badge')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {
