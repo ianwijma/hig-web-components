@@ -105,13 +105,18 @@ export const TEXT_COLORS: readonly ColorToken[] = Object.freeze([
 /** Apple's red (index 0 above), the source of `red-solid`. */
 const RED = ACCENT_COLORS[0]!;
 
+/** Apple's blue (index 7 above), the source of `blue-solid`. */
+const BLUE = ACCENT_COLORS[7]!;
+
 /**
- * Solid fills under white text (S05-f: the red badge). Increase Contrast must never lower the contrast
- * of the white text: light takes the darker contrast red (about 4.6:1 instead of 3.6:1), dark keeps the
- * normal red (about 3.4:1), because the dark contrast red is lighter (about 2.9:1).
+ * Solid fills under white text (S05-f: the red badge, S06-a: the filled buttons). Increase Contrast must never lower
+ * the contrast of the white text: light takes the darker contrast colour (red about 4.6:1 instead of 3.6:1), dark keeps the
+ * normal colour (red about 3.4:1, blue about 3.2:1), because the dark contrast colours are lighter (red about 2.9:1,
+ * blue about 2.15:1).
  */
 export const SOLID_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'red-solid', light: RED.light, dark: RED.dark, lightContrast: RED.lightContrast!, darkContrast: RED.dark },
+  { name: 'blue-solid', light: BLUE.light, dark: BLUE.dark, lightContrast: BLUE.lightContrast!, darkContrast: BLUE.dark },
 ]);
 
 /**

@@ -13,7 +13,8 @@ export interface AxeException {
  * never a whole story. Every entry is documented in docs/conventions.md.
  */
 export const AXE_EXCEPTIONS: readonly AxeException[] = [
-  // Filled buttons keep Apple's fill with a white label, about 3.5:1 (G24b-s, docs/conventions.md section 26).
+  // Filled buttons keep Apple's fill with a white label, about 3.5:1 in light, 3.2:1 to 3.4:1 in dark; Increase Contrast never
+  // lowers it (S06-a) (G24b-s, docs/conventions.md section 26).
   {
     rule: 'color-contrast',
     selector: 'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"]',

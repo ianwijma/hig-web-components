@@ -1,33 +1,10 @@
-import { html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
-import { property } from 'lit/decorators.js';
-import { GlassButtonBase, buttonBaseStyles } from '../../bases/button-base';
-import { devWarn } from '../../config/dev';
-import { materialTokenStyles } from '../../tokens/material.generated';
+import { html, nothing, type CSSResultGroup, type TemplateResult } from 'lit';
+import { GlassButtonLookBase } from '../../bases/button-look-base';
 import { GlassSpinner } from '../spinner/spinner';
 import { GlassSurface } from '../surface/surface';
 import { buttonStyles } from './button.styles';
 
-/** The looks of a button, with the names of Apple's kit (G24b-a). */
-export type GlassButtonVariant =
-  | 'borderless'
-  | 'bordered'
-  | 'bordered-tinted'
-  | 'bordered-prominent'
-  | 'glass'
-  | 'glass-prominent';
-
-/** The role of a button. A role is a look only (G24b-d). */
-export type GlassButtonRole = 'normal' | 'primary' | 'destructive' | 'cancel';
-
-const VARIANTS: readonly GlassButtonVariant[] = [
-  'borderless',
-  'bordered',
-  'bordered-tinted',
-  'bordered-prominent',
-  'glass',
-  'glass-prominent',
-];
-const ROLES: readonly GlassButtonRole[] = ['normal', 'primary', 'destructive', 'cancel'];
+export type { GlassButtonRole, GlassButtonVariant } from '../../bases/button-look-base';
 
 /**
  * A push button in the Apple look. It works in a plain `<form>`: `type="submit"` (default) submits, `type="reset"`
@@ -78,64 +55,19 @@ const ROLES: readonly GlassButtonRole[] = ['normal', 'primary', 'destructive', '
  *
  * @cssprop [--glass-color-accent] - Accent colour of the prominent and tinted looks and of the label.
  */
-export class GlassButton extends GlassButtonBase {
+export class GlassButton extends GlassButtonLookBase {
   static tagName = 'glass-button';
 
   /** @internal The elements the template uses. `define(GlassButton)` registers them first (G26-e). */
   static dependencies = [GlassSurface, GlassSpinner];
 
-  static override styles: CSSResultGroup = [materialTokenStyles, buttonBaseStyles, buttonStyles];
-
-  /** The look: `borderless`, `bordered` (default), `bordered-tinted`, `bordered-prominent`, `glass` or `glass-prominent`. */
-  @property({ reflect: true })
-  accessor variant: GlassButtonVariant = 'bordered';
-
-  /** The role, a look only: `normal` (default), `primary` (always accent filled), `destructive` (red), `cancel` (like normal). */
-  @property({ attribute: 'button-role', reflect: true })
-  accessor buttonRole: GlassButtonRole = 'normal';
+  static override styles: CSSResultGroup = [GlassButtonLookBase.styles, buttonStyles];
 
   #hasIcon = false;
 
-  /** The look that is drawn: an unknown `variant` is `bordered`, and the `primary` role makes the look prominent. */
-  #look(): GlassButtonVariant {
-    const variant = VARIANTS.includes(this.variant) ? this.variant : 'bordered';
-    if (this.#role() !== 'primary') return variant;
-    return variant.startsWith('glass') ? 'glass-prominent' : 'bordered-prominent';
-  }
-
-  #role(): GlassButtonRole {
-    return ROLES.includes(this.buttonRole) ? this.buttonRole : 'normal';
-  }
-
-  protected override willUpdate(changed: PropertyValues): void {
-    super.willUpdate(changed);
-    this.syncGlassLevelStates();
-    if (changed.has('variant') && !VARIANTS.includes(this.variant)) {
-      devWarn(`Invalid variant "${this.variant}" on <glass-button>. It is drawn as "bordered".`);
-    }
-    if (changed.has('buttonRole') && !ROLES.includes(this.buttonRole)) {
-      devWarn(`Invalid button-role "${this.buttonRole}" on <glass-button>. It is drawn as "normal".`);
-    }
-    const look = this.#look();
-    for (const name of VARIANTS) this.setCustomState(`variant-${name}`, name === look);
-    this.setCustomState('role-destructive', this.#role() === 'destructive');
-  }
-
   protected override render(): TemplateResult {
-    const glass = this.#look().startsWith('glass');
-    // iOS: capsule. macOS: rounded rectangle for small and medium, capsule for large (G24b-g).
-    const capsule = this.resolvedPlatform === 'ios' || this.resolvedControlSize === 'large';
     return this.renderButton(html`
-      ${glass
-        ? html`<glass-surface
-            class="surface"
-            part="surface"
-            radius=${capsule ? 'capsule' : 'control'}
-            ?pressed=${this.isPressed}
-            .pressOrigin=${this.pressPoint}
-          ></glass-surface>`
-        : nothing}
-      <span class="fill" part="fill"></span>
+      ${this.renderLookLayers()}
       <span class="icon" part="icon" ?hidden=${this.loading || !this.#hasIcon}
         ><slot name="icon" @slotchange=${this.#onIconSlot}></slot
       ></span>

@@ -27,6 +27,7 @@ export { GlassText } from './components/text/text';
 export type { GlassTextColor } from './components/text/text';
 export { GlassButtonBase, buttonBaseStyles } from './bases/button-base';
 export type { GlassButtonType } from './bases/button-base';
+export { GlassButtonLookBase, buttonLookStyles } from './bases/button-look-base';
 export { GlassButton } from './components/button/button';
 export type { GlassButtonRole, GlassButtonVariant } from './components/button/button';
 export { GlassToggleInputBase } from './bases/toggle-input-base';
