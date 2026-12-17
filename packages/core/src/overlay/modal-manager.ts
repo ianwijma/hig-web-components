@@ -6,13 +6,20 @@
  * the top modal. A modal opened from anywhere else first closes the whole stack, top down, each one through its
  * `cancel` guard (`requestClose()`). When a guard refuses, nothing else changes and the new modal does not open.
  *
+ * A dialog that is open without being modal (S11: an undimmed sheet, `setModal(false)`) keeps its place on the stack and
+ * its parent, so it is closed with its parent and its own children are closed with it. It does not block: it is never
+ * closed to make room for a modal that opens from the page (D: S11-o), a modal can be the parent of nothing it does not
+ * contain, and it does not keep another dialog from becoming modal.
+ *
  * Nothing runs at import (D: Q24): the stack is a plain module-level array.
  */
 
 /** What the manager needs to know about an open modal. */
 export interface ManagedModal {
-  /** The `<dialog>` that is shown modally. */
+  /** The `<dialog>` that is shown, modally or (see `modal`) as a popover. */
   readonly dialog: HTMLDialogElement;
+  /** Whether the dialog blocks the page (`:modal`). `false` while it is open without being modal. */
+  readonly modal: boolean;
   /** The component that owns the dialog. */
   readonly host: HTMLElement;
   /** Asks the modal to close through its guard. Resolves `true` when it closed, `false` when the guard refused. */
@@ -25,16 +32,24 @@ export interface ManagedModal {
   release(): void;
 }
 
-/** Open modals, the top one last. */
-const stack: ManagedModal[] = [];
+/** One open dialog on the stack and the one it was opened in. */
+interface Entry {
+  readonly modal: ManagedModal;
+  /** The dialog it stacks on (it was opened from inside it), `undefined` for one opened from the page. */
+  parent: ManagedModal | undefined;
+}
+
+/** Open dialogs, in the order of the top layer: the top one last. */
+const stack: Entry[] = [];
 
 /**
  * Whether an open dialog has left the top layer without a `close` event: it is no longer in the document (a re-render
- * removed it), or it was moved (it keeps its `open` attribute but is no longer `:modal`). A dialog that the browser
- * closed has no `open` attribute and is still connected: its controller finishes through the `close` event.
+ * removed it), or it was moved (it keeps its `open` attribute but is no longer `:modal`, or no longer `:popover-open`
+ * for one that is open without being modal). A dialog that the browser closed has no `open` attribute and is still
+ * connected: its controller finishes through the `close` event.
  */
-export function isDetached(dialog: HTMLDialogElement | null | undefined): boolean {
-  return !dialog?.isConnected || (dialog.hasAttribute('open') && !dialog.matches(':modal'));
+export function isDetached(dialog: HTMLDialogElement | null | undefined, modal = true): boolean {
+  return !dialog?.isConnected || (dialog.hasAttribute('open') && !dialog.matches(modal ? ':modal' : ':popover-open'));
 }
 
 /**
@@ -42,58 +57,90 @@ export function isDetached(dialog: HTMLDialogElement | null | undefined): boolea
  * stack (see {@link isDetached}).
  */
 function prune(): void {
-  for (const modal of stack.slice()) {
-    if (isDetached(modal.dialog)) modal.release();
+  for (const { modal } of stack.slice()) {
+    if (isDetached(modal.dialog, modal.modal)) modal.release();
   }
 }
 
 /** The hosts of the modals on the stack, bottom first. Does not prune. For tests and debugging. */
 export function stackedHosts(): HTMLElement[] {
-  return stack.map((modal) => modal.host);
+  return stack.map((entry) => entry.modal.host);
 }
 
-/** The top modal, or `undefined` when none is open. */
+/** The top dialog (modal or not), or `undefined` when none is open. */
 export function topModal(): ManagedModal | undefined {
   prune();
-  return stack[stack.length - 1];
+  return stack[stack.length - 1]?.modal;
 }
 
-/** The modals that are open above `modal`, the top one first (the order to close them in). */
+/** Whether `child` was opened inside `ancestor`, directly or through dialogs in between. */
+function descendsFrom(child: Entry, ancestor: ManagedModal): boolean {
+  for (let parent = child.parent; parent; parent = stack.find((entry) => entry.modal === parent)?.parent) {
+    if (parent === ancestor) return true;
+  }
+  return false;
+}
+
+/**
+ * The dialogs that were opened inside `modal` (its children and their children), the top one first: the order to close
+ * them in. A dialog that was opened from the page later is above it in the top layer, but not one of them.
+ */
 export function modalsAbove(modal: ManagedModal): ManagedModal[] {
   prune();
-  const index = stack.indexOf(modal);
-  return index === -1 ? [] : stack.slice(index + 1).reverse();
+  return stack
+    .filter((entry) => descendsFrom(entry, modal))
+    .map((entry) => entry.modal)
+    .reverse();
 }
 
-/** Adds a modal on top of the stack. */
-export function registerModal(modal: ManagedModal): void {
-  if (!stack.includes(modal)) stack.push(modal);
+/** Whether a dialog that blocks the page (a modal) is above `modal` in the top layer: `modal` cannot become modal under it. */
+export function blockedAbove(modal: ManagedModal): boolean {
+  prune();
+  const index = stack.findIndex((entry) => entry.modal === modal);
+  return index !== -1 && stack.slice(index + 1).some((entry) => entry.modal.modal);
 }
 
-/** Called after a modal left the stack. Used by a non-modal dialog that waits for the modals above it to go (see `setModal`). */
-const leaveListeners: Array<() => void> = [];
+/** Adds a modal on top of the stack, as a child of `parent` (see {@link parentFor}). */
+export function registerModal(modal: ManagedModal, parent?: ManagedModal): void {
+  if (!stack.some((entry) => entry.modal === modal)) stack.push({ modal, parent });
+}
 
-/** Listens for modals that leave the stack. Returns the function that stops listening. */
-export function onModalLeave(listener: () => void): () => void {
-  leaveListeners.push(listener);
+/** Moves a dialog that became modal again to the top of the stack: `showModal()` put it on top of the top layer. Its parent stays. */
+export function raiseModal(modal: ManagedModal): void {
+  const index = stack.findIndex((entry) => entry.modal === modal);
+  if (index === -1) return;
+  stack.push(...stack.splice(index, 1));
+  notify();
+}
+
+/** Called after a modal left the stack or a dialog on it changed between modal and not. Used by a dialog that waits to become modal (see `setModal`). */
+const changeListeners: Array<() => void> = [];
+
+/** Listens for modals that leave the stack or stop blocking. Returns the function that stops listening. */
+export function onStackChange(listener: () => void): () => void {
+  changeListeners.push(listener);
   return () => {
-    const index = leaveListeners.indexOf(listener);
-    if (index !== -1) leaveListeners.splice(index, 1);
+    const index = changeListeners.indexOf(listener);
+    if (index !== -1) changeListeners.splice(index, 1);
   };
 }
 
-/** Whether a modal is open (a modal in its exit motion counts: it is on the stack until it closed). */
-export function hasModal(): boolean {
-  prune();
-  return stack.length > 0;
+/** Tells the listeners that the stack changed (a dialog on it stopped blocking, for example). */
+export function notifyStackChange(): void {
+  notify();
 }
 
-/** Takes a modal off the stack, wherever it is. */
+function notify(): void {
+  for (const listener of [...changeListeners]) listener();
+}
+
+/** Takes a modal off the stack, wherever it is. Its children get its parent. */
 export function unregisterModal(modal: ManagedModal): void {
-  const index = stack.indexOf(modal);
+  const index = stack.findIndex((entry) => entry.modal === modal);
   if (index === -1) return;
-  stack.splice(index, 1);
-  for (const listener of [...leaveListeners]) listener();
+  const [removed] = stack.splice(index, 1);
+  for (const entry of stack) if (entry.parent === modal) entry.parent = removed!.parent;
+  notify();
 }
 
 /** The parent in the flat tree: the slot an element is assigned to, else the parent, and from a shadow root the host. */
@@ -131,14 +178,28 @@ export function flatContains(ancestor: Node, node: Node | null): boolean {
  *
  * A modal in its exit motion is never a parent to stack on: the new modal would stay in a dialog that is about to
  * close. When the host is inside one, only those are returned (the caller waits for them). Otherwise the parent is
- * the top modal that is not closing.
+ * found by {@link parentFor}. Without one, every modal that blocks is closed; a dialog that is open without being
+ * modal stays (D: S11-o), unless it is inside one that closes (that one closes it first).
  */
 export function modalsToClose(host: HTMLElement, opener: Element | null): ManagedModal[] {
-  topModal();
+  prune();
   if (stack.length === 0) return [];
-  const closingParents = stack.filter((modal) => modal.closing && flatContains(modal.dialog, host));
+  const closingParents = stack.filter(({ modal }) => modal.closing && flatContains(modal.dialog, host)).map((entry) => entry.modal);
   if (closingParents.length > 0) return closingParents.reverse();
-  const parent = stack.findLast((modal) => !modal.closing);
-  if (parent && (flatContains(parent.dialog, opener) || flatContains(parent.dialog, host))) return [];
-  return stack.slice().reverse();
+  if (parentFor(host, opener)) return [];
+  return stack
+    .filter((entry) => entry.modal.modal)
+    .map((entry) => entry.modal)
+    .reverse();
+}
+
+/**
+ * The dialog a modal that opens now stacks on: the top one, not closing, that holds the opener or the host, at or above
+ * the top modal that blocks (below it everything is out of reach). `undefined` when it opens from the page.
+ */
+export function parentFor(host: HTMLElement, opener: Element | null): ManagedModal | undefined {
+  prune();
+  const topBlocking = stack.findLastIndex(({ modal }) => modal.modal && !modal.closing);
+  const holds = ({ modal }: Entry): boolean => !modal.closing && (flatContains(modal.dialog, opener) || flatContains(modal.dialog, host));
+  return stack.findLast((entry, index) => index >= topBlocking && holds(entry))?.modal;
 }

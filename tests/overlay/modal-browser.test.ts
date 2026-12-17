@@ -2142,3 +2142,174 @@ test('setModal: a dialog that is removed while it is not modal lets go of everyt
   expect(await show('c')).toBe(true);
   expect(await isModal('c')).toBe(true);
 });
+
+/**
+ * Closes `a` from its non-modal state, and calls `show()` in the very task in which the layer drops the `popover`
+ * attribute (when a quick reopen meets the frames in which the layer swallows the events of that drop). Resolves with
+ * what `show()` resolved with.
+ */
+const closeAndReopenAtDrop = (): Promise<boolean> =>
+  page.evaluate(async () => {
+    const host = document.getElementById('a') as GlassModalTest;
+    const dialog = host.shadowRoot!.querySelector('dialog')!;
+    const dropped = new Promise<boolean>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (dialog.hasAttribute('popover')) return;
+        observer.disconnect();
+        resolve(host.modal.show());
+      });
+      observer.observe(dialog, { attributes: true, attributeFilter: ['popover'] });
+    });
+    await host.modal.close();
+    return dropped;
+  });
+
+test('setModal: a reopen right after a close from the non-modal state: the host sees beforetoggle, can refuse it, and gets each event once', async () => {
+  await openWithState();
+  await setModal(false);
+  await frames();
+  await page.evaluate(() => {
+    const host = document.getElementById('a') as GlassModalTest;
+    host.toggles.splice(0);
+    host.events.splice(0);
+    host.setAttribute('refuse-open', '');
+  });
+  // The host refuses: the open does not happen, because the host saw the event.
+  expect(await closeAndReopenAtDrop()).toBe(false);
+  expect(await dialogOpen()).toBe(false);
+  await frames();
+  expect(await toggles()).toEqual(['beforetoggle:open>closed:false:false:true', 'toggle:open>closed:false:false:true', 'beforetoggle:closed>open:true:false:true']);
+  expect(await events()).toEqual(['close::false:false']);
+  // The same quick reopen without the refusal: open and modal, one beforetoggle and one toggle of the open, nothing else.
+  await page.evaluate(() => document.getElementById('a')!.removeAttribute('refuse-open'));
+  expect(await show()).toBe(true);
+  await setModal(false);
+  await frames();
+  await page.evaluate(() => {
+    const host = document.getElementById('a') as GlassModalTest;
+    host.toggles.splice(0);
+    host.events.splice(0);
+  });
+  expect(await closeAndReopenAtDrop()).toBe(true);
+  await frames(10);
+  expect(await isModal()).toBe(true);
+  expect(await rootLocked()).toBe(true);
+  expect(await toggles()).toEqual([
+    'beforetoggle:open>closed:false:false:true',
+    'toggle:open>closed:false:false:true',
+    'beforetoggle:closed>open:true:false:true',
+    'toggle:closed>open:false:false:true',
+  ]);
+  expect(await events()).toEqual(['close::false:false']);
+  // Quicker still: the reopen in the task in which the close resolved, before the layer dropped the attribute itself.
+  await setModal(false);
+  await frames();
+  await page.evaluate(() => {
+    const host = document.getElementById('a') as GlassModalTest;
+    host.toggles.splice(0);
+    host.events.splice(0);
+  });
+  expect(
+    await page.evaluate(async () => {
+      const host = document.getElementById('a') as GlassModalTest;
+      await host.modal.close();
+      return host.modal.show();
+    }),
+  ).toBe(true);
+  await frames(10);
+  expect(await isModal()).toBe(true);
+  // Both `beforetoggle`s; the `toggle`s of a close and an open in one task fold into one, like on a native dialog, and the host's last word is "open".
+  const seen = await toggles();
+  expect(seen.filter((entry) => entry.startsWith('beforetoggle'))).toEqual(['beforetoggle:open>closed:false:false:true', 'beforetoggle:closed>open:true:false:true']);
+  expect(seen.at(-1)).toMatch(/^toggle:(closed|open)>open:false:false:true$/);
+  expect(seen.filter((entry) => entry.startsWith('toggle:')).length).toBeLessThanOrEqual(2);
+  expect(await events()).toEqual(['close::false:false']);
+});
+
+/** `a` (closedby any) with a child `c` in its content. `a` is opened from the opener, `c` from inside `a`, and `c` goes non-modal. */
+async function openChildNonModal(): Promise<void> {
+  await mount(
+    pageMarkup(`<glass-modal-test id="a" closed-by="any"><button id="ina" type="button">In a</button>
+      <glass-modal-test id="c"><input id="inc"></glass-modal-test></glass-modal-test>`),
+  );
+  await openFromOpener();
+  await page.focus('#ina');
+  expect(await show('c')).toBe(true);
+  expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual(['a', 'c']);
+  await setModal(false, 'c');
+  await frames();
+  expect(await isModal('c')).toBe(false);
+}
+
+test('setModal: a child that is not modal keeps its place on the stack and becomes modal again at once (the parent below does not block it)', async () => {
+  await openChildNonModal();
+  expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual(['a', 'c']);
+  expect(await isModal('a')).toBe(true);
+  await setModal(true, 'c');
+  await frames();
+  expect(await isModal('c')).toBe(true);
+  expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual(['a', 'c']);
+  expect(await events('c')).toEqual([]);
+  // Esc goes to the top modal, `c`, and closes it; `a` stays.
+  await page.focus('#inc');
+  await page.keyboard.press('Escape');
+  await closed('c');
+  expect(await isOpen('a')).toBe(true);
+});
+
+testBoth('setModal: a tap on the backdrop of the parent asks the child that is not modal first, and closes both; a refusal of the child keeps both', async () => {
+  await openChildNonModal();
+  await page.evaluate(() => document.getElementById('c')!.setAttribute('guard', ''));
+  await page.mouse.click(900, 700);
+  await frames();
+  expect(await events('c')).toEqual(['cancel']);
+  expect(await events('a')).toEqual([]);
+  expect(await isOpen('a')).toBe(true);
+  expect(await isOpen('c')).toBe(true);
+  await page.evaluate(() => document.getElementById('c')!.removeAttribute('guard'));
+  await page.mouse.click(900, 700);
+  await closed('a');
+  await frames();
+  expect(await events('c')).toEqual(['cancel', 'cancel', 'close::false:false']);
+  expect(await events('a')).toEqual(['cancel', 'close::false:false']);
+  expect(await dialogOpen('c')).toBe(false);
+  expect(await isOpen('c')).toBe(false);
+  // Nothing is left that blocks the page.
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-modal-test')].some((host) => host.shadowRoot!.querySelector('dialog')!.matches(':modal, :popover-open')))).toBe(false);
+  expect(await rootLocked()).toBe(false);
+  expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual([]);
+});
+
+testBoth('setModal: Esc in the parent asks the child that is not modal first, then the parent', async () => {
+  await openChildNonModal();
+  await page.focus('#ina');
+  await page.keyboard.press('Escape');
+  await closed('a');
+  await frames();
+  expect(await events('c')).toEqual(['cancel', 'close::false:false']);
+  expect(await events('a')).toEqual(['cancel', 'close::false:false']);
+  expect(await dialogOpen('c')).toBe(false);
+});
+
+test('setModal: a parent that the browser closes without asking (a dialog close of its own) closes the child that is not modal too', async () => {
+  await openChildNonModal();
+  await page.evaluate(() => document.getElementById('a')!.shadowRoot!.querySelector('dialog')!.close());
+  await closed('a');
+  await closed('c');
+  expect(await events('c')).toEqual(['close::false:false']);
+  expect(await page.evaluate(() => document.getElementById('c')!.shadowRoot!.querySelector('dialog')!.matches(':popover-open'))).toBe(false);
+  expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual([]);
+});
+
+test('setModal: a modal opened from the page above a page-level dialog that is not modal is not its child: closing that dialog leaves the modal open', async () => {
+  await openWithState();
+  await setModal(false);
+  await frames();
+  await page.focus('#behind');
+  expect(await show('b')).toBe(true);
+  expect(await page.evaluate(() => window.glassModal.stackIds())).toEqual(['a', 'b']);
+  await page.evaluate(() => void (document.getElementById('a') as GlassModalTest).modal.close());
+  await closed('a');
+  expect(await isOpen('b')).toBe(true);
+  expect(await events('b')).toEqual([]);
+});
