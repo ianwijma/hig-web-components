@@ -28,11 +28,14 @@ if (mode === 'built') {
 }
 
 const icon = { name: 'x', filled: false, nodes: [] };
+const gradient = { type: 'linear', angle: 90, stops: [[0, 'red'], [1, 'blue']] };
 const result = {
   before,
   switch: await render(mod.GlassSwitch, { modelValue: true, name: 'wifi', motion: 'none', disabled: true, required: false }),
   button: await render(mod.GlassButton, { name: 'action', value: 'save' }, 'Save'),
   icon: await render(mod.GlassTablerIcon, { icon }),
+  backdropObject: await render(mod.GlassBackdrop, { gradient }),
+  backdropText: await render(mod.GlassBackdrop, { gradient: JSON.stringify(gradient) }),
   after: globalsOf(),
   // Lit's Node build puts a `customElements` shim on the global when core loads. Setup on the server must not
   // register anything in it.

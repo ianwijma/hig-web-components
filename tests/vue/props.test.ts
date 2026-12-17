@@ -133,6 +133,60 @@ test('B3: a property set while the element is not defined yet is picked up when 
   expect(h.messages).toEqual([]);
 });
 
+const GRADIENT = { type: 'linear', angle: 90, stops: [[0, 'red'], [1, 'blue']] };
+const GRADIENT_2 = { type: 'radial', stops: [[0, 'white'], [1, 'black']] };
+
+/** What the backdrop element holds: its `gradient` property (as JSON, so a Vue proxy does not matter) and attribute. */
+const gradient = () =>
+  h.page.evaluate(() => {
+    const el = document.querySelector('#backdrop') as HTMLElement & { gradient: unknown };
+    return { property: JSON.parse(JSON.stringify(el.gradient ?? null)), attribute: el.getAttribute('gradient') };
+  });
+const setGradient = async (value: unknown) => {
+  await h.page.evaluate((v) => (window.vueFixture.state.gradient = v), value);
+  await h.settle();
+};
+
+test('B3: an object for a prop that also has an attribute is a property (no "[object Object]"), through change and removal', async () => {
+  await h.mount('Props');
+  expect(await gradient()).toEqual({ property: null, attribute: null });
+  await setGradient(GRADIENT);
+  expect(await gradient()).toEqual({ property: GRADIENT, attribute: null });
+  await setGradient(GRADIENT_2);
+  expect(await gradient()).toEqual({ property: GRADIENT_2, attribute: null });
+  await setGradient(undefined);
+  expect(await gradient()).toEqual({ property: null, attribute: null });
+  await setGradient(GRADIENT);
+  await setGradient(null);
+  expect(await gradient()).toEqual({ property: null, attribute: null });
+  expect(h.messages).toEqual([]);
+});
+
+test('B3: the same prop switches between a text (attribute) and an object (property) and cleans up after itself', async () => {
+  await h.mount('Props');
+  await setGradient(JSON.stringify(GRADIENT));
+  expect(await gradient()).toEqual({ property: GRADIENT, attribute: JSON.stringify(GRADIENT) });
+  await setGradient(GRADIENT_2);
+  expect(await gradient()).toEqual({ property: GRADIENT_2, attribute: null });
+  await setGradient(JSON.stringify(GRADIENT));
+  expect(await gradient()).toEqual({ property: GRADIENT, attribute: JSON.stringify(GRADIENT) });
+  await setGradient(undefined);
+  expect(await gradient()).toEqual({ property: null, attribute: null });
+  expect(h.messages).toEqual([]);
+});
+
+test('B3: an object given at mount, also before the element is defined', async () => {
+  await h.page.evaluate((g) => {
+    window.vueFixture.hold();
+    window.vueFixture.mount('Props', { gradient: g });
+  }, GRADIENT);
+  expect((await gradient()).attribute).toBeNull();
+  await h.page.evaluate(() => window.vueFixture.release());
+  await h.settle();
+  expect(await gradient()).toEqual({ property: GRADIENT, attribute: null });
+  expect(h.messages).toEqual([]);
+});
+
 test('B12: class, style and other attributes reach the element, and the component exposes `el`', async () => {
   await h.mount('Props');
   const result = await h.page.evaluate(() => {

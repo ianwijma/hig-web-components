@@ -79,10 +79,17 @@ Vue `runtime-dom/src/patchProp.ts`: plain key on an element is set as a property
 
 | Manifest entry | Wrapper prop | Rendered as |
 |---|---|---|
-| field with attribute, type string/number/boolean/literal union | camelCase field name | `^<attribute>`; `true` -> `''`, `false`/`undefined`/`null` -> removed, number -> `String(n)` |
+| field with attribute, type only string/number/boolean/literals (and null/undefined) | camelCase field name | `^<attribute>`; `true` -> `''`, `false`/`undefined`/`null` -> removed, number -> `String(n)` |
+| field with attribute, any other type (an alias, object, array, function) | camelCase field name | `mixed`, decided per value: object, array or function -> `.<field>`; anything else -> `^<attribute>` as above |
 | attribute-only (`@attr`, settings) | camelCase of attribute | `^<attribute>` (same serialiser) |
-| field without attribute, or object/array/function type | field name | `.<field>` (property), only when not `undefined` |
+| field without attribute | field name | `.<field>` (property), only when not `undefined` |
 | model field (section 6) | `modelValue` | `.<field>` |
+
+Type aliases are not resolved by the generator (the manifest has the name only), so an alias is `mixed` and the runtime
+looks at the value. When a `mixed` prop switches kind (text -> object, object -> text) or becomes `undefined`/`null`,
+Vue removes the old key first (an attribute is removed, a property is set to `null`), then writes the new one, so
+nothing is left over. On the server an object is left out (no attribute, no `[object Object]`, no literal `.name`
+attribute); on hydration the property is set. Tests B3 (props), S1 and B13.
 
 Example: `glass-switch` field `defaultChecked` has attribute `checked` -> prop `defaultChecked` renders `^checked`.
 The live state field `checked` (no attribute) is the model.
@@ -123,6 +130,16 @@ Behaviour (in `runtime.ts`, generic):
 | no `v-model` (`modelValue` undefined) | element is uncontrolled; nothing is set or reverted |
 
 Initial state for form reset is the `defaultChecked` prop (attribute `checked`), as in plain HTML.
+
+Comparisons are generic, not `===` (tested with a fake form control in `tests/vue/fixtures/fake.ts`):
+
+- The element value is compared with the model as the app would receive it: after `v-model.trim` (strings) and
+  `.number` (`parseFloat`, as Vue's `emit` does). Equal means no update, no write-back and no rewrite on the next
+  render (typing "a " into a trimmed model that holds "a" leaves the text alone). Arrays are compared by items, so
+  `input` + `change` of one edit emit once. A real refusal (not equal) still flips back.
+- `modelModifiers` is a declared prop, so `v-model.lazy/.trim/.number` do not reach the element as
+  `modelmodifiers="[object Object]"`. `.lazy`: the update comes with `change` only.
+- A form value with no `input` and no `change` event is not a model: its live field stays a plain prop.
 
 ## 7. Slots
 

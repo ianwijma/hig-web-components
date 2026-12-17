@@ -46,8 +46,9 @@ function save(event: SubmitEvent) {}
 
 - Props use the camelCase of the attribute: `control-size` is `controlSize`, `button-role` is `buttonRole`.
 - Settings and fields that have an attribute are written as attributes (`true` is a present attribute, `false`,
-  `null` and `undefined` remove it). Objects, arrays and fields without an attribute are written as properties, for
-  example the `icon` of `GlassTablerIcon`.
+  `null` and `undefined` remove it). Objects, arrays, functions and fields without an attribute are written as
+  properties, for example the `icon` of `GlassTablerIcon` or the `gradient` object of `GlassBackdrop` (a JSON text
+  for `gradient` is still written as the attribute). Where a prop can be both, the value decides.
 - `GlassSwitch` `defaultChecked` is the initial state (attribute `checked`). The live state is the `v-model`.
 
 ### v-model
@@ -58,6 +59,8 @@ Form controls bind with plain `v-model` (`modelValue`, `update:modelValue`). Tod
 - The app sets the model: the element follows, and no `input` or `change` fires (as on a native control).
 - The app refuses a change in its handler: the element flips back to the app's value.
 - A form reset (`form.reset()`, a reset button, `<GlassButton type="reset">`) puts the model back to `defaultChecked`.
+- `v-model.trim`, `.number` and `.lazy` are understood: the element value is compared as the app would receive it,
+  so a text the app gets back unchanged is not rewritten, and `.lazy` updates on `change` only.
 - Without `v-model` the element is uncontrolled.
 
 ### Events

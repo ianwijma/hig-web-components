@@ -28,6 +28,18 @@ export interface FixtureState {
   b: boolean;
   acceptLater: boolean;
   c: boolean | null | undefined;
+  /** The Fake fixture (a form control that is not Glass): models of its `.trim`, `.number` and `.lazy` fields and of
+   *  its array field, and every value the app was told. `refuse` also applies to `text` and `list`. */
+  text: string;
+  textEmits: string[];
+  num: number;
+  numEmits: unknown[];
+  lazy: string;
+  lazyEmits: string[];
+  list: string[];
+  listEmits: string[][];
+  /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
+  gradient: unknown;
 }
 
 export const fresh = (): FixtureState => ({
@@ -48,6 +60,15 @@ export const fresh = (): FixtureState => ({
   b: false,
   acceptLater: false,
   c: undefined,
+  text: 'a',
+  textEmits: [],
+  num: 5,
+  numEmits: [],
+  lazy: '',
+  lazyEmits: [],
+  list: [],
+  listEmits: [],
+  gradient: undefined,
 });
 
 export const state = reactive<FixtureState>(fresh());

@@ -15,7 +15,7 @@ beforeAll(async () => {
 
 test('B13: the server markup has the attributes and no properties', () => {
   expect(html).toBe(
-    '<form><glass-switch name="wifi" disabled motion="none" gestures="off" class="extra" style="margin-left:3px;"></glass-switch><glass-tabler-icon class="extra" style="color:red;"></glass-tabler-icon><glass-button name="action" value="save" class="extra" style="margin-left:3px;">Save</glass-button></form>',
+    '<form><glass-switch name="wifi" disabled motion="none" gestures="off" class="extra" style="margin-left:3px;"></glass-switch><glass-tabler-icon class="extra" style="color:red;"></glass-tabler-icon><glass-button name="action" value="save" class="extra" style="margin-left:3px;">Save</glass-button><glass-backdrop></glass-backdrop></form>',
   );
 });
 
@@ -45,6 +45,9 @@ async function applied() {
       motion: sw.getAttribute('motion'),
       icon: icon.icon?.name,
       label: document.querySelector('glass-button')!.textContent,
+      // An object for a prop with an attribute is set as a property, and the server left the attribute out.
+      gradient: JSON.parse(JSON.stringify((document.querySelector('glass-backdrop') as HTMLElement & { gradient: unknown }).gradient)),
+      gradientAttribute: document.querySelector('glass-backdrop')!.getAttribute('gradient'),
     };
   });
 }
@@ -54,7 +57,7 @@ test('B13: the app defined the elements first: no mismatch warning, model and ic
   await h.page.evaluate((markup) => window.vueFixture.hydrate(markup), html);
   await h.settle();
   expect(h.messages).toEqual([]);
-  expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save' });
+  expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save', gradient: { type: 'linear', angle: 90, stops: [[0, 'red'], [1, 'blue']] }, gradientAttribute: null });
   expect(await hostAttributes()).toEqual(serverAttributes(html));
 });
 
@@ -64,7 +67,7 @@ test('B13: the wrappers register the elements while hydrating: no mismatch warni
   await h.settle();
   expect(await h.page.evaluate(() => window.vueFixture.registered('glass-switch'))).toBe(true);
   expect(h.messages).toEqual([]);
-  expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save' });
+  expect(await applied()).toEqual({ checked: true, motion: 'none', icon: 'shopping-cart', label: 'Save', gradient: { type: 'linear', angle: 90, stops: [[0, 'red'], [1, 'blue']] }, gradientAttribute: null });
   expect(await hostAttributes()).toEqual(serverAttributes(html));
 });
 

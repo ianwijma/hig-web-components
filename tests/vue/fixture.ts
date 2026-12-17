@@ -5,6 +5,7 @@ import { define, GlassButton, GlassSwitch, GlassTablerIcon } from '../../package
 import { tablerShoppingCart } from '../../packages/core/src/icons/tabler.generated';
 import ButtonForms from './fixtures/ButtonForms.vue';
 import Events from './fixtures/Events.vue';
+import Fake from './fixtures/Fake.vue';
 import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
 import Props from './fixtures/Props.vue';
@@ -12,7 +13,7 @@ import Slots from './fixtures/Slots.vue';
 import Unmount from './fixtures/Unmount.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { ButtonForms, Events, Model, Props, Slots, Unmount };
+const components = { ButtonForms, Events, Fake, Model, Props, Slots, Unmount };
 let app: App | undefined;
 let held: (() => void) | undefined;
 

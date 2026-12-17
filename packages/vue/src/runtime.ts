@@ -43,8 +43,10 @@ export interface WrapperSpec {
   /** Every non-model prop. `boolean: true` props use Vue's Boolean casting without the `false` default.
    *  `falseIsOff: true` marks a boolean that only exists as an attribute (a setting such as `gestures`, which
    *  defaults to on): `false` is written as `off`, since no attribute would mean the default. */
-  props: Record<string, { boolean?: true; falseIsOff?: true }>;
-  /** Prop name -> attribute name. These props are rendered as attributes. */
+  props: Record<string, { boolean?: true; falseIsOff?: true; mixed?: true }>;
+  /** Prop name -> attribute name. These props are rendered as attributes. `mixed: true` props (the type is more
+   *  than strings, numbers and booleans, e.g. an alias that may be an object) are decided per value: an object,
+   *  array or function is written as the property of the same name, anything else as the attribute. */
   attributes: Record<string, string>;
   /** Prop names rendered as properties (objects, arrays, functions, fields without an attribute). */
   properties: string[];
@@ -78,6 +80,36 @@ export function serialiseAttribute(value: unknown, falseIsOff = false): string |
   return String(value);
 }
 
+/** An object, array or function: it has no attribute form. */
+const isStructured = (value: unknown): boolean => (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+/** The modifiers of `v-model.trim`, `.number` and `.lazy`, as Vue passes them in `modelModifiers`. */
+interface ModelModifiers {
+  trim?: boolean;
+  number?: boolean;
+  lazy?: boolean;
+}
+
+/** What Vue's own `emit` does to the value of an `update:modelValue` listener (runtime-core `emit`: `.trim` on
+ *  strings, then `looseToNumber`). The wrapper compares with it, so a value the app would get back unchanged is
+ *  no update and is not written back. */
+function applyModifiers(value: unknown, modifiers: ModelModifiers | undefined): unknown {
+  if (!modifiers) return value;
+  let out = value;
+  if (modifiers.trim && typeof out === 'string') out = out.trim();
+  if (modifiers.number) {
+    const n = parseFloat(out as string);
+    out = Number.isNaN(n) ? out : n;
+  }
+  return out;
+}
+
+/** `===`, and arrays by their items (an element hands out a new array on every read). */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
 /** Flattens fragments (v-for, template groups) so slot children can be looked at one by one. */
 function flatten(nodes: VNode[] | undefined): VNode[] {
   const out: VNode[] = [];
@@ -101,7 +133,11 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
   const model = spec.model;
   const props: Record<string, unknown> = {};
   for (const [name, p] of Object.entries(spec.props)) props[name] = p.boolean ? { type: Boolean, default: undefined } : { default: undefined };
-  if (model) props[MODEL_PROP] = model.field === 'checked' ? { type: Boolean, default: undefined } : { default: undefined };
+  if (model) {
+    props[MODEL_PROP] = model.field === 'checked' ? { type: Boolean, default: undefined } : { default: undefined };
+    // Declared, so `v-model.lazy` and friends do not fall through to the element as `modelmodifiers="[object Object]"`.
+    props.modelModifiers = { type: Object, default: undefined };
+  }
 
   return defineComponent({
     name: spec.name,
@@ -116,6 +152,7 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
       expose({ el });
       const read = (): unknown => (el.value as unknown as Record<string, unknown> | null)?.[model!.field];
       const value = (): unknown => (props as Record<string, unknown>)[MODEL_PROP];
+      const modifiers = (): ModelModifiers | undefined => (props as Record<string, unknown>).modelModifiers as ModelModifiers | undefined;
 
       // The value this task already reported: `input` and `change` of one toggle emit once, also when they
       // are dispatched back to back before the app has updated the model.
@@ -123,7 +160,9 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
       let reported: unknown = NONE;
       function commit(): void {
         const current = read();
-        if (current === value() || current === reported) return;
+        // Compared as the app would receive it (after `.trim` and `.number`), so typing "a " into a trimmed
+        // model that holds "a" is no update, and the text is not rewritten.
+        if (same(applyModifiers(current, modifiers()), value()) || same(current, reported)) return;
         reported = current;
         emit(MODEL_EVENT, current as never);
         // The app may refuse or change the value in its handler. The element already shows the new one,
@@ -136,7 +175,7 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
           // (`change` after `input`, with this microtask in between) must still find what was reported.
           if (wanted == null) setTimeout(() => (reported = NONE), 0);
           else reported = NONE;
-          if (REVERT_REFUSED_MODEL && host && wanted != null && host[model!.field] !== wanted) host[model!.field] = wanted;
+          if (REVERT_REFUSED_MODEL && host && wanted != null && !same(applyModifiers(host[model!.field], modifiers()), wanted)) host[model!.field] = wanted;
         });
       }
       function onModelEvent(event: Event): void {
@@ -151,7 +190,13 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
         clearTimeout(timer);
         timer = setTimeout(commit, 0);
       }
+      // The element, for the render function: a plain variable, so a render does not depend on the ref (it would
+      // render again when the ref is set at mount).
+      let mountedEl: Record<string, unknown> | null = null;
+      // The value the model property was last given, so Vue only writes it when it changes.
+      let given: unknown;
       onMounted(() => {
+        mountedEl = el.value as unknown as Record<string, unknown> | null;
         if (model) document.addEventListener('reset', onReset, true);
       });
       onBeforeUnmount(() => {
@@ -165,13 +210,30 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
         const p = props as Record<string, unknown>;
         const out: Record<string, unknown> = { ref: el };
         for (const [prop, attribute] of Object.entries(spec.attributes)) {
+          // A value with no attribute form goes to the property. Vue removes the old key of the other kind first
+          // (an attribute is removed, a property is set to null), then sets the new one, so a switch cleans up.
+          if (spec.props[prop]?.mixed === true && isStructured(p[prop])) {
+            out[`.${prop}`] = p[prop];
+            continue;
+          }
           const serialised = serialiseAttribute(p[prop], spec.props[prop]?.falseIsOff === true);
           if (serialised !== undefined) out[`^${attribute}`] = serialised;
         }
         for (const prop of spec.properties) if (p[prop] !== undefined) out[`.${prop}`] = p[prop];
         if (model) {
-          if (p[MODEL_PROP] != null) out[`.${model.field}`] = p[MODEL_PROP];
-          out.onInput = onModelEvent;
+          const wanted = p[MODEL_PROP];
+          if (wanted != null) {
+            // When the element already holds what the app now has (the model took what the user typed, as the
+            // app gets it after `.trim` and `.number`), hand Vue what the element holds: the typed text is not
+            // rewritten ("a " is not turned into "a"), and an array with the same items is not replaced.
+            let next: unknown = wanted;
+            const held = mountedEl?.[model.field];
+            if (held !== undefined && same(applyModifiers(held, modifiers()), wanted)) next = same(given, held) ? given : held;
+            given = next;
+            out[`.${model.field}`] = next;
+          }
+          // `v-model.lazy`: the update comes with `change` only.
+          if (!modifiers()?.lazy) out.onInput = onModelEvent;
           out.onChange = onModelEvent;
         }
 

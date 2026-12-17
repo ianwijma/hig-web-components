@@ -205,6 +205,99 @@ test('a null or undefined model: the switch works, the update is emitted and not
   }
 });
 
+// A small form control that is not Glass (fixtures/fake.ts), through the same `defineWrapper`: a string field and an
+// array field. `type` is what the user does (sets the field and fires the events, then the element's write log is
+// cleared, so what is left in it is what the wrapper wrote).
+type Fake = HTMLElement & { value?: string; items?: string[]; writes: unknown[] };
+const type = (id: string, value: unknown, events: string[] = ['input']) =>
+  h.page.evaluate(
+    ([i, v, e]) => {
+      const el = document.querySelector(i as string) as Fake;
+      if (Array.isArray(v)) el.items = v as string[];
+      else el.value = v as string;
+      el.writes.length = 0;
+      for (const name of e as string[]) el.dispatchEvent(new Event(name, { bubbles: true }));
+    },
+    [id, value, events] as const,
+  );
+const fake = (id: string) =>
+  h.page.evaluate(
+    (i) => {
+      const el = document.querySelector(i) as Fake;
+      return { value: el.value ?? el.items, writes: el.writes, modifiers: el.hasAttribute('modelmodifiers') };
+    },
+    id,
+  );
+
+test('v-model.trim: text the app would get back unchanged is no update, and is not written back while typing', async () => {
+  await h.mount('Fake', { text: 'a' });
+  // "a " trims to the model "a": nothing to tell the app, nothing to rewrite.
+  await type('#trim', 'a ');
+  await h.settle();
+  expect((await h.state()).textEmits).toEqual([]);
+  expect(await fake('#trim')).toEqual({ value: 'a ', writes: [], modifiers: false });
+  // "ab " is a new value: the app gets "ab" (Vue trims) and the typed text stays.
+  await type('#trim', 'ab ');
+  await h.settle();
+  const state = await h.state();
+  expect(state.textEmits).toEqual(['ab']);
+  expect(state.text).toBe('ab');
+  expect(await fake('#trim')).toEqual({ value: 'ab ', writes: [], modifiers: false });
+  expect(h.messages).toEqual([]);
+});
+
+test('v-model.number: the number the app holds equals the typed text, no update and no rewrite', async () => {
+  await h.mount('Fake', { num: 5 });
+  await type('#number', '5.0');
+  await h.settle();
+  expect((await h.state()).numEmits).toEqual([]);
+  expect(await fake('#number')).toEqual({ value: '5.0', writes: [], modifiers: false });
+  await type('#number', '6');
+  await h.settle();
+  expect((await h.state()).numEmits).toEqual([6]);
+  expect(await fake('#number')).toEqual({ value: '6', writes: [], modifiers: false });
+});
+
+test('v-model.lazy: input is ignored, change updates', async () => {
+  await h.mount('Fake', { lazy: '' });
+  await type('#lazy', 'x', ['input']);
+  await h.settle();
+  expect((await h.state()).lazyEmits).toEqual([]);
+  await type('#lazy', 'xy', ['input', 'change']);
+  await h.settle();
+  expect((await h.state()).lazyEmits).toEqual(['xy']);
+  // No `modelmodifiers="[object Object]"` on any of them.
+  for (const id of ['#trim', '#number', '#lazy', '#list']) expect((await fake(id)).modifiers).toBe(false);
+  expect(h.messages).toEqual([]);
+});
+
+test('an array model: input and change of one edit emit once, and the same items are not written back', async () => {
+  await h.mount('Fake', { list: [] });
+  await type('#list', ['x', 'y'], ['input', 'change']);
+  await h.settle();
+  const state = await h.state();
+  expect(state.listEmits).toEqual([['x', 'y']]);
+  expect(state.list).toEqual(['x', 'y']);
+  expect(await fake('#list')).toEqual({ value: ['x', 'y'], writes: [], modifiers: false });
+  // The next edit is a new update.
+  await type('#list', ['x'], ['input', 'change']);
+  await h.settle();
+  expect((await h.state()).listEmits).toEqual([['x', 'y'], ['x']]);
+});
+
+test('a refused value still flips back: string with .trim, and array', async () => {
+  await h.mount('Fake', { text: 'a', list: ['a'], refuse: true });
+  await type('#trim', 'b ');
+  await h.settle();
+  expect((await h.state()).textEmits).toEqual(['b']);
+  expect(await fake('#trim')).toEqual({ value: 'a', writes: ['a'], modifiers: false });
+  await type('#list', ['a', 'b'], ['input', 'change']);
+  await h.settle();
+  expect((await h.state()).listEmits).toEqual([['a', 'b']]);
+  expect(await fake('#list')).toEqual({ value: ['a'], writes: [['a']], modifiers: false });
+  expect(h.messages).toEqual([]);
+});
+
 test('the wrapper logs no warning', async () => {
   await h.mount('Model');
   await h.page.locator('#sw').click();

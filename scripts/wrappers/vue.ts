@@ -17,6 +17,17 @@ function isBoolean(type: string): boolean {
   return parts.length > 0 && parts.every((p) => p === 'boolean' || p === 'true' || p === 'false');
 }
 
+/** A type whose only members are strings, numbers, booleans, their literals, null and undefined. Anything else (an
+ *  alias, an object, an array, a function) may carry something that has no attribute form. Aliases are not resolved
+ *  here: the runtime looks at the value (primitive -> attribute, object -> property). */
+function isPrimitiveOnly(type: string): boolean {
+  const parts = type
+    .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, 'string')
+    .split('|')
+    .map((p) => p.trim());
+  return parts.every((p) => /^(string|number|boolean|true|false|null|undefined|-?\d+(\.\d+)?)$/.test(p));
+}
+
 function doc(description: string, indent = '  '): string {
   const text = description.replace(/\*\//g, '*\\/').trim();
   if (!text) return '';
@@ -35,16 +46,22 @@ interface Prop {
    *  `false`, and an absent attribute means "the default", which may be on. So `false` is written as `off`
    *  and the type also takes the strings `on` and `off`. */
   attributeBoolean?: true;
+  /** Has an attribute and a property, and the type may hold an object: each value goes where it fits. */
+  mixed?: true;
 }
 
-function propsOf(c: ComponentModel): Prop[] {
-  const modelField = c.form?.value?.property;
+/** `modelField`: the property v-model is bound to, or null when the component has no model (a form value with no
+ *  `input` and no `change` event is not bound, so its live field stays a plain prop). */
+function propsOf(c: ComponentModel, modelField: string | null): Prop[] {
   const props: Prop[] = [];
   const seen = new Set<string>();
   for (const p of c.properties) {
     if (p.readonly || p.name === modelField) continue;
     seen.add(p.name);
-    props.push({ name: p.name, attribute: p.attribute, type: p.type.text || 'unknown', description: p.description });
+    const type = p.type.text || 'unknown';
+    const prop: Prop = { name: p.name, attribute: p.attribute, type, description: p.description };
+    if (p.attribute !== null && !isPrimitiveOnly(type)) prop.mixed = true;
+    props.push(prop);
   }
   for (const a of c.attributeOnly) {
     const name = camel(a.name);
@@ -64,9 +81,9 @@ function generateComponent(c: ComponentModel, imports: Map<string, Set<string>>,
       imports.get(i.from)!.add(i.name);
     }
   };
-  const props = propsOf(c);
   const value = c.form?.value ?? null;
   const modelled = value !== null && (value.kind === 'checked' || c.form!.firesInput || c.form!.firesChange);
+  const props = propsOf(c, modelled ? value.property : null);
   const name = c.className;
 
   let out = '';
@@ -77,6 +94,7 @@ function generateComponent(c: ComponentModel, imports: Map<string, Set<string>>,
   if (modelled) {
     useImports(value.type);
     out += `  /** Live state (element property \`${value.property}\`). Bound by \`v-model\`. */\n  ${key(MODEL_PROP)}?: ${value.type.text};\n`;
+    out += `  /** Set by \`v-model.trim\`, \`.number\` and \`.lazy\`. */\n  modelModifiers?: Partial<Record<'trim' | 'number' | 'lazy', true>>;\n`;
   }
   out += '}\n\n';
 
@@ -96,7 +114,7 @@ function generateComponent(c: ComponentModel, imports: Map<string, Set<string>>,
   }
 
   const entry = (list: string[]) => (list.length > 0 ? `{ ${list.join(', ')} }` : '{}');
-  const propEntries = props.map((p) => `${key(p.name)}: ${p.attributeBoolean ? '{ falseIsOff: true }' : isBoolean(p.type) ? '{ boolean: true }' : '{}'}`);
+  const propEntries = props.map((p) => `${key(p.name)}: ${p.attributeBoolean ? '{ falseIsOff: true }' : isBoolean(p.type) ? '{ boolean: true }' : p.mixed ? '{ mixed: true }' : '{}'}`);
   const attributeEntries = props.filter((p) => p.attribute !== null).map((p) => `${key(p.name)}: ${quote(p.attribute!)}`);
   const propertyNames = props.filter((p) => p.attribute === null).map((p) => quote(p.name));
 

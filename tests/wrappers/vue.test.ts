@@ -12,7 +12,7 @@ const field = (name: string, extra: Any = {}): Any => ({ kind: 'field', name, ty
 /** A small core: a form-associated switch-like element, a plain element, and the exports of the entry module. */
 const fixture = {
   modules: [
-    { path: 'src/index.ts', exports: ['XSwitch', 'XBox', 'XData', 'XSize'].map((name) => ({ kind: 'js', name })) },
+    { path: 'src/index.ts', exports: ['XSwitch', 'XBox', 'XField', 'XData', 'XSize'].map((name) => ({ kind: 'js', name })) },
     {
       path: 'src/c.ts',
       declarations: [
@@ -44,6 +44,18 @@ const fixture = {
           tagName: 'x-box',
           customElement: true,
           members: [field('checked', { type: { text: 'boolean' } }), field('label', { attribute: 'label' })],
+        },
+        {
+          // Form-associated with a value, but no `input` or `change` event: nothing to bind v-model to.
+          kind: 'class',
+          name: 'XField',
+          tagName: 'x-field',
+          customElement: true,
+          members: [
+            { kind: 'field', name: 'formAssociated', static: true, default: 'true' },
+            field('value'),
+            field('defaultValue', { attribute: 'value' }),
+          ],
         },
       ],
     },
@@ -89,7 +101,28 @@ describe('vue generator (fixture model)', () => {
     const sw = call(text(), 'XSwitch');
     expect(sw).toContain('defaultChecked: { boolean: true }');
     expect(sw).toContain('buttonRole: {}');
-    expect(sw).toContain('size: {}');
+    // Only primitives and literals are an attribute for certain.
+    expect(sw).toContain("buttonRole: {}");
+  });
+  test('a prop with an attribute whose type may be an object (an alias) is `mixed`: decided per value at runtime', () => {
+    const sw = call(text(), 'XSwitch');
+    expect(sw).toContain('size: { mixed: true }');
+    // A field with no attribute is always a property, an attribute-only entry has no property to write.
+    expect(sw).not.toContain('data: { mixed');
+    expect(sw).toContain('motionPress: {}');
+  });
+  test('a form value with no input or change event is no model: its live field stays a plain prop', () => {
+    const source = text();
+    const x = call(source, 'XField');
+    expect(x).not.toContain('model:');
+    expect(x).toContain("properties: ['value']");
+    expect(source).toMatch(/export interface XFieldProps \{[^}]*\n {2}value\?: string;/);
+    expect(source.slice(source.indexOf('export interface XFieldProps'), source.indexOf('export interface XFieldEvents'))).not.toContain('modelValue');
+  });
+  test('a modelled component declares `modelModifiers`; one without a model does not', () => {
+    const source = text();
+    expect(source).toContain("modelModifiers?: Partial<Record<'trim' | 'number' | 'lazy', true>>;");
+    expect(source.slice(source.indexOf('export interface XBoxProps'), source.indexOf('export interface XBoxEvents'))).not.toContain('modelModifiers');
   });
   test('a readonly field is not a prop', () => {
     expect(text()).not.toContain('locked');

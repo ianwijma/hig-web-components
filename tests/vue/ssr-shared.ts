@@ -10,6 +10,9 @@ export interface SsrResult {
   switch: string;
   button: string;
   icon: string;
+  /** A backdrop given a gradient object, and one given its JSON text. */
+  backdropObject: string;
+  backdropText: string;
   /** Tags found in `customElements` after rendering. */
   registered: string[];
 }
@@ -37,4 +40,8 @@ export function expectServerOutput(result: SsrResult): void {
   expect(result.switch).toBe('<glass-switch name="wifi" disabled motion="none"></glass-switch>');
   expect(result.button).toBe('<glass-button name="action" value="save">Save</glass-button>');
   expect(result.icon).toBe('<glass-tabler-icon></glass-tabler-icon>');
+  // An object for a prop that also has an attribute is a property: the server writes no attribute for it (no
+  // "[object Object]", no literal ".gradient"), while the JSON text is the attribute.
+  expect(result.backdropObject).toBe('<glass-backdrop></glass-backdrop>');
+  expect(result.backdropText).toBe('<glass-backdrop gradient="{&quot;type&quot;:&quot;linear&quot;,&quot;angle&quot;:90,&quot;stops&quot;:[[0,&quot;red&quot;],[1,&quot;blue&quot;]]}"></glass-backdrop>');
 }

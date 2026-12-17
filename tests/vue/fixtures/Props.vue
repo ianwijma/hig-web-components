@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { GlassButton, GlassSwitch, GlassTablerIcon } from '../../../packages/vue/src/index';
+import { GlassBackdrop, GlassButton, GlassSwitch, GlassTablerIcon } from '../../../packages/vue/src/index';
 import { state } from './state';
 
 const sw = ref<InstanceType<typeof GlassSwitch> | null>(null);
@@ -27,4 +27,5 @@ onMounted(() => {
   />
   <GlassButton id="btn" :loading="state.loading">Go</GlassButton>
   <GlassTablerIcon id="icon" :icon="state.icon" />
+  <GlassBackdrop id="backdrop" :gradient="state.gradient as never" />
 </template>
