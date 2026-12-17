@@ -56,6 +56,8 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
       this.pressChanged(pressed, origin);
     },
     disabled: () => this.formDisabled,
+    // A native checkbox ignores Enter.
+    keys: [' '],
   });
 
   /** Default state, set by the `checked` attribute. Used until `checked` is set or the user toggles, and again after a form reset. */

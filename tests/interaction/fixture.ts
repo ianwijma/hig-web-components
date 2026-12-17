@@ -20,12 +20,23 @@ export class GlassPressTest extends GlassElement {
 
   static motion: MotionMap = { press: { token: 'spring.snappy', interruptible: true } };
 
-  static override properties = { disabled: { type: Boolean, reflect: true } };
+  static override properties = { disabled: { type: Boolean, reflect: true }, hitArea: { type: Boolean, reflect: true, attribute: 'hit-area' } };
 
   static override styles = [
     css`
       :host {
         display: inline-block;
+      }
+      /* A hit area that reaches 20px beyond the box, like the touch target of the switch and the button. */
+      :host([hit-area]) button {
+        position: relative;
+        /* No pan, so a touch that moves is not taken over by a scroll (pointercancel). */
+        touch-action: none;
+      }
+      :host([hit-area]) button::before {
+        content: '';
+        position: absolute;
+        inset: -20px;
       }
       button {
         font: inherit;
@@ -40,6 +51,7 @@ export class GlassPressTest extends GlassElement {
   ];
 
   declare disabled: boolean;
+  declare hitArea: boolean;
 
   readonly motion = new MotionController(this);
   readonly press = new PressController(this, {
@@ -82,8 +94,22 @@ export class GlassPressTest extends GlassElement {
   }
 }
 
+/** Like a native checkbox: only Space presses (`keys`). */
+export class GlassPressSpaceTest extends GlassElement {
+  static tagName = 'glass-press-space-test';
+
+  readonly press = new PressController(this, {
+    onChange: (pressed) => this.setCustomState('pressed', pressed),
+    keys: [' '],
+  });
+
+  protected override render() {
+    return html`<input type="checkbox" part="control" />`;
+  }
+}
+
 const api = {
-  define: () => define(GlassConfig, GlassPressTest),
+  define: () => define(GlassConfig, GlassPressTest, GlassPressSpaceTest),
   configure,
   resetConfig,
 };

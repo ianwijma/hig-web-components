@@ -24,6 +24,9 @@ export const PRESS_SCALE = 0.96;
 /** How long a release outside keeps swallowing the click. A touch tap click can arrive in a later task. */
 const SWALLOW_WINDOW_MS = 500;
 
+/** The keys that press unless `keys` says otherwise. */
+const DEFAULT_KEYS: readonly string[] = [' ', 'Enter'];
+
 /** A point in px from the host's top-left corner. */
 export interface PressOrigin {
   x: number;
@@ -44,6 +47,11 @@ export interface PressControllerOptions {
   motion?: MotionController;
   /** Element that gets the press animation. The host by default. */
   motionTarget?: () => HTMLElement | null;
+  /**
+   * `KeyboardEvent.key` values that press. Space and Enter by default, like a native button.
+   * A control whose native element ignores Enter (a checkbox) passes `[' ']`.
+   */
+  keys?: readonly string[];
 }
 
 /**
@@ -145,9 +153,16 @@ export class PressController implements ReactiveController {
     this.#inside = false;
   }
 
+  /**
+   * True when the pointer is over the control. That is the host's box, or whatever the browser hit-tests to the host
+   * or inside it: a hit area larger than the box (a pseudo-element, a larger inner input) counts too.
+   */
   #within(event: PointerEvent): boolean {
     const box = this.#host.getBoundingClientRect();
-    return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return true;
+    // The topmost element at the point, in the scope of the host (a shadow-internal hit is retargeted to the host).
+    const hit = (this.#host.getRootNode() as Document | ShadowRoot).elementFromPoint?.(event.clientX, event.clientY);
+    return hit != null && this.#host.contains(hit);
   }
 
   readonly #onPointerDown = (event: PointerEvent): void => {
@@ -230,7 +245,7 @@ export class PressController implements ReactiveController {
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     this.#clearSwallow();
-    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (!(this.#options.keys ?? DEFAULT_KEYS).includes(event.key)) return;
     if (event.repeat || this.#disabled || this.#key !== undefined) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     this.#key = event.key;

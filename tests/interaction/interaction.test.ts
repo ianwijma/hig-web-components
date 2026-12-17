@@ -378,6 +378,83 @@ test('a swallow does not linger: a later real tap clicks', async () => {
   expect(await clicks()).toBe(1);
 });
 
+const HIT = '<glass-press-test id="el" hit-area>Press</glass-press-test>';
+
+/** A point `gap` px right of the element's box: inside the 20px hit area of the `hit-area` fixture when gap < 20. */
+async function beside(gap: number): Promise<{ x: number; y: number }> {
+  const box = (await page.locator('#el').boundingBox())!;
+  return { x: box.x + box.width + gap, y: box.y + box.height / 2 };
+}
+
+test('touch: a tap in the enlarged hit area, outside the host box, presses and clicks', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount(HIT);
+  await page.touchscreen.tap((await beside(10)).x, (await beside(10)).y);
+  expect(await clicks()).toBe(1);
+});
+
+test('touch: a tap beyond the hit area does nothing', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount(HIT);
+  const away = await beside(30);
+  await page.touchscreen.tap(away.x, away.y);
+  expect(await clicks()).toBe(0);
+});
+
+test('touch: sliding from the box into the hit area stays pressed; sliding beyond it un-presses and sends no click', async () => {
+  await context.close();
+  await open({ hasTouch: true });
+  await mount(HIT);
+  await touch('touchStart', await center());
+  expect(await state('pressed')).toBe(true);
+  // Wait for the move to be delivered (touch moves reach the page on a later frame), then check it kept the press.
+  await page.evaluate(() => {
+    (window as unknown as { moved: boolean }).moved = false;
+    document.addEventListener('pointermove', () => ((window as unknown as { moved: boolean }).moved = true), { once: true });
+  });
+  await touch('touchMove', await beside(10));
+  await page.waitForFunction(() => (window as unknown as { moved: boolean }).moved);
+  expect(await state('pressed')).toBe(true);
+  await touch('touchMove', await beside(30));
+  await until(() => state('pressed'), false);
+  await touch('touchEnd');
+  await page.waitForTimeout(100);
+  expect(await clicks()).toBe(0);
+});
+
+test('mouse: releasing in the enlarged hit area clicks; dragging out beyond it still cancels', async () => {
+  await mount(HIT);
+  const at = await center();
+  const near = await beside(10);
+  const far = await beside(30);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(near.x, near.y, { steps: 4 });
+  expect(await state('pressed')).toBe(true);
+  await page.mouse.up();
+  expect(await clicks()).toBe(1);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(far.x, far.y, { steps: 4 });
+  expect(await state('pressed')).toBe(false);
+  await page.mouse.up();
+  expect(await clicks()).toBe(1);
+});
+
+test('keys option: Space presses a control that lists only Space; Enter does not', async () => {
+  await mount('<glass-press-space-test id="el"></glass-press-space-test>');
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Enter');
+  expect(await state('pressed')).toBe(false);
+  await page.keyboard.up('Enter');
+  await page.keyboard.down('Space');
+  expect(await state('pressed')).toBe(true);
+  await page.keyboard.up('Space');
+  expect(await state('pressed')).toBe(false);
+});
+
 test('a swallow expires after its window', async () => {
   await mount();
   const at = await center();
