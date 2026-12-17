@@ -97,6 +97,36 @@ const KEY_ALIASES: Readonly<Record<string, string>> = {
   pgdn: 'pagedown',
   pgdown: 'pagedown',
   plus: '+',
+  comma: ',',
+  period: '.',
+  slash: '/',
+  backslash: '\\',
+  semicolon: ';',
+  quote: "'",
+  leftbracket: '[',
+  rightbracket: ']',
+  minus: '-',
+  equals: '=',
+  backtick: '`',
+};
+
+/**
+ * Punctuation keys: the character is shown, but a screen reader would skip it at its default punctuation level, so each
+ * has an English name for speech. The `keyNames` setting can replace the name (the character stays).
+ */
+const PUNCTUATION_KEYS: Readonly<Record<string, readonly [GlassKeyName, string]>> = {
+  '+': ['plus', 'Plus'],
+  ',': ['comma', 'Comma'],
+  '.': ['period', 'Period'],
+  '/': ['slash', 'Slash'],
+  '\\': ['backslash', 'Backslash'],
+  ';': ['semicolon', 'Semicolon'],
+  "'": ['quote', 'Quote'],
+  '[': ['leftbracket', 'Left Bracket'],
+  ']': ['rightbracket', 'Right Bracket'],
+  '-': ['minus', 'Minus'],
+  '=': ['equals', 'Equals'],
+  '`': ['backtick', 'Backtick'],
 };
 
 const FUNCTION_KEY = /^f(1[0-9]|[1-9])$/;
@@ -165,7 +195,8 @@ export function parseKeys(input: string, options: GlassKeyOptions = {}): GlassKe
     }
     const id = KEY_ALIASES[lower] ?? lower;
     const definition = NAMED_KEYS[id];
-    if (id === '+') keys.push({ id, label: '+', spoken: options.names?.plus ?? 'Plus', modifier: false });
+    const punctuation = Object.hasOwn(PUNCTUATION_KEYS, id) ? PUNCTUATION_KEYS[id] : undefined;
+    if (punctuation) keys.push({ id, label: id, spoken: options.names?.[punctuation[0]] ?? punctuation[1], modifier: false });
     else if (definition) keys.push(named(definition, id, false, apple, options.names));
     else if (FUNCTION_KEY.test(id)) keys.push({ id, label: id.toUpperCase(), spoken: id.toUpperCase(), modifier: false });
     else {

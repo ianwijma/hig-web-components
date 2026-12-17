@@ -24,7 +24,7 @@ export type GlassImageRadius = 'capsule' | GlassRadiusName | number | `${number}
 /** The load states. At most one is set. */
 const STATES = ['loading', 'loaded', 'error'] as const;
 
-/** Properties that start a new load when they change (`load` and `error` come once for each `src`). `sizes`, `crossorigin` and `referrerpolicy` are only passed to the `<img>`. */
+/** Properties that start a new load when they change (`load` and `error` come once for each load). `crossorigin`, `referrerpolicy` and `sizes` (with a `srcset`) make the browser load again too: see `#reloads`. */
 const SOURCE_PROPERTIES = ['src', 'srcset'] as const;
 
 /**
@@ -148,6 +148,8 @@ export class GlassImage extends GlassElement {
   #pending: HTMLImageElement | null = null;
   /** Images whose result (loaded or failed) has been used. A later `load` of the same image is ignored. */
   readonly #settled = new WeakSet<HTMLImageElement>();
+  /** The settled images that failed. */
+  readonly #failed = new WeakSet<HTMLImageElement>();
   #started = false;
 
   /**
@@ -246,7 +248,7 @@ export class GlassImage extends GlassElement {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
-    if (!this.#started || SOURCE_PROPERTIES.some((name) => changed.has(name))) {
+    if (!this.#started || SOURCE_PROPERTIES.some((name) => changed.has(name)) || this.#reloads(changed)) {
       this.#started = true;
       this.#start();
     } else {
@@ -254,6 +256,11 @@ export class GlassImage extends GlassElement {
     }
     this.#observeFit();
     this.#syncFallback();
+  }
+
+  /** True when a changed attribute makes the browser load the picture again (`sizes` only matters with a `srcset`). The reload is tracked like a new `src`. */
+  #reloads(changed: PropertyValues): boolean {
+    return changed.has('crossOrigin') || changed.has('referrerPolicy') || (changed.has('sizes') && Boolean(this.srcset));
   }
 
   #base(): HTMLElement {
@@ -325,7 +332,7 @@ export class GlassImage extends GlassElement {
     else if (image.getAttribute(name) !== String(value)) image.setAttribute(name, String(value));
   }
 
-  /** The attributes that do not start a new load. */
+  /** The attributes that do not start a new load (the ones that do are listed in `#reloads`, and are set on every new image too). */
   #applyPassive(image: HTMLImageElement): void {
     GlassImage.#setAttribute(image, 'alt', this.alt);
     GlassImage.#setAttribute(image, 'width', this.width);
@@ -345,7 +352,7 @@ export class GlassImage extends GlassElement {
     // The `fading` class (placeholder under a half-faded first image) stays until an image is fully committed.
     const previous = this.#pending;
     if (previous && previous !== this.#shown) {
-      if (this.#settled.has(previous) && previous.naturalWidth > 0) {
+      if (this.#settled.has(previous) && !this.#failed.has(previous)) {
         // It is loaded and half faded in over the old picture: it is the newest picture, so it takes over now.
         this.#motion.stop();
         this.#shown?.remove();
@@ -378,6 +385,7 @@ export class GlassImage extends GlassElement {
     this.#pending = image;
     GlassImage.#setAttribute(image, 'src', this.src);
     // Already in the page's image cache: no placeholder, no fade. The `load` that comes anyway is ignored (the image is settled).
+    // A cached image of size 0 (a viewBox-only SVG) cannot be told from a broken one here, so it waits for its `load` or `error`.
     const cached = (): boolean => image.complete && image.naturalWidth > 0;
     if (cached()) {
       this.#commit(image, sequence, false);
@@ -392,10 +400,7 @@ export class GlassImage extends GlassElement {
 
   async #onLoad(image: HTMLImageElement, sequence: number): Promise<void> {
     if (sequence !== this.#sequence || this.#settled.has(image)) return;
-    if (image.naturalWidth === 0) {
-      this.#onError(image, sequence);
-      return;
-    }
+    // `load` means the picture is good. Do not test `naturalWidth`: an SVG with only a viewBox reports 0 and is still fine.
     try {
       await image.decode();
     } catch {
@@ -436,6 +441,7 @@ export class GlassImage extends GlassElement {
   #onError(image: HTMLImageElement, sequence: number): void {
     if (sequence !== this.#sequence || this.#settled.has(image)) return;
     this.#settled.add(image);
+    this.#failed.add(image);
     // The failed image is the only one left, hidden. It keeps its `alt` in the accessibility tree.
     for (const other of this.#images()) if (other !== image) other.remove();
     image.classList.remove('incoming');

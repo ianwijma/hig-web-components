@@ -102,7 +102,8 @@ Native element: `<span part="base"><img part="image"> <span part="fallback" aria
 | `width`, `height` | none | passed through for intrinsic aspect ratio (no layout shift) |
 | `loading` | browser default (`eager`) | `lazy` allowed |
 | `decoding` | `async` | |
-| `fetchpriority`, `crossorigin`, `referrerpolicy` | browser default | passed through |
+| `fetchpriority` | browser default | passed through |
+| `crossorigin`, `referrerpolicy` | browser default | passed through. A change loads the picture again, tracked like a new `src` (S03-u): failure gives `error`, success fires `load` again. `sizes` does the same when there is a `srcset` |
 | `fit` | `fill` (browser and UIKit default) | `object-fit`: `fill`, `contain`, `cover`, `none`, `scale-down` |
 | `position` | `center` | `object-position` |
 | `radius` | `0` | same names as `glass-surface` (G24a-d): use names, `small`/`medium`/`large` (G24a-e), or px number |
@@ -122,14 +123,14 @@ Host `display: inline-block`, `overflow: hidden`, `border-radius` from `radius`;
 ### 5.4 Load fade
 
 - `static motion = { enter: { token: 'fade' } }`; `MotionController` runs opacity 0 → 1 on the `image` part. Reduced Motion keeps the fade (it is a fade, Q12). `none`: instant.
-- Cached image, no flash: after the `src` is written to the inner `<img>` (in `updated`), check `img.complete && img.naturalWidth > 0` synchronously. True → state `loaded` at once, opacity 1, no fade. Properties set before first render and several in the same task are applied in one Lit update, so only the final `src` is written.
+- Cached image, no flash: after the `src` is written to the inner `<img>` (in `updated`), check `img.complete && img.naturalWidth > 0` synchronously (a cached size 0 image waits for its `load` or `error`). True → state `loaded` at once, opacity 1, no fade. Properties set before first render and several in the same task are applied in one Lit update, so only the final `src` is written.
 - Otherwise: state `loading`, image opacity 0, placeholder fill shows. On `load`: `await img.decode()` (ignore its rejection), then fade in.
 - `src` change while loaded: the old image stays visible until the new one is decoded, then the new one fades in over it (no blank frame). Done by keeping a second `<img>` only during the swap; the first is removed after the fade.
 - Stale events: each load gets a sequence number; a `load`/`error`/`decode` result whose number is not the latest is ignored. Covers `src` changed during load and `src` set twice in one task.
 
 ### 5.5 Error safe state
 
-On `error` (or `naturalWidth === 0` after load): state `error`, image hidden, `fallback` part shows (S03-b):
+On `error` (a `load` is always good, even with `naturalWidth === 0`, as for an SVG with only a viewBox, S03-u): state `error`, image hidden, `fallback` part shows (S03-b):
 
 - New attribute `fallback`: `text` (default) or `icon`.
 - `text` with a non-empty `alt`: grey fill (`--glass-image-placeholder`) + the alt text, centred, `--glass-color-label` (secondary label measured 3.28:1 on the fill, below 4.5), `footnote` text style, wraps; clipped to the box with `overflow: hidden`, `overflow-wrap: anywhere` and a line clamp computed from the box height, so long alt text never spills out.
@@ -173,7 +174,7 @@ Native element: `<kbd part="base">`, one inner `<kbd part="key">` per key (HTML 
 ### 7.1 API (S03-g)
 
 - Key style (S03-f): new setting `keyStyle` = `auto` (follow `isApplePlatform()`), `apple`, `pc`; on all levels (attribute `key-style`, `<glass-config>`, `configure()`), like other per-component settings. State `apple-keys` when glyphs show.
-- Key names (S03-h): built-in English names (`Command`, `Option`, `Control`, `Shift`, `Function`, `Return`/`Enter`, `Escape`, `Tab`, `Delete`, `Forward Delete`, `Space`, `Up Arrow`, `Plus`...), used for the spoken text and for non-Apple words. Global setting `keyNames` (partial map, `configure({ keyNames: { shift: 'Umschalt' } })`) replaces any of them.
+- Key names (S03-h): built-in English names (`Command`, `Option`, `Control`, `Shift`, `Function`, `Return`/`Enter`, `Escape`, `Tab`, `Delete`, `Forward Delete`, `Space`, `Up Arrow`, `Plus`, and the punctuation keys `Comma`, `Period`, `Slash`, `Backslash`, `Semicolon`, `Quote`, `Left Bracket`, `Right Bracket`, `Minus`, `Equals`, `Backtick`, S03-t), used for the spoken text and for non-Apple words. Global setting `keyNames` (partial map, `configure({ keyNames: { shift: 'Umschalt' } })`) replaces any of them.
 
 | Attribute | Default | Notes |
 |---|---|---|

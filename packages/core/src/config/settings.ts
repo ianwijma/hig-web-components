@@ -23,7 +23,7 @@ export const KEY_STYLE_VALUES = ['auto', 'apple', 'pc'] as const;
 
 /**
  * Names of the keys whose spoken or written name `keyNames` can replace (D: S03-h). Lower case, the same words as the
- * `keys` tokens of `glass-kbd`. Letters, digits, punctuation and `f1` to `f19` have no name: they read as themselves.
+ * `keys` tokens of `glass-kbd`. Letters, digits, other characters and `f1` to `f19` have no name: they read as themselves.
  */
 export const GLASS_KEY_NAMES = [
   'command',
@@ -50,6 +50,17 @@ export const GLASS_KEY_NAMES = [
   'pageup',
   'pagedown',
   'plus',
+  'comma',
+  'period',
+  'slash',
+  'backslash',
+  'semicolon',
+  'quote',
+  'leftbracket',
+  'rightbracket',
+  'minus',
+  'equals',
+  'backtick',
 ] as const;
 
 /** Name of a key that `keyNames` can replace. */

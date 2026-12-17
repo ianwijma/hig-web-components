@@ -80,6 +80,32 @@ test('keyNames can replace the spoken name of the plus key (the symbol stays)', 
   expect(labels('ctrl++', { ...pc, ...names })).toEqual(['Ctrl', '+']);
 });
 
+test('punctuation keys keep their glyph and are spoken by name', () => {
+  expect(labels('mod+,', apple)).toEqual(['⌘', ',']);
+  expect(spokenKeys(parseKeys('mod+,', apple))).toBe('Command Comma');
+  const spoken = (token: string) => spokenKeys(parseKeys(`ctrl+${token}`, pc));
+  expect(spoken('.')).toBe('Control Period');
+  expect(spoken('/')).toBe('Control Slash');
+  expect(spoken('\\')).toBe('Control Backslash');
+  expect(spoken(';')).toBe('Control Semicolon');
+  expect(spoken("'")).toBe('Control Quote');
+  expect(spoken('[')).toBe('Control Left Bracket');
+  expect(spoken(']')).toBe('Control Right Bracket');
+  expect(spoken('-')).toBe('Control Minus');
+  expect(spoken('=')).toBe('Control Equals');
+  expect(spoken('`')).toBe('Control Backtick');
+  // The word spellings give the same key.
+  expect(labels('mod+comma', apple)).toEqual(['⌘', ',']);
+  expect(spokenKeys(parseKeys('mod+leftbracket', apple))).toBe('Command Left Bracket');
+});
+
+test('keyNames can replace the spoken name of a punctuation key (the glyph stays)', () => {
+  const names = { names: { comma: 'Komma', leftbracket: 'Eckige Klammer auf' } };
+  expect(spokenKeys(parseKeys('mod+,', { ...apple, ...names }))).toBe('Command Komma');
+  expect(spokenKeys(parseKeys('mod+[', { ...pc, ...names }))).toBe('Control Eckige Klammer auf');
+  expect(labels('mod+,', { ...apple, ...names })).toEqual(['⌘', ',']);
+});
+
 test('spoken text uses the full English names', () => {
   expect(spokenKeys(parseKeys('mod+shift+k', apple))).toBe('Shift Command K');
   expect(spokenKeys(parseKeys('ctrl+alt+shift+cmd+enter', apple))).toBe('Control Option Shift Command Return');

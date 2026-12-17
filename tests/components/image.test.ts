@@ -30,6 +30,8 @@ let gates: Map<string, { promise: Promise<void>; release: () => void }>;
 
 /** A 1 x 1 PNG. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+/** An SVG with a viewBox but no width or height: its naturalWidth is 0 in the HTML spec, yet it loads fine. */
+const VIEWBOX_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="teal"/></svg>';
 const URL_A = 'http://img.test/a.png';
 const URL_B = 'http://img.test/b.png';
 
@@ -72,7 +74,18 @@ beforeEach(async () => {
       await route.abort('failed');
       return;
     }
-    await route.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers: { 'cache-control': 'max-age=3600' } });
+    // A path with `once` answers the first request only and fails every later one: a reload of it fails, like a server that does not allow CORS.
+    // (Playwright adds the CORS header to fulfilled answers itself, so the test cannot rely on a missing header.)
+    if (pathname.includes('once') && requests.filter((path) => path === pathname).length > 1) {
+      await route.abort('failed');
+      return;
+    }
+    const headers: Record<string, string> = { 'cache-control': 'max-age=3600', 'access-control-allow-origin': '*' };
+    if (pathname.endsWith('.svg')) {
+      await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: VIEWBOX_SVG, headers });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers });
   });
   await page.goto('about:blank');
   await page.addScriptTag({ content: code });
@@ -557,19 +570,60 @@ test('a src change in the middle of the fade of a swap keeps the newest loaded p
   }, 'C to replace B');
 });
 
-test('sizes, crossorigin and referrerpolicy changes reach the image but do not load again: one load for each src', async () => {
+/** Makes every engine report what the HTML spec says: naturalWidth 0 for an SVG without width and height (Chromium reports 300). */
+const reportZeroSizeSvg = () =>
+  page.evaluate(() => {
+    const original = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'naturalWidth')!;
+    Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', {
+      configurable: true,
+      get(this: HTMLImageElement) {
+        return this.currentSrc.endsWith('.svg') ? 0 : (original.get!.call(this) as number);
+      },
+    });
+  });
+
+test('a viewBox-only SVG (naturalWidth 0) is a loaded image: state loaded, one load, no error', async () => {
+  await reportZeroSizeSvg();
+  await createLogged({ alt: 'Logo', src: 'http://img.test/logo.svg', motion: 'none' });
+  await untilState('loaded');
+  await frames(5);
+  expect(await log()).toEqual(['load']);
+  expect(await states()).toEqual(['loaded']);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('glass-image')!.shadowRoot!.querySelector('.image')!).opacity)).toBe('1');
+});
+
+test('a viewBox-only SVG that is already cached is loaded too', async () => {
+  await reportZeroSizeSvg();
+  await createLogged({ alt: 'Logo', src: 'http://img.test/logo.svg', motion: 'none' });
+  await untilState('loaded');
+  await page.evaluate(() => document.body.replaceChildren());
+  await createLogged({ alt: 'Logo', src: 'http://img.test/logo.svg', motion: 'none' });
+  await untilState('loaded');
+  await frames(5);
+  expect(await log()).toEqual(['load']);
+  expect(await states()).toEqual(['loaded']);
+});
+
+test('sizes without srcset changes nothing; crossorigin and referrerpolicy reload like a new src: one more load, still loaded', async () => {
   await createLogged({ alt: 'A', src: URL_A, motion: 'none' });
   await untilState('loaded');
   await frames(3);
   await page.evaluate(async () => {
     const element = document.querySelector('glass-image') as ImageEl;
     element.setAttribute('sizes', '40px');
-    element.setAttribute('crossorigin', 'anonymous');
-    element.setAttribute('referrerpolicy', 'no-referrer');
     await element.updateComplete;
   });
   await frames(10);
   expect(await log()).toEqual(['load']);
+  await page.evaluate(async () => {
+    const element = document.querySelector('glass-image') as ImageEl;
+    element.setAttribute('crossorigin', 'anonymous');
+    element.setAttribute('referrerpolicy', 'no-referrer');
+    await element.updateComplete;
+  });
+  await until(async () => (await log()).length === 2, 'the load of the reload');
+  await frames(10);
+  expect(await log()).toEqual(['load', 'load']);
   expect(await states()).toEqual(['loaded']);
   expect(
     await page.evaluate(() => {
@@ -578,6 +632,22 @@ test('sizes, crossorigin and referrerpolicy changes reach the image but do not l
       return { count: images.length, sizes: image.getAttribute('sizes'), crossorigin: image.getAttribute('crossorigin'), referrerpolicy: image.getAttribute('referrerpolicy') };
     }),
   ).toEqual({ count: 1, sizes: '40px', crossorigin: 'anonymous', referrerpolicy: 'no-referrer' });
+});
+
+test('a crossorigin change whose reload fails ends in the error state with an error event', async () => {
+  await createLogged({ alt: 'A', src: 'http://img.test/once.png', motion: 'none' });
+  await untilState('loaded');
+  await frames(3);
+  expect(await log()).toEqual(['load']);
+  await page.evaluate(async () => {
+    const element = document.querySelector('glass-image') as ImageEl;
+    element.setAttribute('crossorigin', 'anonymous');
+    await element.updateComplete;
+  });
+  await untilState('error');
+  await frames(5);
+  expect(await log()).toEqual(['load', 'error']);
+  expect(await states()).toEqual(['error']);
 });
 
 test('I8: the host gets load once and error once, and neither bubbles', async () => {
