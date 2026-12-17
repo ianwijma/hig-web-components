@@ -17,7 +17,9 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
   // lowers it (S06-a) (G24b-s, docs/conventions.md section 26).
   {
     rule: 'color-contrast',
-    selector: 'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"]',
+    selector:
+      'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"], ' +
+      'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"]',
   },
   // The red badge keeps Apple's red with white text, about 3.5:1 (S05-f, G24b-s, docs/conventions.md section 26).
   // Only the badge's own box (a path into its shadow root), so slotted content is still checked.

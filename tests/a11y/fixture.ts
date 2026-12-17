@@ -28,7 +28,8 @@ export class GlassA11yTestElement extends GlassElement {
   renders = 0;
 
   #preferences = new GlassPreferencesController(this);
-  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'));
+  /** The own name (`data-own-name`) is the fallback of the wiring, like the `label` of an icon button. */
+  #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'), () => this.getAttribute('data-own-name'));
 
   /** The preferences as the last render saw them. */
   seen: GlassPreferences | undefined;

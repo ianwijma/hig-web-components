@@ -1,12 +1,14 @@
 // Type fixture of the React wrappers (G25): what an app may write compiles, what it must not write is an error.
 // Every `@ts-expect-error` must be needed: tsc fails when a line below it has no error.
 import { createRef, type FormEvent } from 'react';
+import { tablerSettings } from '../../core/src/icons/tabler';
 import {
   GlassBadge,
   GlassButton,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
   GlassEffectGroup,
+  GlassIconButton,
   GlassScrollView,
   GlassSeparator,
   GlassSpinner,
@@ -14,6 +16,7 @@ import {
   GlassSurface,
   type GlassButtonElement,
   type GlassEffectGroupElement,
+  type GlassIconButtonElement,
   type GlassScrollViewElement,
   type GlassSeparatorElement,
   type GlassSwitchElement,
@@ -37,6 +40,17 @@ export const fine = (
     <GlassDisclosureChevron open={false} />
   </>
 );
+
+// S06: the icon button takes the icon as data, a label, and the button looks; its ref is the element class.
+export const iconButton = (
+  <GlassIconButton ref={createRef<GlassIconButtonElement>()} icon={tablerSettings} label="Settings" variant="glass" buttonRole="primary" controlSize="small" type="button" loading onClick={(e) => e.currentTarget.icon} />
+);
+
+// @ts-expect-error an icon button look that does not exist
+export const wrongIconButtonVariant = <GlassIconButton variant="blue" label="x" />;
+
+// @ts-expect-error `icon` is icon data, not a name
+export const wrongIcon = <GlassIconButton icon="settings" label="x" />;
 
 // @ts-expect-error a badge look that does not exist
 export const wrongBadgeVariant = <GlassBadge variant="blue" />;
