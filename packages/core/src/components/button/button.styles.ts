@@ -65,7 +65,7 @@ export const buttonStyles = css`
     --_color: var(--_text);
   }
   /* glass at the clear level: the glass is dimmed (G8b-d), so the label and the red text use the dark-scheme colours in both schemes. */
-  :host(:state(variant-glass):state(glass-level-clear)) {
+  :host(:state(variant-glass):state(glass-dimmed)) {
     --glass-color-label: var(--glass-material-clear-label);
     --glass-color-label-secondary: var(--glass-material-clear-label-secondary);
     --glass-color-label-tertiary: var(--glass-material-clear-label-tertiary);

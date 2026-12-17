@@ -1,6 +1,6 @@
 import { LitElement, unsafeCSS, type CSSResultGroup, type CSSResultOrNative, type PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
-import { REDUCED_MOTION_QUERY, observePreferences } from './a11y/preferences';
+import { REDUCED_MOTION_QUERY, getPreferences, observePreferences } from './a11y/preferences';
 import { applyCssSettings } from './config/css';
 import { devWarn } from './config/dev';
 import { resolveSetting } from './config/resolve';
@@ -250,11 +250,15 @@ export abstract class GlassElement extends LitElement {
 
   /**
    * Sets exactly one `glass-level-*` custom state from the resolved `glass-level` setting. For components that draw glass
-   * (`glass-surface`, the glass looks of `glass-button`), so CSS can pick colours per level (`clear` takes light labels).
+   * (`glass-surface`, the glass looks of `glass-button`), so CSS can pick colours per level. Also sets `glass-dimmed` while the
+   * level draws its dark dim: only `clear`, and not under Reduce Transparency or Increase Contrast (the renderers draw no dim
+   * there, see `modeTokens` in `glass/renderer-css.ts`). Light labels follow `glass-dimmed`, not the level.
    */
   protected syncGlassLevelStates(): void {
     const level = resolveSetting(this, 'glassLevel');
     for (const name of GLASS_LEVELS) this.setCustomState(`glass-level-${name}`, name === level);
+    const { reducedTransparency, moreContrast } = getPreferences(this);
+    this.setCustomState('glass-dimmed', level === 'clear' && !reducedTransparency && !moreContrast);
   }
 
   /** Sets exactly one `motion-*` custom state from the resolved `motion` setting (`auto` reads the Reduce Motion query). */
