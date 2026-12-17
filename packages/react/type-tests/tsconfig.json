@@ -1,0 +1,10 @@
+{
+  // Typechecks the typing fixture against the generated wrappers. `@hig-design/core` is read through its built
+  // types (packages/core/dist), as an app does, so run it after the core build (CI: build, then typecheck).
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx"
+  },
+  "include": ["./*.tsx", "../src"]
+}

@@ -9,12 +9,13 @@
       "default": "./dist/index.js"
     }
   },
+  "sideEffects": false,
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit"
+    "build": "bun ../../scripts/wrappers/build.ts --only react && tsc -p tsconfig.build.json",
+    "typecheck": "bun ../../scripts/wrappers/build.ts --only react && tsc --noEmit -p tsconfig.build.json && tsc --noEmit -p type-tests/tsconfig.json"
   },
   "dependencies": {
     "@hig-design/core": "workspace:*"
@@ -24,6 +25,8 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
-    "react": "^19.3.1"
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
