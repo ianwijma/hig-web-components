@@ -417,8 +417,13 @@ test('L-6 form: one entry per selected row; reset goes back to the initial selec
   await settled();
   expect(await entries()).toEqual([['fruit', 'b']]);
   expect(await ariaSelected()).toEqual([false, true, false]);
+  const ariaDisabled = () => page.evaluate(() => (document.querySelector('glass-list') as unknown as { internals: ElementInternals }).internals.ariaDisabled);
+  expect(await ariaDisabled()).toBe(null);
   await page.evaluate(() => document.querySelector('glass-list')!.setAttribute('disabled', ''));
   expect(await entries()).toEqual([]);
+  // The disabled list is announced as disabled (and axe skips its dimmed text).
+  await settled();
+  expect(await ariaDisabled()).toBe('true');
 });
 
 test('L-6b form: a list without a name adds nothing; a single list sends one entry', async () => {

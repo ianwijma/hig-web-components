@@ -259,6 +259,8 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     this.internals.role = selectable ? 'listbox' : 'list';
     this.internals.ariaMultiSelectable = this.selection === 'multiple' ? 'true' : null;
     this.internals.ariaRequired = selectable && this.required ? 'true' : null;
+    // A disabled list (or a disabled fieldset around it) is announced as disabled; axe also skips the dimmed text inside it.
+    this.internals.ariaDisabled = this.formDisabled ? 'true' : null;
   }
 
   protected override updated(changed: PropertyValues): void {
