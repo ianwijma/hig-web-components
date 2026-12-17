@@ -64,11 +64,28 @@ describe('"use client" (React Server Components)', () => {
   const dist = join(root, 'packages/react/dist');
   const files = (): string[] => readdirSync(dist).filter((f) => f.endsWith('.js'));
 
-  test('every JavaScript file of the build starts with the directive (the entry, the components and the runtime)', () => {
+  const read = (file: string): string => readFileSync(join(dist, file), 'utf8');
+
+  test('the components and the runtime start with the directive', () => {
     expect(files().sort()).toEqual(['components.js', 'index.js', 'runtime.js']);
+    for (const file of ['components.js', 'runtime.js']) expect([file, read(file).split('\n')[0]]).toEqual([file, "'use client';"]);
+  });
+
+  // Next.js (webpack) fails the build on `export *` in a client module ("It's currently unsupported to use "export *"
+  // in a client boundary"), so the entry has no directive and holds nothing but re-exports.
+  test('the entry has no directive and nothing but re-exports', () => {
+    const code = read('index.js')
+      .split('\n')
+      .filter((line) => line.trim() !== '' && !line.trim().startsWith('//'));
+    expect(code.length).toBeGreaterThan(0);
+    for (const line of code) expect(line).toMatch(/^export \* from '\.\/[a-z]+\.js';$/);
+    expect(read('index.js')).not.toMatch(/^\s*['"]use client['"]/m);
+  });
+
+  test('no file with the directive contains `export *`', () => {
     for (const file of files()) {
-      const text = readFileSync(join(dist, file), 'utf8');
-      expect([file, text.split('\n')[0]]).toEqual([file, "'use client';"]);
+      const text = read(file);
+      if (/^['"]use client['"]/.test(text)) expect([file, /^\s*export\s*\*/m.test(text)]).toEqual([file, false]);
     }
   });
 

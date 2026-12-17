@@ -31,8 +31,10 @@ export function Example() {
 Importing `@hig-design/react` registers nothing (it is side-effect free, so unused wrappers are tree-shaken),
 and server rendering registers nothing either.
 
-**Next.js App Router.** Every module of the package starts with `'use client'`, so server components can import the
-wrappers (a client component renders them; the server HTML is the same). Plain Node ignores the directive: a bundler must read it.
+**Next.js App Router.** The modules that hold the components and the runtime start with `'use client'`, so server
+components can import the wrappers (a client component renders them; the server HTML is the same). The entry
+(`index.js`) has no directive: it only re-exports, and Next.js (webpack) rejects `export *` in a client module.
+Plain Node ignores the directive: a bundler must read it.
 
 ## The rules
 
