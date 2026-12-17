@@ -311,7 +311,21 @@ export abstract class GlassPopoverBase extends GlassElement {
     // A sheet that was dragged away starts from its rest position (reset here, not on close: it is still fading out then).
     const panel = this.#panel;
     if (panel) this.#motion.track({ y: 0 }, { target: panel });
+    this.#snapArrowHeight();
   };
+
+  /**
+   * The arrow height in whole device pixels, as `--_glass-arrow-height` on the host (the margin, the surface and the
+   * tail all use it). The macOS token is 10.5px: a whole number of device pixels on a 2x screen, but on a 1x screen it
+   * put the edge of the glass on half a pixel, and Chromium draws such an edge one way or another from frame to frame.
+   * Set before the popover shows, so the first frame already has it.
+   */
+  #snapArrowHeight(): void {
+    const token = readPx(getComputedStyle(this), '--glass-popover-arrow-height', FALLBACK_ARROW_HEIGHT);
+    const dpr = globalThis.devicePixelRatio || 1;
+    this.#arrowHeight = Math.round(token * dpr) / dpr;
+    this.style.setProperty('--_glass-arrow-height', `${this.#arrowHeight}px`);
+  }
 
   readonly #onToggle = (event: Event): void => {
     if ((event as ToggleEvent).newState === 'open') void this.#startTracking();
@@ -326,7 +340,6 @@ export abstract class GlassPopoverBase extends GlassElement {
     if (!this.matches(':popover-open') || this.#frame !== 0) return;
     const style = getComputedStyle(this);
     this.#arrowWidth = readPx(style, '--glass-popover-arrow-width', FALLBACK_ARROW_WIDTH);
-    this.#arrowHeight = readPx(style, '--glass-popover-arrow-height', FALLBACK_ARROW_HEIGHT);
     this.#radius = readPx(style, '--glass-radius-popover', FALLBACK_RADIUS);
     this.#measure();
     this.#frame = requestAnimationFrame(this.#track);
@@ -487,19 +500,20 @@ export const popoverPanelStyles = css`
     /* The kit shadow of the popover (the surface draws the material shadow from this token). */
     --glass-material-shadow: var(--glass-shadow-popover);
   }
-  /* The arrow sticks out of the host box on its side. The host margin already holds its height. */
+  /* The arrow sticks out of the host box on its side. The host margin already holds its height. Its height is the
+     token snapped to whole device pixels (\`--_glass-arrow-height\`, set on open), so no edge of the glass sits on half a pixel. */
   .surface[data-tail-side='top'] {
-    inset-block-start: calc(-1 * var(--glass-popover-arrow-height));
+    inset-block-start: calc(-1 * var(--_glass-arrow-height, var(--glass-popover-arrow-height)));
   }
   .surface[data-tail-side='bottom'] {
-    inset-block-end: calc(-1 * var(--glass-popover-arrow-height));
+    inset-block-end: calc(-1 * var(--_glass-arrow-height, var(--glass-popover-arrow-height)));
   }
   /* The tail side is physical (it is measured from the rectangles), so these are physical too: logical insets would mirror in right-to-left text. */
   .surface[data-tail-side='left'] {
-    left: calc(-1 * var(--glass-popover-arrow-height));
+    left: calc(-1 * var(--_glass-arrow-height, var(--glass-popover-arrow-height)));
   }
   .surface[data-tail-side='right'] {
-    right: calc(-1 * var(--glass-popover-arrow-height));
+    right: calc(-1 * var(--_glass-arrow-height, var(--glass-popover-arrow-height)));
   }
   .body {
     position: relative;
@@ -508,7 +522,7 @@ export const popoverPanelStyles = css`
   }
   /* Room for the arrow: the host margin of an anchored popover. The margin never changes with the arrow side, so the box does not change size. */
   :host(:state(arrow)[data-glass-presentation='popover'][data-glass-anchored]) {
-    margin: calc(var(--glass-space-bar-gap) + var(--glass-popover-arrow-height));
+    margin: calc(var(--glass-space-bar-gap) + var(--_glass-arrow-height, var(--glass-popover-arrow-height)));
   }
   @media (forced-colors: active) {
     .surface {

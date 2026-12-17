@@ -382,7 +382,8 @@ test('the arrow takes its size from the tokens of the platform', async () => {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
   }
-  expect(sizes).toEqual({ ios: [56, 13], macos: [39, 10.5] });
+  // The macOS token is 10.5px: on this 1x screen the height is snapped to whole device pixels, so 11.
+  expect(sizes).toEqual({ ios: [56, 13], macos: [39, 11] });
 });
 
 test('the host box does not change size when the arrow changes side, the open scale starts at the tip', async () => {

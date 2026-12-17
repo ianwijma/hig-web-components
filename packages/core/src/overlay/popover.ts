@@ -113,6 +113,8 @@ export class PopoverController implements ReactiveController {
   #active: Element | null = null;
   /** `requestAnimationFrame` id while a toggle in this frame is not rendered yet, else 0. */
   #frame = 0;
+  /** `requestAnimationFrame` id until the first frame after connecting is rendered, else 0. */
+  #settle = 0;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: PopoverControllerOptions = {}) {
     this.#host = host;
@@ -123,6 +125,18 @@ export class PopoverController implements ReactiveController {
   /** Lit lifecycle: sets the `popover` attribute and the placement, and starts listening on the host. */
   hostConnected(): void {
     const host = this.#host;
+    // No transition until a frame with the popover attribute and the styles is rendered. A host that was drawn before
+    // (connected before its upgrade, or before it had `popover`) would otherwise play the closing motion of a popover
+    // that never opened: its content fades and shrinks out of view on load (display allow-discrete keeps it drawn).
+    host.setAttribute(INSTANT_ATTRIBUTE, '');
+    if (this.#settle !== 0) cancelAnimationFrame(this.#settle);
+    // Two frames: the attribute must still be there when the first frame is styled (after its animation frame callbacks).
+    this.#settle = requestAnimationFrame(() => {
+      this.#settle = requestAnimationFrame(() => {
+        this.#settle = 0;
+        if (this.#frame === 0) host.removeAttribute(INSTANT_ATTRIBUTE);
+      });
+    });
     if (this.#options.forceMode || !host.hasAttribute('popover')) host.setAttribute('popover', resolveMode(this.#options.mode ?? 'auto'));
     this.updatePlacement();
     host.addEventListener('command', this.#onCommand);
@@ -141,6 +155,8 @@ export class PopoverController implements ReactiveController {
     this.#invoker = null;
     if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
     this.#frame = 0;
+    if (this.#settle !== 0) cancelAnimationFrame(this.#settle);
+    this.#settle = 0;
     host.removeAttribute(INSTANT_ATTRIBUTE);
   }
 
@@ -267,13 +283,20 @@ export class PopoverController implements ReactiveController {
    * Do not remove this while the crash repro in tests/overlay/popover-browser.test.ts still crashes without it.
    */
   #instantIfUnpainted(): void {
+    // A real toggle ends the load-time quiet period: the first toggle keeps its motion (the closing motion on load is
+    // about a popover that never toggled).
+    if (this.#settle !== 0) {
+      cancelAnimationFrame(this.#settle);
+      this.#settle = 0;
+      if (this.#frame === 0) this.#host.removeAttribute(INSTANT_ATTRIBUTE);
+    }
     if (this.#frame !== 0) {
       this.#host.setAttribute(INSTANT_ATTRIBUTE, '');
       return;
     }
     this.#frame = requestAnimationFrame(() => {
       this.#frame = 0;
-      this.#host.removeAttribute(INSTANT_ATTRIBUTE);
+      if (this.#settle === 0) this.#host.removeAttribute(INSTANT_ATTRIBUTE);
     });
   }
 
@@ -387,7 +410,8 @@ function isPopoverName(name: string): boolean {
  *   easing tokens. Reduce Motion (D: Q12) removes the movement and keeps the fade. `motion="none"` has no
  *   transition. The controller writes the resolved `motion` setting (G3: component, area, global) to
  *   `data-glass-motion` on each open; `auto` follows `prefers-reduced-motion`. A second toggle before
- *   the next frame has no transition (`data-glass-instant`, a Chromium crash workaround, see the controller).
+ *   the next frame has no transition (`data-glass-instant`, a Chromium crash workaround, see the controller), and
+ *   neither has the first rendered frame after connecting (a closed popover never plays a closing motion on load).
  *
  * The layer has no surface of its own: the material belongs to the component that uses it.
  */

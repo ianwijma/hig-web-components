@@ -75,6 +75,25 @@ const frames = (count = 3) =>
 /** Waits a fixed time in the page. Only for "this must NOT have happened yet" checks. */
 const wait = (ms: number) => page.evaluate((n) => new Promise((resolve) => setTimeout(resolve, n)), ms);
 
+/**
+ * A fresh page whose clock the test drives (Playwright's fake clock: timers, `performance.now` and animation frames).
+ * Mounts `markup` while time still flows, then stops time: from here only `tick` moves it. The hover delays are timers,
+ * so a check against them never depends on how fast the engine or the machine is.
+ */
+async function mountWithClock(markup: string) {
+  await context.close();
+  context = await browser.newContext();
+  await context.clock.install();
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount(markup);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+}
+
+/** Moves the stopped clock on by `ms`, firing every timer that falls due. */
+const tick = (ms: number) => page.clock.runFor(ms);
+
 const isOpen = (selector = 'glass-tooltip') => page.evaluate((s) => document.querySelector(s)!.matches(':popover-open'), selector);
 
 /** Moves the real mouse to the centre of an element. */
@@ -111,25 +130,22 @@ const TWO =
 
 // Delay
 
-test('hover: the tooltip shows after about a second, not before', async () => {
-  await mount(ONE);
-  await record();
+test('hover: the tooltip shows after a second, not before', async () => {
+  await mountWithClock(ONE);
   await moveTo('glass-button');
-  await wait(500);
+  await tick(999);
   expect(await isOpen()).toBe(false);
-  await until(() => document.querySelector('glass-tooltip')!.matches(':popover-open'));
-  const t = await times();
-  expect(t.open! - t.enter!).toBeGreaterThanOrEqual(950);
-  expect(t.open! - t.enter!).toBeLessThan(1600);
+  await tick(1);
+  expect(await isOpen()).toBe(true);
 });
 
 test('the pointer leaves before the delay: it never shows', async () => {
-  await mount(ONE);
+  await mountWithClock(ONE);
   await record();
   await moveTo('glass-button');
-  await wait(300);
+  await tick(300);
   await page.mouse.move(2, 2);
-  await wait(1200);
+  await tick(1200);
   expect(await isOpen()).toBe(false);
   expect((await times()).opening).toBeUndefined();
 });
@@ -209,28 +225,36 @@ test.skipIf(engineName === 'firefox')('a real tap on the anchor never shows the 
 
 // Warm state
 
+// The clock stands still between the moves, so "at once" means: open without any time passing.
 test('moving from one anchor to the next while one tooltip is open shows the next at once', async () => {
-  await mount(TWO);
-  await record('#a', 'glass-tooltip:nth-of-type(1)');
+  await mountWithClock(TWO);
   await moveTo('#a');
-  await until(() => document.querySelectorAll('glass-tooltip')[0]!.matches(':popover-open'));
-  const start = await page.evaluate(() => performance.now());
+  await tick(1000);
+  expect(await isOpen('glass-tooltip:nth-of-type(1)')).toBe(true);
   await moveTo('#b', 4);
-  await until(() => document.querySelectorAll('glass-tooltip')[1]!.matches(':popover-open'));
-  const end = await page.evaluate(() => performance.now());
-  expect(end - start).toBeLessThan(500);
+  expect(await isOpen('glass-tooltip:nth-of-type(2)')).toBe(true);
 });
 
-test('a tooltip that closed a moment ago keeps the next one warm', async () => {
-  await mount(TWO);
+test('a tooltip that closed a moment ago keeps the next one warm, and one that closed long ago does not', async () => {
+  await mountWithClock(TWO);
   await moveTo('#a');
-  await until(() => document.querySelectorAll('glass-tooltip')[0]!.matches(':popover-open'));
+  await tick(1000);
   await page.mouse.move(2, 2);
+  // The grace time, then the close is recorded (the toggle event is a task, not a timer).
+  await tick(100);
   await until(() => !document.querySelectorAll('glass-tooltip')[0]!.matches(':popover-open'));
-  const start = await page.evaluate(() => performance.now());
+  await tick(150);
   await moveTo('#b');
-  await until(() => document.querySelectorAll('glass-tooltip')[1]!.matches(':popover-open'));
-  expect((await page.evaluate(() => performance.now())) - start).toBeLessThan(500);
+  expect(await isOpen('glass-tooltip:nth-of-type(2)')).toBe(true);
+  // Cold again: away from #b, past the warm time, back onto #b waits the full delay.
+  await page.mouse.move(2, 2);
+  await tick(100);
+  await until(() => !document.querySelectorAll('glass-tooltip')[1]!.matches(':popover-open'));
+  await tick(400);
+  await moveTo('#b');
+  expect(await isOpen('glass-tooltip:nth-of-type(2)')).toBe(false);
+  await tick(1000);
+  expect(await isOpen('glass-tooltip:nth-of-type(2)')).toBe(true);
 });
 
 // Hoverable

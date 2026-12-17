@@ -992,6 +992,24 @@ test('motion: one toggle in a frame keeps its transition, a second one before th
   if (ENGINE_NAME === 'chromium') expect(result.exit).toBeGreaterThan(0);
 });
 
+test('a host drawn before its upgrade becomes a closed popover without any motion (no closing motion on load)', async () => {
+  const animations = await page.evaluate(async () => {
+    // In the page before the element is defined, without a popover attribute: drawn as plain inline content.
+    document.body.innerHTML = '<glass-popover-test id="z">Never opened</glass-popover-test>';
+    const z = document.getElementById('z')!;
+    getComputedStyle(z).display;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.glassPopover.define();
+    const seen: string[] = [];
+    for (let frame = 0; frame < 4; frame++) {
+      seen.push(...z.getAnimations().map((animation) => (animation as CSSTransition).transitionProperty));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return { seen, open: z.matches(':popover-open'), instant: z.hasAttribute('data-glass-instant') };
+  });
+  expect(animations).toEqual({ seen: [], open: false, instant: false });
+});
+
 // S09 options: placement function, no sheet, hint mode
 
 test('options: a placement function is read at open, also when it changed in the same task', async () => {

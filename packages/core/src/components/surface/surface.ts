@@ -156,6 +156,8 @@ export class GlassSurface extends GlassElement {
   #tint: string | null = null;
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
+  /** The border box in CSS px as the resize observer last saw it: fractional, unlike `offsetWidth` and `offsetHeight`. */
+  #boxSize: { width: number; height: number } | null = null;
   #schemeQuery: MediaQueryList | undefined;
   /** Reduce Transparency and Increase Contrast. Cached, kept current by the controller, and a change updates the surface. */
   readonly #preferences = new GlassPreferencesController(this);
@@ -285,7 +287,15 @@ export class GlassSurface extends GlassElement {
     this.#unsubscribeRenderers = onRendererChange(() => this.#sync());
     // Created per connection, never at module load. A frame is asked for only when something changed.
     if (typeof ResizeObserver !== 'undefined') {
-      this.#resizeObserver = new ResizeObserver(() => this.#requestFrame());
+      this.#resizeObserver = new ResizeObserver((entries) => {
+        const box = entries.at(-1)?.borderBoxSize?.[0];
+        if (box) {
+          // The observer gives logical sizes: a vertical writing mode swaps them.
+          const vertical = !getComputedStyle(this).writingMode.startsWith('horizontal');
+          this.#boxSize = vertical ? { width: box.blockSize, height: box.inlineSize } : { width: box.inlineSize, height: box.blockSize };
+        }
+        this.#requestFrame();
+      });
       this.#resizeObserver.observe(this);
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
@@ -305,6 +315,7 @@ export class GlassSurface extends GlassElement {
     cancelFrame(this.#client);
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = undefined;
+    this.#boxSize = null;
     this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
     this.#schemeQuery = undefined;
     this.#unsubscribeRenderers?.();
@@ -483,8 +494,13 @@ export class GlassSurface extends GlassElement {
   #measure(size?: { w: number; h: number }): { width: number; height: number; radius: number; dark: boolean; level: GlassLevel } {
     // The layout box is not scaled by transforms (press scale, scaled ancestors); the rect is. A box that is about to be written is
     // taken from the group (it measured it): the style still holds the old one.
-    const width = size ? Math.round(size.w) : this.offsetWidth;
-    const height = size ? Math.round(size.h) : this.offsetHeight;
+    // `offsetWidth` and `offsetHeight` are rounded (and the rounding depends on the position), so a box of 113.5px could get an
+    // outline of 114px and a seam along its edge. The observer's fractional size is used while it agrees with them; right after a
+    // resize the observer has not run yet, and the rounded size is the newer one for that frame.
+    const fresh = (observed: number | undefined, rounded: number): number =>
+      observed !== undefined && Math.abs(observed - rounded) < 1 ? observed : rounded;
+    const width = size ? Math.round(size.w) : fresh(this.#boxSize?.width, this.offsetWidth);
+    const height = size ? Math.round(size.h) : fresh(this.#boxSize?.height, this.offsetHeight);
     const half = Math.min(width, height) / 2;
     if (this.#radiusName !== null && this.#radiusStale) {
       // The token as the host resolves it now (platform, CSS override). Read again only after a change that can move it, not every frame.
