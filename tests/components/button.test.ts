@@ -280,22 +280,83 @@ test('a click aimed at the host (el.click()) reaches host listeners once', async
   expect((await counts()).submits).toBe(1);
 });
 
-test('the private form never leaks: one submit and one reset event for the outside, and no form landmark', async () => {
+test('a submit button in a <form method="dialog"> closes the dialog with its value as returnValue, like a native one', async () => {
+  await mount(
+    `<dialog id="a"><form method="dialog"><glass-button value="ok">OK</glass-button></form></dialog>
+     <dialog id="b"><form method="dialog"><glass-button>No value</glass-button></form></dialog>
+     <dialog id="c"><form method="dialog"><glass-button value="never">Prevented</glass-button></form></dialog>`,
+  );
+  const result = await page.evaluate(async () => {
+    const run = async (id: string, prevent = false) => {
+      const dialog = document.getElementById(id) as HTMLDialogElement;
+      dialog.show();
+      if (prevent) dialog.querySelector('form')!.addEventListener('submit', (event) => event.preventDefault());
+      let seenInClose = '';
+      const closed = new Promise<void>((resolve) =>
+        dialog.addEventListener('close', () => {
+          seenInClose = dialog.returnValue;
+          resolve();
+        }),
+      );
+      dialog.querySelector<HTMLElement>('glass-button')!.click();
+      if (!prevent) await closed;
+      else await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { open: dialog.open, returnValue: dialog.returnValue, seenInClose };
+    };
+    return { a: await run('a'), b: await run('b'), c: await run('c', true) };
+  });
+  expect(result.a).toEqual({ open: false, returnValue: 'ok', seenInClose: 'ok' });
+  expect(result.b).toEqual({ open: false, returnValue: '', seenInClose: '' });
+  expect(result.c).toEqual({ open: true, returnValue: '', seenInClose: '' });
+});
+
+test('the private form never leaks: one submit and one reset on the outer form, none left over at a shadow root, and no form landmark', async () => {
   await mount('<form><input name="q" value="a"><glass-button>Go</glass-button><glass-button type="reset">Reset</glass-button></form><glass-button type="button">Plain</glass-button>');
   await listen();
   await page.evaluate(() => {
-    const w = window as unknown as { seen: string[] };
-    w.seen = [];
-    for (const type of ['submit', 'reset'])
-      document.addEventListener(type, (event) => w.seen.push(`${type}:${(event.target as Element).localName}:${(event.target as Element).children.length}`), true);
+    const w = window as unknown as { outer: string[]; inner: string[] };
+    w.outer = [];
+    w.inner = [];
+    const outer = document.querySelector('form')!;
+    // An uncomposed event from the private form can only be seen inside its shadow root (it never reaches `document`),
+    // so a listener on each shadow root (bubble phase) tells whether the base stopped it at the inner form.
+    for (const type of ['submit', 'reset']) {
+      outer.addEventListener(type, (event) => w.outer.push(`${type}:${(event.target as Element).localName}`));
+      for (const button of document.querySelectorAll('glass-button'))
+        button.shadowRoot!.addEventListener(type, (event) => w.inner.push(`${type}:${(event.target as Element).localName}`));
+    }
   });
   await page.getByRole('button', { name: 'Go' }).click();
   await page.getByRole('button', { name: 'Reset' }).click();
-  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-  // Only the outer form (it has the inputs and the buttons as children), once each.
-  expect(seen).toEqual(['submit:form:3', 'reset:form:3']);
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { outer: string[]; inner: string[] };
+    return { outer: w.outer, inner: w.inner };
+  });
+  // The outer form got one of each. The private forms' own events stopped at the private form.
+  expect(seen.outer).toEqual(['submit:form', 'reset:form']);
+  expect(seen.inner).toEqual([]);
   expect(await page.getByRole('form').count()).toBe(0);
   expect(await page.locator('body').ariaSnapshot()).not.toContain('form');
+});
+
+test('an update of a glass button reads the transparency and contrast preferences from the shared store, not from matchMedia', async () => {
+  await mount('<glass-button variant="glass" glass-level="clear">A</glass-button>');
+  const queries = await page.evaluate(async () => {
+    const calls: string[] = [];
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      calls.push(query);
+      return original(query);
+    };
+    const button = document.querySelector('glass-button') as HTMLElement & { updateComplete: Promise<unknown>; requestUpdate(): void };
+    for (let i = 0; i < 3; i++) {
+      button.requestUpdate();
+      await button.updateComplete;
+    }
+    window.matchMedia = original;
+    return calls;
+  });
+  expect(queries.filter((query) => /transparency|contrast|forced-colors/.test(query))).toEqual([]);
 });
 
 test('form="id": cancelling in an ancestor stops the submit, and a click submits the far form', async () => {

@@ -243,10 +243,17 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
   /** Submits with this button's own `name` and `value`, for this submit only (G24b-h). */
   #submit(form: HTMLFormElement): void {
     this.internals.setFormValue(this.value);
+    // `<form method="dialog">`: a native submitter's `value` becomes the `returnValue` of the dialog it closes. `requestSubmit()`
+    // has no submitter here (the real submitter is in our shadow root), so we set it after the dialog closed.
+    const dialog = form.method === 'dialog' ? form.closest('dialog') : null;
+    const wasOpen = dialog?.open ?? false;
+    const before = dialog?.returnValue;
     try {
       form.requestSubmit();
     } finally {
       this.internals.setFormValue(null);
     }
+    // Closed by this submit (not cancelled, not invalid) and nobody set `returnValue` on the way: the `close` event is async, so listeners see it.
+    if (dialog && wasOpen && !dialog.open && dialog.returnValue === before && this.hasAttribute('value')) dialog.returnValue = this.value;
   }
 }
