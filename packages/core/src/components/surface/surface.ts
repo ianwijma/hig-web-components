@@ -18,15 +18,13 @@ import type {
   GlassSurfaceHandle,
   GlassSurfaceParams,
 } from '../../glass/renderer';
+import { RADIUS_NAMES, type GlassRadiusName } from '../../tokens/radius';
 import { surfaceStyles } from './surface.styles';
 
 const RADIUS_PROPERTY = '--_glass-surface-radius';
 
-/** The radius names besides `capsule`: by use (`control` ... `alert`) and by size (`small`, `medium`, `large`), D: G24a-d. Each is `--glass-radius-<name>`. */
-const RADIUS_NAMES = ['control', 'field', 'menu', 'popover', 'sheet', 'alert', 'small', 'medium', 'large'] as const;
-
-/** A named corner radius of `glass-surface`. */
-export type GlassSurfaceRadiusName = 'capsule' | (typeof RADIUS_NAMES)[number];
+/** A named corner radius of `glass-surface`. The names besides `capsule` are shared with `glass-image` (`tokens/radius.ts`). */
+export type GlassSurfaceRadiusName = 'capsule' | GlassRadiusName;
 
 /** The `radius` of `glass-surface`: a name, or a number in px (as a number or a numeric string). */
 export type GlassSurfaceRadius = GlassSurfaceRadiusName | number | `${number}`;

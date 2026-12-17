@@ -32,6 +32,8 @@ export type { GlassButtonRole, GlassButtonVariant } from './components/button/bu
 export { GlassToggleInputBase } from './bases/toggle-input-base';
 export type { GlassToggleInputOptions } from './bases/toggle-input-base';
 export { GlassSwitch } from './components/switch/switch';
+export { GlassImage } from './components/image/image';
+export type { GlassImageFit, GlassImageRadius } from './components/image/image';
 export { GlassSurface } from './components/surface/surface';
 export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
 export { GlassBackdrop } from './components/backdrop/backdrop';
