@@ -15,9 +15,12 @@ import {
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
   GlassEffectGroup,
+  GlassInlineTip,
   GlassList,
   GlassListRow,
   GlassListSection,
+  GlassPopover,
+  GlassPopoverTip,
   GlassRadio,
   GlassRadioGroup,
   GlassScrollView,
@@ -28,6 +31,7 @@ import {
   GlassSwitch,
   GlassTablerIcon,
   GlassToggleButton,
+  GlassTooltip,
 } from '../../packages/react/src/index';
 
 /** Opening tag text of the first element called `tag`, lower-cased like an HTML parser does with attribute names. */
@@ -194,7 +198,7 @@ test('S07: the toggle components print their defaults as attributes and no funct
   expect(customElements.get('glass-chip')).toBeUndefined();
 });
 
-test('GlassList, GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
+test('GlassList,GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
   const html = renderToString(
     createElement(
       GlassList,
@@ -217,6 +221,19 @@ test('GlassList, GlassListSection and GlassListRow (S13): the plain tags, their 
   expect(renderToString(createElement(GlassList))).toBe('<glass-list></glass-list>');
   expect(renderToString(createElement(GlassListSection))).toBe('<glass-list-section></glass-list-section>');
   expect(customElements.get('glass-list')).toBeUndefined();
+});
+
+test('S09 tags: attributes are kebab names, handlers and the native toggle events are not in the HTML', () => {
+  const popover = renderToString(
+    createElement(GlassPopover, { placement: 'top', closeLabel: 'Done', sheetDismiss: 'close', onToggle: () => {}, onBeforeToggle: () => {} }),
+  );
+  expect(attrs(popover, 'glass-popover')).toEqual({ placement: 'top', 'close-label': 'Done', 'sheet-dismiss': 'close' });
+  expect(attrs(renderToString(createElement(GlassTooltip, { htmlFor: 'b', placement: 'bottom' })), 'glass-tooltip')).toEqual({
+    for: 'b',
+    placement: 'bottom',
+  });
+  expect(attrs(renderToString(createElement(GlassPopoverTip, { placement: 'end' })), 'glass-popover-tip')).toEqual({ placement: 'end' });
+  expect(renderToString(createElement(GlassInlineTip, { closeLabel: 'Dismiss' }))).toContain('<glass-inline-tip');
 });
 
 test('function props (events) are not in the HTML', () => {

@@ -68,6 +68,12 @@ export { GlassButtonGroup } from './components/button-group/button-group';
 export type { GlassButtonGroupOrientation } from './components/button-group/button-group';
 export { GlassSurface } from './components/surface/surface';
 export type { GlassSurfaceRadius, GlassSurfaceRadiusName } from './components/surface/surface';
+export { GlassPopoverBase, popoverBaseStyles } from './bases/popover-base';
+export type { GlassSheetDismiss } from './bases/popover-base';
+export { GlassPopover } from './components/popover/popover';
+export { GlassTooltip } from './components/tooltip/tooltip';
+export { GlassPopoverTip } from './components/popover-tip/popover-tip';
+export { GlassInlineTip } from './components/inline-tip/inline-tip';
 export { GlassBackdrop } from './components/backdrop/backdrop';
 export { GlassSeparator } from './components/separator/separator';
 export { GlassScrollView } from './components/scroll-view/scroll-view';
@@ -89,7 +95,9 @@ export type {
   GlassRendererSetting,
   GlassSurfaceHandle,
   GlassSurfaceParams,
+  GlassSurfaceTail,
 } from './glass/renderer';
+export { surfacePath, surfaceDistance } from './glass/shape';
 export { TABLER_RTL_NAMES, getTablerRtl } from './icons/tabler-rtl';
 export type { TablerIconData, TablerIconNode } from './icons/types';
 export { configure, getConfig, onConfigChange, onShadowHostSettingChange, resetConfig } from './config/store';
@@ -250,6 +258,8 @@ export { Typeahead, TYPEAHEAD_TIMEOUT_MS } from './interaction/typeahead';
 export type { TypeaheadOptions } from './interaction/typeahead';
 export { CommandController, setInvoker } from './interaction/invoker';
 export type { CommandControllerOptions, GlassCustomCommand } from './interaction/invoker';
+export { HoverIntentController } from './interaction/hover-intent';
+export type { HoverIntentOptions } from './interaction/hover-intent';
 export { PopoverController, popoverStyles } from './overlay/popover';
 export type {
   GlassPopoverMode,
