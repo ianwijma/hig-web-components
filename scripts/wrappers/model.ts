@@ -236,8 +236,14 @@ export function buildModel(
         inheritedFrom: inherited(m),
       }));
 
+      // An attribute without a name cannot become a prop: report it, like a nameless event.
+      const namedAttributes = (decl.attributes ?? []).filter((a) => {
+        if (typeof a.name === 'string' && a.name) return true;
+        problems.push({ where: tag, message: 'an attribute has no name in the manifest' });
+        return false;
+      });
       const attributes = dedupe(
-        decl.attributes ?? [],
+        namedAttributes,
         (a) => a.name!,
         (a) => !!a.fieldName || members.some((m) => m.attribute === a.name && m.kind === 'field'),
       );
@@ -277,7 +283,11 @@ export function buildModel(
       const methodItems = members.filter((m) => m.kind === 'method' && !m.static && isPublic(m) && !LIFECYCLE.has(m.name!));
       const methods: MethodModel[] = dedupe(methodItems, (m) => m.name!, (m) => !m.inheritedFrom).map((m) => ({
         name: m.name!,
-        parameters: (m.parameters ?? []).map((p) => ({
+        parameters: (m.parameters ?? []).filter((p) => {
+          if (typeof p.name === 'string' && p.name) return true;
+          problems.push({ where: tag, message: `a parameter of ${m.name}() has no name in the manifest` });
+          return false;
+        }).map((p) => ({
           name: p.name!.replace(/\?$/, ''),
           type: typeRef(p.type?.text, at(`${m.name}()`)),
           optional: p.optional === true || p.name!.endsWith('?'),

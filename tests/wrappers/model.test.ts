@@ -117,6 +117,17 @@ describe('events and slots', () => {
     expect(m.components[0]!.events.map((e) => e.name)).toEqual(['change']);
     expect(m.problems).toEqual([{ where: 'x-el', message: 'an event has no name in the manifest (dynamic event names are not allowed, D: P6)' }]);
   });
+  test('an attribute without a name is a problem that names the component, not a crash', () => {
+    const m = buildModel(manifest([el({ attributes: [{ description: 'dynamic' }, { name: 'mode', type: { text: 'string' } }] })], ['XEl']), { packageName: PKG });
+    expect(m.components[0]!.attributeOnly.map((a) => a.name)).toEqual(['mode']);
+    expect(m.problems).toEqual([{ where: 'x-el', message: 'an attribute has no name in the manifest' }]);
+  });
+  test('a method parameter without a name is a problem that names the component, not a crash', () => {
+    const method = { kind: 'method', name: 'go', parameters: [{ type: { text: 'string' } }, { name: 'to', type: { text: 'string' } }] };
+    const m = buildModel(manifest([el({ members: [method] })], ['XEl']), { packageName: PKG });
+    expect(m.components[0]!.methods[0]!.parameters.map((p) => p.name)).toEqual(['to']);
+    expect(m.problems).toEqual([{ where: 'x-el', message: 'a parameter of go() has no name in the manifest' }]);
+  });
   test('slots keep the default slot as an empty name', () => {
     const c = one(el({ slots: [{ name: '' }, { description: 'x' }, { name: 'icon', description: ' I ' }] }));
     expect(c.slots).toEqual([{ name: '', description: '' }, { name: '', description: 'x' }, { name: 'icon', description: 'I' }]);
