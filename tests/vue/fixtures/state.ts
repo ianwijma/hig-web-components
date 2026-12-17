@@ -15,11 +15,19 @@ export interface FixtureState {
   refuse: boolean;
   disabled: boolean;
   loading: boolean;
+  /** `gestures` of the Props switch: a boolean or the strings `on` and `off`. */
+  gestures: boolean | 'on' | 'off' | undefined;
   icon: typeof tablerShoppingCart | undefined;
   /** What `submit` listeners saw: the form id and its data. */
   submits: string[];
   clicks: string[];
   events: string[];
+  /** The Unmount fixture: `a` unmounts itself in its update handler, `b` is accepted late (or never), `c` has no model. */
+  showA: boolean;
+  a: boolean;
+  b: boolean;
+  acceptLater: boolean;
+  c: boolean | null | undefined;
 }
 
 export const fresh = (): FixtureState => ({
@@ -30,10 +38,16 @@ export const fresh = (): FixtureState => ({
   refuse: false,
   disabled: false,
   loading: false,
+  gestures: undefined,
   icon: undefined,
   submits: [],
   clicks: [],
   events: [],
+  showA: true,
+  a: false,
+  b: false,
+  acceptLater: false,
+  c: undefined,
 });
 
 export const state = reactive<FixtureState>(fresh());

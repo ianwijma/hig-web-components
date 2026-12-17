@@ -4,6 +4,7 @@
     "noEmit": true,
     "types": ["node", "bun", "vite/client"],
     "paths": {
+      "@hig-design/core": ["./packages/core/src/index.ts"],
       "@hig-design/core/native-window": ["./packages/core/src/native-window/native-window.ts"]
     }
   },

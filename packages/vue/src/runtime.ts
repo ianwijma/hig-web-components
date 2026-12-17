@@ -25,7 +25,7 @@ import {
   type VNodeProps,
 } from 'vue';
 import { define } from '@hig-design/core';
-import { MODEL_PROP } from './model';
+import { MODEL_PROP } from './model.js';
 
 export { MODEL_PROP };
 
@@ -40,8 +40,10 @@ export interface WrapperSpec {
   tag: string;
   /** The element class. The first component to be set up in a browser registers it with core's `define()`. */
   element: Parameters<typeof define>[0];
-  /** Every non-model prop. `boolean: true` props use Vue's Boolean casting without the `false` default. */
-  props: Record<string, { boolean?: true }>;
+  /** Every non-model prop. `boolean: true` props use Vue's Boolean casting without the `false` default.
+   *  `falseIsOff: true` marks a boolean that only exists as an attribute (a setting such as `gestures`, which
+   *  defaults to on): `false` is written as `off`, since no attribute would mean the default. */
+  props: Record<string, { boolean?: true; falseIsOff?: true }>;
   /** Prop name -> attribute name. These props are rendered as attributes. */
   attributes: Record<string, string>;
   /** Prop names rendered as properties (objects, arrays, functions, fields without an attribute). */
@@ -67,9 +69,11 @@ export type WrapperComponent<P, E = {}, S extends SlotsType = SlotsType<{}>> = {
   };
 };
 
-/** `true` -> '' (present), `false`/`null`/`undefined` -> no attribute, anything else -> its string. */
-export function serialiseAttribute(value: unknown): string | undefined {
+/** `true` -> '' (present), `false`/`null`/`undefined` -> no attribute (`false` -> `off` with `falseIsOff`),
+ *  anything else -> its string. */
+export function serialiseAttribute(value: unknown, falseIsOff = false): string | undefined {
   if (value === true) return '';
+  if (value === false && falseIsOff) return 'off';
   if (value === undefined || value === null || value === false) return undefined;
   return String(value);
 }
@@ -125,8 +129,14 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
         // The app may refuse or change the value in its handler. The element already shows the new one,
         // so put the app's value back once the app has had its update (no event, like a native control).
         void nextTick(() => {
-          reported = NONE;
-          if (REVERT_REFUSED_MODEL && value() !== undefined && read() !== value()) (el.value as unknown as Record<string, unknown>)[model!.field] = value();
+          // The handler may have unmounted the component: the ref is null then and there is nothing to put back.
+          const host = el.value as unknown as Record<string, unknown> | null;
+          const wanted = value();
+          // With no app value (null or undefined) nothing is put back, so the second event of the same toggle
+          // (`change` after `input`, with this microtask in between) must still find what was reported.
+          if (wanted == null) setTimeout(() => (reported = NONE), 0);
+          else reported = NONE;
+          if (REVERT_REFUSED_MODEL && host && wanted != null && host[model!.field] !== wanted) host[model!.field] = wanted;
         });
       }
       function onModelEvent(event: Event): void {
@@ -155,12 +165,12 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
         const p = props as Record<string, unknown>;
         const out: Record<string, unknown> = { ref: el };
         for (const [prop, attribute] of Object.entries(spec.attributes)) {
-          const serialised = serialiseAttribute(p[prop]);
+          const serialised = serialiseAttribute(p[prop], spec.props[prop]?.falseIsOff === true);
           if (serialised !== undefined) out[`^${attribute}`] = serialised;
         }
         for (const prop of spec.properties) if (p[prop] !== undefined) out[`.${prop}`] = p[prop];
         if (model) {
-          if (p[MODEL_PROP] !== undefined) out[`.${model.field}`] = p[MODEL_PROP];
+          if (p[MODEL_PROP] != null) out[`.${model.field}`] = p[MODEL_PROP];
           out.onInput = onModelEvent;
           out.onChange = onModelEvent;
         }

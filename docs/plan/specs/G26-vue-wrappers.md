@@ -12,9 +12,9 @@ Generated output is gitignored. Sections 1-17 below are the phase 1 draft; this 
   The server registers nothing. Importing a wrapper registers nothing (G1-b) and stays side-effect free (Q24): an app
   that uses only `GlassSwitch` bundles only the switch class.
 - `define()` skips a tag that is already registered, so an app that called `define()` itself keeps working.
-- Nested elements (switch uses `glass-surface`; button uses `glass-surface` and `glass-spinner`): core has no
-  mechanism that registers them; only JSDoc hints. The wrapper registers its own element only. Gap reported; if core's
-  `define()` later registers dependencies, wrappers get it with no change.
+- Nested elements (switch uses `glass-surface`; button uses `glass-surface` and `glass-spinner`): core's `define()`
+  registers an element's `static dependencies` first (G26-e), so the wrapper needs no extra code and an app needs no
+  hand registration. The `typeof document` check is the browser test (Lit leaves a fake `customElements` on the server).
 - SSR now imports core at runtime, so core must import without a DOM. Tested in a separate process with no DOM
   globals, from the built packages and from source, plus `renderToString` output and hydration.
 
@@ -270,7 +270,7 @@ submit with the button's `name`/`value` (G24b-h). The wrapper must not stop or r
 ## 12. Build, exports, package
 
 - `packages/vue/package.json`: `"sideEffects": false`, `exports: { ".": { types, import } }` -> `dist`, dependency
-  `"@hig-design/core": "workspace:*"` (normal dependency, as Lit in G2-b), peer `vue >=3.4` (already), dev `vue-tsc`,
+  `"@hig-design/core": "workspace:*"` (normal dependency, as Lit in G2-b), peer `vue >=3.5.27` (checked with real installs: `^attr` works in the 3.4 runtime, but the 3.4 to 3.5.26 server renderer writes a literal `^name` attribute), dev `vue-tsc`,
   `@vitejs/plugin-vue`.
 - Build: `tsc -p tsconfig.json` (render functions, no SFC in the package). Vue is external (import only).
 - Root scripts: `"wrappers:vue": "bun scripts/wrappers/vue.ts"`, `"wrappers:vue:check": "bun scripts/wrappers/vue.ts --check"`

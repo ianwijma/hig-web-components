@@ -31,6 +31,10 @@ interface Prop {
   attribute: string | null;
   type: string;
   description: string;
+  /** A boolean that only exists as an attribute (a setting such as `gestures`): there is no property to carry
+   *  `false`, and an absent attribute means "the default", which may be on. So `false` is written as `off`
+   *  and the type also takes the strings `on` and `off`. */
+  attributeBoolean?: true;
 }
 
 function propsOf(c: ComponentModel): Prop[] {
@@ -46,7 +50,9 @@ function propsOf(c: ComponentModel): Prop[] {
     const name = camel(a.name);
     if (seen.has(name)) continue;
     seen.add(name);
-    props.push({ name, attribute: a.name, type: a.type.text || 'string', description: a.description });
+    const type = a.type.text || 'string';
+    if (isBoolean(type)) props.push({ name, attribute: a.name, type: "boolean | 'on' | 'off'", description: a.description, attributeBoolean: true });
+    else props.push({ name, attribute: a.name, type, description: a.description });
   }
   return props;
 }
@@ -90,7 +96,7 @@ function generateComponent(c: ComponentModel, imports: Map<string, Set<string>>,
   }
 
   const entry = (list: string[]) => (list.length > 0 ? `{ ${list.join(', ')} }` : '{}');
-  const propEntries = props.map((p) => `${key(p.name)}: ${isBoolean(p.type) ? '{ boolean: true }' : '{}'}`);
+  const propEntries = props.map((p) => `${key(p.name)}: ${p.attributeBoolean ? '{ falseIsOff: true }' : isBoolean(p.type) ? '{ boolean: true }' : '{}'}`);
   const attributeEntries = props.filter((p) => p.attribute !== null).map((p) => `${key(p.name)}: ${quote(p.attribute!)}`);
   const propertyNames = props.filter((p) => p.attribute === null).map((p) => quote(p.name));
 
@@ -118,7 +124,7 @@ export function generateVue(model: WrapperModel): string {
   for (const from of [...imports.keys()].sort()) out += `import type { ${[...imports.get(from)!].sort().join(', ')} } from ${quote(from)};\n`;
   // The element classes are values: each component registers its own class, and they are re-exported below.
   for (const c of model.components) out += `import { ${c.className} as ${c.className}Element } from ${quote(c.importPath)};\n`;
-  out += `import { defineWrapper, type WrapperComponent } from './runtime';\n\n`;
+  out += `import { defineWrapper, type WrapperComponent } from './runtime.js';\n\n`;
   out += bodies.join('\n');
   if (model.components.length > 0) out += '\n// The element classes, for `instanceof`, `ref<GlassSwitchElement>` and the like.\n';
   if (model.components.length > 0) out += `export { ${model.components.map((c) => `${c.className}Element`).join(', ')} };\n`;

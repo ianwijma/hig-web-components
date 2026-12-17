@@ -1,5 +1,7 @@
 // A server-rendered page hydrated in the browser (G26 B13): no mismatch warning, and the client then applies the
-// properties the server left out (model, icon).
+// properties the server left out (model, icon). Development Vue with mismatch details, and a `class` and a `style`
+// on every wrapper: the elements write their own `style` once upgraded, which must not count as a mismatch, also
+// when the wrappers register them in the middle of hydrating.
 import { beforeAll, expect, test } from 'bun:test';
 import { serverBundle } from './bundle';
 import { useFixture } from './harness';
@@ -13,7 +15,7 @@ beforeAll(async () => {
 
 test('B13: the server markup has the attributes and no properties', () => {
   expect(html).toBe(
-    '<form><glass-switch name="wifi" motion="none"></glass-switch><glass-tabler-icon></glass-tabler-icon><glass-button name="action" value="save">Save</glass-button></form>',
+    '<form><glass-switch name="wifi" motion="none" class="extra" style="margin-left:3px;"></glass-switch><glass-tabler-icon class="extra" style="color:red;"></glass-tabler-icon><glass-button name="action" value="save" class="extra" style="margin-left:3px;">Save</glass-button></form>',
   );
 });
 
@@ -31,10 +33,7 @@ async function applied() {
 }
 
 test('B13: the app defined the elements first: no mismatch warning, model and icon applied', async () => {
-  await h.page.evaluate(() => {
-    window.vueFixture.defineNested();
-    window.vueFixture.defineApp();
-  });
+  await h.page.evaluate(() => window.vueFixture.defineApp());
   await h.page.evaluate((markup) => window.vueFixture.hydrate(markup), html);
   await h.settle();
   expect(h.messages).toEqual([]);
@@ -43,7 +42,6 @@ test('B13: the app defined the elements first: no mismatch warning, model and ic
 
 test('B13: the wrappers register the elements while hydrating: no mismatch warning, model and icon applied', async () => {
   expect(await h.page.evaluate(() => window.vueFixture.registered('glass-switch'))).toBe(false);
-  await h.page.evaluate(() => window.vueFixture.defineNested());
   await h.page.evaluate((markup) => window.vueFixture.hydrate(markup), html);
   await h.settle();
   expect(await h.page.evaluate(() => window.vueFixture.registered('glass-switch'))).toBe(true);

@@ -1,7 +1,8 @@
 # @hig-design/vue
 
 Vue 3 components for [`@hig-design/core`](../core). One component per custom element, generated from the Custom
-Elements Manifest: typed props, events, slots and `v-model` on form controls. Vue 3.4 or later.
+Elements Manifest: typed props, events, slots and `v-model` on form controls. Vue 3.5.27 or later (the server renderer writes the `^attr` keys the wrappers use as plain attributes from that
+version; 3.4 to 3.5.26 write a literal `^name` attribute).
 
 ## Install
 
@@ -19,16 +20,8 @@ created. Your app does not call `define()` for the elements it wraps.
 - Registration happens in the browser only. On the server the wrappers write plain markup (see below).
 - If your app already called `define(GlassSwitch)`, that is fine: `define()` registers each element once.
 
-Known gap: core has no way yet to register the elements an element draws with (a switch uses `glass-surface`, a
-button uses `glass-surface` and `glass-spinner`), and the wrappers register only their own element. Until core
-registers its dependencies, an app that wants the full looks registers those itself:
-
-```ts
-// main.ts
-import { define, GlassSpinner, GlassSurface } from '@hig-design/core';
-
-define(GlassSurface, GlassSpinner);
-```
+- `define()` also registers the parts an element is made of (a switch uses `glass-surface`, a button uses
+  `glass-surface` and `glass-spinner`), so the wrappers need nothing more.
 
 ## Use
 

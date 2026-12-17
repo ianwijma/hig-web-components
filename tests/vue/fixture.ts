@@ -1,7 +1,7 @@
 // Bundled and loaded in a real browser by the tests in tests/vue. The wrappers register their own element on first
 // use, so the fixture does not call `define()` for the wrapped elements (only `defineApp`, for the test that does).
 import { type App, createApp, createSSRApp } from 'vue';
-import { define, GlassButton, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon } from '../../packages/core/src/index';
+import { define, GlassButton, GlassSwitch, GlassTablerIcon } from '../../packages/core/src/index';
 import { tablerShoppingCart } from '../../packages/core/src/icons/tabler.generated';
 import ButtonForms from './fixtures/ButtonForms.vue';
 import Events from './fixtures/Events.vue';
@@ -9,10 +9,12 @@ import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
 import Props from './fixtures/Props.vue';
 import Slots from './fixtures/Slots.vue';
+import Unmount from './fixtures/Unmount.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { ButtonForms, Events, Model, Props, Slots };
+const components = { ButtonForms, Events, Model, Props, Slots, Unmount };
 let app: App | undefined;
+let held: (() => void) | undefined;
 
 const api = {
   state,
@@ -36,9 +38,20 @@ const api = {
     app?.unmount();
     app = undefined;
   },
-  /** The elements the wrapped ones draw with. Core has no way yet to register an element's dependencies, and the
-   *  wrappers register only their own element, so a page that wants the full looks registers these itself. */
-  defineNested: () => define(GlassSurface, GlassSpinner),
+  /** Keeps every `customElements.define` call waiting, so what is mounted next is created before its element is
+   *  defined (the wrappers register first, so a test cannot get this any other way). `release` defines them. */
+  hold() {
+    const queue: Array<[string, CustomElementConstructor, ElementDefinitionOptions | undefined]> = [];
+    customElements.define = (tag, ctor, options) => void queue.push([tag, ctor, options]);
+    held = () => {
+      delete (customElements as { define?: unknown }).define;
+      for (const [tag, ctor, options] of queue) if (!customElements.get(tag)) customElements.define(tag, ctor, options);
+      held = undefined;
+    };
+  },
+  release() {
+    held?.();
+  },
   /** An app that registers the wrapped elements itself, as it did before the wrappers did it. */
   defineApp: () => define(GlassSwitch, GlassButton, GlassTablerIcon),
   /** For the registration tests. */

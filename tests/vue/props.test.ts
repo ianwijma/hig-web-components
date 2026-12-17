@@ -5,19 +5,72 @@ import { useFixture } from './harness';
 
 const h = useFixture();
 
-test('B1: a setting is an attribute and not a property', async () => {
-  await h.mount('Props');
-  const result = await h.page.evaluate(() => {
+const settings = () =>
+  h.page.evaluate(() => {
     const el = document.querySelector('#sw')!;
     return {
       motion: el.getAttribute('motion'),
       size: el.getAttribute('control-size'),
+      platform: el.getAttribute('platform'),
+      // `defaultChecked` and `defaultValue` are the attributes `checked` and `value`. With plain keys Vue would
+      // write the live properties of those names instead, and no attribute.
+      checkedAttribute: el.getAttribute('checked'),
+      valueAttribute: el.getAttribute('value'),
       ownMotion: Object.hasOwn(el, 'motion'),
       ownSize: Object.hasOwn(el, 'controlSize'),
+      ownPlatform: Object.hasOwn(el, 'platform'),
       upgraded: el.matches(':defined'),
     };
   });
-  expect(result).toEqual({ motion: 'none', size: 'large', ownMotion: false, ownSize: false, upgraded: true });
+
+// The element has properties of the same name as some attributes (`checked`, `value`). A plain Vue key on an
+// upgraded element sets the property, which is the live state and not the default. So the wrapper forces attributes.
+test('B1: a setting is an attribute and not a property, also when a property has the same name', async () => {
+  await h.mount('Props');
+  expect(await settings()).toEqual({
+    motion: 'none',
+    size: 'large',
+    platform: 'ios',
+    checkedAttribute: '',
+    valueAttribute: 'yes',
+    ownMotion: false,
+    ownSize: false,
+    ownPlatform: false,
+    upgraded: true,
+  });
+});
+
+test('B1: the same before the element is defined, and after it is upgraded', async () => {
+  await h.page.evaluate(() => {
+    window.vueFixture.hold();
+    window.vueFixture.mount('Props');
+  });
+  expect(await settings()).toMatchObject({ motion: 'none', size: 'large', platform: 'ios', upgraded: false });
+  await h.page.evaluate(() => window.vueFixture.release());
+  await h.settle();
+  expect(await settings()).toEqual({
+    motion: 'none',
+    size: 'large',
+    platform: 'ios',
+    checkedAttribute: '',
+    valueAttribute: 'yes',
+    ownMotion: false,
+    ownSize: false,
+    ownPlatform: false,
+    upgraded: true,
+  });
+});
+
+test('gestures: false writes off, true and an empty value write a present attribute, the strings go through', async () => {
+  await h.mount('Props');
+  const attribute = () => h.page.evaluate(() => document.querySelector('#sw')!.getAttribute('gestures'));
+  expect(await attribute()).toBeNull();
+  for (const [value, expected] of [[false, 'off'], [true, ''], ['on', 'on'], ['off', 'off'], [undefined, null]] as const) {
+    await h.page.evaluate((v) => (window.vueFixture.state.gestures = v), value);
+    await h.settle();
+    expect(await attribute()).toBe(expected);
+  }
+  expect(h.messages).toEqual([]);
 });
 
 test('B2: disabled true to false removes the attribute, and false is never written as a string', async () => {
@@ -57,6 +110,27 @@ test('B3: the tabler icon object is a property, set when it appears and when it 
   await h.page.evaluate(() => (window.vueFixture.state.icon = window.vueFixture.icon));
   await h.settle();
   expect(await icon()).toEqual({ name: 'shopping-cart', attribute: false, paths: 4 });
+});
+
+test('B3: a property set while the element is not defined yet is picked up when it is upgraded', async () => {
+  await h.page.evaluate(() => {
+    window.vueFixture.hold();
+    window.vueFixture.mount('Props', { icon: window.vueFixture.icon });
+  });
+  // Not defined: Vue wrote a plain own property on the bare element, and it drew nothing.
+  const before = await h.page.evaluate(() => {
+    const el = document.querySelector('#icon') as HTMLElement & { icon?: { name: string } };
+    return { defined: el.matches(':defined'), own: Object.hasOwn(el, 'icon'), name: el.icon?.name, shadow: el.shadowRoot !== null };
+  });
+  expect(before).toEqual({ defined: false, own: true, name: 'shopping-cart', shadow: false });
+  await h.page.evaluate(() => window.vueFixture.release());
+  await h.settle();
+  const after = await h.page.evaluate(() => {
+    const el = document.querySelector('#icon') as HTMLElement & { icon?: { name: string } };
+    return { defined: el.matches(':defined'), own: Object.hasOwn(el, 'icon'), name: el.icon?.name, paths: el.shadowRoot?.querySelectorAll('path').length, attribute: el.hasAttribute('icon') };
+  });
+  expect(after).toEqual({ defined: true, own: false, name: 'shopping-cart', paths: 4, attribute: false });
+  expect(h.messages).toEqual([]);
 });
 
 test('B12: class, style and other attributes reach the element, and the component exposes `el`', async () => {

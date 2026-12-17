@@ -23,10 +23,24 @@ test('the first mount registers the element, and only the ones that are used', a
   expect(result).toEqual({ switchRegistered: true, buttonRegistered: false, iconRegistered: false });
 });
 
+test('G26-e: a switch and a button work with no define() anywhere: their parts are registered too', async () => {
+  await h.mount('Props', { loading: true });
+  const result = await h.page.evaluate(() => {
+    const button = document.querySelector('#btn')!;
+    const spinner = button.shadowRoot?.querySelector('glass-spinner');
+    return {
+      surface: window.vueFixture.registered('glass-surface'),
+      spinner: window.vueFixture.registered('glass-spinner'),
+      spinnerUpgraded: spinner?.matches(':defined'),
+    };
+  });
+  expect(result).toEqual({ surface: true, spinner: true, spinnerUpgraded: true });
+  expect(h.messages).toEqual([]);
+});
+
 test('the element is upgraded the moment it is created, not later', async () => {
   // Right after the synchronous mount, before any await: the element must already be a GlassSwitch.
   const result = await h.page.evaluate(() => {
-    window.vueFixture.defineNested();
     window.vueFixture.mount('Events');
     const sw = document.querySelector('glass-switch') as HTMLElement & { updateComplete?: Promise<unknown> };
     return { instance: sw instanceof window.vueFixture.GlassSwitch, hasUpdate: sw.updateComplete !== undefined, defined: sw.matches(':defined') };

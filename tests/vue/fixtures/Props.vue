@@ -18,7 +18,11 @@ onMounted(() => {
     style="margin-left: 3px"
     data-note="hello"
     motion="none"
+    platform="ios"
+    default-checked
+    default-value="yes"
     control-size="large"
+    :gestures="state.gestures"
     :disabled="state.disabled"
   />
   <GlassButton id="btn" :loading="state.loading">Go</GlassButton>

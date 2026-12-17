@@ -158,6 +158,53 @@ test('B8: the v-model state is in the form data on submit', async () => {
   expect((await h.state()).submits.at(-1)).toBe('two=on');
 });
 
+test('unmounting in the update handler: no error when the revert step runs after it', async () => {
+  await h.mount('Unmount');
+  await h.page.locator('#a').click();
+  await h.settle();
+  await h.page.waitForTimeout(50);
+  const state = await h.state();
+  expect(state.events).toEqual(['a:true']);
+  expect(state.showA).toBe(false);
+  expect(await h.page.evaluate(() => document.querySelector('#a'))).toBeNull();
+  expect(h.messages).toEqual([]);
+});
+
+test('an async parent that takes the value later: the element is back at once, then follows the app', async () => {
+  await h.mount('Unmount', { acceptLater: false });
+  await h.page.locator('#b').click();
+  await h.settle();
+  // Refused (never taken): back to the model, and it stays there.
+  expect(await checked('#b')).toBe(false);
+  await h.page.waitForTimeout(100);
+  expect(await checked('#b')).toBe(false);
+  expect((await h.state()).events).toEqual(['b:true']);
+
+  // Taken later: the element is back first, then it follows the app's new value.
+  await h.page.evaluate(() => (window.vueFixture.state.acceptLater = true));
+  await h.page.locator('#b').click();
+  await h.settle();
+  expect(await checked('#b')).toBe(false);
+  await h.page.waitForFunction(() => window.vueFixture.state.b === true, undefined, { timeout: 2000 });
+  await h.settle();
+  expect(await checked('#b')).toBe(true);
+  expect(h.messages).toEqual([]);
+});
+
+test('a null or undefined model: the switch works, the update is emitted and nothing throws', async () => {
+  for (const model of [undefined, null]) {
+    await h.page.evaluate(() => window.vueFixture.unmount());
+    await h.mount('Unmount', { c: model });
+    await h.page.locator('#c').click();
+    await h.settle();
+    await h.page.waitForTimeout(30);
+    expect((await h.state()).events).toEqual(['c:true']);
+    // There is no app value to put back, so the switch keeps what the user did.
+    expect(await checked('#c')).toBe(true);
+    expect(h.messages).toEqual([]);
+  }
+});
+
 test('the wrapper logs no warning', async () => {
   await h.mount('Model');
   await h.page.locator('#sw').click();
