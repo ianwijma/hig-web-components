@@ -221,7 +221,8 @@ export abstract class GlassDialogBase extends GlassElement {
   protected didClose(): void {}
 
   protected override render(): TemplateResult {
-    return html`<dialog part="dialog">${this.renderDialog()}</dialog>`;
+    // `tabindex="-1"`: a dialog with nothing focusable inside takes the focus itself, as the platform intends.
+    return html`<dialog part="dialog" tabindex="-1">${this.renderDialog()}</dialog>`;
   }
 
   protected override willUpdate(changed: PropertyValues): void {

@@ -25,6 +25,7 @@
     "tests/gestures/scroll-handoff.test.ts": 9600,
     "tests/layout/keyboard-inset.test.ts": 300,
     "tests/bases/dialog-base.test.ts": 12000,
+    "tests/components/sheet.test.ts": 60000,
     "tests/form/form-associated.test.ts": 1800,
     "tests/a11y/a11y.test.ts": 6500,
     "tests/icons/icons.test.ts": 800,

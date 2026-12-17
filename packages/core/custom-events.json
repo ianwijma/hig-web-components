@@ -8,6 +8,11 @@
       "reason": "The Navigation API navigate event is the native event. glass-push fires only where that API is missing (P17)."
     },
     {
+      "name": "glass-detent-change",
+      "tag": "glass-sheet",
+      "reason": "No native event reports a changed sheet detent; change would mix with change events of form controls in the content."
+    },
+    {
       "name": "glass-pop",
       "class": "NavigationStack",
       "file": "src/navigation/navigation-stack.ts",
