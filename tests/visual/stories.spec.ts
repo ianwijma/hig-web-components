@@ -69,9 +69,15 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
           await openStory(page, story.id, { platform, colorScheme: scheme, renderer });
           if (renderer === 'webgl') {
             // Wait until the surfaces draw with WebGL (their layer holds a canvas), then a few frames for the picture to settle.
-            await page.waitForFunction(() =>
-              [...document.querySelectorAll('glass-surface')].some((surface) => surface.shadowRoot?.querySelector('.layer canvas')),
-            );
+            // The surfaces can sit inside other shadow roots (the sheet draws its own), so every root is searched.
+            await page.waitForFunction(() => {
+              const drawn = (root: Document | ShadowRoot): boolean =>
+                [...root.querySelectorAll('*')].some((element) => {
+                  if (element.localName === 'glass-surface' && element.shadowRoot?.querySelector('.layer canvas')) return true;
+                  return element.shadowRoot ? drawn(element.shadowRoot) : false;
+                });
+              return drawn(document);
+            });
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           }
           expect(await axeViolations(page), 'axe violations').toEqual([]);
