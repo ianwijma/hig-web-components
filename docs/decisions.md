@@ -211,3 +211,6 @@ Append only. Each row is a decision the owner confirmed. Question numbers match 
 | S11-l | 2026-12-17 | In a wide window the sheet is a centred bottom sheet of at most 640 px; the app can change that width. | packages/core/src/tokens/metrics.ts |
 | S11-m | 2026-12-17 | With the macOS look the sheet stays a bottom sheet with macOS sizes. The centred card is the form sheet (a later component). | packages/core/src/components/sheet/sheet.ts |
 | S11-n | 2026-12-17 | The sheet opens and closes without bounce (`spring.smooth`) and snaps to a detent with a little life (`spring.snappy`). Follows the rule "Apple's default"; the owner said "probably A" from the curves. | packages/core/src/components/sheet/sheet.ts |
+| S11-o | 2026-12-17 | While the page is usable (S11-b), a modal opened from the page stacks above the sheet and the sheet stays. Follows the rule "Apple's default" (Maps). | packages/core/src/overlay/modal.ts |
+| S11-p | 2026-12-17 | When the sheet grows past the undimmed detent while focus is on the page, focus moves into the sheet. Not an Apple value: focus may not stay on a page that can't be used. | packages/core/src/overlay/modal.ts |
+| S11-q | 2026-12-17 | The dim layer fades in between the undimmed detent and the next one, following the sheet's height. Follows the rule "Apple's default". | packages/core/src/components/sheet/sheet.ts |
