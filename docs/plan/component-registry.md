@@ -411,7 +411,7 @@ Variants are separate tags; these rows share code through one base.
 | Row base | C3-03, C3-18, C5-12 |
 | Disclosure base | C3-11, C3-12, C3-13 |
 | Popover base (G15) | C4-01, C4-02, C4-09, C4-10, C4-21 |
-| Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`), base class in S11. |
+| Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. |
 | Toolbar base | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Tab item base | C5-08, C5-09 |
 | Pane base | C5-14, C5-15 |
