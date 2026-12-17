@@ -64,6 +64,14 @@ export const buttonStyles = css`
   :host(:state(variant-glass):state(role-destructive)) {
     --_color: var(--_text);
   }
+  /* glass at the clear level: the glass is dimmed (G8b-d), so the label and the red text use the dark-scheme colours in both schemes. */
+  :host(:state(variant-glass):state(glass-level-clear)) {
+    --glass-color-label: var(--glass-material-clear-label);
+    --glass-color-label-secondary: var(--glass-material-clear-label-secondary);
+    --glass-color-label-tertiary: var(--glass-material-clear-label-tertiary);
+    --glass-color-label-quaternary: var(--glass-material-clear-label-quaternary);
+    --glass-color-red-text: var(--glass-material-clear-red-text);
+  }
   /* glass-prominent: the role colour over the glass, so the rim of the glass still shows. */
   :host(:state(variant-glass-prominent)) {
     --_fill: color-mix(in srgb, var(--_role) 85%, transparent);

@@ -4,7 +4,7 @@ import { REDUCED_MOTION_QUERY, observePreferences } from './a11y/preferences';
 import { applyCssSettings } from './config/css';
 import { devWarn } from './config/dev';
 import { resolveSetting } from './config/resolve';
-import { SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
+import { GLASS_LEVELS, SETTINGS, type GlassSettingDefinition, type GlassSettingName } from './config/settings';
 import { onConfigChange, onShadowHostSettingChange } from './config/store';
 import { insetStyles } from './layout/insets';
 import {
@@ -246,6 +246,15 @@ export abstract class GlassElement extends LitElement {
     this.setCustomState('platform-macos', platform === 'macos');
     const size = this.resolvedControlSize;
     for (const step of CONTROL_SIZES) this.setCustomState(`control-size-${step}`, step === size);
+  }
+
+  /**
+   * Sets exactly one `glass-level-*` custom state from the resolved `glass-level` setting. For components that draw glass
+   * (`glass-surface`, the glass looks of `glass-button`), so CSS can pick colours per level (`clear` takes light labels).
+   */
+  protected syncGlassLevelStates(): void {
+    const level = resolveSetting(this, 'glassLevel');
+    for (const name of GLASS_LEVELS) this.setCustomState(`glass-level-${name}`, name === level);
   }
 
   /** Sets exactly one `motion-*` custom state from the resolved `motion` setting (`auto` reads the Reduce Motion query). */

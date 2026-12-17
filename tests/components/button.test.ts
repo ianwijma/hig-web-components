@@ -595,6 +595,75 @@ test('coloured labels reach 4.5:1 on their own background in light and dark (G24
   }
 });
 
+test('content on glass level clear uses the light labels in light and dark; other levels keep theirs (G8b-d)', async () => {
+  // The clear level lays rgb(0 0 0 / 0.35) over the backdrop. A brownish mid backdrop stands in for the page behind it.
+  const probe = (scheme: 'light' | 'dark') =>
+    page.evaluate((dark) => {
+      const pixel = (layers: string[]) => {
+        const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+        for (const layer of layers) {
+          context.fillStyle = layer;
+          context.fillRect(0, 0, 1, 1);
+        }
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const luminance = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const ratio = (text: string) => {
+        const [light, deep] = [luminance(pixel(['#b0603a', 'rgb(0 0 0 / 0.35)', text])), luminance(pixel(['#b0603a', 'rgb(0 0 0 / 0.35)']))].sort((a, b) => b - a);
+        return (light! + 0.05) / (deep! + 0.05);
+      };
+      const colorOf = (element: Element) => getComputedStyle(element).color;
+      const surface = (level: string) => document.querySelector(`glass-surface[glass-level="${level}"]`)!;
+      const button = (selector: string) => document.querySelector(selector)!.shadowRoot!.querySelector('button')!;
+      return {
+        dark,
+        surfaceClear: ratio(colorOf(surface('clear'))),
+        slottedClear: ratio(colorOf(surface('clear').querySelector('span')!)),
+        secondaryClear: getComputedStyle(surface('clear').querySelector('b')!).color,
+        buttonClear: ratio(colorOf(button('#normal'))),
+        cancelClear: ratio(colorOf(button('#cancel'))),
+        destructiveClear: colorOf(button('#destructive')),
+        regular: { surface: colorOf(surface('regular')), button: colorOf(button('#regular')) },
+        prominentClear: colorOf(button('#prominent')),
+      };
+    }, scheme === 'dark');
+  const markup = `
+    <glass-surface glass-level="clear"><span>Text</span><b style="color: var(--glass-color-label-secondary)">2</b></glass-surface>
+    <glass-surface glass-level="regular"><span>Text</span></glass-surface>
+    <glass-button id="normal" variant="glass" glass-level="clear">A</glass-button>
+    <glass-button id="cancel" variant="glass" button-role="cancel" glass-level="clear">A</glass-button>
+    <glass-button id="destructive" variant="glass" button-role="destructive" glass-level="clear">A</glass-button>
+    <glass-button id="regular" variant="glass" glass-level="regular">A</glass-button>
+    <glass-button id="prominent" variant="glass-prominent" glass-level="clear">A</glass-button>`;
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mount(markup);
+  const dark = await probe('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await mount(markup);
+  const light = await probe('light');
+  for (const result of [light, dark]) {
+    const name = result.dark ? 'dark' : 'light';
+    expect(result.surfaceClear, `${name} surface`).toBeGreaterThanOrEqual(4.5);
+    expect(result.slottedClear, `${name} slotted`).toBeGreaterThanOrEqual(4.5);
+    expect(result.buttonClear, `${name} button`).toBeGreaterThanOrEqual(4.5);
+    expect(result.cancelClear, `${name} cancel`).toBeGreaterThanOrEqual(4.5);
+    expect(result.secondaryClear, `${name} secondary`).toBe('rgba(235, 235, 245, 0.6)');
+  }
+  // The same colours in both schemes, and the red text is the dark-scheme red.
+  expect(light.destructiveClear).toBe(dark.destructiveClear);
+  expect(light.destructiveClear).toBe('rgb(255, 97, 101)');
+  // Filled glass and the other levels are unchanged: the light scheme keeps its dark text.
+  expect(light.prominentClear).toBe('rgb(255, 255, 255)');
+  expect(dark.regular.button).toBe('rgb(255, 255, 255)');
+  expect(light.regular.button).toBe('rgb(0, 0, 0)');
+});
+
 test('the icon and the spinner follow the label colour', async () => {
   await mount('<glass-button button-role="destructive" loading><glass-tabler-icon slot="icon"></glass-tabler-icon>A</glass-button>');
   const colors = await page.evaluate(() => {

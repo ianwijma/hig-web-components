@@ -2,6 +2,7 @@ import { html, nothing, type CSSResultGroup, type PropertyValues, type TemplateR
 import { property } from 'lit/decorators.js';
 import { GlassButtonBase, buttonBaseStyles } from '../../bases/button-base';
 import { devWarn } from '../../config/dev';
+import { materialTokenStyles } from '../../tokens/material.generated';
 import { buttonStyles } from './button.styles';
 
 /** The looks of a button, with the names of Apple's kit (G24b-a). */
@@ -78,7 +79,7 @@ const ROLES: readonly GlassButtonRole[] = ['normal', 'primary', 'destructive', '
 export class GlassButton extends GlassButtonBase {
   static tagName = 'glass-button';
 
-  static override styles: CSSResultGroup = [buttonBaseStyles, buttonStyles];
+  static override styles: CSSResultGroup = [materialTokenStyles, buttonBaseStyles, buttonStyles];
 
   /** The look: `borderless`, `bordered` (default), `bordered-tinted`, `bordered-prominent`, `glass` or `glass-prominent`. */
   @property({ reflect: true })
@@ -103,6 +104,7 @@ export class GlassButton extends GlassButtonBase {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    this.syncGlassLevelStates();
     if (changed.has('variant') && !VARIANTS.includes(this.variant)) {
       devWarn(`Invalid variant "${this.variant}" on <glass-button>. It is drawn as "bordered".`);
     }

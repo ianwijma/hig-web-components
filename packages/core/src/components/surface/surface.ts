@@ -206,6 +206,7 @@ export class GlassSurface extends GlassElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    this.syncGlassLevelStates();
     if (changed.has('radius')) this.#parseRadius();
     if (changed.has('tint')) this.#parseTint();
   }

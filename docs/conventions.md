@@ -209,6 +209,7 @@ Component styles under `src/components/` (not stories or tests) use tokens only.
 | `textSizing` | scalable, fixed | scalable |
 
 - Glass level names come from `GLASS_LEVELS` in `config/settings.ts` (placeholder until G8b). Never retype them.
+- Text on glass level `clear` (D: G8b-d): `clear` has a 35% dark dim, so text on it is light in both schemes. `glass-surface` and `glass-button` set the custom state `glass-level-<level>` for the resolved level (`syncGlassLevelStates()` in `GlassElement`). On `glass-level-clear` the surface (and a button with a glass look, not glass-prominent) re-points `--glass-color-label*` and `--glass-color-red-text` to `--glass-material-clear-label*` and `--glass-material-clear-red-text` (same in css, svg and webgl). A component that draws text over its own glass puts `materialTokenStyles` in its styles and does the same.
 - Check a toolbar item live with the `glass-story-test` stories: its list shows the resolved value of each setting. They sit under `Internal/Story test`.
 - Known gap: the docs table also lists static members (`tagName`, `styles`, `shadowRootOptions`). G22 should hide them.
 

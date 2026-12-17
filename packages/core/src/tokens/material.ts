@@ -107,6 +107,13 @@ const LEVEL_VALUE_TOKENS: readonly MaterialValueToken[] = [
   { name: '--glass-material-clear-blur', value: '1px' },
   { name: '--glass-material-clear-blur-reduced', value: '30px' },
   { name: '--glass-material-clear-dim', value: 'rgb(0 0 0 / 0.35)' },
+  // Content on `clear` sits on the 35% dim, so it uses the dark-scheme text colours in both schemes (D: G8b-d, G24b).
+  // They equal the dark values of `--glass-color-label*` and `--glass-color-red-text`.
+  { name: '--glass-material-clear-label', value: 'rgb(255 255 255)' },
+  { name: '--glass-material-clear-label-secondary', value: 'rgb(235 235 245 / 0.6)' },
+  { name: '--glass-material-clear-label-tertiary', value: 'rgb(235 235 245 / 0.3)' },
+  { name: '--glass-material-clear-label-quaternary', value: 'rgb(235 235 245 / 0.18)' },
+  { name: '--glass-material-clear-red-text', value: 'rgb(255 97 101)' },
   { name: '--glass-material-clear-refract-depth', value: '30px' },
   { name: '--glass-material-clear-refract-shift', value: '22px' },
 ];
