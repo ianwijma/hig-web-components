@@ -100,6 +100,8 @@ export const metricTokenStyles = css`
   --glass-font-button-label-weight-large: var(--glass-font-body-weight);
   --glass-font-button-label-tracking-large: var(--glass-font-body-tracking);
   --glass-space-row-inline: 16px;
+  --glass-space-row-block: 8px;
+  --glass-space-row-gap: 12px;
   --glass-space-bar-inline: 16px;
   --glass-space-bar-gap: 5px;
   --glass-space-content: 16px;
@@ -299,6 +301,8 @@ export const metricTokenStyles = css`
   --glass-font-button-label-weight-large: 510;
   --glass-font-button-label-tracking-large: var(--glass-font-body-tracking);
   --glass-space-row-inline: 14px;
+  --glass-space-row-block: 4px;
+  --glass-space-row-gap: 8px;
   --glass-space-bar-inline: 8px;
   --glass-space-bar-gap: 8px;
   --glass-space-content: 20px;

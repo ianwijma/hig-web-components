@@ -187,6 +187,9 @@ export interface PlatformLength {
  */
 export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'row-inline', ios: 16, macos: 14, ref: 'D10:242 list row / D10:385 sidebar list' },
+  // List row (S13): space above and below a two-line row, and between the leading, content, trailing and accessory parts. Own values.
+  { name: 'row-block', ios: 8, macos: 4, ref: 'S13, own value' },
+  { name: 'row-gap', ios: 12, macos: 8, ref: 'S13, own value' },
   { name: 'bar-inline', ios: 16, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'bar-gap', ios: 5, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'content', ios: 16, macos: 20, ref: 'D10:203 sheet content top / D10:375 content area' },

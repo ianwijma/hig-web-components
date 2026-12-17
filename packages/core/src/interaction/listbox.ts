@@ -32,6 +32,8 @@ export interface ListboxControllerOptions {
   selectionFollowsFocus?: () => boolean;
   /** Called with the new selection after a user action or `select()`. For host state, it is not an event. */
   onSelectionChange?: (selected: HTMLElement[]) => void;
+  /** True for a click that is not a selection click, for example one on a button inside an option. Default: none. */
+  ignoreClick?: (event: MouseEvent) => boolean;
 }
 
 /**
@@ -256,6 +258,7 @@ export class ListboxController implements ReactiveController {
   };
 
   readonly #onClick = (event: MouseEvent): void => {
+    if (this.#options.ignoreClick?.(event)) return;
     const item = this.roving.itemFromEvent(event);
     if (!item || this.roving.isDisabled(item)) return;
     const before = this.#activeBeforePointer ?? this.roving.active;
