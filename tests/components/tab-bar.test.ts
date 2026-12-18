@@ -654,6 +654,55 @@ test('T-24 axe contrast of the labels in light and dark', async () => {
   expect(found).toEqual([]);
 });
 
+// T-24b..d: the contrast exceptions are narrow. S34-m (plain label and icon of an unselected item): light mode only.
+// S34-n (red badge inside an item): both modes. Nothing else in the bar. Item a is the selected one.
+const TAB_CONTRAST_PAGE = (labelA = 'A', labelB = 'B', accessory = '') =>
+  '<div id="storybook-root"><main><h1>Tabs</h1>' +
+  '<glass-tab-bar platform="ios" aria-label="Contrast" value="a" style="inline-size: 360px">' +
+  `<glass-tab-bar-item value="a" badge="3">${labelA}</glass-tab-bar-item><glass-tab-bar-item value="b" badge="New">${labelB}</glass-tab-bar-item><glass-tab-bar-item value="c">C</glass-tab-bar-item>` +
+  accessory +
+  '</glass-tab-bar></main></div>';
+const contrast = async (exceptions?: Parameters<typeof axeViolations>[1]) =>
+  (await axeViolations(page, exceptions)).filter((entry) => entry.startsWith('color-contrast') && !entry.endsWith(': h1'));
+
+async function contrastPage(markup: string, scheme: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme: scheme });
+  await mount(markup);
+  await page.evaluate(() => {
+    document.documentElement.lang = 'en';
+    document.title = 'tab bar contrast';
+    document.documentElement.style.colorScheme = 'light dark';
+  });
+  await settled();
+}
+
+test('T-24b light: the unselected label and the badge are excepted, and are found without the exceptions', async () => {
+  await contrastPage(TAB_CONTRAST_PAGE(), 'light');
+  expect(await contrast()).toEqual([]);
+  const found = await contrast([]);
+  expect(found.length).toBeGreaterThan(0);
+  expect(found.some((entry) => entry.includes('glass-tab-bar-item'))).toBe(true);
+}, 60_000);
+
+test('T-24c light: a selected item, the accessory and a coloured slotted label are still reported', async () => {
+  // The selected item (a) holds pale text: the unselected-only exception does not cover it.
+  await contrastPage(TAB_CONTRAST_PAGE('<span style="color: #ccc">Pale</span>'), 'light');
+  expect(await contrast()).toEqual(['color-contrast: span']);
+  // Other bar content: pale text in the accessory.
+  await contrastPage(TAB_CONTRAST_PAGE('A', 'B', '<glass-tab-accessory slot="accessory" label="Now"><span style="color: #ccc">Pale</span></glass-tab-accessory>'), 'light');
+  expect(await contrast()).toEqual(['color-contrast: span']);
+}, 120_000);
+
+test('T-24d dark: the label exception is off, so pale unselected text is reported; the red badge passes in both modes', async () => {
+  await contrastPage(TAB_CONTRAST_PAGE(), 'dark');
+  expect(await contrast()).toEqual([]);
+  await contrastPage(TAB_CONTRAST_PAGE('A', '<span style="color: #333">Dark</span>'), 'dark');
+  expect(await contrast()).toEqual(['color-contrast: span']);
+  // The same text in light mode is excepted (S34-m): the label exception covers an unselected item's label there.
+  await contrastPage(TAB_CONTRAST_PAGE('A', '<span style="color: #333">Dark</span>'), 'light');
+  expect(await contrast()).toEqual([]);
+}, 60_000);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Forced colours, text size, nulls, early values, nested controls, removal
 

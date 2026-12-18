@@ -100,6 +100,21 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: secondaryText('glass-list-row:state(selected):state(platform-macos)', ['subtitle', 'trailing']),
   },
+  // The label and icon of an unselected tab bar item keep Apple's secondary grey, 3.43:1 in light mode (S34-m, like the lists
+  // above); dark mode passes, so only light mode. Only the item's own plain label and icon (paths into its shadow root): a selected
+  // item, the badge and anything else in the bar is still checked.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: { fromShadowDom: ['glass-tab-bar-item:not(:state(selected))', '.label, .glyph'] },
+  },
+  // The red badge of a tab bar item keeps Apple's red with white text, 3.56:1 in light and 3.43:1 in dark mode (S34-n, S05-f, which
+  // has no mode limit either). S05-f's entry above cannot reach a badge inside the shadow root of an item. Only the badge's own
+  // box (a path into the item's shadow root, then the badge's), in both modes; slotted content is still checked.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-tab-bar-item', 'glass-badge:not([variant="plain"])', '.badge'] },
+  },
 ];
 
 /** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */
