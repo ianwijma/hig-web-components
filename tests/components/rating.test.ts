@@ -631,6 +631,85 @@ test('forced colours: filled, empty and disabled stars all differ, and the focus
   expect(colors.focusWidth).not.toBe('0px');
 });
 
+test('forced colours with the Apple focus ring: the focused star has a system-colour outline and no box-shadow', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(RATING('value="2"'));
+  await page.evaluate(() => window.glassRating.configure({ focusRing: 'apple' }));
+  await until(() => document.getElementById('r')!.matches(':state(focus-ring-apple)'));
+  await page.locator('glass-rating input.control').nth(1).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const result = await page.evaluate(() => {
+    const root = document.getElementById('r')!.shadowRoot!;
+    const radio = getComputedStyle(root.activeElement!);
+    const star = getComputedStyle(root.activeElement!.closest('.star')!);
+    return { style: radio.outlineStyle, width: radio.outlineWidth, shadow: star.boxShadow };
+  });
+  expect(result.style).toBe('solid');
+  expect(result.width).not.toBe('0px');
+  expect(result.shadow).toBe('none');
+});
+
+test('Shift with an arrow, Home or End is handled like the plain key and never wraps natively', async () => {
+  await mount(RATING('value="5"'));
+  await record();
+  await focusStar(5);
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await info()).value).toBe('5');
+  expect(await events()).toEqual([]);
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect((await info()).value).toBe('4');
+  await page.keyboard.press('Shift+End');
+  expect((await info()).value).toBe('5');
+  await page.keyboard.press('Shift+Home');
+  expect((await info()).value).toBe('0');
+  expect(await events()).toEqual(['input', 'change', 'input', 'change', 'input', 'change']);
+});
+
+test('focus() on the host lands on the checked star, else the first, and Space then keeps the value', async () => {
+  await mount(`${RATING('value="3"')}<glass-rating id="r2" aria-label="Other"></glass-rating>`);
+  await page.evaluate(() => document.getElementById('r')!.focus());
+  expect((await info()).focused).toBe(2);
+  await record();
+  await page.keyboard.press('Space');
+  expect((await info()).value).toBe('3');
+  expect(await events()).toEqual([]);
+  const second = await page.evaluate(() => {
+    document.getElementById('r2')!.focus();
+    const root = document.getElementById('r2')!.shadowRoot!;
+    return [...root.querySelectorAll('input.control')].indexOf(root.activeElement as HTMLInputElement);
+  });
+  expect(second).toBe(0);
+});
+
+test('clear="never" at 0: Left and Down do nothing, Home goes to 1 and End to max', async () => {
+  await mount(RATING('clear="never"'));
+  await record();
+  await focusStar(1);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  expect((await info()).value).toBe('0');
+  expect(await events()).toEqual([]);
+  await page.keyboard.press('End');
+  expect((await info()).value).toBe('5');
+  await page.evaluate(() => ((document.getElementById('r') as Rating).value = '0'));
+  await focusStar(1);
+  await page.keyboard.press('Home');
+  expect((await info()).value).toBe('1');
+});
+
+test('a smaller max lowers the value for good: 5 stars at 4, max 3, max 5 stays at 3', async () => {
+  await mount(`<form>${RATING('name="score" value="4"')}</form>`);
+  await page.evaluate(() => ((document.getElementById('r') as Rating).max = 3));
+  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('input.control').length === 3);
+  await page.evaluate(() => ((document.getElementById('r') as Rating).max = 5));
+  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('input.control').length === 5);
+  const state = await info();
+  expect(state.value).toBe('3');
+  expect(state.checked).toEqual([false, false, true, false, false]);
+  expect(state.form).toEqual([['score', '3']]);
+});
+
 test('Increase Contrast: the empty star takes the full label colour', async () => {
   await mount(RATING('value="2"'));
   const empty = () => page.evaluate(() => getComputedStyle(document.getElementById('r')!.shadowRoot!.querySelector('.star:not(.on) .outline')!).color);
@@ -677,4 +756,89 @@ test('on a coarse pointer each star is a hit target of at least 44 by 44, centre
   }
   // The star itself is still the small macOS size (16).
   expect(result.boxes[0]!.icon).toBeLessThan(20);
+});
+
+// Review fixes
+
+test('Shift with an arrow key behaves like the arrow: no native wrap from the last star to the first', async () => {
+  await mount(RATING('value="5"'));
+  await record();
+  await focusStar(5);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowUp');
+  expect((await info()).value).toBe('5');
+  expect(await events()).toEqual([]);
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect((await info()).value).toBe('4');
+  expect(await events()).toEqual(['input', 'change']);
+});
+
+test('focus() lands on the checked star, and on the first star while none is checked', async () => {
+  await mount(`${RATING('value="3"')}<glass-rating id="r2" aria-label="Other"></glass-rating>`);
+  await page.evaluate(() => document.getElementById('r')!.focus());
+  expect((await info()).focused).toBe(2);
+  await page.evaluate(() => document.getElementById('r2')!.focus());
+  const second = await page.evaluate(() => {
+    const root = document.getElementById('r2')!.shadowRoot!;
+    return [...root.querySelectorAll('input.control')].indexOf(root.activeElement as HTMLInputElement);
+  });
+  expect(second).toBe(0);
+  // Space then keeps the value: it does not check star 1.
+  await page.evaluate(() => document.getElementById('r')!.focus());
+  await page.keyboard.press('Space');
+  expect((await info()).value).toBe('3');
+});
+
+test('forced colours with the Apple focus ring: the focused star has a system-colour outline, and outside forced colours the ring is drawn once', async () => {
+  await mount(RATING('value="2"'));
+  await page.evaluate(() => window.glassRating.configure({ focusRing: 'apple' }));
+  await until(() => document.getElementById('r')!.matches(':state(focus-ring-apple)'));
+  await focusStar(2);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const ring = () =>
+    page.evaluate(() => {
+      const root = document.getElementById('r')!.shadowRoot!;
+      const control = getComputedStyle(root.activeElement!);
+      const star = getComputedStyle(root.activeElement!.parentElement!);
+      return { controlOutline: control.outlineStyle, controlWidth: control.outlineWidth, controlShadow: control.boxShadow, starShadow: star.boxShadow };
+    });
+  const normal = await ring();
+  // One ring, on the star: the radio has neither an outline nor a shadow.
+  expect(normal.controlOutline).toBe('none');
+  expect(normal.controlShadow).toBe('none');
+  expect(normal.starShadow).not.toBe('none');
+  await page.emulateMedia({ forcedColors: 'active' });
+  const forced = await ring();
+  expect(forced.controlOutline).toBe('solid');
+  expect(forced.controlWidth).not.toBe('0px');
+});
+
+test('clear="never" with value 0: Left and Down do nothing, Home goes to 1 and End to max', async () => {
+  await mount(RATING('clear="never"'));
+  await record();
+  await focusStar(1);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  expect((await info()).value).toBe('0');
+  expect(await events()).toEqual([]);
+  await page.keyboard.press('Home');
+  expect((await info()).value).toBe('1');
+  await page.evaluate(() => ((document.getElementById('r') as Rating).value = '0'));
+  await page.evaluate(() => (document.getElementById('r') as Rating).updateComplete);
+  await focusStar(1);
+  await page.keyboard.press('End');
+  expect((await info()).value).toBe('5');
+});
+
+test('a smaller max lowers the value for good: 5 to 3 to 5 stays at 3', async () => {
+  await mount(RATING('value="5"'));
+  await page.evaluate(() => ((document.getElementById('r') as Rating).max = 3));
+  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('input.control').length === 3);
+  expect((await info()).value).toBe('3');
+  await page.evaluate(() => ((document.getElementById('r') as Rating).max = 5));
+  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('input.control').length === 5);
+  const state = await info();
+  expect(state.value).toBe('3');
+  expect(state.checked).toEqual([false, false, true, false, false]);
 });

@@ -6,7 +6,7 @@ import { GlassLabelController } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { GlassElement } from '../../glass-element';
 import { tablerStar, tablerStarFilled } from '../../icons/tabler.generated';
-import { FocusRingController, focusRingStyles } from '../../interaction/focus-ring';
+import { FocusRingController } from '../../interaction/focus-ring';
 import { isComposing } from '../../interaction/key-map';
 import { PressController } from '../../interaction/press';
 import { formatNumber } from '../../locale/format';
@@ -96,7 +96,8 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
   /** @internal The elements the template uses. `define()` registers them first (G26-e). */
   static dependencies = [GlassTablerIcon];
 
-  static override styles = [focusRingStyles, ratingStyles];
+  /** The focus ring is drawn on the star (see the styles), not on the radio, so `focusRingStyles` is not used. */
+  static override styles = [ratingStyles];
 
   /** `press` is the small press scale of the rating, `state` the fade of a star filling. The fill fade itself is a CSS transition on the fade token. */
   static motion: MotionMap = {
@@ -242,6 +243,9 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
     super.willUpdate(changed);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
     this.setCustomState('readonly', this.readOnly);
+    // A smaller `max` lowers the value for good, like a native range input: 5 to 3 to 5 stays at 3.
+    const oldMax = changed.get('max') as number | undefined;
+    if (this.hasUpdated && oldMax !== undefined && Number(oldMax) > this.#count) this.value = this.value;
   }
 
   protected override render(): TemplateResult {
@@ -316,7 +320,7 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
 
   /** The keys of S24-e. The browser would move and wrap the radios itself, so the move is done here. */
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isComposing(event)) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isComposing(event)) return;
     if (!this.#radioOf(event)) return;
     const rtl = resolveDirection(this) === 'rtl';
     const count = this.#count;
@@ -346,8 +350,18 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
     }
     event.preventDefault();
     if (this.readOnly || this.formDisabled) return;
+    // Going down at or below the lowest value does nothing: with `clear="never"` a rating of 0 is not raised to 1 by Left or Down.
+    if (next < current && current <= this.#min) return;
     this.#commit(Math.min(count, Math.max(this.#min, next)), true);
   };
+
+  /** Focus goes to the checked star, else the first one (not just the first radio, whatever the value). */
+  override focus(options?: FocusOptions): void {
+    const radios = this.#radios();
+    const target = radios.find((radio) => radio.checked && !radio.disabled) ?? radios.find((radio) => !radio.disabled);
+    if (target) target.focus(options);
+    else super.focus(options);
+  }
 
   /** A click on the current star clears it (S24-d). A read-only rating takes no click. A click on another star is the native radio's. */
   readonly #onClick = (event: MouseEvent): void => {

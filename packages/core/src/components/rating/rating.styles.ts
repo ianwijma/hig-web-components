@@ -138,7 +138,8 @@ export const ratingStyles = css`
     :host(:state(disabled)) .filled {
       color: GrayText;
     }
-    .control:focus-visible {
+    .control:focus-visible,
+    :host(:state(focus-ring-apple)) .control:focus-visible {
       outline: var(--glass-width-focus-ring) solid CanvasText;
       outline-offset: calc(var(--glass-width-focus-ring) * -1);
     }
