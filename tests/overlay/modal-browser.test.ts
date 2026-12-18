@@ -1964,6 +1964,123 @@ testBoth('setModal(false): no cancel, close, beforetoggle or toggle on the host;
   expect(await toggles()).toEqual(togglesBefore);
 });
 
+testBoth('a switchable dialog: Esc closes it through the guard while it is modal (focus inside or nowhere) and while it is not modal (focus inside)', async () => {
+  await openWithState();
+  await page.evaluate(() => document.getElementById('a')!.setAttribute('guard', ''));
+  // Modal, focus inside: the guard refuses, the dialog stays.
+  await page.keyboard.press('Escape');
+  await frames();
+  expect(await events()).toEqual(['cancel']);
+  expect(await isOpen()).toBe(true);
+  // Modal, focus nowhere (the body): Esc still asks.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await frames();
+  expect(await events()).toEqual(['cancel', 'cancel']);
+  expect(await isOpen()).toBe(true);
+  // Not modal, focus inside: asks too, and without the guard it closes.
+  await setModal(false);
+  await frames();
+  await page.focus('#in');
+  await page.evaluate(() => document.getElementById('a')!.removeAttribute('guard'));
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await events()).toEqual(['cancel', 'cancel', 'cancel', 'close::false:false']);
+});
+
+test('the inert page has several holders: a layer that lets go leaves the page inert while another layer holds it', async () => {
+  await mount(
+    pageMarkup(`<glass-modal-test id="a" switchable><button id="ina" type="button">In a</button>
+      <glass-modal-test id="c" switchable><input id="inc"></glass-modal-test></glass-modal-test>`),
+  );
+  const inertBehind = (): Promise<boolean> => page.evaluate(() => document.getElementById('behind')!.closest('[inert]') !== null);
+  await openFromOpener();
+  await page.focus('#ina');
+  expect(await show('c')).toBe(true);
+  await frames();
+  expect(await inertBehind()).toBe(true);
+  // The outer one is not modal any more, the inner one still is: the page stays out of reach.
+  await setModal(false, 'a');
+  await frames();
+  expect(await inertBehind()).toBe(true);
+  await setModal(false, 'c');
+  await frames();
+  expect(await inertBehind()).toBe(false);
+  await setModal(true, 'c');
+  await frames();
+  expect(await inertBehind()).toBe(true);
+  await requestClose('c');
+  await closed('c');
+  await requestClose('a');
+  await closed('a');
+  expect(await page.evaluate(() => document.querySelectorAll('[inert]').length)).toBe(0);
+});
+
+test('a switchable dialog above another one stays reachable when the one below becomes modal (two sheets side by side)', async () => {
+  await mount(pageMarkup('<glass-modal-test id="a" switchable><input id="ina"></glass-modal-test><glass-modal-test id="b" switchable><input id="inb"></glass-modal-test>'));
+  await openFromOpener('a');
+  await setModal(false, 'a');
+  await page.focus('#behind');
+  expect(await show('b')).toBe(true);
+  await setModal(false, 'b');
+  await frames();
+  // The one below goes modal while the one above is not: the one above is above it and stays alive.
+  await setModal(true, 'a');
+  await frames();
+  expect(await isModal('a')).toBe(true);
+  expect(await page.evaluate(() => document.getElementById('b')!.closest('[inert]') !== null)).toBe(false);
+  expect(await page.evaluate(() => document.getElementById('behind')!.closest('[inert]') !== null)).toBe(true);
+  await page.click('#inb');
+  expect(await activeId()).toBe('inb');
+});
+
+test('a switchable dialog opened from inside a modal one is reachable although it sits elsewhere in the page (a portal)', async () => {
+  await mount(
+    pageMarkup(`<glass-modal-test id="a" switchable><button id="ina" type="button">In a</button></glass-modal-test>
+      <glass-modal-test id="p" switchable><input id="inp"></glass-modal-test>`),
+  );
+  await openFromOpener();
+  await page.focus('#ina');
+  // The portal host was swept when `a` opened: it is inert now, and the open from inside `a` lets it through.
+  expect(await page.evaluate(() => document.getElementById('p')!.hasAttribute('inert'))).toBe(true);
+  expect(await show('p')).toBe(true);
+  await frames();
+  expect(await page.evaluate(() => document.getElementById('p')!.hasAttribute('inert'))).toBe(false);
+  await page.click('#inp');
+  expect(await activeId()).toBe('inp');
+  // And it is held again when the layer above is gone.
+  await requestClose('p');
+  await closed('p');
+  await frames();
+  expect(await page.evaluate(() => document.getElementById('p')!.hasAttribute('inert'))).toBe(true);
+});
+
+test('inert: an element the app made inert before stays inert, an element added while the page is held is made inert too, and a sheet in a shadow root holds the shadow tree', async () => {
+  await mount(`${pageMarkup('<div id="wrap"><glass-modal-test id="a" switchable><input id="in"></glass-modal-test></div>')}<p id="pre" inert>App</p>`);
+  await page.evaluate(() => {
+    const root = document.getElementById('wrap')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button id="shadowbtn" type="button">In shadow</button><slot></slot>';
+  });
+  const has = (selector: string): Promise<boolean> => page.evaluate((selector) => document.querySelector(selector)!.closest('[inert]') !== null, selector);
+  await openFromOpener();
+  await frames();
+  expect(await page.evaluate(() => document.getElementById('wrap')!.shadowRoot!.getElementById('shadowbtn')!.hasAttribute('inert'))).toBe(true);
+  expect(await has('#behind')).toBe(true);
+  expect(await page.evaluate(() => document.getElementById('wrap')!.hasAttribute('inert'))).toBe(false);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="late" type="button">Late</button>'));
+  await frames();
+  expect(await has('#late')).toBe(true);
+  await setModal(false);
+  await frames();
+  expect(await has('#late')).toBe(false);
+  expect(await has('#behind')).toBe(false);
+  expect(await has('#pre')).toBe(true);
+  await requestClose();
+  await closed();
+  expect(await has('#pre')).toBe(true);
+  expect(await page.evaluate(() => document.getElementById('wrap')!.shadowRoot!.getElementById('shadowbtn')!.hasAttribute('inert'))).toBe(false);
+});
+
 testBoth('setModal: no blur, focus, focusin, focusout or change anywhere, either way; the page is inert only while the dialog is modal', async () => {
   await openWithState();
   await page.evaluate(() => {

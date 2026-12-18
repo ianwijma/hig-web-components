@@ -152,6 +152,7 @@ export const States: StoryObj = {
 /**
  * A real sheet with `undimmed-detent="medium"`: at medium the page behind is usable (try the button and the scroll), above it
  * the sheet is modal and the page dims. A frame cannot show it (a frame is never modal), so this is the real element.
+ * `undimmed-detent` is read when the sheet opens (S11-r): the sheet is shown as a non-modal top-layer dialog and the page is held while it is dimmed.
  */
 export const Undimmed: StoryObj = {
   tags: ['focusable'],

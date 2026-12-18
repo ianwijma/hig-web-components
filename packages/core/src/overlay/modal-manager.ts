@@ -104,7 +104,16 @@ export function blockedAbove(modal: ManagedModal): boolean {
 
 /** Adds a modal on top of the stack, as a child of `parent` (see {@link parentFor}). */
 export function registerModal(modal: ManagedModal, parent?: ManagedModal): void {
-  if (!stack.some((entry) => entry.modal === modal)) stack.push({ modal, parent });
+  if (stack.some((entry) => entry.modal === modal)) return;
+  stack.push({ modal, parent });
+  // A layer below that holds the page out of reach must let this one through (see `modalsOver`).
+  notify();
+}
+
+/** Every dialog above `modal` on the stack (opened later, a child or not), the top one last. Does not prune. */
+export function modalsOver(modal: ManagedModal): ManagedModal[] {
+  const index = stack.findIndex((entry) => entry.modal === modal);
+  return index === -1 ? [] : stack.slice(index + 1).map((entry) => entry.modal);
 }
 
 /** Moves a dialog that became modal again to the top of the stack: `showModal()` put it on top of the top layer. Its parent stays. */

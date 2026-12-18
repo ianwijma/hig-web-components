@@ -39,12 +39,13 @@ import {
   modalsToClose,
   notifyStackChange,
   onStackChange,
+  modalsOver,
   parentFor,
   registerModal,
   unregisterModal,
   type ManagedModal,
 } from './modal-manager';
-import { inertOutside } from './page-inert';
+import { inertOutside, type InertHold } from './page-inert';
 import { lockScroll } from './scroll-lock';
 
 /** Who may close the modal besides the code: `any` (Esc and a click on the backdrop), `closerequest` (Esc and Back), `none`. */
@@ -184,7 +185,9 @@ export class ModalController implements ReactiveController {
   /** This session is switchable: the dialog is a non-modal dialog in the top layer all along, and `#modal` is what the controller makes of it. */
   #emulated = false;
   /** Lets the page behind go again (it is inert while an emulated dialog is modal). */
-  #releaseInert: (() => void) | null = null;
+  #inert: InertHold | null = null;
+  /** Stops listening to the stack while the page is held (a layer that opens above must be let through). */
+  #stopInertWatch: (() => void) | null = null;
   /** What the last call of {@link setModal} asked for: a swap to modal that waits for the modals above is still wanted. */
   #wantModal = true;
   /** The events of a swap are swallowed while this is set. */
@@ -349,17 +352,26 @@ export class ModalController implements ReactiveController {
       if (this.#emulated) {
         dialog.setAttribute('data-glass-modal', '');
         dialog.setAttribute('aria-modal', 'true');
-        this.#releaseInert ??= inertOutside(dialog);
+        // Dialogs above this one on the stack (a child, a sheet opened later, in a portal or beside it) stay reachable: the
+        // elements that hold them are not made inert, now or when they open later.
+        this.#inert ??= inertOutside(dialog, (element) => modalsOver(this.#managed).some((above) => flatContains(element, above.host)));
+        this.#stopInertWatch ??= onStackChange(() => this.#inert?.refresh());
       }
       if (this.#options.scrollLock !== false && !this.#releaseScroll) this.#releaseScroll = lockScroll();
     } else {
       dialog.removeAttribute('data-glass-modal');
       dialog.removeAttribute('aria-modal');
-      this.#releaseInert?.();
-      this.#releaseInert = null;
+      this.#letGoOfPage();
       this.#releaseScroll?.();
       this.#releaseScroll = null;
     }
+  }
+
+  #letGoOfPage(): void {
+    this.#stopInertWatch?.();
+    this.#stopInertWatch = null;
+    this.#inert?.release();
+    this.#inert = null;
   }
 
   /**
@@ -640,7 +652,9 @@ export class ModalController implements ReactiveController {
     // Probed here, not at import (D: Q24). Chrome 134, Firefox 141 and Safari 27 have it, Safari 26.2 does not.
     const nativeClosedBy = 'closedBy' in HTMLDialogElement.prototype;
     this.#nativeClosedBy = nativeClosedBy;
-    this.#takeOver = false;
+    // A switchable dialog is not a native modal, so no engine sends it a close request on Esc unless `closedby` exists:
+    // without it the controller reads Esc itself from the start (guard, IME, popovers and pickers as for the take-over).
+    this.#takeOver = this.#emulated && !nativeClosedBy;
     this.#applyClosedBy(dialog);
     dialog.addEventListener('cancel', this.#onCancel);
     dialog.addEventListener('close', this.#onClose);
@@ -827,8 +841,7 @@ export class ModalController implements ReactiveController {
     this.#pressedBackdrop = false;
     this.#releaseScroll?.();
     this.#releaseScroll = null;
-    this.#releaseInert?.();
-    this.#releaseInert = null;
+    this.#letGoOfPage();
     this.#pointerTarget?.removeEventListener('pointerdown', this.#onPointerDown as EventListener);
     this.#pointerTarget?.removeEventListener('pointerup', this.#onPointerUp as EventListener);
     this.#pointerTarget = null;

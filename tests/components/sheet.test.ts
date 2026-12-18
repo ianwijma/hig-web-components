@@ -1834,6 +1834,27 @@ test('undimmed-detent: Esc closes through the guard only while focus is in the s
   expect(await onSheet((el) => el.shadowRoot!.querySelector('dialog')!.hasAttribute('popover'))).toBe(false);
 });
 
+test('undimmed-detent: Esc closes the sheet through the guard while it is dimmed (modal), with focus inside', async () => {
+  await mount(undimmedMarkup());
+  await open();
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
+  await recordAll();
+  await onSheet((el) => el.addEventListener('cancel', (event) => event.preventDefault(), { once: true }));
+  await page.focus('#inner');
+  await page.keyboard.press('Escape');
+  await pause(200);
+  expect(await isOpen()).toBe(true);
+  expect(await allLog()).toEqual(['cancel']);
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await rootLocked()).toBe(false);
+});
+
 test('undimmed-detent: the sheet takes the focus when it grows over a page that has it (QU5)', async () => {
   await mount(undimmedMarkup());
   await open();
