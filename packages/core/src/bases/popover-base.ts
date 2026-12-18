@@ -22,8 +22,10 @@
  * - S31 command palette is a `<dialog>` (registry C4-21) and uses `ModalController`. It reuses only
  *   {@link popoverPanelStyles}, which is exported on its own so a class that is not a popover can use it.
  *
- * Arrow (tail): while the popover is open and anchored, a frame loop reads the rectangles of host and anchor and
- * writes the tail only when it changed. The side is physical (the anchor is above the host: `top`), so a browser flip
+ * Arrow (tail): while the popover is open and anchored (not as a sheet), it reads the rectangles of host and anchor and
+ * writes the tail only when it changed. There is no permanent frame loop: scroll and resize events, resize and mutation
+ * observers and running transitions start a burst of frames that ends when nothing moved for a few frames, so a tip that
+ * stays open for minutes costs nothing. The side is physical (the anchor is above the host: `top`), so a browser flip
  * (`flip-block`, `flip-inline`) and a right-to-left `start` or `end` need no direction logic. The offset is the anchor
  * centre along the edge, clamped so the tail clears the corners. When no side is clear (the anchor overlaps the
  * popover) or in forced colours there is no tail. The open scale starts at the tip. The host `margin` always holds the
@@ -87,6 +89,9 @@ const DISMISS_FRACTION = 0.4;
 /** Frames of tolerance, in px, when the anchor is judged to be fully on one side of the host. */
 const SIDE_TOLERANCE = 1;
 
+/** Frames in a row without any movement after which the arrow stops looking until something moves it again. */
+const STABLE_FRAMES = 3;
+
 /** Fallbacks when a token cannot be read (a host with no styles yet). The same as the macOS tokens. */
 const FALLBACK_ARROW_WIDTH = 39;
 const FALLBACK_ARROW_HEIGHT = 10.5;
@@ -149,8 +154,14 @@ export abstract class GlassPopoverBase extends GlassElement {
   #tail: GlassSurfaceTail | null = null;
   /** The shadow token the surface was last drawn with. */
   #shadowToken = '';
-  /** `requestAnimationFrame` id of the measuring loop, or 0. */
+  /** `requestAnimationFrame` id of a measuring burst, or 0 (nothing scheduled: the usual state of an open popover). */
   #frame = 0;
+  /** Whether the open popover follows its anchor (observers and listeners are on). */
+  #tracking = false;
+  /** Frames in a row in which nothing moved. */
+  #stable = 0;
+  /** The rectangles of the last look, to tell whether anything moved. */
+  #signature = '';
   /** Whether the open popover is a sheet (read at each open, for the surface radius). */
   #sheet = false;
   /** Height of the panel at the start of a drag. */
@@ -338,48 +349,112 @@ export abstract class GlassPopoverBase extends GlassElement {
     if (!ctor.arrow || !ctor.glass) return;
     // Opened in the same task as the element was made: the first render has not happened yet.
     await this.updateComplete;
-    if (!this.matches(':popover-open') || this.#frame !== 0) return;
+    if (!this.matches(':popover-open') || this.#tracking) return;
+    // A sheet has no arrow, and a popover without an anchor has nothing to point at: nothing to follow, no frames.
+    if (this.getAttribute('data-glass-presentation') !== 'popover' || !this.hasAttribute('data-glass-anchored')) return;
     const style = getComputedStyle(this);
     this.#arrowWidth = readPx(style, '--glass-popover-arrow-width', FALLBACK_ARROW_WIDTH);
     this.#radius = readPx(style, '--glass-radius-popover', FALLBACK_RADIUS);
+    this.#tracking = true;
+    this.#observe();
     this.#measure();
-    this.#frame = requestAnimationFrame(this.#track);
+    this.#kick();
   }
 
   #stopTracking(): void {
     if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
     this.#frame = 0;
+    this.#unobserve();
+    this.#tracking = false;
+    this.#signature = '';
     this.#setTail(null);
   }
 
-  readonly #track = (): void => {
-    this.#frame = 0;
-    if (!this.matches(':popover-open')) return;
-    this.#measure();
-    this.#frame = requestAnimationFrame(this.#track);
+  /**
+   * What makes the arrow move: the window or any scroller scrolls or the window resizes, the host or the anchor change
+   * size, an attribute or a child changes in the tree of the host (a layout shift, a placement, a platform token on an
+   * ancestor, the anchor removed), a transition or animation runs (an ancestor that moves). Each of them starts a
+   * short burst of frames; when nothing moved for a few frames the burst ends and
+   * the open popover costs nothing until the next one.
+   */
+  #observe(): void {
+    this.#unobserve();
+    const kick = this.#kick;
+    const options = { capture: true, passive: true } as const;
+    const stops: Array<() => void> = [];
+    const listen = (target: EventTarget, types: string[]) => {
+      for (const type of types) target.addEventListener(type, kick, options);
+      stops.push(() => types.forEach((type) => target.removeEventListener(type, kick, options)));
+    };
+    // `scroll` does not bubble: a capture listener on the window hears every scroller (also inside shadow roots, which are composed paths for it).
+    listen(window, ['scroll', 'resize']);
+    listen(document, ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel']);
+    if (window.visualViewport) listen(window.visualViewport, ['resize', 'scroll']);
+    if (typeof ResizeObserver !== 'undefined') {
+      const resize = new ResizeObserver(kick);
+      resize.observe(this);
+      const anchor = this.#layer.anchor;
+      if (anchor) resize.observe(anchor);
+      stops.push(() => resize.disconnect());
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      const mutation = new MutationObserver(kick);
+      const roots = new Set<Node>([this.getRootNode()]);
+      const anchor = this.#layer.anchor;
+      if (anchor) roots.add(anchor.getRootNode());
+      for (const root of roots) mutation.observe(root, { attributes: true, childList: true, subtree: true });
+      // The surface in the shadow root (its shadow token).
+      if (this.renderRoot) mutation.observe(this.renderRoot, { attributes: true, attributeFilter: ['style', 'class'], subtree: true });
+      stops.push(() => mutation.disconnect());
+    }
+    this.#unobserve = () => {
+      for (const stop of stops) stop();
+      this.#unobserve = () => {};
+    };
+  }
+
+  #unobserve: () => void = () => {};
+
+  /** Something that can move the arrow happened: look again on the next frames, until nothing moves for a few of them. */
+  readonly #kick = (): void => {
+    if (!this.#tracking) return;
+    this.#stable = 0;
+    if (this.#frame === 0) this.#frame = requestAnimationFrame(this.#track);
   };
 
-  /** Reads the rectangles of the host and the anchor and works out the tail. Writes only when it changed. */
-  #measure(): void {
+  readonly #track = (): void => {
+    this.#frame = 0;
+    if (!this.#tracking || !this.matches(':popover-open')) return;
+    this.#stable = this.#measure() ? 0 : this.#stable + 1;
+    if (this.#stable < STABLE_FRAMES) this.#frame = requestAnimationFrame(this.#track);
+  };
+
+  /** Reads the rectangles of the host and the anchor and works out the tail. Writes only when it changed. Returns whether anything moved since the last look. */
+  #measure(): boolean {
+    const before = this.#signature;
     this.#setTail(this.#computeTail());
-    this.#followShadowToken();
+    const token = this.#followShadowToken();
+    return this.#signature !== before || token;
   }
 
   /**
    * The tail draws its own shadow from `--glass-material-shadow` of the surface. A platform on an ancestor changes that
-   * token without any event the surface hears, so the open popover looks at it each frame and asks the surface to draw again.
+   * token without any event the surface hears, so a look at the open popover also reads it and asks the surface to
+   * draw again. Returns whether it changed.
    */
-  #followShadowToken(): void {
+  #followShadowToken(): boolean {
     const surface = this.renderRoot?.querySelector<HTMLElement & { requestUpdate?: () => void }>('glass-surface');
-    if (!surface) return;
+    if (!surface) return false;
     const token = getComputedStyle(surface).getPropertyValue('--glass-material-shadow');
-    if (token === this.#shadowToken) return;
+    if (token === this.#shadowToken) return false;
     this.#shadowToken = token;
     surface.requestUpdate?.();
+    return true;
   }
 
   #computeTail(): GlassSurfaceTail | null {
     const anchor = this.#layer.anchor;
+    this.#signature = '';
     // An anchor that left the document (removed while open) has no box, so no arrow points at it.
     if (!anchor || !anchor.isConnected || !this.hasAttribute('data-glass-anchored')) return null;
     if (this.getAttribute('data-glass-presentation') !== 'popover') return null;
@@ -390,6 +465,7 @@ export abstract class GlassPopoverBase extends GlassElement {
     if (width === 0 || height === 0) return null;
     const host = this.getBoundingClientRect();
     const target = anchor.getBoundingClientRect();
+    this.#signature = [host.left, host.top, host.width, host.height, target.left, target.top, target.width, target.height].join(' ');
     // Layout px from screen px: the open scale and any transform on a parent change the rectangle, not the layout size.
     const scaleX = host.width / width || 1;
     const scaleY = host.height / height || 1;

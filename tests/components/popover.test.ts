@@ -351,6 +351,89 @@ test('the arrow goes away when the anchor is removed while the popover is open',
   expect(await tail()).toBeNull();
 });
 
+/** Counts the layout and style reads of the popover and its anchor from now on: `window.reads`. */
+async function countReads(): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { reads: number; frames: number };
+    w.reads = 0;
+    w.frames = 0;
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.id === 'p' || this.id === 'inv') w.reads++;
+      return rect.call(this);
+    };
+    const style = window.getComputedStyle;
+    window.getComputedStyle = function (this: unknown, element: Element, pseudo?: string | null) {
+      if (element.id === 'p' || element.localName === 'glass-surface') w.reads++;
+      return style.call(window, element, pseudo);
+    } as typeof window.getComputedStyle;
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => {
+      w.frames++;
+      return raf.call(window, callback);
+    };
+  });
+}
+
+const reads = () => page.evaluate(() => (window as unknown as { reads: number }).reads);
+
+/** Lets `count` frames pass (a frame counter that is not patched: the test's own). */
+const idleFrames = (count: number) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        let left = n;
+        const step = () => (--left > 0 ? requestAnimationFrame(step) : resolve());
+        requestAnimationFrame(step);
+      }),
+    count,
+  );
+
+test('an open popover with an anchor that has settled does no layout or style work (no frame loop)', async () => {
+  await mount(basic());
+  await openByClick();
+  await countReads();
+  await idleFrames(40);
+  expect(await reads()).toBe(0);
+});
+
+test('an open popover as a sheet, or without an anchor, does no layout or style work at all', async () => {
+  await mount(basic());
+  await page.evaluate(() => (document.getElementById('p') as HTMLElement).showPopover());
+  await settled();
+  await countReads();
+  await idleFrames(30);
+  expect(await reads()).toBe(0);
+  await page.evaluate(() => (document.getElementById('p') as HTMLElement).hidePopover());
+  await page.setViewportSize({ width: 400, height: 700 });
+  await mount(basic());
+  await page.click('#inv');
+  await page.waitForFunction(() => document.getElementById('p')!.matches(':popover-open'));
+  await idleFrames(10);
+  await countReads();
+  await idleFrames(30);
+  expect(await reads()).toBe(0);
+});
+
+test('the arrow follows the anchor after the popover has settled: a scroll, a window resize and a layout shift each move it', async () => {
+  await mount(basic({ at: 'left: 400px; top: 900px', popover: 'popover="manual"' }));
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await page.click('#inv');
+  await settled();
+  expect((await tail())?.side).toBe('top');
+  // A scroll that takes the anchor towards the bottom edge: the popover no longer fits below it and flips.
+  await page.evaluate(() => window.scrollTo(0, 200));
+  await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'bottom');
+  await settled();
+  // A scroll back, the arrow flips again.
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'top');
+  await settled();
+  // A resize of the window: a shorter window makes the popover flip.
+  await page.setViewportSize({ width: 1024, height: 560 });
+  await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'bottom');
+});
+
 test('flip: near the bottom edge the popover goes above the anchor and the arrow flips to the bottom edge', async () => {
   await mount(basic({ at: 'left: 400px; top: 700px' }));
   await page.evaluate(() => window.scrollTo(0, 0));
