@@ -262,7 +262,7 @@ export class GlassMenu extends GlassPopoverBase {
     // invoker by now (this listener runs after its own): the event's `source`, the `source` of a `showPopover({ source })` call
     // (where `ToggleEvent.source` is missing), or the button of a `command` that opens. A `command` that does not open
     // (`hide-popover`, `--x`, a cancelled one) leaves no invoker behind, so a later script call has none.
-    this.#invoker = this.#parentItem ?? this.anchorElement;
+    this.#invoker = this.#parentItem ?? this.layerAnchor;
     this.requestUpdate();
   };
 

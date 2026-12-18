@@ -213,7 +213,7 @@ export abstract class GlassPopoverBase extends GlassElement {
    * the `source` of a `showPopover({ source })` call (browsers without `ToggleEvent.source`), or the button of a `command`
    * that opens. `null` for a script call without a source. The menu (S10) names itself by it and returns focus to it.
    */
-  protected get anchorElement(): Element | null {
+  protected get layerAnchor(): Element | null {
     return this.#layer.anchor;
   }
 
