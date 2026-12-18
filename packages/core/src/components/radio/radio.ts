@@ -147,6 +147,9 @@ export class GlassRadio extends GlassToggleInputBase {
     if (this.formDisabled !== this.#wasDisabled) {
       this.#wasDisabled = this.formDisabled;
       this.#syncGroup();
+    } else if (changed.has('required') && this.#target !== undefined) {
+      // The render just bound the radio's own `required` onto the input again: the group puts its answer back.
+      this.#syncGroup();
     }
   }
 

@@ -5,6 +5,8 @@ const api = {
   configure,
   resetConfig,
   defineAll: () => define(GlassRadioGroup, GlassRadio),
+  defineGroup: () => define(GlassRadioGroup),
+  defineRadio: () => define(GlassRadio),
 };
 
 declare global {

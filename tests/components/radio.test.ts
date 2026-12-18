@@ -253,6 +253,19 @@ test('required on any radio makes the group invalid while none is checked, valid
   });
 });
 
+test('required set after the first render on an unchecked radio keeps the group valid while another radio is checked', async () => {
+  await mount(`<form>${THREE.replace('id="a"', 'id="a" checked')}</form>`);
+  const result = await page.evaluate(async () => {
+    const radios = [...document.querySelectorAll('glass-radio')] as Radio[];
+    const form = document.querySelector('form')!;
+    radios[1]!.required = true;
+    const sync = form.checkValidity();
+    await Promise.all(radios.map((r) => r.updateComplete));
+    return { sync, after: form.checkValidity(), each: radios.map((r) => r.validity.valueMissing) };
+  });
+  expect(result).toEqual({ sync: true, after: true, each: [false, false, false] });
+});
+
 test('required: the invalid event is fired on the host by the browser', async () => {
   await mount(`<form>${THREE.replace('id="a"', 'id="a" required')}</form>`);
   const count = await page.evaluate(() => {
@@ -272,6 +285,12 @@ test('a disabled fieldset disables the radio: no change, nothing in the form dat
   expect(await states()).toEqual([true, false]);
   await page.evaluate(() => ((document.getElementById('f') as HTMLFieldSetElement).disabled = false));
   expect(await formData()).toEqual([['g', 'on']]);
+});
+
+test('disabled and on dims less than disabled and off, so the dot stays visible on a dark page', async () => {
+  await mount('<glass-radio disabled>A</glass-radio><glass-radio disabled checked>B</glass-radio>');
+  const opacity = await page.evaluate(() => [...document.querySelectorAll('glass-radio')].map((el) => Number(getComputedStyle(el).opacity)));
+  expect(opacity).toEqual([0.5, 0.75]);
 });
 
 test('disabled uses the disabled opacity token, and a disabled radio ignores a click', async () => {

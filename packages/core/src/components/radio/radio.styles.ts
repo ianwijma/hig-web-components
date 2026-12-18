@@ -57,6 +57,12 @@ export const radioStyles = css`
     opacity: clamp(0, var(--_fill), 1);
   }
 
+  /* Disabled and on: the whole control still dims (like the switch), but less than an off one. At the full dim the white dot
+     and the half-faded fill blend into a dark page and the dot is almost gone. */
+  :host(:state(disabled):state(checked)) {
+    opacity: calc(var(--glass-opacity-disabled) + 0.25);
+  }
+
   /* Increase Contrast: a strong edge. */
   :host(:state(more-contrast)) .box {
     box-shadow: inset 0 0 0 var(--_strong) var(--glass-color-label);

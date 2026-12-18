@@ -408,6 +408,63 @@ test('required on the group: invalid while none is checked, valid once one is; a
   expect(result).toEqual({ none: { form: false, each: [true, true, true] }, one: true, aria: 'true' });
 });
 
+test('required set on the group after the first render keeps the form valid while a radio is checked', async () => {
+  await mount(`<form><glass-radio-group id="g" name="s">${RADIOS.replace('id="a"', 'id="a" checked')}</glass-radio-group></form>`);
+  const result = await page.evaluate(async () => {
+    const group = document.getElementById('g') as Group;
+    const radios = [...document.querySelectorAll('glass-radio')] as Radio[];
+    const form = document.querySelector('form')!;
+    group.required = true;
+    await group.updateComplete;
+    await Promise.all(radios.map((r) => r.updateComplete));
+    const checked = form.checkValidity();
+    radios[0]!.checked = false;
+    return { checked, cleared: form.checkValidity() };
+  });
+  expect(result).toEqual({ checked: true, cleared: false });
+});
+
+test('a radio defined after its group still gets the name, disabled and required of the group', async () => {
+  const result = await page.evaluate(async (radios) => {
+    const w = window as unknown as { glassRadioGroup: { defineGroup(): void; defineRadio(): void } };
+    w.glassRadioGroup.defineGroup();
+    document.body.innerHTML = `<form><glass-radio-group id="g" name="s" disabled required>${radios}</glass-radio-group></form>`;
+    await (document.getElementById('g') as Group).updateComplete;
+    w.glassRadioGroup.defineRadio();
+    await customElements.whenDefined('glass-radio');
+    await new Promise((resolve) => setTimeout(resolve));
+    const list = [...document.querySelectorAll('glass-radio')] as Radio[];
+    await Promise.all(list.map((r) => r.updateComplete));
+    return list.map((r) => ({ name: r.name, disabled: r.disabled, required: r.required }));
+  }, RADIOS);
+  expect(result).toEqual([1, 2, 3].map(() => ({ name: 's', disabled: true, required: true })));
+});
+
+test('a radio added to the group later gets the name, and submits', async () => {
+  await mount(`<form><glass-radio-group id="g" name="s">${RADIOS}</glass-radio-group></form>`);
+  await page.evaluate(async () => {
+    const radio = document.createElement('glass-radio') as Radio;
+    radio.value = 'd';
+    radio.checked = true;
+    document.getElementById('g')!.append(radio);
+    await radio.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(await formData()).toEqual([['s', 'd']]);
+});
+
+test('the group has input and change in its events: listening on the group works, and the value is already the new one', async () => {
+  await mount(GROUP);
+  const log = await page.evaluate(async () => {
+    const group = document.getElementById('g') as Group;
+    const seen: string[] = [];
+    for (const type of ['input', 'change']) group.addEventListener(type, () => seen.push(`${type}:${group.value}`));
+    document.getElementById('c')!.shadowRoot!.querySelector('input')!.click();
+    return seen;
+  });
+  expect(log).toEqual(['input:c', 'change:c']);
+});
+
 test('the label of a radio in the group toggles once; the group has no other effect on a label click', async () => {
   await mount(GROUP);
   await page.evaluate(() => {

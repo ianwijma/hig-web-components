@@ -18,7 +18,8 @@ import { radioGroupStyles } from './radio-group.styles';
  *
  * Keyboard (APG Radio group): one Tab stop (the checked radio, else the first). The arrow keys move focus to the next or
  * previous enabled radio and check it, wrapping at the ends. In right-to-left text Left and Right swap. Disabled radios are skipped.
- * The group fires no event of its own: the native `input` and `change` of the radios bubble through it.
+ * The group fires no event of its own: the native `input` and `change` of the radios bubble through it, so a listener on the
+ * group hears them. `event.target` is the radio; read the group's `value` for the new value.
  *
  * The legend comes from the `label` slot or the `label` attribute. `orientation` only lays the radios out in a column
  * (`vertical`, default) or a row (`horizontal`); every arrow key works in both.
@@ -27,6 +28,9 @@ import { radioGroupStyles } from './radio-group.styles';
  * // <glass-radio-group name="size" label="Size"><glass-radio value="s">Small</glass-radio><glass-radio value="m" checked>Medium</glass-radio></glass-radio-group>
  *
  * @tagname glass-radio-group
+ *
+ * @fires input - The user checked a radio of the group. Native event of the radio, composed, bubbling through the group.
+ * @fires change - The user committed the check. Native event, dispatched again on the radio's host, bubbling through the group.
  *
  * @slot - The `glass-radio` elements.
  * @slot label - The legend. A `label` attribute is the fallback.
@@ -96,6 +100,19 @@ export class GlassRadioGroup extends GlassElement {
       this.#pending = early == null ? '' : String(early);
     }
     this.addEventListener('keydown', this.#onKeyDown);
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // Radios not defined yet are plain elements: they take what the group passes once they are upgraded.
+    if (!customElements.get(GlassRadio.tagName)) {
+      void customElements.whenDefined(GlassRadio.tagName).then(() => {
+        if (!this.isConnected) return;
+        this.#pass();
+        if (this.#pending !== null) this.value = this.#pending;
+        this.radioChanged();
+      });
+    }
   }
 
   /** The `value` of the checked radio, or an empty string while none is checked. */
