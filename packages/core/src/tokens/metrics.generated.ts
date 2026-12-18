@@ -140,6 +140,9 @@ export const metricTokenStyles = css`
   --glass-space-tab-bar-padding: 4px;
   --glass-space-tab-item-gap: 2px;
   --glass-space-tab-bar-accessory-gap: 8px;
+  --glass-space-segmented-pad: 2px;
+  --glass-space-segmented-inline: 6px;
+  --glass-space-rating-star-gap: 8px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
   --glass-space-disclosure-gap: 6px;
@@ -163,6 +166,8 @@ export const metricTokenStyles = css`
   --glass-radius-disclosure-button: 6px;
   --glass-radius-box: 12px;
   --glass-radius-card: 20px;
+  --glass-radius-segmented-track: 1000px;
+  --glass-radius-segmented-thumb: 1000px;
   --glass-size-control-height-small: 28px;
   --glass-size-control-height-medium: 34px;
   --glass-size-control-height-large: 50px;
@@ -238,6 +243,13 @@ export const metricTokenStyles = css`
   --glass-size-chip-remove-size: calc(20 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-tab-bar-height: 62px;
   --glass-size-tab-accessory-height: 52px;
+  --glass-size-segmented-height-small: 28px;
+  --glass-size-segmented-height-medium: 32px;
+  --glass-size-segmented-height-large: 50px;
+  --glass-size-segmented-text: calc(13.333 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-segmented-line-height: calc(18 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-segmented-separator-height: 14px;
+  --glass-size-rating-star: 24px;
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
@@ -280,6 +292,10 @@ export const metricTokenStyles = css`
   --glass-menu-tile-label-font-size: calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-menu-tile-label-line-height: calc(18 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-menu-tile-label-font-weight: 510;
+  --glass-font-segmented-weight: 510;
+  --glass-font-segmented-weight-selected: 590;
+  --glass-font-segmented-tracking: -0.08px;
+  --glass-shadow-segmented-thumb: 0 2px 20px rgb(0 0 0 / 0.06);
   --glass-tip-padding: 16px;
   --glass-tip-gap: 12px;
   --glass-tip-icon-size: 34px;
@@ -298,6 +314,7 @@ export const metricTokenStyles = css`
   --glass-size-switch-knob-height: var(--glass-size-switch-knob-height-medium);
   --glass-size-switch-knob-pressed-width: var(--glass-size-switch-knob-pressed-width-medium);
   --glass-size-switch-knob-pressed-height: var(--glass-size-switch-knob-pressed-height-medium);
+  --glass-size-segmented-height: var(--glass-size-segmented-height-medium);
   --glass-size-spinner: var(--glass-size-spinner-medium);
   --glass-size-progress-bar-thickness: var(--glass-size-progress-bar-thickness-medium);
   --glass-size-progress-ring-stroke: var(--glass-size-progress-ring-stroke-medium);
@@ -427,6 +444,9 @@ export const metricTokenStyles = css`
   --glass-space-tab-bar-padding: 3px;
   --glass-space-tab-item-gap: 2px;
   --glass-space-tab-bar-accessory-gap: 6px;
+  --glass-space-segmented-pad: 2px;
+  --glass-space-segmented-inline: 10px;
+  --glass-space-rating-star-gap: 4px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
   --glass-space-disclosure-gap: 6px;
@@ -450,6 +470,8 @@ export const metricTokenStyles = css`
   --glass-radius-disclosure-button: 6px;
   --glass-radius-box: 6px;
   --glass-radius-card: 12px;
+  --glass-radius-segmented-track: 6px;
+  --glass-radius-segmented-thumb: 4px;
   --glass-size-control-height-small: 20px;
   --glass-size-control-height-medium: 24px;
   --glass-size-control-height-large: 32px;
@@ -525,6 +547,13 @@ export const metricTokenStyles = css`
   --glass-size-chip-remove-size: calc(14 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-tab-bar-height: 48px;
   --glass-size-tab-accessory-height: 40px;
+  --glass-size-segmented-height-small: 20px;
+  --glass-size-segmented-height-medium: 24px;
+  --glass-size-segmented-height-large: 32px;
+  --glass-size-segmented-text: calc(13 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-segmented-line-height: calc(16 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-segmented-separator-height: 14px;
+  --glass-size-rating-star: 16px;
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
@@ -567,6 +596,10 @@ export const metricTokenStyles = css`
   --glass-menu-tile-label-font-size: calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-menu-tile-label-line-height: calc(18 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-menu-tile-label-font-weight: 510;
+  --glass-font-segmented-weight: 510;
+  --glass-font-segmented-weight-selected: 590;
+  --glass-font-segmented-tracking: 0px;
+  --glass-shadow-segmented-thumb: 0 2px 20px rgb(0 0 0 / 0.06);
   --glass-tip-padding: 12px;
   --glass-tip-gap: 8px;
   --glass-tip-icon-size: 24px;
@@ -585,6 +618,7 @@ export const metricTokenStyles = css`
   --glass-size-switch-knob-height: var(--glass-size-switch-knob-height-medium);
   --glass-size-switch-knob-pressed-width: var(--glass-size-switch-knob-pressed-width-medium);
   --glass-size-switch-knob-pressed-height: var(--glass-size-switch-knob-pressed-height-medium);
+  --glass-size-segmented-height: var(--glass-size-segmented-height-medium);
   --glass-size-spinner: var(--glass-size-spinner-medium);
   --glass-size-progress-bar-thickness: var(--glass-size-progress-bar-thickness-medium);
   --glass-size-progress-ring-stroke: var(--glass-size-progress-ring-stroke-medium);
@@ -605,6 +639,7 @@ export const metricTokenStyles = css`
   --glass-size-switch-knob-height: var(--glass-size-switch-knob-height-small);
   --glass-size-switch-knob-pressed-width: var(--glass-size-switch-knob-pressed-width-small);
   --glass-size-switch-knob-pressed-height: var(--glass-size-switch-knob-pressed-height-small);
+  --glass-size-segmented-height: var(--glass-size-segmented-height-small);
   --glass-size-spinner: var(--glass-size-spinner-small);
   --glass-size-progress-bar-thickness: var(--glass-size-progress-bar-thickness-small);
   --glass-size-progress-ring-stroke: var(--glass-size-progress-ring-stroke-small);
@@ -625,6 +660,7 @@ export const metricTokenStyles = css`
   --glass-size-switch-knob-height: var(--glass-size-switch-knob-height-large);
   --glass-size-switch-knob-pressed-width: var(--glass-size-switch-knob-pressed-width-large);
   --glass-size-switch-knob-pressed-height: var(--glass-size-switch-knob-pressed-height-large);
+  --glass-size-segmented-height: var(--glass-size-segmented-height-large);
   --glass-size-spinner: var(--glass-size-spinner-large);
   --glass-size-progress-bar-thickness: var(--glass-size-progress-bar-thickness-large);
   --glass-size-progress-ring-stroke: var(--glass-size-progress-ring-stroke-large);

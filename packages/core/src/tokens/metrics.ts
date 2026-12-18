@@ -240,6 +240,12 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'tab-bar-padding', ios: 4, macos: 3, ref: 'S34 PROVISIONAL' },
   { name: 'tab-item-gap', ios: 2, macos: 2, ref: 'S34 PROVISIONAL' },
   { name: 'tab-bar-accessory-gap', ios: 8, macos: 6, ref: 'S34 PROVISIONAL' },
+  // Segmented control (S24). Padding between the track and the thumb: iOS 2 (D10:103), macOS 2 (D10:333 toolbar). Inline
+  // padding of a segment label: iOS 6 (option pad 3/6, D10:99), macOS 10 (D10:331).
+  { name: 'segmented-pad', ios: 2, macos: 2, ref: 'D10:103 / D10:333' },
+  { name: 'segmented-inline', ios: 6, macos: 10, ref: 'D10:99 / D10:331' },
+  // Rating (S24): the gap between two stars. PROVISIONAL, Apple gives no number.
+  { name: 'rating-star-gap', ios: 8, macos: 4, ref: 'S24 PROVISIONAL, no Apple number' },
   // Sheet (S11, Apple kit): the grabber sits 6 from the top (a 10 high slot, padding-top 6); at a partial detent
   // the sheet floats 6 from the sides and the bottom (390 of 402 wide at medium, Q10). macOS uses the same values (Q13).
   { name: 'sheet-grabber-top', ios: 6, macos: 6, ref: 'S11 / kit hig/10 grabber slot' },
@@ -300,6 +306,10 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   // Our own values, no kit value (S18-m): the group box and the card.
   { name: 'box', ios: 12, macos: 6, ref: 'S18-m, own value' },
   { name: 'card', ios: 20, macos: 12, ref: 'S18-n, own value' },
+  // Segmented control (S24): the track is a capsule on iOS (D10:98) and radius 6 on macOS (D10:330); the thumb is a capsule on
+  // iOS (D10:100). The macOS thumb radius 4 is PROVISIONAL (not in the kit): the track radius minus the padding (concentric).
+  { name: 'segmented-track', ios: 1000, macos: 6, ref: 'D10:98 / D10:330' },
+  { name: 'segmented-thumb', ios: 1000, macos: 4, ref: 'D10:100 / macOS PROVISIONAL, 6 - 2' },
 ]);
 
 /** A radius derived from an outer radius and the padding inside it (concentric corners). */
@@ -464,6 +474,22 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'tab-bar-height', ios: 62, macos: 48, ref: 'S34 PROVISIONAL, no Apple number' },
   { name: 'tab-accessory-height', ios: 52, macos: 40, ref: 'S34 PROVISIONAL, no Apple number' },
 
+  // Segmented control (S24). Height by control size. iOS: medium 32 is the kit "Small" (D10:95, the standard one), large 50
+  // (D10:96); small 28 is PROVISIONAL (the iOS small control height). macOS: medium 24 (D10:330); small 20 and large 32
+  // are PROVISIONAL (the AppKit control heights, like `control-height-*`). It is a minimum: the control grows with the text.
+  { name: 'segmented-height-small', ios: 28, macos: 20, ref: 'PROVISIONAL, control-height-small' },
+  { name: 'segmented-height-medium', ios: 32, macos: 24, ref: 'D10:95 / D10:330' },
+  { name: 'segmented-height-large', ios: 50, macos: 32, ref: 'D10:96 / macOS PROVISIONAL, control-height-large' },
+  // Label text: iOS 13.333 / lh 18 (D10:101, D10:652), macOS 13 / lh 16 (the macOS button label). Follows the text settings.
+  { name: 'segmented-text', ios: 13.333, macos: 13, scales: true, ref: 'D10:101 / macOS PROVISIONAL, button label' },
+  { name: 'segmented-line-height', ios: 18, macos: 16, scales: true, ref: 'D10:101 / macOS PROVISIONAL, button label' },
+  // The separator between two unselected segments on macOS (D10:332): 1 wide (`--glass-width-separator`) and 14 high.
+  { name: 'segmented-separator-height', ios: 14, macos: 14, ref: 'D10:332' },
+
+  // Rating (S24). The star icon. PROVISIONAL: Apple's rating indicator has no number; the star is the size of the
+  // iOS 24 / macOS 16 symbol steps.
+  { name: 'rating-star', ios: 24, macos: 16, ref: 'S24 PROVISIONAL, no Apple number' },
+
   // Sheet (S11). Grabber capsule 60x4 (kit; the 36x5 of hig/06 is unverified and not used). The widest a bottom sheet
   // gets in a wide window is 640 (the compact size class breakpoint, Q12); macOS is the same bottom sheet (Q13).
   { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },
@@ -600,6 +626,13 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'menu-tile-label-font-size', ios: TEXT_12, macos: TEXT_12, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-label-line-height', ios: TEXT_18, macos: TEXT_18, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-label-font-weight', ios: '510', macos: '510', ref: 'D10:231 (iOS only layout)' },
+  // Segmented control (S24): label weights (selected 590, not selected 510, kit iOS D10:101 / D10:652; macOS reuses them,
+  // PROVISIONAL), letter spacing (iOS kit -0.08, macOS 0) and the thumb shadow (iOS kit x0 y2 blur20 #000 / 0.06, D10:100;
+  // macOS reuses it, PROVISIONAL).
+  { name: 'font-segmented-weight', ios: '510', macos: '510', ref: 'D10:101 / macOS PROVISIONAL' },
+  { name: 'font-segmented-weight-selected', ios: '590', macos: '590', ref: 'D10:101 / macOS PROVISIONAL' },
+  { name: 'font-segmented-tracking', ios: '-0.08px', macos: '0px', ref: 'D10:101 / macOS PROVISIONAL' },
+  { name: 'shadow-segmented-thumb', ios: '0 2px 20px rgb(0 0 0 / 0.06)', macos: '0 2px 20px rgb(0 0 0 / 0.06)', ref: 'D10:100 / macOS PROVISIONAL' },
   { name: 'tip-padding', ios: '16px', macos: '12px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
@@ -622,6 +655,7 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-switch-knob-height',
   'size-switch-knob-pressed-width',
   'size-switch-knob-pressed-height',
+  'size-segmented-height',
   'size-spinner',
   'size-progress-bar-thickness',
   'size-progress-ring-stroke',

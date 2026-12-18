@@ -48,6 +48,9 @@ export const colorTokenStyles = css`
   --glass-color-field-fill-macos: light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.1));
   --glass-color-field-ring-macos: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.08));
   --glass-color-field-text-macos: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.85));
+  --glass-color-segmented-thumb: light-dark(rgb(255 255 255), rgb(99 99 102));
+  --glass-color-segmented-track-macos: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.1));
+  --glass-color-segmented-separator-macos: light-dark(rgb(0 0 0 / 0.25), rgb(255 255 255 / 0.25));
   --glass-color-red-text: light-dark(rgb(182 40 43), rgb(255 97 101));
   --glass-color-red-solid: light-dark(rgb(255 56 60), rgb(255 66 69));
   --glass-color-blue-solid: light-dark(rgb(0 136 255), rgb(0 145 255));

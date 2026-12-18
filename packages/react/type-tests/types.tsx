@@ -26,8 +26,11 @@ import {
   GlassProgressCircle,
   GlassRadio,
   GlassRadioGroup,
+  GlassRating,
   GlassRefreshControl,
   GlassScrollView,
+  GlassSegment,
+  GlassSegmentedControl,
   GlassSeparator,
   GlassSkeleton,
   GlassSpinner,
@@ -48,7 +51,9 @@ import {
   type GlassInspectorElement,
   type GlassLinkElement,
   type GlassListElement,
+  type GlassRatingElement,
   type GlassScrollViewElement,
+  type GlassSegmentedControlElement,
   type GlassSeparatorElement,
   type GlassSplitPaneElement,
   type GlassSplitViewElement,
@@ -164,6 +169,54 @@ export const internalTicks = <GlassSpinner ticks={3} />;
 
 // @ts-expect-error a radio group has no `checked`
 export const wrongGroupChecked = <GlassRadioGroup checked />;
+
+// S24: the segmented control takes a value, a name and segments; its ref is the element class; a segment takes value, disabled and label.
+export const segmentedControl = (
+  <GlassSegmentedControl
+    name="view"
+    defaultValue="week"
+    required
+    controlSize="large"
+    aria-label="View"
+    onChange={(e) => e.currentTarget.value}
+    onInput={() => {}}
+    ref={(el: GlassSegmentedControlElement | null) => void el?.checkValidity()}
+  >
+    <GlassSegment value="day">Day</GlassSegment>
+    <GlassSegment value="week" disabled>
+      Week
+    </GlassSegment>
+    <GlassSegment label="Grid" />
+  </GlassSegmentedControl>
+);
+
+// @ts-expect-error the value of a segmented control is a string
+export const wrongSegmentedValue = <GlassSegmentedControl value={3} />;
+
+// @ts-expect-error a segment is disabled by a boolean
+export const wrongSegmentDisabled = <GlassSegment disabled="yes" />;
+
+// S24: the rating takes a number of stars, a default value, read-only and clear; its ref is the element class.
+export const rating = (
+  <GlassRating
+    name="score"
+    max={7}
+    defaultValue="3"
+    readOnly
+    clear="never"
+    required
+    aria-label="Rating"
+    onChange={(e) => e.currentTarget.value}
+    onInput={() => {}}
+    ref={(el: GlassRatingElement | null) => void el?.checkValidity()}
+  />
+);
+
+// @ts-expect-error the number of stars is a number
+export const wrongRatingMax = <GlassRating max="five" />;
+
+// @ts-expect-error clear is `auto` or `never`
+export const wrongRatingClear = <GlassRating clear="always" />;
 
 // @ts-expect-error a badge look that does not exist
 export const wrongBadgeVariant = <GlassBadge variant="blue" />;

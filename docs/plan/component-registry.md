@@ -232,7 +232,7 @@ Columns:
 |---|---|---|---|---|---|---|---|---|---|---|
 | C2-01 | Value | `glass-slider` | Sliders | Pick a value on a track | yes (thumb on drag) | press, drag, state | `<input type=range>` | yes | G13, G16, C0-01 | iOS, macOS, watchOS, visionOS |
 | C2-02 | Value | `glass-stepper` | Steppers | Increment and decrement a value | optional | press, state | `<input type=number>` + buttons | yes | C1-01, G13 | iOS, macOS, visionOS |
-| C2-03 | Value | `glass-segmented-control` | Segmented controls | Pick one of 2 to 7 segments | yes | press, state, drag, morph | radio inputs | yes | G12, G13, G16, C0-01 | all |
+| C2-03 | Value | `glass-segmented-control` | Segmented controls | Pick one of 2 to 7 segments (built in S24: `GlassSegmentedBase` in `packages/core/src/bases/segmented-base.ts`; child tag `glass-segment`) | yes | press, state, drag, morph | radio inputs | yes | G12, G13, G16, C0-01 | all |
 | C2-04 | Search and text | `glass-search-field` | Search fields | Search input with clear button and tokens (no Cancel text button, S25-e) | optional (yes in bars) | state, enter/exit, morph (expand) | `<input type=search>` | yes | C1-11 base, C0-01 | all |
 | C2-05 | Pickers | `glass-picker` | Pickers (wheel) | Scrolling value wheels | optional | drag, scroll, state | custom (no native wheel) | yes | G13, G16, G12 | iOS, watchOS, visionOS |
 | C2-06 | Pickers | `glass-date-picker` | Pickers (date, compact) | Date field that opens a calendar | optional (popup) | enter/exit, state | `<input type=date>` | yes | C2-08, C4-01, G19, G13 | iOS, macOS, visionOS |
@@ -246,7 +246,7 @@ Columns:
 | C2-14 | Search and text | `glass-combo-box` | Combo boxes | Text field plus suggestion list | optional (list) | enter/exit, state | `<input>` + custom listbox (internal suggestion popup, no manifest entry) | yes | C1-11 base, G15, G12 | macOS |
 | C2-15 | Search and text | `glass-token-field` | Token fields | Text turned into removable tokens | no | enter/exit, state | custom (no native token input) | yes | suggestion list of C2-14 (S25-d), C1-10, G13 | macOS |
 | C2-16 | Search and text | `glass-digit-entry` | Digit entry views | Fixed digit code or PIN entry | no | state, enter/exit | `<input autocomplete=one-time-code>` | yes | G13, G12 | tvOS (all on web) |
-| C2-17 | Value | `glass-rating` | Rating indicators | Star rating, edit or `readonly` | no | press, state | radio inputs | yes | C0-03, G13 | macOS |
+| C2-17 | Value | `glass-rating` | Rating indicators | Star rating, edit or `readonly` (built in S24 on native radios in its own shadow root; own keys, no base; `clear="auto \| never"`) | no | press, state | radio inputs | yes | C0-03, G13 | macOS |
 | C2-18 | Colour and image | `glass-image-well` | Image wells | Drop or pick an image | no | state (drop target), enter/exit | `<input type=file>` | yes | G13, G16 | macOS |
 | C2-19 | Search and text | `glass-keyboard-accessory` | Virtual keyboards | Glass bar above the OS keyboard | yes | enter/exit (with keyboard) | custom (`visualViewport`) | no | C0-01, G17 | iOS, visionOS |
 
@@ -406,7 +406,7 @@ Variants are separate tags; these rows share code through one base.
 | Toggle input base | C1-06, C1-07, C1-08 |
 | Wheel base | C2-05, C2-09, C2-10 |
 | Date base (Intl, min/max, value format) | C2-06, C2-07, C2-08, C2-09, C2-10, C2-11 |
-| Segmented base | C2-03, C5-18 |
+| Segmented base | C2-03, C5-18. Built in S24: `GlassSegmentedBase` in `packages/core/src/bases/segmented-base.ts` (radios in its own shadow root, manual slot assignment, thumb and drag); segments are child `glass-segment` elements (`components/segment/`, S24-a), reused by C5-16 and C5-18. |
 | List base | C3-01, C3-09, C5-11 |
 | Row base | C3-03, C3-18, C5-12 |
 | Disclosure base | C3-11, C3-12, C3-13 |
