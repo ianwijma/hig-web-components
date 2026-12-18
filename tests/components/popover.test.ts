@@ -217,6 +217,34 @@ test('beforetoggle preventDefault keeps the popover closed', async () => {
   expect(await tail()).toBeNull();
 });
 
+test('showPopover({ source }) and togglePopover({ source }) anchor the popover where ToggleEvent.source is missing (Chrome 135 to 139, Safari 26.2 to 26.4)', async () => {
+  await mount(basic());
+  await page.evaluate(() => {
+    // The older engines: the event has no `source`.
+    Object.defineProperty(ToggleEvent.prototype, 'source', { configurable: true, get: () => undefined });
+  });
+  for (const call of ['showPopover', 'togglePopover'] as const) {
+    await page.evaluate((name) => {
+      const p = document.getElementById('p') as HTMLElement;
+      p[name]({ source: document.getElementById('inv') as HTMLElement } as never);
+    }, call);
+    await settled();
+    expect(await page.evaluate(() => document.getElementById('p')!.hasAttribute('data-glass-anchored'))).toBe(true);
+    const anchor = await box('#inv');
+    const popover = await box('#p');
+    expect(popover.top).toBeGreaterThan(anchor.bottom);
+    expect((await tail())?.side).toBe('top');
+    await page.evaluate(() => (document.getElementById('p') as HTMLElement).hidePopover());
+    await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+    // The source of one call does not stay for the next: a plain call is centred again.
+    await page.evaluate(() => (document.getElementById('p') as HTMLElement).showPopover());
+    await settled();
+    expect(await page.evaluate(() => document.getElementById('p')!.hasAttribute('data-glass-anchored'))).toBe(false);
+    await page.evaluate(() => (document.getElementById('p') as HTMLElement).hidePopover());
+    await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  }
+});
+
 test('a popover without an anchor is centred and has no arrow', async () => {
   await mount(basic());
   await page.evaluate(() => (document.getElementById('p') as HTMLElement).showPopover());

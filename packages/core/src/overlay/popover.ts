@@ -107,6 +107,8 @@ export class PopoverController implements ReactiveController {
   #once: Element | null = null;
   /** Button of the last `command` event. Used once. */
   #invoker: Element | null = null;
+  /** `options.source` of the `showPopover()` or `togglePopover()` call that is running, for a browser without `ToggleEvent.source`. */
+  #callSource: Element | null = null;
   /** The `command` event that set `#invoker`. Its `defaultPrevented` tells at open time whether it was cancelled. */
   #command: Event | null = null;
   /** Anchor that carries the name now. */
@@ -142,6 +144,29 @@ export class PopoverController implements ReactiveController {
     host.addEventListener('command', this.#onCommand);
     host.addEventListener('beforetoggle', this.#onBeforeToggle);
     host.addEventListener('toggle', this.#onToggle);
+    this.#captureSource('showPopover');
+    this.#captureSource('togglePopover');
+  }
+
+  /**
+   * Wraps `showPopover()` or `togglePopover()` of the host (an own property, taken off again on disconnect) to note
+   * `options.source` while the call runs. `ToggleEvent.source` is missing in Chrome 135 to 139 and Safari 26.2 to
+   * 26.4 (browser floor, D: Q21), so a script call `popover.showPopover({ source: control })` would find no anchor
+   * from the event there. The event wins when it has a `source`.
+   */
+  #captureSource(name: 'showPopover' | 'togglePopover'): void {
+    const host = this.#host as unknown as Record<string, (options?: { source?: HTMLElement }) => unknown>;
+    // Looked up through the prototype chain at connect time, so a subclass override (the tooltip) is what is wrapped.
+    const original = host[name]!;
+    host[name] = (options?: { source?: HTMLElement }) => {
+      const outer = this.#callSource;
+      this.#callSource = options?.source ?? null;
+      try {
+        return original.call(host, options);
+      } finally {
+        this.#callSource = outer;
+      }
+    };
   }
 
   /** Lit lifecycle: removes the listeners and takes the anchor name off the anchor. */
@@ -150,6 +175,9 @@ export class PopoverController implements ReactiveController {
     host.removeEventListener('command', this.#onCommand);
     host.removeEventListener('beforetoggle', this.#onBeforeToggle);
     host.removeEventListener('toggle', this.#onToggle);
+    delete (host as unknown as Record<string, unknown>).showPopover;
+    delete (host as unknown as Record<string, unknown>).togglePopover;
+    this.#callSource = null;
     this.#release();
     this.#once = null;
     this.#invoker = null;
@@ -256,7 +284,7 @@ export class PopoverController implements ReactiveController {
     // The `command` event is over by now, so `defaultPrevented` is final, whatever the order of the listeners was.
     // A cancelled one did not ask for this open (a direct `showPopover()` call follows it): its button is stale.
     if (this.#command?.defaultPrevented) this.#invoker = null;
-    this.#invoker = toggle.source ?? this.#invoker;
+    this.#invoker = toggle.source ?? this.#callSource ?? this.#invoker;
     const anchor = this.#resolve();
     // Both are for this open only: a cancelled open (another `beforetoggle` listener) must not leave them behind.
     this.#once = null;
