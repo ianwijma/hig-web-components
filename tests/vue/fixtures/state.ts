@@ -38,6 +38,8 @@ export interface FixtureState {
   lazyEmits: string[];
   list: string[];
   listEmits: string[][];
+  /** v-model of the radio group of the Model fixture. */
+  size: string;
   /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
   gradient: unknown;
 }
@@ -68,6 +70,7 @@ export const fresh = (): FixtureState => ({
   lazyEmits: [],
   list: [],
   listEmits: [],
+  size: 'a',
   gradient: undefined,
 });
 

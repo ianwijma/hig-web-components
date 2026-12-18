@@ -53,7 +53,8 @@ export interface MethodModel {
   inheritedFrom: string | null;
 }
 export interface FormModel {
-  associated: true;
+  /** False for a component that only exposes a value and fires `input` or `change` (a radio group). */
+  associated: boolean;
   value: { property: string; defaultProperty: string; attribute: string; type: TypeRef; kind: 'checked' | 'value' } | null;
   firesInput: boolean;
   firesChange: boolean;
@@ -317,11 +318,26 @@ export function buildModel(
   return { packageName, components, problems };
 }
 
+/** A component that is not form-associated but holds a `value` (a property with no attribute) and fires `input` or `change`
+ *  (a radio group: the radios submit, the group exposes the value) is modelled on that `value`, like a form control. */
+function groupModel(properties: PropertyModel[], events: EventModel[]): FormModel | null {
+  const value = properties.find((p) => p.name === 'value' && !p.readonly && !p.attribute && p.type.text === 'string');
+  const fires = (name: string) => events.some((e) => e.name === name);
+  if (!value || !(fires('input') || fires('change'))) return null;
+  return {
+    associated: false,
+    value: { property: 'value', defaultProperty: '', attribute: '', type: value.type, kind: 'value' },
+    firesInput: fires('input'),
+    firesChange: fires('change'),
+    firesInvalid: false,
+  };
+}
+
 /** A form-associated component has a static `formAssociated = true`. Its value control is a pair of
  *  fields: `X` (no attribute, writable) and `defaultX` (the attribute, e.g. checked/defaultChecked). */
 function formModel(decl: Decl, tag: string, properties: PropertyModel[], events: EventModel[], problems: ModelProblem[]): FormModel | null {
   const flag = (decl.members ?? []).find((m) => m.static && m.name === 'formAssociated');
-  if (!flag || (flag.default ?? '').replace(/["']/g, '') !== 'true') return null;
+  if (!flag || (flag.default ?? '').replace(/["']/g, '') !== 'true') return groupModel(properties, events);
   const pairs: NonNullable<FormModel['value']>[] = [];
   for (const p of properties) {
     if (p.readonly || p.attribute) continue;

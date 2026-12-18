@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GlassButton, GlassSwitch } from '../../../packages/vue/src/index';
+import { GlassButton, GlassRadio, GlassRadioGroup, GlassSwitch } from '../../../packages/vue/src/index';
 import { state } from './state';
 
 /** What `v-model` would do, with a count of the updates and a way to refuse them. */
@@ -20,4 +20,9 @@ function submit(event: Event): void {
     <button id="native-reset" type="reset">Reset</button>
     <GlassButton id="glass-reset" type="reset">Reset</GlassButton>
   </form>
+  <GlassRadioGroup id="rg" v-model="state.size" name="size" label="Size">
+    <GlassRadio id="ra" value="a">A</GlassRadio>
+    <GlassRadio id="rb" value="b">B</GlassRadio>
+    <GlassRadio id="rc" value="c">C</GlassRadio>
+  </GlassRadioGroup>
 </template>

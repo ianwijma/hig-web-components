@@ -139,6 +139,16 @@ test('B7: a reset of another form does not touch the model', async () => {
   expect((await h.state()).emits).toEqual([]);
 });
 
+test('a radio group has v-model on its value: a click on a radio updates it, and the app can set it', async () => {
+  await h.mount('Model');
+  await h.page.locator('#rc').click();
+  await h.settle();
+  expect((await h.state()).size).toBe('c');
+  await h.page.evaluate(() => (window.vueFixture.state.size = 'b'));
+  await h.settle();
+  expect(await h.page.evaluate(() => (document.querySelector('#rg') as HTMLElement & { value: string }).value)).toBe('b');
+});
+
 test('B8: the v-model state is in the form data on submit', async () => {
   await h.mount('Model');
   // Set by the app: the wrapper writes the element property, which is what the form reads.

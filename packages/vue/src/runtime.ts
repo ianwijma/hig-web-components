@@ -179,7 +179,10 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
         });
       }
       function onModelEvent(event: Event): void {
-        if (event.target === el.value) commit();
+        // A group (a radio group) hears the events of its children too: the target is the radio, and the model is the group's value.
+        // `commit` only emits when the value differs from the app's, so an event of a slotted control that leaves it alone is nothing.
+        const host = el.value;
+        if (host && event.target instanceof Node && host.contains(event.target)) commit();
       }
 
       // A form reset restores the element after the `reset` event, so look again a task later.
