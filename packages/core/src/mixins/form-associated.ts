@@ -138,6 +138,8 @@ export declare abstract class GlassFormAssociated extends GlassFormOwner {
   protected formState(): GlassFormValue;
   /** Sends form value and validity now, without waiting for the next update. Call it after changing the native control or the state `formValue()` reads. */
   protected syncFormState(): void;
+  /** Hook: the validity changed outside an update (`setCustomValidity()`). A control that shows validity re-reads it here. Default: nothing. */
+  protected validityChanged(): void;
 }
 
 /** The mixin result: the base class plus the form-associated surface. */
@@ -286,7 +288,11 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       this.#customMessage = message;
       this.#renderedControl()?.setCustomValidity(message);
       this.#syncValidity();
+      this.validityChanged();
     }
+
+    /** Hook: the validity changed outside an update (`setCustomValidity()`). A control that shows validity re-reads it here. Default: nothing. */
+    protected validityChanged(): void {}
 
     /** Called by the browser on `form.reset()`. */
     formResetCallback(): void {
