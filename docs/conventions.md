@@ -117,7 +117,7 @@ The list file looks like this (it starts empty). `tag` is the component that dis
 
 - `@fires` is the Custom Elements Manifest syntax, so the CEM analyzer picks the event and its reason up from the same tag (section 11). The reason says why no native event fits. A native event is documented with `@fires change - when ...`; there the text says when it fires.
 - In the manifest every event has `"glassKind": "native"` or `"custom"` (set by the analyzer plugin `scripts/cem/glass-events-plugin.mjs`). The rule is the name: `glass-` prefix means custom, anything else is native.
-- Planned custom events (each re-checked when built): `glass-reorder`, `glass-sort`, `glass-swipe-action`. `glass-refresh` is built (S41, section 36). `glass-push` and `glass-pop` are built (G18, only without the Navigation API, section 20). `glass-detent-change` and `glass-detent-settle` are built (S11, section 28): no native event reports the detent a sheet settled at, or that it came to rest.
+- Planned custom events (each re-checked when built): `glass-reorder`, `glass-sort`, `glass-swipe-action`. `glass-refresh` is built (S41, section 37). `glass-push` and `glass-pop` are built (G18, only without the Navigation API, section 20). `glass-detent-change` and `glass-detent-settle` are built (S11, section 28): no native event reports the detent a sheet settled at, or that it came to rest.
 
 ## 7. The check
 
