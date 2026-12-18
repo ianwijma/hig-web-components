@@ -53,7 +53,8 @@ export const progressCircleStyles = css`
     transform: rotate(-90deg);
     transform-origin: 50% 50%;
     /* The path is 100 long (pathLength), so the dash is the progress in percent. */
-    stroke-dasharray: calc(clamp(0, var(--_progress), 1) * 100) 100;
+    /* glass-allow-value: lengths, not numbers: Firefox drops a calc() that resolves to a plain number here (1px is 1 user unit of the 100 long path) */
+    stroke-dasharray: calc(clamp(0, var(--_progress), 1) * 100 * 1px) calc(100 * 1px);
     /* A round cap would draw a dot at 0. */
     opacity: clamp(0, var(--_progress) * 1000, 1);
   }

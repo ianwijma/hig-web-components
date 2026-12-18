@@ -554,18 +554,24 @@ test('touch-action: pan-x pan-down at the top, pan-x pan-y scrolled, overscroll 
       const view = (window as unknown as Win).view as HTMLElement;
       return [view.style.touchAction, view.style.overscrollBehaviorY];
     });
-  expect(await read()).toEqual(['pan-x pan-down', 'contain']);
+  // Firefox and WebKit have no `pan-down`: the scroller keeps `pan-x pan-y` there.
+  const atTop = (await page.evaluate(() => CSS.supports('touch-action', 'pan-x pan-down'))) ? 'pan-x pan-down' : 'pan-x pan-y';
+  expect(await read()).toEqual([atTop, 'contain']);
   await page.evaluate(() => ((document.querySelector('#sv') as HTMLElement).scrollTop = 50));
   await page.waitForFunction(() => (document.querySelector('#sv') as HTMLElement).style.touchAction === 'pan-x pan-y');
   await page.evaluate(() => ((document.querySelector('#sv') as HTMLElement).scrollTop = 0));
-  await page.waitForFunction(() => (document.querySelector('#sv') as HTMLElement).style.touchAction === 'pan-x pan-down');
+  await page.waitForFunction(
+    (value) => (document.querySelector('#sv') as HTMLElement).style.touchAction === value,
+    atTop,
+  );
   await page.evaluate(() => (window as unknown as Win).rc().remove());
   expect(await read()).toEqual(['pan-y', 'auto']);
 });
 
 test('the first slotted element is the scroller when there is no scroll view', async () => {
   await mount('', '<div id="plain" style="overflow: auto; block-size: 100px"><div style="block-size: 400px">x</div></div>');
-  expect(await page.evaluate(() => (document.querySelector('#plain') as HTMLElement).style.touchAction)).toBe('pan-x pan-down');
+  const atTop = (await page.evaluate(() => CSS.supports('touch-action', 'pan-x pan-down'))) ? 'pan-x pan-down' : 'pan-x pan-y';
+  expect(await page.evaluate(() => (document.querySelector('#plain') as HTMLElement).style.touchAction)).toBe(atTop);
 });
 
 /** Records the listeners added to and removed from the document, the control and its scroller, to see that none stay. */

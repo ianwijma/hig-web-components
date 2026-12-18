@@ -18,8 +18,15 @@ const SPOKES = 8;
 const FALLBACK_THRESHOLD = 64;
 
 /** The `touch-action` of the scroller: at its top a downward pull is ours, elsewhere it scrolls as usual. */
-const TOUCH_AT_TOP = 'pan-x pan-down';
 const TOUCH_SCROLLED = 'pan-x pan-y';
+/**
+ * Firefox and WebKit have no `pan-down`: the declaration is dropped. There the scroller keeps `pan-x pan-y` at the top as
+ * well, so scrolling stays safe and a touch pull is left to the browser's own overscroll.
+ */
+const touchAtTop = (): string =>
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('touch-action', 'pan-x pan-down')
+    ? 'pan-x pan-down'
+    : TOUCH_SCROLLED;
 
 /** What a mouse press must not start a pull from: a field the user types or selects in. */
 const EDITABLE = 'input, textarea, select';
@@ -322,7 +329,7 @@ export class GlassRefreshControl extends GlassElement {
       scroller.style.overscrollBehaviorY = this.#overscrollOriginal;
       return;
     }
-    const touchAction = this.#atTop() ? TOUCH_AT_TOP : TOUCH_SCROLLED;
+    const touchAction = this.#atTop() ? touchAtTop() : TOUCH_SCROLLED;
     if (scroller.style.touchAction !== touchAction) scroller.style.touchAction = touchAction;
     if (scroller.style.overscrollBehaviorY !== 'contain') scroller.style.overscrollBehaviorY = 'contain';
   }
