@@ -102,6 +102,9 @@ export const buttonBaseStyles = [
  * @cssstate on - A toggling subclass is on (never set on a plain button). Not `pressed`, which is the press of a pointer or key.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting).
  *
+ * @fires input - A toggling subclass was turned on or off by the user (never fired by a plain button). Native event, composed.
+ * @fires change - A toggling subclass committed the change (never fired by a plain button). Native event.
+ *
  * @attr {'submit' | 'reset' | 'button'} type - What a click does. Default `submit`, like a native button.
  * @attr {string} name - Name sent with the form when this button starts a submit.
  * @attr {string} value - Value sent with the form when this button starts a submit.
