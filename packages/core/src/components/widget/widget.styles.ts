@@ -158,5 +158,12 @@ export const widgetStyles = css`
     :host(:state(rendering-vibrant)) ::slotted(*) {
       filter: none;
     }
+    /* The tint and the background are gone, so the modes differ by the edge of the card (solid, dashed, dotted). */
+    :host(:state(rendering-accented)) [part='base'] {
+      border-style: dashed;
+    }
+    :host(:state(rendering-vibrant)) [part='base'] {
+      border-style: dotted;
+    }
   }
 `;

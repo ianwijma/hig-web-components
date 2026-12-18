@@ -277,6 +277,16 @@ test('the height is a minimum: taller content makes the card taller, the circle 
   expect(await box()).toEqual([72, 72]);
 });
 
+test('forced colours: the three rendering modes differ by the edge of the card', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const styles: string[] = [];
+  for (const mode of ['full-color', 'accented', 'vibrant']) {
+    await mount(`<glass-widget platform="ios" rendering-mode="${mode}">Hi</glass-widget>`);
+    styles.push(await partStyle('base', 'border-top-style'));
+  }
+  expect(styles).toEqual(['solid', 'dashed', 'dotted']);
+});
+
 test('the surface radius follows a family set as a property', async () => {
   await mount('<glass-widget platform="ios">Hi</glass-widget>');
   const radius = await page.evaluate(async () => {

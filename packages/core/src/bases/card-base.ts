@@ -172,11 +172,12 @@ export abstract class GlassCardBase extends GlassElement {
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     // A property that is reflected to an attribute (a subclass `family`) changes the radius in CSS only after `willUpdate`:
-    // read it again, and draw once more when it moved.
+    // read it again and hand it to the surface at once (no second update).
     const radius = this.#readRadius();
     if (radius !== this.#radius) {
       this.#radius = radius;
-      this.requestUpdate();
+      const surface = this.renderRoot?.querySelector<GlassSurface>('[part="surface"]');
+      if (surface) surface.radius = radius;
     }
   }
 
