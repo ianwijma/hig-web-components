@@ -24,8 +24,9 @@ interface ToggleEventLike extends Event {
 }
 
 /**
- * A menu (C4-02): a glass panel with menu items, sections and submenus. It opens next to the control that invoked it, like a
- * popover, with no arrow. Pull-down, pop-up, context and edit menus build on it (S19).
+ * A menu (C4-02): a glass panel with menu items, sections and submenus. It extends `GlassPopoverBase` (B5, the base of
+ * `glass-popover`) with no arrow and opens next to the control that invoked it, like a popover. There is no native menu element
+ * to wrap (Q18): the panel is a `popover` with `role="menu"` content, and the items are `glass-menu-item` (see there). Pull-down, pop-up, context and edit menus build on it (S19).
  *
  * It is the native `popover` API on the host, so it works with no script: write
  * `<glass-button commandfor="m" command="toggle-popover">` and `<glass-menu id="m">`, or call `showPopover({ source })`.

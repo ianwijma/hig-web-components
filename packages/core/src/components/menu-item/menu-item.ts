@@ -118,6 +118,11 @@ interface InvokerButton extends HTMLButtonElement {
  * @attr {string} value - A free string for the app.
  * @attr {string} commandfor - Id of the element to invoke, found in the item's own tree.
  * @attr {string} command - What to ask the target, for example `show-popover` or `--name`. The `source` of the `command` event is this item.
+ *
+ * @fires click - The native `click`, from a pointer or from the keyboard. `checked` already has its new value. The item has no event of its own.
+ * @fires command - The native `command` event, sent to the element named by `commandfor`.
+ *
+ * @cssprop {<color>} [--glass-color-red-text] - Label colour of a `destructive` item (the system red). Set it on an ancestor to change it.
  */
 export class GlassMenuItem extends GlassElement {
   static tagName = 'glass-menu-item';
