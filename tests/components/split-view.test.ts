@@ -39,9 +39,10 @@ afterAll(async () => {
   await browser?.close();
 });
 
-beforeEach(async () => {
+/** Opens a fresh context and page with the fixture loaded. */
+async function start(options: { hasTouch?: boolean } = {}) {
   // A context is needed because axe opens its own pages.
-  context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  context = await browser.newContext({ viewport: { width: 1000, height: 700 }, ...options });
   page = await context.newPage();
   warnings = [];
   page.on('console', (message) => {
@@ -52,6 +53,10 @@ beforeEach(async () => {
   await page.goto('https://glass.test/');
   await page.addScriptTag({ content: code });
   await page.addStyleTag({ content: 'body { margin: 0; }' });
+}
+
+beforeEach(async () => {
+  await start();
 });
 
 afterEach(async () => {
@@ -183,6 +188,8 @@ test('S36-3 regular width: the panes sit side by side, the last one fills the re
 
 // S36-4: the divider.
 test('S36-4 the divider carries the window splitter aria values; the last pane and a fixed pane have none', async () => {
+  // Wide enough that the room (what the other panes leave) does not cut the maximum of the inspector.
+  await page.setViewportSize({ width: 1300, height: 700 });
   await mount(WITH_INSPECTOR.replace('id="b"', 'id="b" fixed'));
   const result = await page.evaluate(() => {
     const divider = (id: string) => document.getElementById(id)!.shadowRoot!.querySelector('[part="divider"]');
@@ -353,6 +360,8 @@ test('S36-14 Alt+ArrowLeft goes back to the previous pane and updates compact-pa
   await page.waitForFunction(() => document.getElementById('v')!.getAttribute('compact-pane') === 'content');
   await settled(500);
   expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
+  // The pane that had the focus is hidden: the focus is in the pane that is shown now, not on the page.
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('go-b');
   await page.evaluate(() => document.getElementById('go-b')!.focus());
   await page.keyboard.press('Alt+ArrowLeft');
   await page.waitForFunction(() => document.getElementById('v')!.getAttribute('compact-pane') === 'sidebar');
@@ -449,18 +458,23 @@ test('S36-18 Reduce Motion: the room appears at once and the inspector only fade
   expect(await page.evaluate(() => Number(getComputedStyle(document.getElementById('i')!).opacity))).toBe(1);
 });
 
-test('S36-19 compact width: an open inspector is an overlay from the bottom; Escape closes it', async () => {
+/** An inspector with a button in it, open from the start. */
+const WITH_OPEN_INSPECTOR_BUTTON = WITH_INSPECTOR.replace('id="i"', 'id="i" open').replace('>Inspector<', '><button id="in-btn">Inside</button><');
+
+test('S36-19 compact width: an open inspector is an overlay from the bottom of the view; Escape closes it', async () => {
   await page.setViewportSize({ width: 600, height: 700 });
-  await mount(WITH_INSPECTOR.replace('id="i"', 'id="i" open'));
+  await mount(WITH_OPEN_INSPECTOR_BUTTON);
   await settled(300);
   const overlay = await page.evaluate(() => {
     const rect = document.getElementById('i')!.getBoundingClientRect();
-    return { position: getComputedStyle(document.getElementById('i')!).position, width: Math.round(rect.width), bottom: Math.round(rect.bottom), viewport: innerHeight };
+    return { position: getComputedStyle(document.getElementById('i')!).position, width: Math.round(rect.width), bottom: Math.round(rect.bottom) };
   });
-  expect(overlay).toEqual({ position: 'fixed', width: 600, bottom: 700, viewport: 700 });
+  // The view is 300 px high at the top of the page: the overlay sits at the bottom of the view, not of the window.
+  expect(overlay).toEqual({ position: 'absolute', width: 600, bottom: 300 });
   await page.evaluate(() => {
     (window as unknown as { toggles: string[] }).toggles = [];
     document.getElementById('i')!.addEventListener('toggle', (event) => (window as unknown as { toggles: string[] }).toggles.push((event as ToggleEvent).newState));
+    document.getElementById('in-btn')!.focus();
   });
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
@@ -523,7 +537,8 @@ test('S36-22 an inspector opened in compact width, then in regular width, sits i
   await page.setViewportSize({ width: 600, height: 700 });
   await settled(300);
   await setInspector(true);
-  expect(await inspectorBox()).toMatchObject({ bottom: 700, width: 600, left: 0 });
+  // At the bottom of the view (300 px high), not of the window.
+  expect(await inspectorBox()).toMatchObject({ bottom: 300, width: 600, left: 0 });
 });
 
 // S36-23: narrow regular width.
@@ -714,4 +729,212 @@ test('S36-31 the view turning compact during a drag ends the drag and keeps the 
   await page.mouse.move(x + 100, y, { steps: 4 });
   await page.mouse.up();
   expect((await paneState('a')).width).toBe(360);
+});
+
+// S36-32: review round 1.
+const withInspectorBody = (body: string, attributes = 'open') => WITH_INSPECTOR.replace('id="i"', `id="i" ${attributes}`).replace('>Inspector<', `>${body}<`);
+
+test('S36-32 compact overlay: long content scrolls inside the overlay and stays within the view', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(withInspectorBody('<div id="long" style="block-size: 2000px">Long</div>'));
+  await settled(300);
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById('i')!;
+    const base = host.shadowRoot!.querySelector<HTMLElement>('[part="base"]')!;
+    const view = document.getElementById('v')!.getBoundingClientRect();
+    const before = { host: host.getBoundingClientRect().height, client: base.clientHeight, scroll: base.scrollHeight, view: view.height };
+    base.scrollTop = 100000;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    return { ...before, top: base.scrollTop, bottomReached: base.scrollTop + base.clientHeight >= base.scrollHeight - 1 };
+  });
+  expect(result.host).toBeLessThan(result.view);
+  expect(result.scroll).toBeGreaterThan(result.client);
+  expect(result.top).toBeGreaterThan(1000);
+  expect(result.bottomReached).toBe(true);
+});
+
+test('S36-33 compact overlay is positioned in the split view, not in the window', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount('<div style="margin: 40px 0 0 20px; inline-size: 400px">' + WITH_INSPECTOR.replace('id="i"', 'id="i" open') + '</div>');
+  await settled(300);
+  const result = await page.evaluate(() => {
+    const view = document.getElementById('v')!.getBoundingClientRect();
+    const overlay = document.getElementById('i')!.getBoundingClientRect();
+    return {
+      position: getComputedStyle(document.getElementById('i')!).position,
+      left: Math.round(overlay.left - view.left),
+      right: Math.round(overlay.right - view.right),
+      bottom: Math.round(overlay.bottom - view.bottom),
+      viewLeft: Math.round(view.left),
+      viewBottom: Math.round(view.bottom),
+    };
+  });
+  expect(result).toEqual({ position: 'absolute', left: 0, right: 0, bottom: 0, viewLeft: 20, viewBottom: 340 });
+});
+
+test('S36-34 Escape closes the compact overlay only while the focus is inside it and nothing handled the key', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount('<button id="out">Outside</button>' + WITH_OPEN_INSPECTOR_BUTTON);
+  await settled(300);
+  const open = () => page.evaluate(() => (document.getElementById('i') as PaneEl).open);
+  await page.evaluate(() => {
+    (window as unknown as { seen: boolean[] }).seen = [];
+    document.addEventListener('keydown', (event) => event.key === 'Escape' && (window as unknown as { seen: boolean[] }).seen.push(event.defaultPrevented));
+    document.getElementById('out')!.focus();
+  });
+  // Focus outside: the key is not touched.
+  await page.keyboard.press('Escape');
+  await settled(100);
+  expect(await open()).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)).toEqual([false]);
+  // Focus inside, but the content handles the key.
+  await page.evaluate(() => {
+    const button = document.getElementById('in-btn')!;
+    button.addEventListener('keydown', (event) => event.key === 'Escape' && event.preventDefault(), { once: true });
+    button.focus();
+  });
+  await page.keyboard.press('Escape');
+  await settled(100);
+  expect(await open()).toBe(true);
+  // Focus inside, nothing handles it.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !(document.getElementById('i') as PaneEl).open);
+});
+
+test('S36-35 panes that shrank: the divider values, the keys and the drag use the size on screen and the room that is left', async () => {
+  await page.setViewportSize({ width: 700, height: 700 });
+  await mount(THREE);
+  await settled(300);
+  // a and b share the 140 px that are too much: 320 - 70 each.
+  expect(await paneState('a')).toMatchObject({ width: null, resolved: 320, box: 250, now: '250' });
+  const max = () => page.evaluate(() => document.getElementById('a')!.shadowRoot!.querySelector('[part="divider"]')!.getAttribute('aria-valuemax'));
+  expect(await max()).toBe('300');
+  await focusDivider('a');
+  await page.keyboard.press('ArrowRight');
+  expect(await paneState('a')).toMatchObject({ width: 260, box: 260, now: '260' });
+  await page.keyboard.press('End');
+  expect(await paneState('a')).toMatchObject({ width: 300, box: 300, now: '300' });
+  await page.keyboard.press('ArrowLeft');
+  expect(await paneState('a')).toMatchObject({ width: 290, box: 290 });
+  // The drag starts from the size on screen and follows the pointer.
+  await mount(THREE);
+  await settled(300);
+  expect((await paneState('a')).box).toBe(250);
+  await drag('a', 20);
+  expect(await paneState('a')).toMatchObject({ width: 270, box: 270 });
+});
+
+test('S36-36 no history entry and no glass-push or glass-pop on load or when the width changes; one when the user moves to another pane', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await page.evaluate(() => {
+    const events: string[] = [];
+    (window as unknown as { navEvents: string[]; length0: number }).navEvents = events;
+    (window as unknown as { length0: number }).length0 = history.length;
+    for (const name of ['glass-push', 'glass-pop']) document.addEventListener(name, () => events.push(name));
+  });
+  const entries = () => page.evaluate(() => history.length - (window as unknown as { length0: number }).length0);
+  await mount(THREE.replace('id="v"', 'id="v" compact-pane="detail"'));
+  await settled(500);
+  expect(await entries()).toBe(0);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await settled(500);
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(500);
+  expect(await entries()).toBe(0);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, false, true]);
+  // The user goes to another pane (a push) and back (a pop of a step that has an entry).
+  await page.evaluate(() => ((document.getElementById('v') as ViewEl).compactPane = 'sidebar'));
+  await settled(500);
+  await page.evaluate(() => ((document.getElementById('v') as ViewEl).compactPane = 'content'));
+  await settled(600);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
+  expect(await entries()).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as { navEvents: string[] }).navEvents)).toEqual([]);
+});
+
+test('S36-37 the divider controls the section or the aside of its own shadow root', async () => {
+  await mount(WITH_INSPECTOR.replace('id="i"', 'id="i" open'));
+  const result = await page.evaluate(() =>
+    ['a', 'i'].map((id) => {
+      const root = document.getElementById(id)!.shadowRoot!;
+      const controls = root.querySelector('[part="divider"]')!.getAttribute('aria-controls');
+      return { controls, target: controls ? root.getElementById(controls)?.localName : null, base: root.querySelector('[part="base"]')?.id };
+    }),
+  );
+  expect(result).toEqual([
+    { controls: 'pane', target: 'section', base: 'pane' },
+    { controls: 'pane', target: 'aside', base: 'pane' },
+  ]);
+});
+
+test('S36-38 focus: hiding the pane that has it moves it to the pane that is shown', async () => {
+  await mount(THREE.replace('>Sidebar<', '><button id="go-a">Go</button><').replace('>Detail<', '><button id="go-c">Go</button><'));
+  await page.evaluate(() => document.getElementById('go-a')!.focus());
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('go-c');
+  // A pane without a control takes the focus itself.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await mount(THREE.replace('id="v"', 'id="v" compact-pane="content"').replace('>Sidebar<', '><button id="go-a">Go</button><'));
+  await page.evaluate(() => document.getElementById('go-a')!.focus());
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('b');
+});
+
+test('S36-39 focus: closing an inspector that has the focus returns it to where it was; in compact width opening moves it in', async () => {
+  await mount('<button id="inv">Invoker</button>' + WITH_INSPECTOR.replace('>Inspector<', '><button id="in-btn">Inside</button><'));
+  // Regular width: opening leaves the focus; closing with the focus inside returns it.
+  await page.evaluate(() => document.getElementById('inv')!.focus());
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('inv');
+  await page.evaluate(() => document.getElementById('in-btn')!.focus());
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = false));
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('inv');
+  // Compact width: the overlay takes the focus when it opens, and Escape gives it back.
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(300);
+  await page.evaluate(() => document.getElementById('inv')!.focus());
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('in-btn');
+  await page.keyboard.press('Escape');
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('inv');
+});
+
+test('S36-40 an inert the app set is kept: on a pane the view hides and shows, and on an inspector that closes and opens', async () => {
+  await mount(THREE.replace('id="b"', 'id="b" inert').replace('</glass-split-view>', '<glass-inspector id="i" label="Inspector" inert open>Inspector</glass-inspector></glass-split-view>'));
+  const inerts = () => page.evaluate(() => ['a', 'b', 'c', 'i'].map((id) => (document.getElementById(id) as HTMLElement).inert));
+  expect(await inerts()).toEqual([false, true, false, true]);
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(500);
+  expect(await inerts()).toEqual([true, true, false, true]);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await settled(500);
+  expect(await inerts()).toEqual([false, true, false, true]);
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = false));
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(500);
+  expect((await inerts())[3]).toBe(true);
+});
+
+test('S36-41 on a touch screen the divider hit area is 44 px, centred on the line', async () => {
+  // The pointer media feature is emulated by the touch context of Chromium only.
+  if (engineName !== 'chromium') return;
+  await context.close();
+  await start({ hasTouch: true });
+  await mount(THREE);
+  const result = await page.evaluate(() => {
+    const pane = document.getElementById('a')!;
+    const divider = pane.shadowRoot!.querySelector('[part="divider"]')!.getBoundingClientRect();
+    const line = pane.getBoundingClientRect().right - 0.5;
+    return { coarse: matchMedia('(pointer: coarse)').matches, hit: divider.width, off: Math.abs(divider.x + divider.width / 2 - line) };
+  });
+  expect(result.coarse).toBe(true);
+  expect(result.hit).toBe(44);
+  expect(result.off).toBeLessThan(0.1);
 });

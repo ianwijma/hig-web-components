@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { define } from '../../define';
-import { defaultStory, type ComponentStories } from '../../../../../stories/template';
+import { defaultStory, sizesStory, statesStory, uniqueLabels, type ComponentStories } from '../../../../../stories/template';
 import { GlassButton } from '../button/button';
 import { GlassInspector } from '../inspector/inspector';
 import { GlassSplitPane } from '../split-pane/split-pane';
@@ -77,13 +77,28 @@ function grid(cells: { name: string; element: HTMLElement }[]): HTMLElement {
   return root;
 }
 
+// The rows and the grid of the States and Sizes stories hold views that are low, so the whole story fits in the window: a full page
+// picture of a taller page makes Chromium lay the page out again for the capture, and the text is then drawn with slightly different
+// anti-aliasing from one run to the next.
+if (typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  style.textContent = '.glass-story glass-split-view { block-size: 100px; border: 1px solid var(--glass-color-separator); }';
+  document.head.append(style);
+}
+
 const stories: ComponentStories = {
   tag: 'glass-split-view',
   register,
   args: { style: VIEW },
   content:
     '<glass-split-pane name="sidebar" label="Sidebar"><div style="padding: 16px">Sidebar</div></glass-split-pane><glass-split-pane name="detail" label="Detail"><div style="padding: 16px">Detail</div></glass-split-pane>',
-  states: [],
+  states: [
+    { name: 'two columns', attributes: { style: 'inline-size: 700px;' } },
+    { name: 'right-to-left', attributes: { style: 'inline-size: 700px;', dir: 'rtl' } },
+    { name: 'compact-pane="sidebar" (regular width: no effect)', attributes: { style: 'inline-size: 700px;', 'compact-pane': 'sidebar' } },
+  ],
+  // The widths of the view, narrow to wide (the three columns of the grid fit the window): the panes shrink to their minimum.
+  sizes: { attribute: 'style', values: ['inline-size: 260px;', 'inline-size: 340px;', 'inline-size: 420px;'] },
 };
 
 /** Two columns: the first has a width and a divider, the second fills the rest. Drag the divider, or focus it and use the arrow keys. */
@@ -136,29 +151,8 @@ export const RightToLeft: StoryObj = {
   render: () => grid([{ name: 'rtl', element: view({ dir: 'rtl' }, [pane('sidebar', 'Sidebar'), pane('detail', 'Detail'), inspector({ open: true })]) }]),
 };
 
-/** States: a fixed pane (no divider), a pane at its minimum and maximum width, and a closed inspector. */
-export const States: StoryObj = {
-  tags: ['focusable'],
-  // The views are low, so the whole story fits in the window: a full page picture of a taller page makes Chromium lay the page
-  // out again for the capture, and the text is then drawn with slightly different anti-aliasing from one run to the next.
-  render: () => {
-    const low = { style: VIEW.replace('180px', '100px') };
-    return grid([
-      { name: 'fixed first pane (no divider)', element: view(low, [pane('sidebar', 'Sidebar', { fixed: true }), pane('detail', 'Detail')]) },
-      { name: 'first pane at its minimum (200)', element: view(low, [pane('sidebar', 'Sidebar', { width: '200' }), pane('detail', 'Detail')]) },
-      { name: 'first pane at its maximum (480)', element: view(low, [pane('sidebar', 'Sidebar', { width: '480' }), pane('detail', 'Detail')]) },
-      { name: 'inspector closed', element: view(low, [pane('sidebar', 'Sidebar'), pane('detail', 'Detail'), inspector()]) },
-    ]);
-  },
-};
+/** States of the view: two columns, right-to-left, and `compact-pane` in regular width. The states of one pane are in the split pane and inspector stories. */
+export const States: StoryObj = { ...uniqueLabels(statesStory(stories)), tags: ['focusable'] };
 
-/** The metrics of each platform: iOS and macOS, with two columns and an open inspector. */
-export const Sizes: StoryObj = {
-  render: () =>
-    grid(
-      (['ios', 'macos'] as const).map((platform) => ({
-        name: platform,
-        element: view({ platform }, [pane('sidebar', 'Sidebar'), pane('detail', 'Detail'), inspector({ open: true })]),
-      })),
-    ),
-};
+/** The widths of the view on iOS and macOS: the panes shrink when the view is narrow. */
+export const Sizes: StoryObj = { ...uniqueLabels(sizesStory(stories)), tags: ['focusable'] };

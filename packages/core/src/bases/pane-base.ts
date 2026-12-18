@@ -13,6 +13,12 @@ import type { MotionMap } from '../motion/motion-map';
 const KEY_STEP = 10;
 const KEY_STEP_LARGE = 50;
 
+/** The controls of the content that can take the focus when the pane has to give it somewhere (same list as the sheet). */
+const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
+
+/** Id of the native element (`part="base"`) in the shadow root: the divider controls it (`aria-controls`). A subclass puts it on its element. */
+export const PANE_ELEMENT_ID = 'pane';
+
 /** Where the divider of a pane sits: on the trailing edge (a split pane) or on the leading edge (the inspector). */
 export type GlassPaneEdge = 'leading' | 'trailing';
 
@@ -35,7 +41,10 @@ export interface GlassPaneMetrics {
  *   unset). A minimum above the maximum is invalid: a dev warning, and the width is the minimum.
  * - `fixed` turns the divider off. The last split pane of a view (the flexible one) has no divider either.
  * - The divider is a shadow part with `role="separator"`: the APG window splitter. `aria-valuenow`, `aria-valuemin`
- *   and `aria-valuemax` are the width, minimum and maximum in px, and the name is the `label`.
+ *   and `aria-valuemax` are the width, minimum and maximum in px, and the name is the `label`. It has `aria-controls`
+ *   pointing at the `<section>` or `<aside>`. When the view is too narrow for the panes they shrink below `width`: the values
+ *   are then the real size on screen and the room that is left (the largest width the pane can have while the other panes
+ *   keep their minimum), and a drag or a key press starts from the real size. A pane the user has resized stops shrinking.
  *   Arrow Left and Right change the width by 10 px (Shift: 50 px, towards the direction the divider moves, so it follows
  *   right-to-left text and the edge the divider is on), Home sets the minimum and End the maximum. The keys work when the
  *   `gestures` setting is off (P11). A pointer drag uses the drag tracker and is off with `gestures` off.
@@ -45,6 +54,7 @@ export interface GlassPaneMetrics {
  * @cssstate resizing - The divider is being dragged.
  * @cssstate flexible - The pane fills the rest of the row (the last split pane of a view). It has no divider.
  * @cssstate stacked - The view is in compact width: the pane is not resizable and shows no divider.
+ * @cssstate sized - The user has resized the pane (drag or keys): it keeps that width and does not shrink when the view gets narrow.
  * @cssstate focus-ring-apple - The `focusRing` setting is `apple`: the Apple focus ring replaces the browser's.
  *
  * @csspart base - The native `<section>` or `<aside>` that holds the content.
@@ -87,6 +97,10 @@ export abstract class GlassPaneBase extends GlassElement {
         inline-size: auto;
         min-inline-size: var(--_glass-pane-min-width, 0);
       }
+      /* A pane the user resized keeps that width: the other panes give way when the view is narrow. */
+      :host(:state(sized)) {
+        flex-shrink: 0;
+      }
       /* Compact width: the one shown pane takes the whole row. */
       :host(:state(stacked)) {
         flex: 1 1 0;
@@ -99,6 +113,10 @@ export abstract class GlassPaneBase extends GlassElement {
         block-size: 100%;
         /* The pane does not scroll (a scroller takes a keyboard stop with no focus indicator): put a glass-scroll-view in it. */
         overflow: clip;
+      }
+      /* The pane takes the focus by script when the pane that had it is hidden: no ring on the whole pane. */
+      [part='base']:focus {
+        outline: none;
       }
       [part='divider'] {
         position: absolute;
@@ -174,6 +192,11 @@ export abstract class GlassPaneBase extends GlassElement {
   #stacked = false;
   #startWidth = 0;
   #warnedRange = false;
+  /** The user resized the pane: it does not shrink any more (`sized`). */
+  #sized = false;
+  /** The width the user last wrote: a `width` that differs was set by the app, and the pane may shrink again. */
+  #userWidth: number | undefined;
+  #resize: ResizeObserver | undefined;
 
   constructor() {
     super();
@@ -185,7 +208,9 @@ export abstract class GlassPaneBase extends GlassElement {
       target: () => this.renderRoot?.querySelector<HTMLElement>('[part="divider"]'),
       axis: 'x',
       onStart: () => {
-        this.#startWidth = this.resolvedWidth;
+        // The drag starts from the size on screen (the pane may be narrower than its `width`), and the pane keeps what it has.
+        this.#startWidth = this.#renderedWidth();
+        this.#setWidth(this.#startWidth);
         this.setCustomState('resizing', true);
       },
       onMove: (state) => this.#setWidth(this.#startWidth + state.dx * this.#edgeSign()),
@@ -194,10 +219,41 @@ export abstract class GlassPaneBase extends GlassElement {
     });
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // The size on screen and the room change with the view and the other panes, not with an attribute of this pane: the divider
+    // values are read again when the box of the pane or of the view changes.
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#resize = new ResizeObserver(() => this.requestUpdate());
+      this.#resize.observe(this);
+      if (this.parentElement) this.#resize.observe(this.parentElement);
+    }
+  }
+
   override disconnectedCallback(): void {
+    this.#resize?.disconnect();
+    this.#resize = undefined;
     // The drag tracker ends a drag in progress without a callback when the host disconnects: the state would stay on.
     this.setCustomState('resizing', false);
     super.disconnectedCallback();
+  }
+
+  /**
+   * Moves the focus into the pane: to its first control, else to the pane itself. Called by the split view when the pane that
+   * had the focus is hidden, so the focus does not fall to the page. Not part of the API.
+   *
+   * @internal
+   */
+  focusContent(): void {
+    const first = [...this.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => !element.matches(':disabled') && !element.closest('[inert]'));
+    if (first) {
+      first.focus();
+      return;
+    }
+    const base = this.renderRoot?.querySelector<HTMLElement>('[part="base"]');
+    if (!base) return;
+    base.tabIndex = -1;
+    base.focus();
   }
 
   /**
@@ -273,9 +329,50 @@ export abstract class GlassPaneBase extends GlassElement {
     return (this.edge === 'trailing') !== rtl ? 1 : -1;
   }
 
-  /** Sets the width, rounded to a whole px and clamped. */
+  /** Whether the pane takes part in the row now (a closed inspector and a hidden pane do not). */
+  #inRow(): boolean {
+    return this.isConnected && getComputedStyle(this).display !== 'none';
+  }
+
+  /**
+   * The width the pane has on screen, in px. It is smaller than `resolvedWidth` when the view is too narrow and the pane
+   * shrank. While the pane opens or closes (its width moves) and when it has no box, `resolvedWidth` stands in.
+   */
+  #renderedWidth(): number {
+    const wanted = this.resolvedWidth;
+    if (this.#flexible || this.#stacked || !this.#inRow() || this.hasCustomState('revealing')) return wanted;
+    const box = this.getBoundingClientRect().width;
+    return box > 0 ? Math.min(wanted, Math.round(box)) : wanted;
+  }
+
+  /** The smallest width the pane can have on screen: its minimum (it never renders below it). */
+  #effectiveMin(): number {
+    return this.resolvedMinWidth;
+  }
+
+  /**
+   * The largest width the pane can have now, in px: its maximum, or the room of the view when that is less. The room is
+   * what the other panes of the row leave when each keeps its minimum (a pane the user resized keeps its width).
+   */
+  #effectiveMax(): number {
+    const max = this.resolvedMaxWidth;
+    const parent = this.parentElement;
+    if (!parent || !this.isConnected || this.#stacked) return max;
+    let room = parent.clientWidth;
+    if (room <= 0) return max;
+    for (const sibling of parent.children) {
+      if (sibling === this || !(sibling instanceof GlassPaneBase) || !sibling.#inRow()) continue;
+      room -= sibling.#sized ? sibling.#renderedWidth() : sibling.resolvedMinWidth;
+    }
+    return Math.max(this.#effectiveMin(), Math.min(max, room));
+  }
+
+  /** Sets the width, rounded to a whole px and clamped to the minimum and the largest width that fits. A user action: the pane stops shrinking. */
   #setWidth(width: number): void {
-    const clamped = Math.min(Math.max(Math.round(width), this.resolvedMinWidth), this.resolvedMaxWidth);
+    const clamped = Math.min(Math.max(Math.round(width), this.#effectiveMin()), this.#effectiveMax());
+    this.#sized = true;
+    this.setCustomState('sized', true);
+    this.#userWidth = clamped;
     if (clamped !== this.width) this.width = clamped;
   }
 
@@ -288,7 +385,8 @@ export abstract class GlassPaneBase extends GlassElement {
     // Alt+ArrowLeft is "back" of a navigation stack around the pane; the other modifiers belong to the browser.
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
-    const width = this.resolvedWidth;
+    // From the size on screen: a pane that shrank below `width` moves from what the user sees.
+    const width = this.#renderedWidth();
     let next: number;
     switch (event.key) {
       case 'ArrowRight':
@@ -298,10 +396,10 @@ export abstract class GlassPaneBase extends GlassElement {
         next = width - step * this.#edgeSign();
         break;
       case 'Home':
-        next = this.resolvedMinWidth;
+        next = this.#effectiveMin();
         break;
       case 'End':
-        next = this.resolvedMaxWidth;
+        next = this.#effectiveMax();
         break;
       default:
         return;
@@ -312,8 +410,11 @@ export abstract class GlassPaneBase extends GlassElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    // A `width` the app set (not the one the user's drag or key wrote) puts the pane back to the normal layout.
+    if (changed.has('width') && this.width !== this.#userWidth) this.#sized = false;
     this.setCustomState('flexible', this.#flexible);
     this.setCustomState('stacked', this.#stacked);
+    this.setCustomState('sized', this.#sized);
     if (!this.isConnected) return;
     const min = this.#number(this.minWidth) ?? this.#token(this.metrics.min, 0);
     const max = this.#number(this.maxWidth) ?? this.#token(this.metrics.max, Number.POSITIVE_INFINITY);
@@ -331,19 +432,25 @@ export abstract class GlassPaneBase extends GlassElement {
   }
 
   protected override render(): TemplateResult {
-    const divider = this.hasDivider
-      ? html`<div
-          part="divider"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label=${ifDefined(this.label || undefined)}
-          aria-valuenow=${this.resolvedWidth}
-          aria-valuemin=${this.resolvedMinWidth}
-          aria-valuemax=${this.resolvedMaxWidth}
-          tabindex="0"
-          @keydown=${this.#onKeyDown}
-        ></div>`
-      : nothing;
+    let divider: TemplateResult | typeof nothing = nothing;
+    if (this.hasDivider) {
+      // The values are what is on screen: the size the pane has and the room that is left, not the width that was asked for.
+      const min = this.#effectiveMin();
+      const max = this.#effectiveMax();
+      const now = Math.min(Math.max(this.#renderedWidth(), min), max);
+      divider = html`<div
+        part="divider"
+        role="separator"
+        aria-orientation="vertical"
+        aria-controls=${PANE_ELEMENT_ID}
+        aria-label=${ifDefined(this.label || undefined)}
+        aria-valuenow=${now}
+        aria-valuemin=${min}
+        aria-valuemax=${max}
+        tabindex="0"
+        @keydown=${this.#onKeyDown}
+      ></div>`;
+    }
     return html`${this.renderPane(html`<slot></slot>`)}${divider}`;
   }
 }

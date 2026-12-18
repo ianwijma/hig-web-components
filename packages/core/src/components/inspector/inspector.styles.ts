@@ -4,7 +4,8 @@ import { css } from 'lit';
  * Styles of `glass-inspector` (S36). Regular width: a column at the trailing end of the row, with a line and the divider on
  * its leading edge. The width is the pane width times `--glass-inspector-reveal` (a motion channel, 0 to 1), so the layout
  * opens and closes with the motion. Compact width (S36-b): a sheet-like overlay from the bottom edge, full width, up to the
- * height of a large sheet, with the sheet radius, background and shadow. The overlay slides on the `y` motion channel.
+ * height of a large sheet of the split view (the overlay is positioned in the view, which is its containing block), with the
+ * sheet radius, background and shadow. The overlay slides on the `y` motion channel.
  * Only logical properties are used, so right-to-left text needs no code.
  */
 export const inspectorStyles = css`
@@ -32,13 +33,13 @@ export const inspectorStyles = css`
     inset-inline-start: calc(var(--_glass-divider-hit) / -2 + var(--glass-size-split-divider-width) / 2);
   }
 
-  /* Compact: the overlay. */
+  /* Compact: the overlay. It sits in the split view (the view is its containing block), not in the window. */
   :host(:state(size-class-horizontal-compact)) {
-    position: fixed;
+    position: absolute;
     inset-inline: 0;
     inset-block-end: 0;
     inline-size: auto;
-    /* A fixed box measures against the viewport: the height of a large sheet. */
+    /* The height of a large sheet, of the view: a definite maximum, so the content scrolls inside it. */
     max-block-size: calc(100% - var(--glass-space-sheet-large-top));
     border-start-start-radius: var(--glass-radius-sheet);
     border-start-end-radius: var(--glass-radius-sheet);
@@ -47,10 +48,16 @@ export const inspectorStyles = css`
     overflow: clip;
     z-index: 1;
   }
+  /* A flex column, so the content takes what the maximum leaves and scrolls. (Not for a closed inspector: it is display: none.) */
+  :host(:state(size-class-horizontal-compact):not(:state(closed))) {
+    display: flex;
+    flex-direction: column;
+  }
   :host(:state(size-class-horizontal-compact)) [part='base'] {
     inline-size: auto;
     block-size: auto;
-    max-block-size: inherit;
+    flex: 0 1 auto;
+    min-block-size: 0;
     /* The overlay is as high as its content, up to the large sheet: longer content scrolls. */
     overflow: auto;
     overscroll-behavior: contain;

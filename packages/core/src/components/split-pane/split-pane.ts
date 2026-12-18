@@ -1,6 +1,6 @@
 import { html, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { GlassPaneBase, type GlassPaneEdge, type GlassPaneMetrics } from '../../bases/pane-base';
+import { GlassPaneBase, PANE_ELEMENT_ID, type GlassPaneEdge, type GlassPaneMetrics } from '../../bases/pane-base';
 import { splitPaneStyles } from './split-pane.styles';
 
 /**
@@ -40,6 +40,6 @@ export class GlassSplitPane extends GlassPaneBase {
   }
 
   protected override renderPane(content: TemplateResult): TemplateResult {
-    return html`<section part="base">${content}</section>`;
+    return html`<section part="base" id=${PANE_ELEMENT_ID}>${content}</section>`;
   }
 }

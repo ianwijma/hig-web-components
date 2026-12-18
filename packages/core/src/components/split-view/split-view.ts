@@ -30,9 +30,17 @@ import { splitViewStyles } from './split-view.styles';
  * An open inspector is a sheet-like overlay from the bottom (S36-b, see {@link GlassInspector}). Back in regular width every
  * pane shows again with the width it had.
  *
- * The stack writes browser history entries (a push per pane step) with the Navigation API, or `pushState` without it.
- * Where the Navigation API is missing the stack fires `glass-push` and `glass-pop` on the view (declared on
- * `NavigationStack`, G18); the view adds no event.
+ * Browser history: the view writes an entry only when the user moves between panes in compact width (a change of
+ * `compact-pane`, going back). Loading the page, and the width turning compact or regular, move the stack without history. The
+ * view fires no event of its own and switches off the `glass-push` and `glass-pop` of the stack (`events: false`, S36-e): it
+ * has none declared. Focus: when the pane that holds the focus is hidden, the focus moves to the pane that is shown. An `inert`
+ * the app set on a pane is kept: the view gives it back when it shows the pane again.
+ *
+ * Server rendering: before the tags are defined every pane is plain text on the page. The compact size class is not known
+ * then, so the page hides what it can with its own CSS, for the viewport width of G17-1 (when the page has no `glass-layout`
+ * container): `@media (width < 640px) { glass-split-view:not(:defined):not([compact-pane]) > glass-split-pane:not(:last-of-type) { display: none; } }`
+ * (with `compact-pane="detail"`: `glass-split-view:not(:defined)[compact-pane="detail"] > glass-split-pane:not([name="detail"])`),
+ * and `glass-inspector:not(:defined):not([open]) { display: none; }` for a closed inspector (see `glass-inspector`).
  *
  * @example
  * // <glass-split-view style="block-size: 24rem" compact-pane="detail">
@@ -69,6 +77,8 @@ export class GlassSplitView extends GlassElement {
   /** The stack of panes: the entry key is the index of the pane. Its depth is only above 1 in compact width. */
   readonly #stack = new NavigationStack(this, {
     root: { key: '0' },
+    // The view declares no custom event (S36-e): the stack's fallback events (`glass-push`, `glass-pop`) stay off.
+    events: false,
     onNavigate: (change) => this.#onNavigate(change),
     onBackSwipe: (progress, phase) => this.#onBackSwipe(progress, phase),
   });
@@ -81,8 +91,8 @@ export class GlassSplitView extends GlassElement {
   #syncing = false;
   /** Whether the next step of the sync animates. */
   #animate = false;
-  /** The panes the view hid (`inert`, data attribute): restored when it leaves compact width. */
-  readonly #hidden = new Set<HTMLElement>();
+  /** The panes the view hid (`inert`, data attribute), with the `inert` value the app had set: restored when they show again. */
+  readonly #hidden = new Map<HTMLElement, boolean>();
   #warnedCount: number | undefined;
 
   /**
@@ -135,10 +145,14 @@ export class GlassSplitView extends GlassElement {
     // A pane the view hid and that is not a pane any more (or all of them, when leaving compact width) is shown again.
     const show = (pane: HTMLElement): void => {
       pane.removeAttribute('data-compact-hidden');
-      pane.inert = false;
+      // The app may have set `inert` itself: the view gives back what it found.
+      if (this.#hidden.has(pane)) pane.inert = this.#hidden.get(pane) ?? false;
       this.#hidden.delete(pane);
     };
-    for (const pane of [...this.#hidden]) if (!this.#compact || !panes.includes(pane as GlassSplitPane)) show(pane);
+    // The pane that holds the focus now: if the view hides it, the focus must not fall to the page.
+    const active = (this.getRootNode() as Document | ShadowRoot).activeElement;
+    const holder = active ? panes.find((pane) => pane.contains(active)) : undefined;
+    for (const pane of [...this.#hidden.keys()]) if (!this.#compact || !panes.includes(pane as GlassSplitPane)) show(pane);
     if (!this.#compact) return;
     const shown = Math.min(this.#shown, Math.max(panes.length - 1, 0));
     panes.forEach((pane, index) => {
@@ -146,10 +160,11 @@ export class GlassSplitView extends GlassElement {
         show(pane);
       } else {
         pane.setAttribute('data-compact-hidden', '');
+        if (!this.#hidden.has(pane)) this.#hidden.set(pane, pane.inert);
         pane.inert = true;
-        this.#hidden.add(pane);
       }
     });
+    if (holder && holder !== panes[shown]) panes[shown]?.focusContent?.();
   }
 
   /** Brings the stack to the pane that should show (compact width) or back to the root (regular width). */
@@ -175,8 +190,10 @@ export class GlassSplitView extends GlassElement {
         if (want === at) break;
         // Only the last step is animated; the steps before it only bring the stack closer.
         this.#silent = !(this.#animate && Math.abs(want - at) === 1);
-        if (want > at) await this.#stack.push({ key: String(at + 1) });
-        else await this.#stack.pop();
+        // History only for the step the user asked for (a change of `compact-pane`): not on load, not when the width changes.
+        const history = !this.#silent;
+        if (want > at) await this.#stack.push({ key: String(at + 1) }, { history });
+        else await this.#stack.pop({ history });
       }
     } catch (error) {
       devWarn(`<glass-split-view> could not move its navigation stack: ${String(error)}`);

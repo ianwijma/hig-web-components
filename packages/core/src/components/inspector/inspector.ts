@@ -1,6 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { GlassPaneBase, type GlassPaneEdge, type GlassPaneMetrics } from '../../bases/pane-base';
+import { GlassPaneBase, PANE_ELEMENT_ID, type GlassPaneEdge, type GlassPaneMetrics } from '../../bases/pane-base';
 import type { MotionMap } from '../../motion/motion-map';
 import { inspectorStyles } from './inspector.styles';
 
@@ -18,13 +18,19 @@ const REVEAL = '--glass-inspector-reveal';
  *   An inspector that is open when it first renders does not animate.
  * - `toggle`: every change of `open` (the attribute, the property or Escape) fires the native `ToggleEvent`, like
  *   `<details>` and a popover, with `oldState` and `newState` (`closed` or `open`).
- * - Compact width (S36-b, like SwiftUI): an open inspector is a sheet-like overlay from the bottom edge, over the rest,
- *   full width, up to the height of a large sheet. It slides up and down (Reduce Motion: it fades) and Escape closes it.
+ * - Compact width (S36-b, like SwiftUI): an open inspector is a sheet-like overlay from the bottom edge of the split view,
+ *   over the rest, full width of the view, up to the height of a large sheet; longer content scrolls inside it. It slides up and
+ *   down (Reduce Motion: it fades). Like a sheet, opening it moves the focus into it and closing it returns the focus to where it
+ *   was; Escape closes it while the focus is inside it (and nothing inside has handled the key).
+ * - Focus: closing an inspector that holds the focus returns it to the control that had it when the user opened the inspector,
+ *   else to a pane of the view; it never falls to the page.
+ * - `inert`: the closed inspector is `inert`. An `inert` the app set is kept and comes back when the inspector opens.
  *
  * It is not form-associated.
  *
  * Server rendering: before the tag is defined the content of a closed inspector is plain text on the page. Hide it until then
- * with `glass-inspector:not(:defined):not([open]) { display: none; }` in the page's CSS.
+ * with `glass-inspector:not(:defined):not([open]) { display: none; }` in the page's CSS (also for the panes the view hides in
+ * compact width, see `glass-split-view`).
  *
  * @example
  * // <glass-split-view>
@@ -63,6 +69,10 @@ export class GlassInspector extends GlassPaneBase {
   #closed = true;
   /** Counts the open and close runs: a run that ended after a newer one began does nothing more. */
   #run = 0;
+  /** The `inert` value the app had when the inspector closed; undefined while the inspector holds no `inert` of its own. */
+  #appInert: boolean | undefined;
+  /** Where the focus was when the user opened the inspector. */
+  #invoker: Element | undefined;
 
   protected override get edge(): GlassPaneEdge {
     return 'leading';
@@ -72,29 +82,64 @@ export class GlassInspector extends GlassPaneBase {
     return { width: '--glass-size-inspector-width', min: '--glass-size-inspector-min-width', max: '--glass-size-inspector-max-width' };
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.#onEscape);
+  constructor() {
+    super();
+    // Escape closes the overlay in compact width, when the focus is inside it (the event reaches the host from there).
+    this.addEventListener('keydown', this.#onEscape);
   }
 
-  override disconnectedCallback(): void {
-    document.removeEventListener('keydown', this.#onEscape);
-    super.disconnectedCallback();
-  }
-
-  /** Escape closes the overlay in compact width. Listens on the document, so it works wherever the focus is. */
+  /** Escape closes the overlay in compact width. Only for a key press that started inside the inspector and that nothing inside handled. */
   readonly #onEscape = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || event.defaultPrevented || !this.open || !this.hasCustomState('size-class-horizontal-compact')) return;
     event.preventDefault();
     this.open = false;
   };
 
+  /** Sets `inert` for a closed inspector and gives back the value the app had set when it opens. */
+  #setClosedInert(closed: boolean): void {
+    if (closed && this.#appInert === undefined) {
+      this.#appInert = this.inert;
+      this.inert = true;
+    } else if (!closed && this.#appInert !== undefined) {
+      this.inert = this.#appInert;
+      this.#appInert = undefined;
+    }
+  }
+
+  /** The element that has the focus, through the shadow roots. */
+  #deepActive(): Element | null {
+    let active = (this.getRootNode() as Document | ShadowRoot).activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return active;
+  }
+
+  /** Opened by the user: remember where the focus was, and in compact width (the overlay, like a sheet) move it in. */
+  #focusIn(): void {
+    const active = this.#deepActive();
+    this.#invoker = active && !this.contains(active) && active !== document.body ? active : undefined;
+    if (this.hasCustomState('size-class-horizontal-compact')) this.focusContent();
+  }
+
+  /** Closing with the focus inside: it goes back to where it was, else to a pane of the view, never to the page. */
+  #focusOut(): void {
+    const active = (this.getRootNode() as Document | ShadowRoot).activeElement;
+    const invoker = this.#invoker;
+    this.#invoker = undefined;
+    if (!active || !this.contains(active)) return;
+    if (invoker?.isConnected && !this.contains(invoker) && !invoker.closest('[inert]') && invoker instanceof HTMLElement) {
+      invoker.focus();
+      return;
+    }
+    const panes = [...(this.parentElement?.children ?? [])].filter((child): child is GlassPaneBase => child !== this && child instanceof GlassPaneBase);
+    panes.reverse().find((pane) => !pane.hasAttribute('data-compact-hidden'))?.focusContent();
+  }
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     if (!this.#started) this.#closed = !this.open;
     else if (this.open) this.#closed = false;
     this.setCustomState('closed', this.#closed);
-    this.inert = this.#closed;
+    this.#setClosedInert(this.#closed);
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -104,6 +149,8 @@ export class GlassInspector extends GlassPaneBase {
     if (first || !changed.has('open')) return;
     const was = changed.get('open') as boolean | undefined;
     if (was === undefined || was === this.open) return;
+    if (this.open) this.#focusIn();
+    else this.#focusOut();
     this.dispatchEvent(new ToggleEvent('toggle', { oldState: was ? 'open' : 'closed', newState: this.open ? 'open' : 'closed' }));
     void (this.open ? this.#enter() : this.#exit());
   }
@@ -146,10 +193,10 @@ export class GlassInspector extends GlassPaneBase {
     this.#closed = true;
     this.setCustomState('revealing', false);
     this.setCustomState('closed', true);
-    this.inert = true;
+    this.#setClosedInert(true);
   }
 
   protected override renderPane(content: TemplateResult): TemplateResult {
-    return html`<aside part="base">${content}</aside>`;
+    return html`<aside part="base" id=${PANE_ELEMENT_ID}>${content}</aside>`;
   }
 }
