@@ -1,5 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import type { GlassElementClass } from '../../define';
 import { GlassElement } from '../../glass-element';
 import { cancelFrame, requestFrame, type FrameClient } from '../../glass/frame-loop';
 import {
@@ -264,7 +265,7 @@ export class GlassEffectGroup extends GlassElement {
   static tagName = 'glass-effect-group';
 
   /** @internal The elements the group draws in its template. `define(GlassEffectGroup)` registers them first (G26-e). */
-  static dependencies = [GlassSurface];
+  static dependencies: readonly GlassElementClass[] = [GlassSurface];
 
   static override styles = effectGroupStyles;
 
