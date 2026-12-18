@@ -19,7 +19,8 @@ export function flatTreeParent(node: Node): Node | null {
  * the node belongs to the tree the host lives in, not to the host's shadow tree.
  */
 export function* shadowHostsAbove(node: Node): Generator<Element> {
-  for (let root = node.getRootNode(); (root as ShadowRoot).host; root = (root as ShadowRoot).host.getRootNode()) {
+  // The root of a detached tree is an element, and a detached `<a>` or `<area>` has a `host` (its URL host): only a shadow root counts.
+  for (let root = node.getRootNode(); root.nodeType === 11 /* DOCUMENT_FRAGMENT_NODE */ && (root as ShadowRoot).host; root = (root as ShadowRoot).host.getRootNode()) {
     yield (root as ShadowRoot).host;
   }
 }
