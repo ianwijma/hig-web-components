@@ -198,7 +198,7 @@ test('S07: the toggle components print their defaults as attributes and no funct
   expect(customElements.get('glass-chip')).toBeUndefined();
 });
 
-test('GlassList,GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
+test('GlassList, GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
   const html = renderToString(
     createElement(
       GlassList,
