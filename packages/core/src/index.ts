@@ -268,6 +268,12 @@ export { ListboxController } from './interaction/listbox';
 export type { ListboxControllerOptions } from './interaction/listbox';
 export { Typeahead, TYPEAHEAD_TIMEOUT_MS } from './interaction/typeahead';
 export type { TypeaheadOptions } from './interaction/typeahead';
+export { SuggestionListController, suggestionListStyles } from './interaction/suggestion-list';
+export type {
+  GlassSuggestion,
+  GlassSuggestionFilter,
+  SuggestionListControllerOptions,
+} from './interaction/suggestion-list';
 export { CommandController, setInvoker } from './interaction/invoker';
 export type { CommandControllerOptions, GlassCustomCommand } from './interaction/invoker';
 export { HoverIntentController } from './interaction/hover-intent';

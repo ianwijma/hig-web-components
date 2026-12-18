@@ -3,6 +3,7 @@
   "files": {
     "tests/interaction/listbox.test.ts": 9000,
     "tests/interaction/tv-focus.test.ts": 14100,
+    "tests/interaction/suggestion-list.test.ts": 9000,
     "tests/interaction/interaction.test.ts": 6200,
     "tests/motion/motion.test.ts": 19600,
     "tests/overlay/modal-browser.test.ts": 54900,
