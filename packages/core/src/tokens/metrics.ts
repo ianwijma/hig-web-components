@@ -198,6 +198,10 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-inline', ios: 16, macos: 12, ref: 'D10:224 / D10:400' },
   { name: 'menu-block', ios: 10, macos: 5, ref: 'D10:226 / D10:400' },
   { name: 'field-inline', ios: 10, macos: 8, ref: 'D10:116 / D10:339' },
+  // Text input (S08): inline padding of a text field (iOS list row 16, macOS 8) and the gap to the clear / reveal button
+  // (PROVISIONAL, not in the kit).
+  { name: 'text-field-inline', ios: 16, macos: 8, ref: 'D10:112 / D10:339' },
+  { name: 'text-field-gap', ios: 8, macos: 4, ref: 'PROVISIONAL, not in the kit' },
   { name: 'control-inline-small', ios: 10, macos: 16, ref: 'D10:30 / D10:284' },
   { name: 'control-inline-medium', ios: 14, macos: 16, ref: 'D10:31 / D10:284' },
   { name: 'control-inline-large', ios: 20, macos: 16, ref: 'D10:32 / D10:284' },
@@ -300,6 +304,12 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'row-height', ios: 52, macos: 32, ref: 'D10:242 / D10:386 sidebar row Medium' },
   { name: 'menu-item-height', ios: 40, macos: 24, ref: 'D10:227 / D10:401' },
   { name: 'field-height', ios: 44, macos: 24, ref: 'D10:116 search capsule / D10:339' },
+  // Text input (S08): the text field row is 52 high on iOS (the radius `field` 26 makes it a capsule) and 24 on macOS.
+  // The minimum width is the kit's background component (160) and the macOS text field (120). The glyph is the clear and
+  // reveal icon: macOS 16 is the search glyph (D10:349), iOS 20 is PROVISIONAL (not in the kit).
+  { name: 'text-field-height', ios: 52, macos: 24, ref: 'D10:112 / D10:339' },
+  { name: 'text-field-min-width', ios: 160, macos: 120, ref: 'D10:115 / D10:339' },
+  { name: 'text-field-glyph', ios: 20, macos: 16, ref: 'iOS PROVISIONAL / D10:349' },
   { name: 'alert-width', ios: 300, macos: 260, ref: 'D10:210 / D10:408' },
   // Scroll view (S04-f): edge effect band depth, owner choice 48 on both platforms; thin scrollbar for the
   // `::-webkit-scrollbar` fallback (no kit value).
@@ -488,6 +498,14 @@ export const OPACITIES: readonly FixedNumber[] = Object.freeze([
   { name: 'opacity-disabled', value: 0.5, ref: 'D10:62 / D10:52 disabled node opacity 0.5' },
   // Pressed dim of a text link (S06-j). Apple's strength (0.5), its own token so it can change alone. No kit node.
   { name: 'opacity-pressed', value: 0.5, ref: 'S06-j, Apple Link press, no kit node' },
+]);
+
+/**
+ * Weight of the value text of a text field (`--glass-font-field-weight`): 510 on both platforms (kit D10:113 iOS, D10:340
+ * macOS). No text style weight is 510, so it is a token of its own, like the macOS button label weight.
+ */
+export const FIELD_WEIGHTS: readonly FixedNumber[] = Object.freeze([
+  { name: 'font-field-weight', value: 510, ref: 'D10:113 / D10:340' },
 ]);
 
 /** The control size steps in order. */

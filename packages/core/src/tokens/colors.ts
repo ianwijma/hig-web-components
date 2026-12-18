@@ -98,6 +98,23 @@ export const OVERLAY_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'sheet-grabber', light: [204, 204, 204], dark: [51, 51, 51] },
 ]);
 
+/**
+ * Text input colours (S08). The fill and the ring differ by platform, so each has an `-ios` and a `-macos` token; a field
+ * picks one with the custom state `platform-ios` / `platform-macos`. The placeholder is `label-tertiary` (kit #3C3C43/0.3 in
+ * light, the same token); the clear and reveal glyphs are `label-secondary`.
+ *
+ * - `field-fill-ios`: kit "alert text-field background" #787880/0.16 light, #767680/0.12 dark (hig/10 1.6 {5469:8387} {5469:8386}).
+ * - `field-fill-macos`: kit #FFFFFF/0.5 (hig/10 2.6 {479:5520}). The dark value is PROVISIONAL (not in the kit).
+ * - `field-ring-macos`: kit outer ring #000000/0.04, spread 1 (hig/10 2.6 {479:5650}). The dark value is PROVISIONAL.
+ * - `field-text-macos`: kit text #000000/0.85 (hig/10 2.6 {479:5663}). The dark value is PROVISIONAL.
+ */
+export const FIELD_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'field-fill-ios', light: [120, 120, 128, 0.16], dark: [118, 118, 128, 0.12] },
+  { name: 'field-fill-macos', light: [255, 255, 255, 0.5], dark: [255, 255, 255, 0.1] },
+  { name: 'field-ring-macos', light: [0, 0, 0, 0.04], dark: [255, 255, 255, 0.08] },
+  { name: 'field-text-macos', light: [0, 0, 0, 0.85], dark: [255, 255, 255, 0.85] },
+]);
+
 /** The dark text shades reuse the Increase Contrast dark colours of red (index 0) and blue (index 7) above (G24b-s); tests/tokens/accent.test.ts checks that. */
 const RED_DARK_CONTRAST = ACCENT_COLORS[0]!.darkContrast!;
 const BLUE_DARK_CONTRAST = ACCENT_COLORS[7]!.darkContrast!;
