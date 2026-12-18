@@ -16,6 +16,11 @@ export const tabBarStyles = css`
     gap: var(--glass-space-tab-bar-accessory-gap);
     box-sizing: border-box;
     --_glass-tab-bar-inline-size: var(--glass-tab-bar-inline-size, 100%);
+    /* The compact bar is as wide as it is high, but never narrower than the hit target of its one tab plus the padding. */
+    --_glass-tab-bar-compact-size: max(
+      var(--glass-size-tab-bar-height),
+      calc(var(--glass-size-hit-target) + 2 * var(--glass-space-tab-bar-padding))
+    );
   }
   :host([hidden]) {
     display: none;
@@ -34,7 +39,7 @@ export const tabBarStyles = css`
     box-sizing: border-box;
     inline-size: calc(
       var(--_glass-tab-bar-inline-size) -
-        (var(--_glass-tab-bar-inline-size) - var(--glass-size-tab-bar-height)) * var(--glass-tab-bar-minimise, 0)
+        (var(--_glass-tab-bar-inline-size) - var(--_glass-tab-bar-compact-size)) * var(--glass-tab-bar-minimise, 0)
     );
     max-inline-size: 100%;
     /* A minimum, not a fixed height: the label grows with the text size and the bar grows with it. */

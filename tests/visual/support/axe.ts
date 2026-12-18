@@ -23,6 +23,9 @@ function secondaryText(owner: string, slots: readonly string[]): string {
   return `:is(${plain}):not([role], [tabindex], [contenteditable], [style*="color"], :has(:not(${TEXT_ELEMENTS}), [role], [tabindex], [style*="color"]))`;
 }
 
+/** An element that holds more than plain text: an element that is not a text element, a role, a tab stop, or a colour of its own (the test of `secondaryText`). */
+const NOT_PLAIN_CONTENT = `:has(:not(${TEXT_ELEMENTS}), [role], [tabindex], [style*="color"], [contenteditable])`;
+
 /**
  * The accepted axe findings, all in one place. Keep each one narrow: one rule, and the elements it is about,
  * never a whole story. Every entry is documented in docs/conventions.md.
@@ -101,12 +104,16 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     selector: secondaryText('glass-list-row:state(selected):state(platform-macos)', ['subtitle', 'trailing']),
   },
   // The label and icon of an unselected tab bar item keep Apple's secondary grey, 3.43:1 in light mode (S34-m, like the lists
-  // above); dark mode passes, so only light mode. Only the item's own plain label and icon (paths into its shadow root): a selected
-  // item, the badge and anything else in the bar is still checked.
+  // above); dark mode passes, so only light mode. Only the item's own plain label and icon (paths into its shadow root), and only
+  // while its slotted label is plain text: a link, a button, a glass control, an icon of the app, or text with its own colour inside
+  // the item (the same test as `secondaryText` above) means the item is checked. A selected item, the badge and anything else in
+  // the bar is still checked.
   {
     rule: 'color-contrast',
     scheme: 'light',
-    selector: { fromShadowDom: ['glass-tab-bar-item:not(:state(selected))', '.label, .glyph'] },
+    selector: {
+      fromShadowDom: [`glass-tab-bar-item:not(:state(selected)):not([style*="color"], ${NOT_PLAIN_CONTENT})`, '.label, .glyph'],
+    },
   },
   // The red badge of a tab bar item keeps Apple's red with white text, 3.56:1 in light and 3.43:1 in dark mode (S34-n, S05-f, which
   // has no mode limit either). S05-f's entry above cannot reach a badge inside the shadow root of an item. Only the badge's own

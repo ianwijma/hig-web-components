@@ -84,6 +84,12 @@ export class GlassTabAccessory extends GlassElement {
     if (await this.#motion.run('exit', { opacity: 0, scale: SETTLE_SCALE_FROM })) this.remove();
   }
 
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    // Removed from the bar: it is no longer beside a compact bar. A bar it is added to tells it again.
+    this.setCustomState('inline', false);
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     // An accessory added to a bar that has already shown itself enters. Asked at connect, before any update runs: the first

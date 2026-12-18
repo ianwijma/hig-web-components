@@ -517,7 +517,7 @@ test('T-16 the default is never; the scroller can be the scrollTarget property; 
   await untilMinimised(false);
 });
 
-test('T-17 a minimised bar is a compact capsule with the selected icon only; a tap on it restores it and selects nothing; observers are released on disconnect', async () => {
+test('T-17 a minimised bar is a compact capsule with the selected icon only; a tap on it restores it and selects nothing', async () => {
   await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
   await mount(BAR('minimised', ITEMS(['', 'selected', ''])));
   const shape = () =>
@@ -542,6 +542,191 @@ test('T-17 a minimised bar is a compact capsule with the selected icon only; a t
   expect((await shape()).shown).toEqual([true, true, true]);
   await item(2).click();
   expect(await selection()).toEqual([false, false, true]);
+});
+
+test('T-17b a minimised bar: Enter and Space on the compact tab restore it and select nothing; the arrow keys do nothing until then and move normally after (S34-o)', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(BAR('minimised', ITEMS(['', 'selected', ''])));
+  for (const key of ['Enter', 'Space']) {
+    await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+    await settled();
+    await item(1).focus();
+    expect(await focused()).toBe('b');
+    // Arrows (and Home and End) do not wrap onto the same tab or select anything while compact.
+    for (const arrow of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) await page.keyboard.press(arrow);
+    expect(await minimised()).toBe(true);
+    expect(await selection()).toEqual([false, true, false]);
+    expect(await focused()).toBe('b');
+    await page.keyboard.press(key);
+    await untilMinimised(false);
+    expect(await events()).toEqual([]);
+    expect(await selection()).toEqual([false, true, false]);
+    expect(await focused()).toBe('b');
+    // Restored: the arrows move and select as usual.
+    await page.keyboard.press('ArrowRight');
+    expect(await selection()).toEqual([false, false, true]);
+    expect(await focused()).toBe('c');
+    await clearEvents();
+    await page.evaluate(() => {
+      const [, b] = document.querySelectorAll('glass-tab-bar-item') as NodeListOf<ItemEl>;
+      b!.selected = true;
+    });
+    await settled();
+  }
+});
+
+test('T-17c scroll-down: after a tap restored the bar, scrolling further down minimises it again; scroll-up too (the hook starts again from the new state)', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('minimise="scroll-down" scroll-target="scroller"'));
+  await scrollTo(120);
+  await untilMinimised(true);
+  await item(0).click();
+  await untilMinimised(false);
+  await scrollTo(260);
+  await untilMinimised(true);
+  await scrollTo(120);
+  await untilMinimised(false);
+  // The app sets minimised itself: scrolling back up restores it, scrolling down minimises it again after that.
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+  await settled();
+  await scrollTo(60);
+  await untilMinimised(false);
+
+  await mount(SCROLLER + BAR('minimise="scroll-up" scroll-target="scroller"'));
+  await scrollTo(300);
+  await scrollTo(200);
+  await untilMinimised(true);
+  await item(0).click();
+  await untilMinimised(false);
+  await scrollTo(100);
+  await untilMinimised(true);
+});
+
+test('T-17d setting minimise back to never restores a bar that the scroll made compact; an app-set minimised stays with never', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('minimise="scroll-down" scroll-target="scroller"'));
+  await scrollTo(120);
+  await untilMinimised(true);
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimise = 'never'));
+  await settled();
+  expect(await minimised()).toBe(false);
+  await mount(BAR('minimised'));
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimise = 'never'));
+  await settled();
+  expect(await minimised()).toBe(true);
+});
+
+test('T-17e the listeners on the scroller and on the page are released on disconnect and added again on connect', async () => {
+  await mount(SCROLLER + BAR('minimise="scroll-down" scroll-target="scroller"'));
+  const count = (target: 'element' | 'page') =>
+    page.evaluate(
+      async (which) => {
+        const bar = document.querySelector('glass-tab-bar') as BarEl;
+        const holder: EventTarget = which === 'element' ? document.getElementById('scroller')! : document;
+        if (which === 'page') bar.removeAttribute('scroll-target');
+        await bar.updateComplete;
+        const live = new Map<EventListenerOrEventListenerObject, string>();
+        const add = holder.addEventListener.bind(holder);
+        const remove = holder.removeEventListener.bind(holder);
+        holder.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: unknown) => {
+          if (type === 'scroll' || type === 'scrollend') live.set(listener, type);
+          add(type, listener, options as AddEventListenerOptions);
+        }) as typeof holder.addEventListener;
+        holder.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: unknown) => {
+          live.delete(listener);
+          remove(type, listener, options as EventListenerOptions);
+        }) as typeof holder.removeEventListener;
+        // Start from a known state: off, then on again with the spies in place.
+        const parent = bar.parentElement!;
+        bar.remove();
+        const afterRemove = live.size;
+        parent.append(bar);
+        await bar.updateComplete;
+        const afterConnect = live.size;
+        bar.remove();
+        return { afterRemove, afterConnect, afterSecondRemove: live.size };
+      },
+      target,
+    );
+  // The spies see only what is added after they are installed: connect adds scroll and scrollend (the hook) and scroll (the top check).
+  const element = await count('element');
+  expect(element.afterConnect).toBeGreaterThan(0);
+  expect(element.afterSecondRemove).toBe(0);
+  await mount(SCROLLER + BAR('minimise="scroll-up"'));
+  const viewport = await count('page');
+  expect(viewport.afterConnect).toBeGreaterThan(0);
+  expect(viewport.afterSecondRemove).toBe(0);
+});
+
+test('T-17f scroll-target: changing the attribute looks the element up again; an id that matches nothing yet uses the page and warns once the document is loaded', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('minimise="scroll-down" scroll-target="missing"'));
+  expect(warnings.some((text) => text.includes('missing'))).toBe(true);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('afterbegin', '<div id="late" style="block-size: 100px; overflow: auto"><div style="block-size: 1000px"></div></div>');
+    (document.querySelector('glass-tab-bar') as BarEl).setAttribute('scroll-target', 'late');
+  });
+  await settled();
+  await scrollTo(120, 'scroller');
+  await page.waitForTimeout(100);
+  expect(await minimised()).toBe(false);
+  await scrollTo(100, 'late');
+  await untilMinimised(true);
+});
+
+test('T-17g macOS compact bar: the 44 hit area of the compact tab fits the capsule and is centred in it', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  // A touch screen on a Mac: the coarse hit target (44) is wider than the 48 bar minus its two paddings.
+  await mount(BAR('minimised', ITEMS(['', 'selected', ''])).replace('platform="ios"', 'platform="macos"').replace('style="', 'style="--glass-size-hit-target: 44px; '));
+  const fit = await page.evaluate(() => {
+    const bar = document.querySelector('glass-tab-bar')!;
+    const box = bar.shadowRoot!.querySelector('.bar')!.getBoundingClientRect();
+    const tab = document.querySelectorAll('glass-tab-bar-item')[1]!.getBoundingClientRect();
+    const hit = parseFloat(getComputedStyle(bar).getPropertyValue('--glass-size-hit-target'));
+    return { hit, tabWidth: tab.width, left: tab.left - box.left, right: box.right - tab.right, width: box.width, height: box.height };
+  });
+  expect(fit.tabWidth).toBeGreaterThanOrEqual(fit.hit);
+  expect(fit.left).toBeGreaterThanOrEqual(0);
+  expect(fit.right).toBeGreaterThanOrEqual(0);
+  expect(Math.abs(fit.left - fit.right)).toBeLessThan(1);
+  expect(fit.width).toBeGreaterThanOrEqual(fit.height);
+});
+
+test('T-17i href and selected set on one item in the same update: the bar switches to links', async () => {
+  await mount(BAR());
+  await page.evaluate(() => {
+    const second = document.querySelectorAll('glass-tab-bar-item')[1] as HTMLElement & { href: string; selected: boolean };
+    second.href = '#second';
+    second.selected = true;
+  });
+  await settled();
+  expect(
+    await page.evaluate(() => ({
+      links: document.querySelector('glass-tab-bar')!.matches(':state(links)'),
+      role: document.querySelector('glass-tab-bar')!.shadowRoot!.querySelector('.items')!.getAttribute('role'),
+      current: [...document.querySelectorAll('glass-tab-bar-item')].map((el) => el.shadowRoot!.querySelector('a')?.getAttribute('aria-current') ?? null),
+      // The other items are re-rendered as the actions of a bar of links (a native button), and have left the tab role.
+      buttons: [...document.querySelectorAll('glass-tab-bar-item')].map((el) => el.shadowRoot!.querySelector('button') !== null),
+      roles: [...document.querySelectorAll('glass-tab-bar-item')].map((el) => (el as ItemEl).internals.role),
+    })),
+  ).toEqual({ links: true, role: 'navigation', current: [null, 'page', null], buttons: [true, false, true], roles: ['none', 'none', 'none'] });
+});
+
+test('T-17h an accessory taken out of the bar (removed, or its slot removed) is no longer inline', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(BAR('minimised', ITEMS() + '<glass-tab-accessory slot="accessory" label="One">One</glass-tab-accessory><glass-tab-accessory slot="accessory" label="Two">Two</glass-tab-accessory>'));
+  const inline = () => page.evaluate(() => [...document.querySelectorAll('glass-tab-accessory')].map((el) => el.matches(':state(inline)')));
+  expect(await inline()).toEqual([true, true]);
+  await page.evaluate(() => document.querySelectorAll('glass-tab-accessory')[0]!.remove());
+  await page.evaluate(() => document.querySelectorAll('glass-tab-accessory')[0]!.removeAttribute('slot'));
+  await settled();
+  expect(await inline()).toEqual([false]);
+  await page.evaluate(() => {
+    const kept = document.querySelector('glass-tab-accessory')!;
+    kept.setAttribute('slot', 'accessory');
+  });
+  await settled();
+  expect(await inline()).toEqual([true]);
 });
 
 test('T-18 an app can set minimised; the animation moves the progress with the scroll motion key and ends in the new shape', async () => {
@@ -698,10 +883,17 @@ test('T-24d dark: the label exception is off, so pale unselected text is reporte
   expect(await contrast()).toEqual([]);
   await contrastPage(TAB_CONTRAST_PAGE('A', '<span style="color: #333">Dark</span>'), 'dark');
   expect(await contrast()).toEqual(['color-contrast: span']);
-  // The same text in light mode is excepted (S34-m): the label exception covers an unselected item's label there.
-  await contrastPage(TAB_CONTRAST_PAGE('A', '<span style="color: #333">Dark</span>'), 'light');
-  expect(await contrast()).toEqual([]);
 }, 60_000);
+
+test('T-24e light: the label exception is for plain label text only: a pale coloured span or a pale link in an unselected label is reported', async () => {
+  await contrastPage(TAB_CONTRAST_PAGE('A', '<span style="color: #ccc">Pale</span>'), 'light');
+  expect(await contrast()).toEqual(['color-contrast: span']);
+  await contrastPage(TAB_CONTRAST_PAGE('A', '<a href="#x" style="color: #ccc">Pale</a>'), 'light');
+  expect(await contrast()).toEqual(['color-contrast: a']);
+  // Plain text (even in a plain span without a colour of its own) is still excepted.
+  await contrastPage(TAB_CONTRAST_PAGE('A', '<span>Plain</span>'), 'light');
+  expect(await contrast()).toEqual([]);
+}, 90_000);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Forced colours, text size, nulls, early values, nested controls, removal
@@ -717,6 +909,30 @@ test('T-25 forced colours: the selected item looks different from the others (th
   );
   expect(looks[0]).not.toBe(looks[1]);
   expect(looks[1]).toBe(looks[2]);
+});
+
+test('T-25b forced colours: the focus ring of the selected tab is not the colour of its Highlight fill; an unselected tab keeps the Highlight ring', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.evaluate(() => window.glassTabs.configure({ focusRing: 'apple' }));
+  await mount(BAR());
+  await item(0).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const ring = () =>
+    page.evaluate(() => {
+      const base = (document.activeElement as HTMLElement).shadowRoot!.querySelector('.base')!;
+      const style = getComputedStyle(base);
+      return { outline: style.outlineColor, style: style.outlineStyle, fill: style.backgroundColor };
+    });
+  const selected = await ring();
+  expect(selected.style).toBe('solid');
+  expect(selected.outline).not.toBe(selected.fill);
+  // Manual activation: an unselected tab can have focus; its ring is the Highlight one.
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).activation = 'manual'));
+  await page.keyboard.press('ArrowRight');
+  const other = await ring();
+  expect(other.style).toBe('solid');
+  expect(other.outline).toBe(selected.fill);
 });
 
 test('T-26 the bar grows with its content (a minimum height, not a fixed one) and keeps 62 high by default', async () => {

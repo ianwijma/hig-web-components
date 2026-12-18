@@ -29,6 +29,8 @@ const FADE_FROM = 0.4;
 
 const ACTIVATIONS: readonly GlassTabBarActivation[] = ['automatic', 'manual'];
 const MINIMISES: readonly GlassTabBarMinimise[] = ['never', 'scroll-down', 'scroll-up'];
+/** The values of `minimise` that follow a scroller. */
+const MINIMISE_SCROLL: readonly GlassTabBarMinimise[] = ['scroll-down', 'scroll-up'];
 
 /** Roles of a control that can be used on its own: a click or key on it is not a click or key on the item that holds it. */
 const CONTROL_ROLES: readonly string[] = [
@@ -79,6 +81,9 @@ function viewportScroller(): Element {
   } as unknown as Element;
 }
 
+/** The accessory as the bar sees it: the bar tells it when it sits beside the compact bar. */
+type AccessoryEl = HTMLElement & { _setInline?: (inline: boolean) => void };
+
 /** Where a drag across the bar is: the items with their boxes, and the lens. */
 interface LensDrag {
   readonly items: readonly { item: GlassTabItemBase; left: number; right: number }[];
@@ -125,7 +130,9 @@ interface LensDrag {
  * the selected item as an icon, while a scroller moves in that direction (`scroll-down`: the content scrolls down, the
  * bar restores when it scrolls back up or reaches the top; `scroll-up` is the other way round). The scroller is
  * `scrollTarget`, else the element with the id in `scroll-target` (looked up in the root of the bar), else the page. A tap
- * on the compact bar, or the scroller coming back, restores it. `minimised` can also be set by the app. The accessory
+ * on the compact bar (or Enter or Space on its tab; the arrow keys do nothing while it is compact), or the scroller coming
+ * back, restores it, and scrolling on minimises it again. `minimise` going back to `never` restores it. `minimised` can
+ * also be set by the app. The accessory
  * moves beside the compact bar. The default is `never` (D: P19: Apple's default on iPhone does not minimise).
  *
  * macOS has no tab bar; the bar keeps its shape with macOS sizes (D: A4). The `platform` setting has no tvOS or visionOS
@@ -213,6 +220,10 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   #wasLinks = false;
   #lens: LensDrag | null = null;
   #stopScroll: (() => void) | undefined;
+  /** The value of `minimised` the scroll hook last set (or started from): a different value came from outside, so the hook starts again. */
+  #hookMinimised = false;
+  /** The accessories the bar last told about the compact state. */
+  #accessories = new Set<AccessoryEl>();
   /** The rest value of the minimise progress, for the start of the next animation. */
   #progress = 0;
   #runs = 0;
@@ -370,6 +381,15 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     if (fromNestedControl(event, this)) return;
     const item = this.#roving.itemFromEvent(event) as GlassTabItemBase | null;
     if (!item) return;
+    if (this.minimised) {
+      // The compact bar shows only the selected tab, so there is nothing to move to: Enter and Space restore it, like a tap (S34-o).
+      // The arrow keys and Home and End do nothing until then (they would wrap onto the same tab).
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        this.minimised = false;
+      }
+      return;
+    }
     const action = navigationAction(event, 'horizontal', resolveDirection(this));
     if (action === 'previous' || action === 'next' || action === 'first' || action === 'last') {
       event.preventDefault();
@@ -481,46 +501,67 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
 
   // --- minimise on scroll ---
 
-  /** Where the scroll comes from: `scrollTarget`, the element with the id in `scroll-target`, else the page. */
-  #resolveScroller(): Element {
+  /**
+   * Where the scroll comes from: `scrollTarget`, the element with the id in `scroll-target`, else the page. An id with no
+   * match yet while the document is still being parsed (the target comes after the bar) is looked up again when the parsing
+   * is done: the page is used until then and nothing is warned. After that a missing id is a mistake (S34-d).
+   */
+  #resolveScroller(cleanups: (() => void)[]): Element {
     if (this.scrollTarget) return this.scrollTarget;
     if (this.scrollTargetId) {
       const root = this.getRootNode() as Document | ShadowRoot;
       const found = root.getElementById?.(this.scrollTargetId);
       if (found) return found;
-      devWarn(`<glass-tab-bar> found no element with the id "${this.scrollTargetId}" for scroll-target. The page is used.`);
+      if (document.readyState === 'loading') {
+        const again = (): void => this.#observeScroll();
+        document.addEventListener('DOMContentLoaded', again, { once: true });
+        cleanups.push(() => document.removeEventListener('DOMContentLoaded', again));
+      } else {
+        devWarn(`<glass-tab-bar> found no element with the id "${this.scrollTargetId}" for scroll-target. The page is used.`);
+      }
     }
     return viewportScroller();
   }
 
-  /** Starts (or stops) listening to the scroller. Called again when the mode or the source changes and on disconnect. */
+  /** Starts (or stops) listening to the scroller. Called again when the mode or the source changes, when the app sets `minimised`, and on disconnect. */
   #observeScroll(): void {
     this.#stopScroll?.();
     this.#stopScroll = undefined;
     // A removed attribute sets `minimise` to `null` (or any unknown value): it works as `never`.
     if (!this.isConnected || (this.minimise !== 'scroll-down' && this.minimise !== 'scroll-up')) return;
-    const scroller = this.#resolveScroller();
+    const cleanups: (() => void)[] = [];
+    const scroller = this.#resolveScroller(cleanups);
     const down = this.minimise === 'scroll-down';
-    // The hook reports "scrolled forward" (down). `scroll-up` minimises on the way back, and never at the top.
-    const stopHook = observeScrollMinimise(scroller, (forward) => {
-      this.minimised = down ? forward : !forward && scroller.scrollTop > 0;
-    });
+    this.#hookMinimised = this.minimised;
+    // The hook reports "scrolled forward" (down) and only on a change. `scroll-up` minimises on the way back, and never at
+    // the top. It starts in the state in which the next scroll the other way flips the bar: a restart while the bar is
+    // minimised (a tap restored it, or the app set `minimised`) must not leave it unable to minimise or restore again.
+    const stopHook = observeScrollMinimise(
+      scroller,
+      (forward) => {
+        this.#hookMinimised = down ? forward : !forward && scroller.scrollTop > 0;
+        this.minimised = this.#hookMinimised;
+      },
+      { initial: down ? this.minimised : !this.minimised },
+    );
     const atTop = (): void => {
       if (!down && scroller.scrollTop <= 0 && this.minimised) this.minimised = false;
     };
     scroller.addEventListener('scroll', atTop, { passive: true });
+    cleanups.push(stopHook, () => scroller.removeEventListener('scroll', atTop));
     this.#stopScroll = () => {
-      stopHook();
-      scroller.removeEventListener('scroll', atTop);
+      for (const stop of cleanups) stop();
     };
   }
 
   /** Tells the items and the accessory whether the bar is minimised. */
   #pushCompact(items: readonly GlassTabItemBase[] = this.#items()): void {
     for (const item of items) item._setCompact(this.minimised);
-    for (const accessory of this.querySelectorAll<HTMLElement & { _setInline?: (inline: boolean) => void }>(':scope > [slot="accessory"]')) {
-      accessory._setInline?.(this.minimised);
-    }
+    const current = new Set(this.querySelectorAll<AccessoryEl>(':scope > [slot="accessory"]'));
+    // An accessory that left the slot (its `slot` removed or changed) is no longer beside the compact bar.
+    for (const gone of this.#accessories) if (!current.has(gone)) gone._setInline?.(false);
+    this.#accessories = current;
+    for (const accessory of current) accessory._setInline?.(this.minimised);
   }
 
   /** Moves the progress to the new state with the `scroll` animation (or at once when it is not shown yet). */
@@ -572,6 +613,11 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     if (changed.has('minimise') && this.minimise != null && !MINIMISES.includes(this.minimise)) {
       devWarn(`Invalid minimise "${this.minimise}" on <glass-tab-bar>. It works as "never".`);
     }
+    // The scroll mode went off (`never`, a removed attribute, an unknown value): the bar the scroll made compact is restored.
+    // Only when it was on before: an app that sets `minimised` itself with `never` keeps it.
+    if (changed.has('minimise') && MINIMISE_SCROLL.includes(changed.get('minimise') as GlassTabBarMinimise) && !MINIMISE_SCROLL.includes(this.minimise)) {
+      this.minimised = false;
+    }
     // A `value` set by the app (not the one the bar wrote): select that item, now or when it arrives.
     const valueSet = changed.has('value') && this.value !== (this.#selected ? this.#key(this.#selected) : '');
     if (valueSet) this.#pending = this.value ? this.value : null;
@@ -593,6 +639,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
       if (first ? this.minimised : true) this.#animateMinimise(!first);
     }
     if (changed.has('minimise') || changed.has('scrollTarget') || changed.has('scrollTargetId')) this.#observeScroll();
+    // A tap, a key or the app changed `minimised`: the hook starts again from there, so the next scroll the other way flips it.
+    else if (changed.has('minimised') && this.minimised !== this.#hookMinimised) this.#observeScroll();
     // The items and the accessory without their own `platform` follow the bar: they draw again when it changes.
     if (!first && changed.has('platform')) {
       for (const item of this.#items()) item._ownerChanged();

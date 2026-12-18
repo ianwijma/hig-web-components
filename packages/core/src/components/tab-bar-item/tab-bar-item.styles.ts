@@ -124,6 +124,10 @@ export const tabBarItemStyles = css`
       outline: var(--glass-width-focus-ring) solid Highlight;
       box-shadow: none;
     }
+    /* The selected tab is filled with Highlight: a Highlight ring would melt into it, so its ring is CanvasText. */
+    :host(:state(focus-ring-apple):state(selected):focus-visible) .base {
+      outline-color: CanvasText;
+    }
   }
 
   /* Increase Contrast: bolder text and a strong outline around the selected capsule. */
