@@ -196,7 +196,7 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
    * WebKit's native radio group neither wraps nor follows the text direction.
    */
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const step =
       event.key === 'ArrowRight' ? this.#sign : event.key === 'ArrowLeft' ? -this.#sign : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (step === 0) return;
@@ -284,7 +284,8 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
 
   /** Called by the browser when it restores the value (history navigation, autofill). */
   override formStateRestoreCallback(state: string | File | FormData | null, _mode: 'restore' | 'autocomplete'): void {
-    if (typeof state === 'string') this.value = state;
+    // No saved state means nothing was selected (like the rating): null is the empty value.
+    this.value = typeof state === 'string' ? state : '';
   }
 
   /** Called by the browser when the disabled state of the control or its fieldset changes. */
@@ -409,10 +410,11 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
   #observe(): void {
     this.#observer?.disconnect();
     this.#observer = new MutationObserver((records) => {
-      const relevant = records.some((record) => record.target === this || record.target.parentNode === this);
+      // A text change inside a segment (the text node's parent is the segment) redraws the hidden copy that sizes the column.
+      const relevant = records.some((record) => record.target === this || record.target.parentNode === this || record.target.parentNode?.parentNode === this);
       if (relevant) this.requestUpdate();
     });
-    this.#observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['value', 'disabled', 'label', 'hidden'] });
+    this.#observer.observe(this, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['value', 'disabled', 'label', 'hidden'] });
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -460,7 +462,8 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
             tabindex=${ifDefined(!(selected && !selected.disabled) && item !== tabStop ? '-1' : undefined)}
             aria-label=${ifDefined(item.label ?? undefined)}
           /><slot ${ref((slot) => this.#assign(slot, item.element))}></slot
-        ></label>`,
+          ><span class="sizer" aria-hidden="true">${item.element.textContent?.trim() ?? ''}</span></label
+        >`,
       )}
     </div>`;
   }
@@ -642,8 +645,8 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
     const nearest = enabled.reduce((best, position) => (Math.abs(position - progress) < Math.abs(best - progress) ? position : best));
     // `velocity` is in segments per second; the commit velocity is in px/s, so a fling is judged on the px scale.
     if (Math.abs(velocity * this.#dragStartCell) < DEFAULT_COMMIT_VELOCITY) return nearest;
-    const from = Math.round(this.#dragStart);
-    const ahead = velocity > 0 ? enabled.filter((position) => position > from) : enabled.filter((position) => position < from).reverse();
+    // From where the thumb is now, not from where the drag started: the next enabled segment past it in the fling direction.
+    const ahead = velocity > 0 ? enabled.filter((position) => position > progress) : enabled.filter((position) => position < progress).reverse();
     return ahead[0] ?? nearest;
   }
 

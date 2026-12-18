@@ -817,6 +817,22 @@ test('forced colours with the Apple focus ring: the focused star has a system-co
   expect(forced.controlWidth).not.toBe('0px');
 });
 
+test('moving the mouse across the gap between two stars keeps the hover preview', async () => {
+  await mount(RATING('value="1"'));
+  await page.locator('glass-rating label.star').nth(2).hover();
+  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('.star.on').length === 3);
+  const gap = await page.evaluate(() => {
+    const stars = document.getElementById('r')!.shadowRoot!.querySelectorAll('.star');
+    const a = stars[2]!.getBoundingClientRect();
+    const b = stars[3]!.getBoundingClientRect();
+    return { x: (a.right + b.left) / 2, y: a.top + a.height / 2, width: b.left - a.right };
+  });
+  expect(gap.width).toBeGreaterThan(0);
+  await page.mouse.move(gap.x, gap.y);
+  await page.evaluate(() => (document.getElementById('r') as Rating).updateComplete);
+  expect((await info()).on).toEqual([true, true, true, false, false]);
+});
+
 test('clicking the current star clears the hover preview at once, with the pointer still over it', async () => {
   await mount(RATING('value="4"'));
   await page.locator('glass-rating label.star').nth(3).click();

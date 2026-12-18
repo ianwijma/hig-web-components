@@ -388,7 +388,9 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
     if (event.pointerType === 'touch') return;
     const star = (event.target as Element | null)?.closest?.('.star');
     const label = star as HTMLElement | null;
-    const radio = label?.querySelector<HTMLInputElement>('input.control');
+    // Over the gap between two stars: keep the preview, so moving across the row does not flicker. Leaving the row resets it.
+    if (!label) return;
+    const radio = label.querySelector<HTMLInputElement>('input.control');
     const n = radio ? Number(radio.value) : 0;
     if (n === this.#hover) return;
     this.#hover = n;

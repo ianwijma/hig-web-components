@@ -92,14 +92,27 @@ export const segmentedBaseStyles = css`
   .segment {
     position: relative;
     z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
     padding-inline: var(--glass-space-segmented-inline);
     border-radius: var(--_thumb-radius);
     cursor: pointer;
+  }
+  /* The segment and the sizer share one cell. */
+  .segment ::slotted(*) {
+    grid-area: 1 / 1;
+  }
+  /* A hidden copy of the text in the selected (bold) weight: every column is as wide as the widest bold label, so choosing another segment does not resize the control. Not drawn, not read. */
+  .sizer {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    block-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: none;
+    font-weight: var(--glass-font-segmented-weight-selected);
   }
   /* \`selected\` is set from the value, not from \`:checked\`: a selected segment that is disabled has no checked radio. */
   .segment.selected {

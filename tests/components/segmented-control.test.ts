@@ -339,6 +339,63 @@ test('in right-to-left text a drag toward the left settles on the next segment',
   expect(await events()).toEqual(['input', 'change']);
 });
 
+const FIVE = `<glass-segmented-control id="s" aria-label="View" value="a" style="inline-size: 500px">
+  <glass-segment value="a">A</glass-segment><glass-segment value="b">B</glass-segment><glass-segment value="c">C</glass-segment><glass-segment value="d">D</glass-segment><glass-segment value="e">E</glass-segment>
+</glass-segmented-control>`;
+
+test('a fast drag from the first to the fourth segment settles past the thumb, not past where the drag started', async () => {
+  await mount(FIVE);
+  const boxes = await centres();
+  await page.mouse.move(boxes[0]!.x, boxes[0]!.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(boxes[0]!.x + ((boxes[3]!.x - boxes[0]!.x) * i) / 6, boxes[0]!.y);
+  await page.mouse.up();
+  expect(['d', 'e']).toContain((await info()).value);
+});
+
+test('a fast drag from the third segment to the last and a small flick back settles on the fourth, not the second', async () => {
+  await mount(FIVE.replace('value="a"', 'value="c"'));
+  const boxes = await centres();
+  const cell = boxes[1]!.x - boxes[0]!.x;
+  await page.mouse.move(boxes[2]!.x, boxes[2]!.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(boxes[2]!.x + ((boxes[4]!.x - boxes[2]!.x) * i) / 6, boxes[2]!.y);
+  for (let i = 1; i <= 4; i++) await page.mouse.move(boxes[4]!.x - cell * 0.1 * i, boxes[4]!.y);
+  await page.mouse.up();
+  expect(['d', 'e']).toContain((await info()).value);
+});
+
+test('restoring no saved state (null) selects nothing, like the rating', async () => {
+  await mount(`<form>${THREE.replace('id="s"', 'id="s" name="v"')}</form>`);
+  await page.evaluate(() => (document.getElementById('s') as Control).formStateRestoreCallback(null, 'restore'));
+  const state = await info();
+  expect(state.value).toBe('');
+  expect(state.form).toEqual([]);
+});
+
+test('Shift+Arrow moves and wraps like the plain arrow, and follows right-to-left text', async () => {
+  await mount(`<div dir="rtl">${THREE.replace('value="b"', 'value="c"')}</div>`);
+  await page.locator('glass-segmented-control input.control').nth(2).focus();
+  // RTL: Shift+Left is the next segment, and it wraps from the last to the first.
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect((await info()).value).toBe('a');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await info()).value).toBe('c');
+});
+
+test('the control keeps its width when another segment is selected (the bold label is reserved)', async () => {
+  await mount(`<glass-segmented-control id="s" aria-label="View" value="c" style="inline-size: max-content">
+    <glass-segment value="a">A</glass-segment><glass-segment value="b">B</glass-segment><glass-segment value="c">Monthly overview</glass-segment>
+  </glass-segmented-control>`);
+  const width = () => page.evaluate(() => document.getElementById('s')!.getBoundingClientRect().width);
+  const selected = await width();
+  await page.evaluate(() => ((document.getElementById('s') as Control).value = 'a'));
+  await page.evaluate(() => (document.getElementById('s') as Control).updateComplete);
+  expect(await width()).toBe(selected);
+  // The hidden copy is not exposed.
+  expect(await page.evaluate(() => document.getElementById('s')!.shadowRoot!.querySelector('.sizer')!.getAttribute('aria-hidden'))).toBe('true');
+});
+
 test('a drag that ends on the same segment fires nothing, and gestures="off" turns the drag off', async () => {
   await mount(THREE);
   await record();
