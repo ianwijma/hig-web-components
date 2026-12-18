@@ -5,9 +5,9 @@ Source plan: [component-registry.md](../component-registry.md). Tracker data: th
 
 | Count | |
 |---|---|
-| Groundwork tasks (G) | 35 |
+| Groundwork tasks (G) | 36 |
 | Component tasks (S) | 57 |
-| Total | 92 |
+| Total | 93 |
 
 ## How the list was made
 
@@ -20,6 +20,7 @@ Source plan: [component-registry.md](../component-registry.md). Tracker data: th
   - S56 top shelf: needs the card lockup (S55).
 - Every component task depends on G25 and G26 (directly or through another S task), because the definition of done checks the wrappers.
 - `glass-spinner` (C0-09) is built in pilot G24b, not S05, because the button's loading state needs it (D: P7).
+- G30 (README banner) is not from the registry. It is last on purpose: it shows off the finished components, and it is designed together with the owner.
 
 ## Done when (every task)
 
@@ -122,6 +123,7 @@ Source plan: [component-registry.md](../component-registry.md). Tracker data: th
 | S55 | Lockups | components | 9 | Lockups | S53, S03 | [S55](S55-lockups.md) |
 | S56 | Watch and TV 2: top shelf | components | 7 | Watch and TV | S55 | [S56](S56-top-shelf.md) |
 | S57 | Vision: ornament and window | components | 9 | Vision | S32, S51 | [S57](S57-vision.md) |
+| G30 | README banner: showcase app | groundwork | | Docs | all S tasks | [G30](G30-readme-banner-showcase.md) |
 
 ## Coverage check
 
