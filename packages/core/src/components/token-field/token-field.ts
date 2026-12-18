@@ -202,7 +202,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   }
 
   get #chips(): HTMLElement[] {
-    return [...((this.renderRoot as ParentNode | undefined)?.querySelectorAll<HTMLElement>('glass-chip') ?? [])];
+    return [...((this.renderRoot as ParentNode | undefined)?.querySelectorAll<HTMLElement>('.tokens > *') ?? [])];
   }
 
   /** One entry per token under `name`. Also keeps the validity in step: the mixin calls this right after its own validity. */
@@ -281,17 +281,19 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
       @glass-remove=${this.#onRemove}
     >
       <span class="tokens" part="tokens"
-        >${tokens.map(
-          (token) =>
-            html`<glass-chip
-              part="token"
-              tabindex="-1"
-              ?removable=${!this.readOnly}
-              ?disabled=${this.formDisabled}
-              remove-label=${ifDefined(this.removeLabel || undefined)}
-              >${token}</glass-chip
-            >`,
-        )}</span
+        >${tokens.map((token) => {
+          const chip = html`<glass-chip
+            part="token"
+            tabindex="-1"
+            ?removable=${!this.readOnly}
+            ?disabled=${this.formDisabled}
+            remove-label=${ifDefined(this.removeLabel || undefined)}
+            >${token}</glass-chip
+          >`;
+          // A read-only token has no button, so the chip has nothing to focus. The wrapper is the focus target (named by
+          // the token text), so the arrow keys still reach the tokens (S25-h).
+          return this.readOnly && !this.formDisabled ? html`<span class="token-focus" part="token-focus" tabindex="-1">${chip}</span>` : chip;
+        })}</span
       >
       <input
         class="control"
@@ -438,10 +440,11 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   };
 
   #onInputKey(event: KeyboardEvent, input: HTMLInputElement): void {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || this.readOnly) return;
-    // Enter on an active suggestion was taken by the list before this runs.
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    // Enter on an active suggestion was taken by the list before this runs. A read-only field makes no tokens, but the
+    // arrow keys and Backspace still walk to the tokens (they are not removed there).
     if (event.key === 'Enter') {
-      if (this.#commit()) event.preventDefault();
+      if (!this.readOnly && this.#commit()) event.preventDefault();
       return;
     }
     const chips = this.#chips;

@@ -418,6 +418,18 @@ test('removing the value attribute empties the field: no clear button, no has-va
   expect(result).toEqual({ value: '', data: '', hasValue: false, clearHidden: true });
 });
 
+test('read-only: the arrow keys reach the tokens; Backspace and Delete on a token remove nothing', async () => {
+  await mount(`<glass-search-field aria-label="Search" readonly>${TOKENS}</glass-search-field>`);
+  await input().focus();
+  await page.keyboard.press('ArrowLeft');
+  expect((await where()).focusInToken).toBe(true);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  expect((await where()).tokens).toEqual(['Swift', 'Design', 'Icons']);
+  await page.keyboard.press('ArrowLeft');
+  expect((await where()).focus).toBe('Design');
+});
+
 test('the box keeps its height with tokens (it grows with the chips, never shrinks them)', async () => {
   await mount(`<glass-search-field aria-label="Search" platform="macos">${TOKENS}</glass-search-field>`);
   const sizes = await page.evaluate(() => {

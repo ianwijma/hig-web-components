@@ -21,8 +21,17 @@ export const tokenFieldStyles = css`
   .tokens {
     display: contents;
   }
-  glass-chip {
+  glass-chip,
+  .token-focus {
     flex: none;
+  }
+  /* A read-only token: the wrapper takes the focus, since the chip has no button. */
+  .token-focus {
+    display: inline-flex;
+    border-radius: var(--glass-radius-capsule);
+  }
+  .token-focus:focus-visible {
+    outline: auto;
   }
   input.control {
     flex: 1 1 var(--glass-size-text-field-min-width);
@@ -32,7 +41,8 @@ export const tokenFieldStyles = css`
 
   /* Forced colours: the focused token (reached by the arrow keys) gets an outline in the highlight colour. */
   @media (forced-colors: active) {
-    glass-chip:focus-visible {
+    glass-chip:focus-visible,
+    .token-focus:focus-visible {
       outline: var(--glass-width-focus-ring) solid Highlight;
       outline-offset: var(--glass-width-focus-ring);
     }

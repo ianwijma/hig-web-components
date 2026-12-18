@@ -376,6 +376,49 @@ test('read-only: no remove buttons, no new tokens, no list', async () => {
   expect((await state()).shown).toBe(false);
 });
 
+test('read-only: the arrow keys reach the tokens; Backspace and Delete remove nothing; Enter makes nothing; the token has a name', async () => {
+  await mount('readonly value="Swift, Design"');
+  await input().focus();
+  const where = () =>
+    page.evaluate(() => {
+      const root = document.querySelector('glass-token-field')!.shadowRoot!;
+      const active = root.activeElement;
+      return { focus: active?.localName === 'input' ? 'input' : active?.textContent?.trim(), tokens: (document.querySelector('glass-token-field') as Field).tokens };
+    });
+  await input().press('ArrowLeft');
+  expect((await where()).focus).toBe('Design');
+  await page.keyboard.press('ArrowLeft');
+  expect((await where()).focus).toBe('Swift');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  expect((await where()).tokens).toEqual(['Swift', 'Design']);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  expect((await where()).focus).toBe('input');
+  await input().press('Backspace');
+  expect((await where()).focus).toBe('Design');
+  await page.keyboard.press('ArrowRight');
+  await input().press('Enter');
+  expect((await where()).tokens).toEqual(['Swift', 'Design']);
+  const tab = await page.evaluate(() => [...document.querySelector('glass-token-field')!.shadowRoot!.querySelectorAll('.token-focus')].map((e) => e.getAttribute('tabindex')));
+  expect(tab).toEqual(['-1', '-1']);
+});
+
+test('read-only: a focused token shows a focus ring, also in forced colours', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('readonly value="Swift"');
+  await input().focus();
+  await input().press('ArrowLeft');
+  const outline = await page.evaluate(() => {
+    const target = document.querySelector('glass-token-field')!.shadowRoot!.querySelector('.token-focus') as HTMLElement;
+    const style = getComputedStyle(target);
+    return { matches: target.matches(':focus-visible'), width: parseFloat(style.outlineWidth), style: style.outlineStyle };
+  });
+  expect(outline.matches).toBe(true);
+  expect(outline.width).toBeGreaterThan(0);
+  expect(outline.style).not.toBe('none');
+});
+
 test('tokens set before define() are kept: chips and form entries', async () => {
   const result = await page.evaluate(async () => {
     document.body.innerHTML = '<form><glass-token-field name="tags" aria-label="Tags"></glass-token-field></form>';
@@ -558,7 +601,7 @@ test('an app that prevents the default of a key stops Enter making a token; a di
 });
 
 test('axe finds nothing on a token field: empty, with tokens, list open, disabled', async () => {
-  await mount('value="Swift, Design" placeholder="Add a tag"', OPTIONS, (inner) => `<main><h1>Token field</h1>${inner}<glass-token-field aria-label="Off" disabled value="Swift"></glass-token-field><glass-token-field aria-label="Empty" placeholder="Add"></glass-token-field></main>`);
+  await mount('value="Swift, Design" placeholder="Add a tag"', OPTIONS, (inner) => `<main><h1>Token field</h1>${inner}<glass-token-field aria-label="Off" disabled value="Swift"></glass-token-field><glass-token-field aria-label="Empty" placeholder="Add"></glass-token-field><glass-token-field aria-label="Read only" readonly value="Swift"></glass-token-field></main>`);
   await page.evaluate(() => {
     document.documentElement.lang = 'en';
     document.title = 'token field test';
