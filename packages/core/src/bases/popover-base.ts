@@ -69,6 +69,7 @@ import { tablerX } from '../icons/tabler.generated';
 import { DEFAULT_CLOSE_LABEL } from '../locale/strings';
 import { MotionController } from '../motion/motion-controller';
 import type { MotionMap } from '../motion/motion-map';
+import { composedRoots, isComposedAncestor } from '../interaction/composed-tree';
 import { upgradeProperties } from '../mixins/upgrade-properties';
 import {
   PopoverController,
@@ -88,6 +89,9 @@ const DISMISS_FRACTION = 0.4;
 
 /** Frames of tolerance, in px, when the anchor is judged to be fully on one side of the host. */
 const SIDE_TOLERANCE = 1;
+
+/** Events that say a transition or animation starts, ends or is cancelled. `transitionrun` comes at the start of a delay, `transitionstart` when the movement starts. */
+const MOTION_EVENTS = ['transitionrun', 'transitionstart', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel'];
 
 /** Frames in a row without any movement after which the arrow stops looking until something moves it again. */
 const STABLE_FRAMES = 3;
@@ -365,6 +369,7 @@ export abstract class GlassPopoverBase extends GlassElement {
     if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     this.#unobserve();
+    this.#roots = [];
     this.#tracking = false;
     this.#signature = '';
     this.#setTail(null);
@@ -386,9 +391,13 @@ export abstract class GlassPopoverBase extends GlassElement {
       for (const type of types) target.addEventListener(type, kick, options);
       stops.push(() => types.forEach((type) => target.removeEventListener(type, kick, options)));
     };
-    // `scroll` does not bubble: a capture listener on the window hears every scroller (also inside shadow roots, which are composed paths for it).
+    // `scroll` and the transition and animation events are not composed: they reach only the roots of their own tree, so
+    // a capture listener sits on the window, on the document and on every shadow root above the host and the anchor (a
+    // popover inside a scrolling container in a shadow root).
+    const anchor0 = this.#layer.anchor;
+    this.#roots = composedRoots(this, anchor0);
     listen(window, ['scroll', 'resize']);
-    listen(document, ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel']);
+    for (const root of this.#roots) listen(root, ['scroll', ...MOTION_EVENTS]);
     if (window.visualViewport) listen(window.visualViewport, ['resize', 'scroll']);
     if (typeof ResizeObserver !== 'undefined') {
       const resize = new ResizeObserver(kick);
@@ -399,10 +408,9 @@ export abstract class GlassPopoverBase extends GlassElement {
     }
     if (typeof MutationObserver !== 'undefined') {
       const mutation = new MutationObserver(kick);
-      const roots = new Set<Node>([this.getRootNode()]);
-      const anchor = this.#layer.anchor;
-      if (anchor) roots.add(anchor.getRootNode());
-      for (const root of roots) mutation.observe(root, { attributes: true, childList: true, subtree: true });
+      // Every root above them too: a layout shift in an outer tree, and the `platform` or colour scheme attribute on `<html>`
+      // that the tail shadow token depends on (a popover in a shadow root is not in the document's tree).
+      for (const root of this.#roots) mutation.observe(root, { attributes: true, childList: true, subtree: true });
       // The surface in the shadow root (its shadow token).
       if (this.renderRoot) mutation.observe(this.renderRoot, { attributes: true, attributeFilter: ['style', 'class'], subtree: true });
       stops.push(() => mutation.disconnect());
@@ -414,6 +422,8 @@ export abstract class GlassPopoverBase extends GlassElement {
   }
 
   #unobserve: () => void = () => {};
+  /** The roots above the host and the anchor, found when the popover started to follow. */
+  #roots: Array<Document | ShadowRoot> = [];
 
   /** Something that can move the arrow happened: look again on the next frames, until nothing moves for a few of them. */
   readonly #kick = (): void => {
@@ -425,9 +435,26 @@ export abstract class GlassPopoverBase extends GlassElement {
   readonly #track = (): void => {
     this.#frame = 0;
     if (!this.#tracking || !this.matches(':popover-open')) return;
-    this.#stable = this.#measure() ? 0 : this.#stable + 1;
+    // A transition or animation on the path of the host or the anchor that is still running (also in its delay) keeps the burst going.
+    const moved = this.#measure() || this.#pathAnimating();
+    this.#stable = moved ? 0 : this.#stable + 1;
     if (this.#stable < STABLE_FRAMES) this.#frame = requestAnimationFrame(this.#track);
   };
+
+  /** Whether a finite animation or transition is running (or waiting for its delay) on the host, the anchor or an element above them. */
+  #pathAnimating(): boolean {
+    const anchor = this.#layer.anchor;
+    for (const root of this.#roots) {
+      for (const animation of root.getAnimations()) {
+        if (animation.playState !== 'running' && !animation.pending) continue;
+        const timing = animation.effect?.getComputedTiming();
+        if (!timing || !Number.isFinite(timing.endTime as number)) continue;
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        if (target && (isComposedAncestor(target, this) || (anchor && isComposedAncestor(target, anchor)))) return true;
+      }
+    }
+    return false;
+  }
 
   /** Reads the rectangles of the host and the anchor and works out the tail. Writes only when it changed. Returns whether anything moved since the last look. */
   #measure(): boolean {

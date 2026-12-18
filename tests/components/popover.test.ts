@@ -437,6 +437,110 @@ test('the arrow follows the anchor after the popover has settled: a window resiz
   await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'bottom');
 });
 
+/** Puts `html` in a shadow root of a plain element and waits for the popover `#p` in it to render. */
+async function mountInShadow(html: string): Promise<void> {
+  await page.evaluate(async (markup) => {
+    window.glassPopoverComponent.defineAll();
+    document.title = 'Popover';
+    document.documentElement.lang = 'en';
+    const host = document.createElement('div');
+    host.id = 'host';
+    document.body.append(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = markup;
+    await (host.shadowRoot!.getElementById('p') as Pop).updateComplete;
+  }, html);
+}
+
+/** The arrow side of `#p` inside the shadow root of `#host`. */
+const shadowSide = () =>
+  page.evaluate(() => {
+    const p = document.getElementById('host')!.shadowRoot!.getElementById('p') as Pop;
+    return (p.shadowRoot!.querySelector('glass-surface') as unknown as { tail?: { side: string } }).tail?.side ?? null;
+  });
+
+test('the arrow follows a scroll inside a shadow root (scroll is not composed, so the window never sees it)', async () => {
+  await mountInShadow(`<div id="scroller" style="position:fixed;top:0;left:0;width:800px;height:760px;overflow:auto">
+    <div style="position:relative;height:2400px"><button id="inv" style="position:absolute;left:300px;top:950px">Open</button>
+    <glass-popover id="p" popover="manual">Content</glass-popover></div></div>`);
+  await page.evaluate(() => {
+    const root = document.getElementById('host')!.shadowRoot!;
+    root.getElementById('scroller')!.scrollTop = 400;
+  });
+  await page.evaluate(() => {
+    const root = document.getElementById('host')!.shadowRoot!;
+    (root.getElementById('p') as unknown as { showPopover(o: object): void }).showPopover({ source: root.getElementById('inv') });
+  });
+  await page.waitForFunction(() => document.getElementById('host')!.shadowRoot!.getElementById('p')!.matches(':popover-open'));
+  await page.waitForFunction(() => {
+    const p = document.getElementById('host')!.shadowRoot!.getElementById('p') as Pop;
+    return (p.shadowRoot!.querySelector('glass-surface') as unknown as { tail?: { side: string } }).tail?.side === 'top';
+  });
+  await page.waitForFunction(() => document.getElementById('host')!.shadowRoot!.getElementById('p')!.getAnimations().length === 0);
+  await idleFrames(15);
+  // The anchor moves towards the bottom edge: the popover flips above it. Only a scroll in the shadow root moves it.
+  await page.evaluate(() => (document.getElementById('host')!.shadowRoot!.getElementById('scroller')!.scrollTop = 200));
+  await page.waitForFunction(() => {
+    const p = document.getElementById('host')!.shadowRoot!.getElementById('p') as Pop;
+    return (p.shadowRoot!.querySelector('glass-surface') as unknown as { tail?: { side: string } }).tail?.side === 'bottom';
+  });
+  expect(await shadowSide()).toBe('bottom');
+});
+
+test('the arrow follows a transition with a delay while it runs, not only when it ends (transitionrun comes at the start of the delay)', async () => {
+  await mount(basic({ at: 'left: 400px; top: 450px', popover: 'popover="manual"' }));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await openByClick();
+  expect((await tail())?.side).toBe('top');
+  await page.evaluate(async () => {
+    const stage = document.getElementById('inv')!.parentElement!;
+    stage.style.transition = 'transform 3s linear 1s';
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    stage.style.transform = 'translateY(300px)';
+  });
+  // The popover flips above the anchor when the anchor is far enough down, which is long before the transition ends.
+  await page.waitForFunction(
+    () =>
+      document.getAnimations().some((animation) => animation.playState === 'running' && (animation as CSSTransition).transitionProperty === 'transform') &&
+      (document.getElementById('p') as Pop).shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'bottom',
+    undefined,
+    { polling: 'raf', timeout: 8000 },
+  );
+});
+
+test('a change of an attribute on the document element makes a popover inside a shadow root look again (platform and scheme tokens come from there)', async () => {
+  await mountInShadow(`<button id="inv" style="position:fixed;left:300px;top:300px">Open</button><glass-popover id="p" popover="manual">Content</glass-popover>`);
+  await page.evaluate(() => {
+    const root = document.getElementById('host')!.shadowRoot!;
+    (root.getElementById('p') as unknown as { showPopover(o: object): void }).showPopover({ source: root.getElementById('inv') });
+  });
+  await page.waitForFunction(() => document.getElementById('host')!.shadowRoot!.getElementById('p')!.matches(':popover-open'));
+  await page.waitForFunction(() => document.getElementById('host')!.shadowRoot!.getElementById('p')!.getAnimations().length === 0);
+  await idleFrames(20);
+  await countReads();
+  await idleFrames(10);
+  expect(await reads()).toBe(0);
+  await page.evaluate(() => document.documentElement.setAttribute('platform', 'macos'));
+  await page.waitForFunction(() => (window as unknown as { reads: number }).reads > 0);
+});
+
+test('the controller takes off only its own showPopover wrapper: an own override set after connect stays on disconnect', async () => {
+  await mount(basic());
+  const result = await page.evaluate(() => {
+    const p = document.getElementById('p') as HTMLElement & { showPopover: unknown };
+    const own = Object.prototype.hasOwnProperty.call(p, 'showPopover');
+    const spy = () => {};
+    p.showPopover = spy;
+    p.remove();
+    const kept = p.showPopover === spy;
+    p.showPopover = undefined as never;
+    delete (p as unknown as Record<string, unknown>).showPopover;
+    document.body.append(p);
+    p.remove();
+    return { own, kept, cleaned: !Object.prototype.hasOwnProperty.call(p, 'showPopover') };
+  });
+  expect(result).toEqual({ own: true, kept: true, cleaned: true });
+});
+
 test('flip: near the bottom edge the popover goes above the anchor and the arrow flips to the bottom edge', async () => {
   await mount(basic({ at: 'left: 400px; top: 700px' }));
   await page.evaluate(() => window.scrollTo(0, 0));

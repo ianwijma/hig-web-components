@@ -19,6 +19,7 @@
  * Fires no events of its own (D: P6). Nothing here runs at load (D: Q24): the shared warm state is made on first use.
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
+import { composedParent, composedRoots } from './composed-tree';
 
 /** Hover time before a bubble shows (S09-e). */
 export const TOOLTIP_DELAY_MS = 1000;
@@ -124,8 +125,10 @@ export class HoverIntentController implements ReactiveController {
     warmState().open++;
     // Only a `manual` bubble needs its own Esc: the browser closes a `hint` popover on Esc, and an early hide here
     // would let the same Esc reach the `auto` popover below it.
-    if (this.#host.getAttribute('popover') === 'manual') document.addEventListener('keydown', this.#onKeydown, true);
+    // The property too: where the browser has no `hint`, an attribute written as `hint` (a framework patching it) reads back as `manual`.
+    if (this.#host.getAttribute('popover') === 'manual' || this.#host.popover === 'manual') document.addEventListener('keydown', this.#onKeydown, true);
     document.addEventListener('pointermove', this.#onPointerMove, { capture: true, passive: true });
+    document.addEventListener('pointerout', this.#onPointerOut, true);
     this.#watchAnchor();
   }
 
@@ -152,7 +155,11 @@ export class HoverIntentController implements ReactiveController {
       this.#mutationObserver = new MutationObserver(() => {
         if (isBlocked(anchor)) this.#hide();
       });
-      this.#mutationObserver.observe(anchor, { attributes: true, attributeFilter: ['disabled', 'inert'] });
+      // `disabled` (the anchor, or a `<fieldset disabled>` above it) and `inert` (the anchor or any ancestor): only these two
+      // attributes, on every root above the anchor, so the page's other changes cost nothing.
+      for (const root of composedRoots(anchor)) {
+        this.#mutationObserver.observe(root, { attributes: true, attributeFilter: ['disabled', 'inert'], subtree: true });
+      }
     }
   }
 
@@ -167,6 +174,7 @@ export class HoverIntentController implements ReactiveController {
   closed(): void {
     document.removeEventListener('keydown', this.#onKeydown, true);
     document.removeEventListener('pointermove', this.#onPointerMove, true);
+    document.removeEventListener('pointerout', this.#onPointerOut, true);
     this.#overBridge = false;
     this.#stopWatching();
     this.#clearTimers();
@@ -297,6 +305,15 @@ export class HoverIntentController implements ReactiveController {
     this.#hideSoon();
   };
 
+  /** The pointer left the window (`relatedTarget` null), maybe from the gap where no `pointerleave` of the anchor or the bubble comes: the grace time starts. */
+  readonly #onPointerOut = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' || event.relatedTarget !== null || !this.#options.isOpen()) return;
+    this.#overAnchor = false;
+    this.#overBubble = false;
+    this.#overBridge = false;
+    this.#hideSoon();
+  };
+
   /** Whether a point is in the strip between the anchor and the bubble (their boxes do not overlap on that axis). */
   #inBridge(x: number, y: number): boolean {
     const anchor = this.#anchor?.getBoundingClientRect();
@@ -339,7 +356,11 @@ export class HoverIntentController implements ReactiveController {
 
 /** An anchor that can no longer be used: disabled or inert. */
 function isBlocked(anchor: Element): boolean {
-  return anchor.hasAttribute('disabled') || anchor.hasAttribute('inert');
+  if (anchor.hasAttribute('disabled') || anchor.matches(':disabled')) return true;
+  for (let node: Node | null = anchor; node; node = composedParent(node)) {
+    if (node instanceof Element && node.hasAttribute('inert')) return true;
+  }
+  return false;
 }
 
 /** `:focus-visible`, false in an engine that cannot parse it. */

@@ -109,6 +109,10 @@ export class PopoverController implements ReactiveController {
   #invoker: Element | null = null;
   /** `options.source` of the `showPopover()` or `togglePopover()` call that is running, for a browser without `ToggleEvent.source`. */
   #callSource: Element | null = null;
+  /** Our wrappers of `showPopover` and `togglePopover` on the host, to take off only those. */
+  readonly #wrappers = new Map<string, { wrapper: unknown; own: unknown }>();
+  /** Keeps a forced mode when something else writes the `popover` attribute (a framework patching its prop on hydration). */
+  #modeObserver: MutationObserver | undefined;
   /** The `command` event that set `#invoker`. Its `defaultPrevented` tells at open time whether it was cancelled. */
   #command: Event | null = null;
   /** Anchor that carries the name now. */
@@ -146,6 +150,24 @@ export class PopoverController implements ReactiveController {
     host.addEventListener('toggle', this.#onToggle);
     this.#captureSource('showPopover');
     this.#captureSource('togglePopover');
+    this.#keepMode();
+  }
+
+  /**
+   * With `forceMode` the mode is the element's own: where the browser has no `hint`, `manual`. A framework that
+   * hydrated server markup (`popover="hint"`) writes its prop back after the upgrade, which would undo it (and
+   * `opened()` of the hover intent would not find `manual`): write the resolved mode again when the attribute changes.
+   */
+  #keepMode(): void {
+    this.#modeObserver?.disconnect();
+    this.#modeObserver = undefined;
+    if (!this.#options.forceMode || typeof MutationObserver === 'undefined') return;
+    const mode = resolveMode(this.#options.mode ?? 'auto');
+    const host = this.#host;
+    this.#modeObserver = new MutationObserver(() => {
+      if (host.getAttribute('popover') !== mode) host.setAttribute('popover', mode);
+    });
+    this.#modeObserver.observe(host, { attributes: true, attributeFilter: ['popover'] });
   }
 
   /**
@@ -158,7 +180,7 @@ export class PopoverController implements ReactiveController {
     const host = this.#host as unknown as Record<string, (options?: { source?: HTMLElement }) => unknown>;
     // Looked up through the prototype chain at connect time, so a subclass override (the tooltip) is what is wrapped.
     const original = host[name]!;
-    host[name] = (options?: { source?: HTMLElement }) => {
+    const wrapper = (options?: { source?: HTMLElement }) => {
       const outer = this.#callSource;
       this.#callSource = options?.source ?? null;
       try {
@@ -167,6 +189,20 @@ export class PopoverController implements ReactiveController {
         this.#callSource = outer;
       }
     };
+    // An own `showPopover` the app set before we connected is what we wrapped: put it back on release.
+    this.#wrappers.set(name, { wrapper, own: Object.prototype.hasOwnProperty.call(host, name) ? original : undefined });
+    host[name] = wrapper;
+  }
+
+  /** Takes the wrapper off again, unless the app put an own `showPopover` or `togglePopover` (an override, a spy) on the host since. */
+  #releaseSource(name: 'showPopover' | 'togglePopover'): void {
+    const host = this.#host as unknown as Record<string, unknown>;
+    const ours = this.#wrappers.get(name);
+    if (ours && host[name] === ours.wrapper) {
+      if (ours.own) host[name] = ours.own;
+      else delete host[name];
+    }
+    this.#wrappers.delete(name);
   }
 
   /** Lit lifecycle: removes the listeners and takes the anchor name off the anchor. */
@@ -175,8 +211,10 @@ export class PopoverController implements ReactiveController {
     host.removeEventListener('command', this.#onCommand);
     host.removeEventListener('beforetoggle', this.#onBeforeToggle);
     host.removeEventListener('toggle', this.#onToggle);
-    delete (host as unknown as Record<string, unknown>).showPopover;
-    delete (host as unknown as Record<string, unknown>).togglePopover;
+    this.#releaseSource('showPopover');
+    this.#releaseSource('togglePopover');
+    this.#modeObserver?.disconnect();
+    this.#modeObserver = undefined;
     this.#callSource = null;
     this.#release();
     this.#once = null;

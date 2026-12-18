@@ -343,6 +343,56 @@ for (const mode of ['hint', 'manual'] as const) {
   }
 }
 
+for (const mode of ['hint', 'manual'] as const) {
+  for (const change of ['an ancestor fieldset is disabled', 'an ancestor is inert'] as const) {
+    test(`${mode}: a tooltip that is open closes when ${change}`, async () => {
+      await inMode(
+        mode,
+        '<div id="wrap"><fieldset id="f" style="border:0;padding:0;margin:0"><button id="a" type="button">Save</button></fieldset></div><glass-tooltip for="a">Save the document</glass-tooltip>',
+        async (target) => {
+          const box = (await target.locator('#a').boundingBox())!;
+          await target.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await target.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+          await target.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          await target.evaluate((how) => {
+            if (how.includes('fieldset')) (document.getElementById('f') as HTMLFieldSetElement).disabled = true;
+            else document.getElementById('wrap')!.setAttribute('inert', '');
+          }, change);
+          await target.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+        },
+      );
+    });
+  }
+}
+
+test('the pointer leaves the window from the gap: the tooltip closes without another pointer move', async () => {
+  await mount(ONE);
+  await moveTo('glass-button');
+  await until(() => document.querySelector('glass-tooltip')!.matches(':popover-open'));
+  await until(() => document.querySelector('glass-tooltip')!.getAnimations().length === 0);
+  const anchor = (await page.locator('glass-button').boundingBox())!;
+  const tip = (await page.locator('glass-tooltip').boundingBox())!;
+  // Into the gap (no pointerleave of the anchor reaches the bubble), then out of the window: no pointermove follows.
+  await page.mouse.move(anchor.x + anchor.width / 2, (anchor.y + anchor.height + tip.y) / 2);
+  await wait(250);
+  expect(await isOpen()).toBe(true);
+  await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse', relatedTarget: null })));
+  await until(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'));
+});
+
+test('a forced mode survives a framework writing the popover attribute back after the upgrade (Vue hydration of popover="hint" in a browser without hint)', async () => {
+  await inMode('manual', ONE, async (target) => {
+    await target.evaluate(() => document.querySelector('glass-tooltip')!.setAttribute('popover', 'hint'));
+    await target.waitForFunction(() => document.querySelector('glass-tooltip')!.getAttribute('popover') === 'manual', undefined, { polling: 'raf' });
+    // And Esc closes it again (the manual tooltip listens for it).
+    await target.keyboard.press('Tab');
+    await target.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+    await target.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await target.keyboard.press('Escape');
+    await target.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+  });
+});
+
 test('a disabled glass-button still shows its tooltip (the host takes the pointer)', async () => {
   await mount('<glass-button id="a" type="button" disabled>Save</glass-button><glass-tooltip for="a">Not available</glass-tooltip>');
   await moveTo('glass-button');
