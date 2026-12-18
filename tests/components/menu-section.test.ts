@@ -33,6 +33,21 @@ test('the host is a group named by the label, and the title shows the label', as
   expect(result).toEqual({ role: 'group', label: 'First', title: 'First', titleShown: true, untitledLabel: null, untitledShown: false });
 });
 
+test('a section with a title slot and no label is named by the title text', async () => {
+  await mount(menuMarkup('<glass-menu-section id="s"><span slot="title">Sort <b>by</b></span><glass-menu-item>A</glass-menu-item></glass-menu-section>'));
+  const result = await page().evaluate(async () => {
+    const section = document.getElementById('s') as HTMLElement & { internals: ElementInternals; updateComplete: Promise<unknown>; label: string };
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await section.updateComplete;
+    const named = section.internals.ariaLabel;
+    // A `label` wins over the slot.
+    section.label = 'Order';
+    await section.updateComplete;
+    return { named, withLabel: section.internals.ariaLabel };
+  });
+  expect(result).toEqual({ named: 'Sort by', withLabel: 'Order' });
+});
+
 test('a label removed (null) or set to null shows no title and names nothing, on the section and the menu', async () => {
   await mount(menuMarkup(THREE));
   await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());

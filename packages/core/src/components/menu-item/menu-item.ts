@@ -83,7 +83,7 @@ interface InvokerButton extends HTMLButtonElement {
  * the checked rows show the checkmark (S10-c). The `icon` slot is trailing on iOS and leading on macOS (the kit).
  *
  * @example
- * // <glass-menu id="m"><glass-menu-item>Copy<glass-kbd slot="shortcut" keys="mod+c"></glass-kbd></glass-menu-item></glass-menu>
+ * // <glass-menu id="m"><glass-menu-item><glass-menu-item shortcut="mod+c">Copy</glass-menu-item></glass-menu>
  *
  * @tagname glass-menu-item
  *
@@ -108,7 +108,8 @@ interface InvokerButton extends HTMLButtonElement {
  * @cssstate submenu - The item has a submenu.
  * @cssstate has-icon - The icon slot has content.
  * @cssstate has-subtitle - The subtitle slot has content.
- * @cssstate flash - The macOS selection flash before the menu closes.
+ * @cssstate pressed - A pointer is down on this item itself (not on an item of its submenu): the press fill.
+ * @cssstate flash -The macOS selection flash before the menu closes.
  * @cssstate tile-small - The item is in a `small` layout section (icon only).
  * @cssstate tile-medium - The item is in a `medium` layout section (icon and label tile).
  * @cssstate platform-ios - The resolved platform is iOS.
@@ -190,7 +191,27 @@ export class GlassMenuItem extends GlassElement {
     this.addEventListener('keydown', this.#onKeyDown);
     this.addEventListener('pointerenter', this.#onPointerEnter);
     this.addEventListener('pointerleave', this.#onPointerLeave);
+    this.addEventListener('pointerdown', this.#onPointerDown);
+    this.addEventListener('pointercancel', this.#release);
   }
+
+  /**
+   * The press fill follows the item's own pointer events: `:active` also matches this item while a pointer is down on an item
+   * of its submenu, which is a DOM descendant. A press that started inside the submenu does not count.
+   */
+  readonly #onPointerDown = (event: PointerEvent): void => {
+    const submenu = this._submenu;
+    if (submenu && event.composedPath().includes(submenu)) return;
+    this.setCustomState('pressed', true);
+    window.addEventListener('pointerup', this.#release, true);
+    window.addEventListener('pointercancel', this.#release, true);
+  };
+
+  readonly #release = (): void => {
+    this.setCustomState('pressed', false);
+    window.removeEventListener('pointerup', this.#release, true);
+    window.removeEventListener('pointercancel', this.#release, true);
+  };
 
   /** The platform in use. An item without its own `platform` follows its menu. */
   override get resolvedPlatform(): GlassPlatform {
@@ -253,6 +274,7 @@ export class GlassMenuItem extends GlassElement {
     super.disconnectedCallback();
     clearTimeout(this.#flashTimer);
     this.#flashing = false;
+    this.#release();
     this.#unwatch();
   }
 
@@ -408,6 +430,8 @@ export class GlassMenuItem extends GlassElement {
   };
 
   readonly #onPointerLeave = (event: PointerEvent): void => {
+    // Touch has no hover: the finger leaving the item ends the press too (the browser cancels it).
+    this.#release();
     if (event.pointerType === 'touch') return;
     this.#owner()?._pointerLeft?.(this);
   };

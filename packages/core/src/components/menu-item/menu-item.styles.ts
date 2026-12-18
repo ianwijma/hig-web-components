@@ -56,7 +56,7 @@ export const menuItemStyles = css`
   :host(:state(platform-macos):hover:not(:state(disabled))) .row {
     background-color: var(--glass-color-fill);
   }
-  :host(:active:not(:state(disabled))) .row {
+  :host(:state(pressed):not(:state(disabled))) .row {
     background-color: var(--glass-color-fill-secondary);
   }
   /* macOS: the chosen row flashes before the menu closes. */

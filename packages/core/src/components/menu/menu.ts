@@ -120,6 +120,12 @@ export class GlassMenu extends GlassPopoverBase {
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
   /** The last key of the root menu was Esc: the close that follows returns focus to the invoker. */
   #escaped = false;
+  readonly #slotWatcher = new MutationObserver(() => {
+    this.#syncParent();
+    // The parent item shows the chevron and `aria-haspopup` from its submenu.
+    const parent = this.parentElement as (HTMLElement & { requestUpdate?: () => void }) | null;
+    if (parent?.localName === 'glass-menu-item') parent.requestUpdate?.();
+  });
 
   constructor() {
     super();
@@ -151,6 +157,8 @@ export class GlassMenu extends GlassPopoverBase {
     upgradeProperties(this, ['label']);
     super.connectedCallback();
     this.#syncParent();
+    // `slot="submenu"` set or removed after the menu is in its item: it becomes (or stops being) that item's submenu.
+    this.#slotWatcher.observe(this, { attributes: true, attributeFilter: ['slot'] });
     this.addEventListener('beforetoggle', this.#onBeforeToggle);
     this.addEventListener('toggle', this.#onToggle);
     // Static markup: the items upgraded before this menu and could not tell it (the roving focus also syncs on connect).
@@ -159,6 +167,7 @@ export class GlassMenu extends GlassPopoverBase {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#slotWatcher.disconnect();
     this.removeEventListener('beforetoggle', this.#onBeforeToggle);
     this.removeEventListener('toggle', this.#onToggle);
     clearTimeout(this.#hoverTimer);
@@ -354,8 +363,15 @@ export class GlassMenu extends GlassPopoverBase {
     }
   };
 
+  /** Asks the items, sections and submenus of this menu (also the ones in a submenu) to render again with the new platform. */
+  #tellDescendants(): void {
+    for (const child of this.querySelectorAll<HTMLElement & { requestUpdate?: () => void }>('glass-menu-item, glass-menu-section, glass-menu')) child.requestUpdate?.();
+  }
+
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    // Items, sections and submenus read the platform from the closest menu: tell them when it changes after render.
+    if (changed.has('platform')) this.#tellDescendants();
     const menu = this.renderRoot?.querySelector<HTMLElement>('.menu');
     // Without a `label` the invoker (or the parent item) names the menu. The reference may cross into the outer tree.
     if (menu) setAriaElements(menu, 'ariaLabelledByElements', !this.label && this.#invoker ? [this.#invoker] : null);

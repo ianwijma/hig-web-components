@@ -201,6 +201,51 @@ test('the checkmark column state follows the toggle items of the menu', async ()
   expect(result).toEqual({ before: false, during: true, after: false });
 });
 
+test('platform set on the menu after render reaches its items, sections and submenus', async () => {
+  await mount(menuMarkup(ITEMS, 'macos'));
+  const result = await page().evaluate(async () => {
+    const menu = document.getElementById('m') as MenuLike;
+    const ids = ['copy', 'sm', 'inner'];
+    const states = () => [...ids, 'm'].map((id) => document.getElementById(id)!.matches(':state(platform-ios)'));
+    const section = document.querySelector('glass-menu-section') as HTMLElement & { updateComplete: Promise<unknown> };
+    const before = { elements: states(), section: section.matches(':state(platform-ios)') };
+    menu.setAttribute('platform', 'ios');
+    await menu.updateComplete;
+    await Promise.all([...ids, 'm'].map((id) => (document.getElementById(id) as MenuLike).updateComplete));
+    await section.updateComplete;
+    return { before, after: { elements: states(), section: section.matches(':state(platform-ios)') } };
+  });
+  expect(result.before).toEqual({ elements: [false, false, false, false], section: false });
+  expect(result.after).toEqual({ elements: [true, true, true, true], section: true });
+});
+
+test('a menu that gets slot="submenu" after it is in its item becomes that item\'s submenu, and stops when the slot is removed', async () => {
+  await mount(menuMarkup('<glass-menu-item id="more">More<glass-menu id="sm" label="More"><glass-menu-item id="inner">Inner</glass-menu-item></glass-menu></glass-menu-item>'));
+  const result = await page().evaluate(async () => {
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+    const sub = document.getElementById('sm') as MenuLike;
+    const item = document.getElementById('more') as MenuLike & { _submenu: HTMLElement | null; internals: ElementInternals };
+    await wait();
+    const before = { state: sub.matches(':state(submenu)'), haspopup: item.internals.ariaHasPopup };
+    sub.setAttribute('slot', 'submenu');
+    await wait();
+    const during = { state: sub.matches(':state(submenu)'), haspopup: item.internals.ariaHasPopup };
+    item.click();
+    await wait();
+    const open = sub.matches(':popover-open');
+    const placement = sub.getAttribute('data-glass-placement');
+    sub.hidePopover();
+    sub.removeAttribute('slot');
+    await wait();
+    return { before, during, open, placement, after: sub.matches(':state(submenu)') };
+  });
+  expect(result.before).toEqual({ state: false, haspopup: null });
+  expect(result.during).toEqual({ state: true, haspopup: 'menu' });
+  expect(result.open).toBe(true);
+  expect(result.placement).toBe('end');
+  expect(result.after).toBe(false);
+});
+
 test('a narrow window does not make a menu a sheet', async () => {
   await mount(menuMarkup(ITEMS));
   await page().click('#inv');

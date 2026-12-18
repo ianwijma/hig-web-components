@@ -71,6 +71,8 @@ export class GlassMenuSection extends GlassElement {
 
   /** True while the `title` slot holds something. */
   #hasTitleSlot = false;
+  /** The text of the `title` slot: it names the group when there is no `label`. */
+  #titleText = '';
 
   /** The platform in use. A section without its own `platform` follows its menu. */
   override get resolvedPlatform(): GlassPlatform {
@@ -98,7 +100,8 @@ export class GlassMenuSection extends GlassElement {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.internals.role = 'group';
-    this.internals.ariaLabel = this.label || null;
+    // Without a `label` the group is named by the text of the `title` slot.
+    this.internals.ariaLabel = this.label || this.#titleText || null;
     const layout = this._effectiveLayout;
     this.setCustomState('tile-small', layout === 'small');
     this.setCustomState('tile-medium', layout === 'medium');
@@ -120,9 +123,16 @@ export class GlassMenuSection extends GlassElement {
   };
 
   readonly #onTitleSlot = (event: Event): void => {
-    const has = (event.target as HTMLSlotElement).assignedNodes({ flatten: true }).length > 0;
-    if (has === this.#hasTitleSlot) return;
+    const nodes = (event.target as HTMLSlotElement).assignedNodes({ flatten: true });
+    const has = nodes.length > 0;
+    const text = nodes
+      .map((node) => node.textContent ?? '')
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (has === this.#hasTitleSlot && text === this.#titleText) return;
     this.#hasTitleSlot = has;
+    this.#titleText = text;
     this.requestUpdate();
   };
 

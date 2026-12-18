@@ -204,6 +204,29 @@ test('a submenu item has aria-haspopup and aria-expanded, a chevron, and a click
   expect(result).toEqual({ expanded: 'true', chevron: true, menuOpen: true });
 });
 
+test('the press fill follows the pointer down on the item itself, not on an item of its submenu, and ends on release', async () => {
+  await mount(
+    menuMarkup(`<glass-menu-item id="s">More<glass-menu id="sm" slot="submenu"><glass-menu-item id="sub">Inner</glass-menu-item></glass-menu></glass-menu-item>`),
+  );
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
+  const pressed = () => page().evaluate(() => ['s', 'sub'].map((id) => document.getElementById(id)!.matches(':state(pressed)')));
+  const parentBox = (await page().locator('#s').boundingBox())!;
+  await page().mouse.move(parentBox.x + 10, parentBox.y + 10);
+  await page().mouse.down();
+  expect(await pressed()).toEqual([true, false]);
+  await page().mouse.up();
+  expect(await pressed()).toEqual([false, false]);
+  await page().waitForFunction(() => document.getElementById('sm')!.matches(':popover-open'));
+  const innerBox = (await page().locator('#sub').boundingBox())!;
+  await page().mouse.move(innerBox.x + 10, innerBox.y + 10);
+  await page().mouse.down();
+  expect(await pressed()).toEqual([false, true]);
+  // Released outside the item: the press ends.
+  await page().mouse.move(5, 5);
+  await page().mouse.up();
+  expect(await pressed()).toEqual([false, false]);
+});
+
 test('the checkmark column: macOS keeps it in every row of a menu with a toggle item, iOS shows it on checked rows only', async () => {
   const markup = `
     <glass-menu-item id="a">Action</glass-menu-item>
