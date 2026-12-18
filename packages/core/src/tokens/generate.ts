@@ -103,6 +103,8 @@ export function generateColorCss(selector: string): string {
     `  accent-color: var(${PREFIX}${ACCENT_TOKEN});`,
     ...TOKENS.map((token) => `  ${declaration(token.name, token.light, token.dark)}`),
     `  ${PREFIX}${ACCENT_TOKEN}: var(--glass-accent, var(${PREFIX}${DEFAULT_ACCENT_COLOR}));`,
+    // The accent as a fill under white text: a custom accent as it is, else the solid blue (S06-a).
+    `  ${PREFIX}${ACCENT_TOKEN}-solid: var(--glass-accent, var(${PREFIX}${DEFAULT_ACCENT_COLOR}-solid));`,
     ...accentTextDeclarations(),
     '}',
     '@media (prefers-contrast: more) {',

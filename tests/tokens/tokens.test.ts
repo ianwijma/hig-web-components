@@ -55,7 +55,8 @@ test('every token name is declared once in the base block, plus accent', () => {
   const declared = base.match(/^ {2}--glass-color-[a-z0-9-]+:/gm) ?? [];
   // The accent and its text shade (`accent-text`) follow `--glass-accent`, so they have no colour of their own here.
   expect(count(base, '  --glass-color-accent-text: ')).toBe(1);
-  expect(declared).toHaveLength(allTokens.length + 2);
+  expect(count(base, '  --glass-color-accent-solid: ')).toBe(1);
+  expect(declared).toHaveLength(allTokens.length + 3);
 });
 
 test('12 accents x 4 variants', () => {
@@ -89,9 +90,13 @@ function whiteContrast([r, g, b]: ColorTuple): number {
   return 1.05 / (luminance + 0.05);
 }
 
-test('solid fills: Increase Contrast never lowers the contrast of white text, in light and in dark (S05-f)', () => {
+test('solid fills: Increase Contrast never lowers the contrast of white text, in light and in dark (S05-f, S06-a)', () => {
   expect(base).toContain('--glass-color-red-solid: light-dark(rgb(255 56 60), rgb(255 66 69));');
   expect(contrast).toContain('--glass-color-red-solid: light-dark(rgb(233 21 45), rgb(255 66 69));');
+  expect(base).toContain('--glass-color-blue-solid: light-dark(rgb(0 136 255), rgb(0 145 255));');
+  expect(contrast).toContain('--glass-color-blue-solid: light-dark(rgb(30 110 244), rgb(0 145 255));');
+  expect(base).toContain('--glass-color-accent-solid: var(--glass-accent, var(--glass-color-blue-solid));');
+  expect(SOLID_COLORS.map((token) => token.name)).toEqual(['red-solid', 'blue-solid']);
   for (const token of SOLID_COLORS) {
     expect(whiteContrast(token.lightContrast!)).toBeGreaterThanOrEqual(whiteContrast(token.light));
     expect(whiteContrast(token.darkContrast!)).toBeGreaterThanOrEqual(whiteContrast(token.dark));

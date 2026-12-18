@@ -11,12 +11,14 @@ export const metricTokenStyles = css`
   --glass-space-target-gap-bezeled: 12px;
   --glass-space-target-gap-unbezeled: 24px;
   --glass-space-effect-group: 16px;
+  --glass-space-button-group: 0px;
   --glass-icon-scale-small: 0.8;
   --glass-icon-scale-medium: 1;
   --glass-icon-scale-large: 1.25;
   --glass-size-spinner-tick-width-ratio: 0.13335;
   --glass-size-spinner-tick-length-ratio: 0.33335;
   --glass-opacity-disabled: 0.5;
+  --glass-opacity-pressed: 0.5;
   --glass-size-sheet-detent-medium: 0.5252;
   --glass-space-sheet-large-top: max(var(--glass-space-safe-area-top, 0px), 10px);
   --glass-radius-sheet-grabber: var(--glass-radius-capsule);

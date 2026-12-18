@@ -146,6 +146,9 @@ function warnOwnAria(control: Element): void {
  * 3. A `<label for="host-id">` and a wrapping `<label>`. A form-associated host (`static formAssociated`)
  *    that has `labels` (see `FormOwnerMixin`) takes its label elements from `host.labels`, which the
  *    browser keeps current; the order and the precedence are the same.
+ * 4. The optional `fallback` (a function that returns the component's own name, or null): it becomes the
+ *    `aria-label` of the control when nothing above names it. Read on every update; the controller
+ *    re-wires when its value changes.
  *
  * `aria-describedby` on the host is resolved and set the same way as the first source.
  *
@@ -188,6 +191,8 @@ export interface GlassLabelOptions {
   fallbackLabel?: () => readonly Element[];
   /** Elements that describe the control when the host has no `aria-describedby`. Read on every update. */
   fallbackDescription?: () => readonly Element[];
+  /** Plain-text name (for example the `label` of an icon button), used last when nothing else names the control. Read on every update. */
+  fallbackName?: () => string | null;
 }
 
 /** A wiring: `stop` unwires, `update` reads the host and the fallbacks again. */
@@ -248,7 +253,10 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
       clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
       control.setAttribute('aria-label', nameText);
     } else {
-      control.removeAttribute('aria-label');
+      // Nothing names the control from the host: the component's own name (for example the `label` of an icon button), if it has one.
+      const own = options.fallbackName?.()?.trim();
+      if (own) control.setAttribute('aria-label', own);
+      else control.removeAttribute('aria-label');
       clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
     }
     let describing = byIds(current, host.getAttribute('aria-describedby'));
@@ -327,7 +335,7 @@ export class GlassLabelController implements ReactiveController {
     const control = this.#control() ?? undefined;
     if (control === this.#wired && (this.#wiring || !control)) {
       // The own sources are rendered by the host: they may have changed with this update.
-      if (this.#options.fallbackLabel || this.#options.fallbackDescription) this.#wiring?.update();
+      if (this.#options.fallbackLabel || this.#options.fallbackDescription || this.#options.fallbackName) this.#wiring?.update();
       return;
     }
     this.#wiring?.stop();

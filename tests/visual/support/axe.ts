@@ -13,10 +13,13 @@ export interface AxeException {
  * never a whole story. Every entry is documented in docs/conventions.md.
  */
 export const AXE_EXCEPTIONS: readonly AxeException[] = [
-  // Filled buttons keep Apple's fill with a white label, about 3.5:1 (G24b-s, docs/conventions.md section 26).
+  // Filled buttons keep Apple's fill with a white label, about 3.5:1 in light, 3.2:1 to 3.4:1 in dark; Increase Contrast never
+  // lowers it (S06-a) (G24b-s, docs/conventions.md section 26).
   {
     rule: 'color-contrast',
-    selector: 'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"]',
+    selector:
+      'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"], ' +
+      'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"]',
   },
   // The red badge keeps Apple's red with white text, about 3.5:1 (S05-f, G24b-s, docs/conventions.md section 26).
   // Only the badge's own box (a path into its shadow root), so slotted content is still checked.
@@ -37,6 +40,12 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
   {
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-avatar:state(initials):not(:state(tinted)):not(:state(more-contrast))', '.initials'] },
+  },
+  // A pressed link dims its text to Apple's 0.5 (S06-j), so its colour contrast is below 4.5:1 for as long as it is pressed. Only
+  // the anchor of a link that is pressed (the held pressed row); a link at rest is still checked.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-link:state(pressed)', 'a'] },
   },
 ];
 

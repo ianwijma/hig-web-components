@@ -339,6 +339,29 @@ test('wireLabel: aria-label on the host names the inner button', async () => {
   expect(await buttonNames()).toEqual(['From host']);
 });
 
+test('wireLabel: the own name is used only when the host names the control, and follows its change', async () => {
+  await mount(
+    `<glass-a11y-test-element id="own" data-own-name="Own name"></glass-a11y-test-element>
+     <glass-a11y-test-element data-own-name="Own name" aria-label="From host"></glass-a11y-test-element>`,
+  );
+  expect((await buttonNames()).sort()).toEqual(['From host', 'Own name']);
+  await page.evaluate(() => document.getElementById('own')!.setAttribute('data-own-name', 'Changed'));
+  await page.evaluate(async () => {
+    const el = document.getElementById('own') as TestElement;
+    el.requestUpdate();
+    await el.updateComplete;
+  });
+  expect((await buttonNames()).sort()).toEqual(['Changed', 'From host']);
+  await page.evaluate(() => document.getElementById('own')!.removeAttribute('data-own-name'));
+  await page.evaluate(async () => {
+    const el = document.getElementById('own') as TestElement;
+    el.requestUpdate();
+    await el.updateComplete;
+  });
+  // Without an own name the button has its content as the name.
+  expect((await buttonNames()).sort()).toEqual(['From host', 'Press']);
+});
+
 test('wireLabel: aria-labelledby and aria-describedby cross the shadow root', async () => {
   await mount(
     `<span id="n">Named by</span><span id="d">Described by</span>

@@ -232,6 +232,8 @@ export const TARGET_GAPS: readonly FixedLength[] = Object.freeze([
   { name: 'target-gap-bezeled', value: 12, ref: 'D1:192' },
   { name: 'target-gap-unbezeled', value: 24, ref: 'D1:192' },
   { name: 'effect-group', value: 16, ref: 'S01-a' },
+  // The gap between the buttons of a `glass-button-group` (S06-f): Apple groups toolbar items in one capsule, no gap, iOS and macOS the same.
+  { name: 'button-group', value: 0, ref: 'S06-f' },
 ]);
 
 /**
@@ -460,6 +462,8 @@ export const SPINNER_TICK_RATIOS: readonly FixedNumber[] = Object.freeze([
 /** Opacities (`--glass-opacity-*`), platform independent. */
 export const OPACITIES: readonly FixedNumber[] = Object.freeze([
   { name: 'opacity-disabled', value: 0.5, ref: 'D10:62 / D10:52 disabled node opacity 0.5' },
+  // Pressed dim of a text link (S06-j). Apple's strength (0.5), its own token so it can change alone. No kit node.
+  { name: 'opacity-pressed', value: 0.5, ref: 'S06-j, Apple Link press, no kit node' },
 ]);
 
 /** The control size steps in order. */

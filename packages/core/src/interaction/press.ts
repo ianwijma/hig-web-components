@@ -52,6 +52,11 @@ export interface PressControllerOptions {
    * A control whose native element ignores Enter (a checkbox) passes `[' ']`.
    */
   keys?: readonly string[];
+  /**
+   * Whether a release outside the control swallows the click that may still follow (default `true`).
+   * A control that must never cancel a click (a link) passes `false`: the press state still ends, the click is left alone.
+   */
+  swallowClick?: boolean;
 }
 
 /**
@@ -215,6 +220,7 @@ export class PressController implements ReactiveController {
 
   #armSwallow(): void {
     this.#clearSwallow();
+    if (this.#options.swallowClick === false) return;
     this.#swallow = true;
     this.#swallowTimer = setTimeout(() => {
       this.#swallow = false;
