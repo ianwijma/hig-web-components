@@ -17,6 +17,8 @@ export const menuStyles = css`
     --glass-popover-max-inline-size: calc(100vw - 2 * var(--glass-space-bar-gap));
     inline-size: max-content;
     min-inline-size: var(--glass-size-menu-width);
+    /* Set on every menu, so a submenu does not inherit the column of its parent (see has-toggle below). */
+    --_glass-menu-check: none;
   }
   :host(:state(platform-ios)) {
     inline-size: var(--glass-size-menu-width);

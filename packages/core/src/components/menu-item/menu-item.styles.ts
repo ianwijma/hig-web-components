@@ -167,6 +167,24 @@ export const menuItemStyles = css`
   :host(:state(tile-medium):focus) .row {
     background-color: var(--glass-color-fill);
   }
+  /* A checked checkbox or radio tile (S10-n): the tile has an accent tint and the icon and label take the accent, since the
+     checkmark column is not drawn in a tile. The destructive red wins over the accent for the label. */
+  :host(:state(tile-small):state(checked)),
+  :host(:state(tile-medium):state(checked)) {
+    color: var(--glass-color-accent-text);
+  }
+  :host(:state(tile-small):state(checked):state(destructive)),
+  :host(:state(tile-medium):state(checked):state(destructive)) {
+    color: var(--glass-color-red-text);
+  }
+  :host(:state(tile-small):state(checked)) .row,
+  :host(:state(tile-medium):state(checked)) .row {
+    background-color: color-mix(in srgb, var(--glass-color-accent) 20%, transparent);
+  }
+  :host(:state(tile-small):state(checked):focus) .row,
+  :host(:state(tile-medium):state(checked):focus) .row {
+    background-color: color-mix(in srgb, var(--glass-color-accent) 32%, transparent);
+  }
   :host(:state(tile-small)) .icon,
   :host(:state(tile-medium)) .icon {
     display: flex;
@@ -212,6 +230,19 @@ export const menuItemStyles = css`
       background-color: Highlight;
       color: HighlightText;
       forced-color-adjust: none;
+    }
+    /* A checked tile is filled with Highlight (an unchecked one is not), and its focus outline turns to HighlightText so it shows on the fill. */
+    :host(:state(tile-small):state(checked)) .row,
+    :host(:state(tile-medium):state(checked)) .row,
+    :host(:state(tile-small):state(checked):focus) .row,
+    :host(:state(tile-medium):state(checked):focus) .row {
+      background-color: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+    }
+    :host(:state(tile-small):state(checked):focus) .row,
+    :host(:state(tile-medium):state(checked):focus) .row {
+      outline-color: HighlightText;
     }
     :host(:state(disabled)) {
       color: GrayText;

@@ -28,7 +28,11 @@ export const menuSectionStyles = css`
     block-size: var(--glass-width-separator);
     background-color: var(--glass-color-separator);
   }
-  :host(:not(:first-child)) .separator {
+  :host(:not(:first-child)) .separator:not(.separator-after) {
+    display: block;
+  }
+  /* A loose item right after the section: the line below it (a following section draws its own line above). */
+  :host(:state(before-item)) .separator-after {
     display: block;
   }
   .title {

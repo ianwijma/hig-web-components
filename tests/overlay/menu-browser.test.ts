@@ -290,7 +290,9 @@ test('macOS: hovering an item focuses it, and hovering a submenu item opens the 
   // Not at once: a pointer passing over the item does not open the submenu.
   expect(await isOpen('sm')).toBe(false);
   await waitOpen('sm');
-  await waitFocus('share');
+  // A hover open leaves focus on the parent item: the keyboard or a click moves it into the submenu.
+  await page().waitForTimeout(150);
+  expect(await active()).toBe('more');
   expect(await isOpen('m')).toBe(true);
   // Moving to another item of the parent closes the submenu after the delay.
   await page().hover('#pin');
@@ -457,4 +459,24 @@ test('ArrowRight, Enter and Space on an item whose submenu is already open move 
     await waitFocus('share');
     expect(await isOpen('sm')).toBe(true);
   }
+});
+
+test('a submenu item is named by its own label, not by the text of its open submenu', async () => {
+  // The accessibility tree is read through the Chrome DevTools protocol.
+  if ((process.env.BROWSER ?? 'chromium') !== 'chromium') return;
+  await mount(menuMarkup(ITEMS));
+  await openMenu();
+  await page().focus('#more');
+  await page().keyboard.press('ArrowRight');
+  await waitOpen('sm');
+  await waitFocus('share');
+  const session = await page().context().newCDPSession(page());
+  const { nodes } = (await session.send('Accessibility.getFullAXTree')) as {
+    nodes: { role?: { value: string }; name?: { value: string }; ignored?: boolean }[];
+  };
+  const names = nodes.filter((node) => node.role?.value === 'menuitem' && !node.ignored).map((node) => node.name?.value ?? '');
+  expect(names).toContain('More');
+  expect(names).toContain('Share');
+  // No name is the label of the item followed by the text of its submenu.
+  expect(names.filter((name) => name.includes('Share') && name !== 'Share')).toEqual([]);
 });

@@ -19,7 +19,7 @@ interface LayoutItem extends HTMLElement {
  * The host is a `group` (`ElementInternals`) named by the `label` attribute, which is also the title shown above the items.
  * Native wrapping (D: Q18) is not possible: a section is a light DOM child of the menu, and a `<fieldset>` or `<optgroup>`
  * cannot hold the items and their shadow trees. A line separates a section from what comes before it: there is none before
- * the first child of the menu and none after the last.
+ * the first child of the menu and none after the last. A loose item right after a section has a line from it too.
  *
  * `layout` is `list` (default), `small` (a row of up to four icon-only items) or `medium` (a row of up to three tiles with an
  * icon and a label). The two tile layouts are HIG iOS, iPadOS and visionOS only: on macOS they are drawn as `list` (S10-h).
@@ -36,10 +36,12 @@ interface LayoutItem extends HTMLElement {
  * @slot title - A rich title. Without it the `label` text is the title.
  *
  * @csspart separator - The line above the section.
+ * @csspart separator-after - The line below the section, drawn only when a loose item follows it.
  * @csspart title - The title above the items.
  * @csspart items - The box that lays the items out.
  *
  * @cssstate has-title - The section shows a title.
+ * @cssstate before-item - A loose item follows the section (set by the menu): the line below it is drawn.
  * @cssstate tile-small - The `small` layout is in use (iOS).
  * @cssstate tile-medium - The `medium` layout is in use (iOS).
  * @cssstate platform-ios - The resolved platform is iOS.
@@ -83,6 +85,11 @@ export class GlassMenuSection extends GlassElement {
     return this.resolvedPlatform === 'ios' ? this.layout : 'list';
   }
 
+  /** @internal The menu tells the section whether a loose item follows it: the line below is drawn then. CSS cannot see the next sibling from a shadow tree. */
+  _beforeItemChanged(before: boolean): void {
+    this.setCustomState('before-item', before);
+  }
+
   override connectedCallback(): void {
     upgradeProperties(this, ['label', 'layout']);
     super.connectedCallback();
@@ -123,6 +130,7 @@ export class GlassMenuSection extends GlassElement {
     return html`<div class="separator" part="separator" aria-hidden="true"></div
       ><div class="title" part="title" aria-hidden=${this.label ? 'true' : nothing}
         ><slot name="title" @slotchange=${this.#onTitleSlot}>${this.label ? this.label : nothing}</slot></div
-      ><div class="items" part="items"><slot @slotchange=${this.#onItemsSlot}></slot></div>`;
+      ><div class="items" part="items"><slot @slotchange=${this.#onItemsSlot}></slot></div
+      ><div class="separator separator-after" part="separator-after" aria-hidden="true"></div>`;
   }
 }

@@ -20,20 +20,24 @@ export const SUBMENU_HOVER_DELAY_MS = 200;
 /** How long the macOS selection flash shows before the menu closes (S10-j). Skipped under Reduce Motion. */
 export const SELECTION_FLASH_MS = 80;
 
-/** What an item asks of the menu around it. The menu implements it (it is not imported here: the menu imports the item). */
+/**
+ * What an item asks of the menu around it. The menu implements it (it is not imported here: the menu imports the item).
+ * Every member is optional: with static markup the items are upgraded before the menu (`define(GlassMenu)` registers them
+ * first), so the menu element has none of them yet.
+ */
 interface MenuOwner extends HTMLElement {
   /** Closes the whole chain of menus and puts focus back on the invoker. */
-  _dismiss(): void;
+  _dismiss?(): void;
   /** True while a typeahead search is running (a Space then belongs to the search). */
-  readonly _typeaheadActive: boolean;
+  readonly _typeaheadActive?: boolean;
   /** The pointer entered an item: opens its submenu or closes an open sibling submenu after the hover delay. */
-  _pointerEntered(item: GlassMenuItem): void;
+  _pointerEntered?(item: GlassMenuItem): void;
   /** The pointer left an item before the delay ended. */
-  _pointerLeft(item: GlassMenuItem): void;
+  _pointerLeft?(item: GlassMenuItem): void;
   /** An item changed its `type` or `checked`: the checkmark column may change. */
-  _itemsChanged(): void;
+  _itemsChanged?(): void;
   /** The submenu of an item opened or closed. */
-  _coverChanged(): void;
+  _coverChanged?(): void;
 }
 
 /** What an item reads from its section. */
@@ -206,15 +210,19 @@ export class GlassMenuItem extends GlassElement {
     return this._submenu?.matches(':popover-open') ?? false;
   }
 
-  /** @internal Opens the submenu and focuses its first item (also when it is open already, from a hover). Does nothing without a submenu or when disabled. */
-  _openSubmenu(): void {
-    const submenu = this._submenu;
+  /**
+   * @internal Opens the submenu. A keyboard or click open (`focus` true, the default) focuses its first item, also when it is
+   * open already (from a hover). A hover open (`focus` false, macOS) leaves focus on this item. Does nothing without a submenu or when disabled.
+   */
+  _openSubmenu(focus = true): void {
+    const submenu = this._submenu as (HTMLElement & { _focusFirst?: () => void; _focusOnOpen?: boolean }) | null;
     if (!submenu || this.disabled) return;
     if (submenu.matches(':popover-open')) {
-      (submenu as HTMLElement & { _focusFirst?: () => void })._focusFirst?.();
+      if (focus) submenu._focusFirst?.();
       return;
     }
     // The item is the invoker: the submenu anchors to it and, as a DOM descendant of the menu, keeps the menu open.
+    submenu._focusOnOpen = focus;
     try {
       (submenu as unknown as OpenCalls).showPopover({ source: this });
     } catch {
@@ -236,7 +244,9 @@ export class GlassMenuItem extends GlassElement {
   override connectedCallback(): void {
     upgradeProperties(this, ['type', 'checked', 'disabled', 'destructive', 'shortcut', 'value', 'commandFor', 'command']);
     super.connectedCallback();
-    this.#owner()?._itemsChanged();
+    // `define(GlassMenu)` registers the items first: with static markup the menu is not upgraded yet and has no `_itemsChanged`.
+    // The menu reads its items when it upgrades (its roving focus syncs on connect).
+    this.#owner()?._itemsChanged?.();
   }
 
   override disconnectedCallback(): void {
@@ -281,7 +291,7 @@ export class GlassMenuItem extends GlassElement {
     this.#resolveInvoker();
     // A disabled item cannot hold a submenu open.
     if (changed.has('disabled') && this.disabled) this._closeSubmenu();
-    if (changed.has('type') || changed.has('checked')) this.#owner()?._itemsChanged();
+    if (changed.has('type') || changed.has('checked')) this.#owner()?._itemsChanged?.();
   }
 
   /** Follows the open and close of the submenu: `aria-expanded` and the open row highlight. `toggle` does not bubble, so the listeners sit on the submenu. */
@@ -301,7 +311,7 @@ export class GlassMenuItem extends GlassElement {
     // A toggle of a menu inside the submenu does not bubble, but be sure it is the submenu itself.
     if (event.target !== this.#watched) return;
     this.requestUpdate();
-    this.#owner()?._coverChanged();
+    this.#owner()?._coverChanged?.();
   };
 
   /** Points the hidden inner button at the element `commandfor` names, or clears it. */
@@ -369,11 +379,11 @@ export class GlassMenuItem extends GlassElement {
         this.#flashing = false;
         this.setCustomState('flash', false);
         // The menu closes first: a popover the command shows must not become a child of the open menu (it would close with it).
-        owner._dismiss();
+        owner._dismiss?.();
         this.#invoke();
       }, SELECTION_FLASH_MS);
     } else {
-      owner._dismiss();
+      owner._dismiss?.();
       this.#invoke();
     }
   };
@@ -394,12 +404,12 @@ export class GlassMenuItem extends GlassElement {
   readonly #onPointerEnter = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || this.resolvedPlatform !== 'macos') return;
     if (!this.disabled) this.focus({ preventScroll: true });
-    this.#owner()?._pointerEntered(this);
+    this.#owner()?._pointerEntered?.(this);
   };
 
   readonly #onPointerLeave = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') return;
-    this.#owner()?._pointerLeft(this);
+    this.#owner()?._pointerLeft?.(this);
   };
 
   readonly #onIconSlot = (event: Event): void => {

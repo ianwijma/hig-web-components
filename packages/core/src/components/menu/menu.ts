@@ -151,14 +151,14 @@ export class GlassMenu extends GlassPopoverBase {
     upgradeProperties(this, ['label']);
     super.connectedCallback();
     this.#syncParent();
-    this.addEventListener('command', this.#onCommand);
     this.addEventListener('beforetoggle', this.#onBeforeToggle);
     this.addEventListener('toggle', this.#onToggle);
+    // Static markup: the items upgraded before this menu and could not tell it (the roving focus also syncs on connect).
+    this.#syncToggle();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this.removeEventListener('command', this.#onCommand);
     this.removeEventListener('beforetoggle', this.#onBeforeToggle);
     this.removeEventListener('toggle', this.#onToggle);
     clearTimeout(this.#hoverTimer);
@@ -191,8 +191,13 @@ export class GlassMenu extends GlassPopoverBase {
     this.refreshPlacement();
   }
 
-  /** The macOS checkmark column is in every row while a toggle item is in the menu. */
+  /** The macOS checkmark column is in every row while a toggle item is in the menu. A section followed by a loose item draws a line below. */
   #syncToggle(): void {
+    for (const child of this.children) {
+      if (child.localName === 'glass-menu-section') {
+        (child as HTMLElement & { _beforeItemChanged?: (before: boolean) => void })._beforeItemChanged?.(child.nextElementSibling?.localName === 'glass-menu-item');
+      }
+    }
     this.setCustomState('has-toggle', this.#items().some((item) => item.type === 'checkbox' || item.type === 'radio'));
   }
 
@@ -214,7 +219,8 @@ export class GlassMenu extends GlassPopoverBase {
     if (!open && !opens) return;
     this.#hoverTimer = setTimeout(() => {
       open?._closeSubmenu();
-      if (opens) item._openSubmenu();
+      // A hover open leaves focus on the item (macOS): the keyboard or a click moves it into the submenu.
+      if (opens) item._openSubmenu(false);
     }, SUBMENU_HOVER_DELAY_MS);
   }
 
@@ -249,27 +255,28 @@ export class GlassMenu extends GlassPopoverBase {
     if (invoker instanceof HTMLElement && invoker.isConnected && (!active || active === document.body || this.contains(active))) invoker.focus();
   }
 
-  /** The button of the last native `command` that asked to open the menu: `ToggleEvent.source` is missing in some browsers of the floor. */
-  #commandSource: Element | null = null;
-
-  readonly #onCommand = (event: Event): void => {
-    this.#commandSource = (event as Event & { source?: Element | null }).source ?? null;
-  };
-
   readonly #onBeforeToggle = (event: Event): void => {
     const toggle = event as ToggleEventLike;
     if (toggle.newState !== 'open') return;
-    // The invoker names the menu, and gets the focus back. A submenu is named by its parent item.
-    this.#invoker = this.#parentItem ?? toggle.source ?? this.#commandSource ?? null;
-    this.#commandSource = null;
+    // The invoker names the menu, and gets the focus back. A submenu is named by its parent item. The layer has resolved the
+    // invoker by now (this listener runs after its own): the event's `source`, the `source` of a `showPopover({ source })` call
+    // (where `ToggleEvent.source` is missing), or the button of a `command` that opens. A `command` that does not open
+    // (`hide-popover`, `--x`, a cancelled one) leaves no invoker behind, so a later script call has none.
+    this.#invoker = this.#parentItem ?? this.anchorElement;
     this.requestUpdate();
   };
+
+  /** @internal The submenu focuses its first item when it opens. An item sets it to false for a hover open (macOS), which leaves focus where it is. */
+  _focusOnOpen = true;
 
   readonly #onToggle = (event: Event): void => {
     const toggle = event as ToggleEventLike;
     if (toggle.newState === 'open') {
-      if (this.matches(':popover-open')) this.#roving.move('first');
+      const focus = this._focusOnOpen;
+      this._focusOnOpen = true;
+      if (focus && this.matches(':popover-open')) this.#roving.move('first');
     } else {
+      this._focusOnOpen = true;
       this.#typeahead.reset();
       clearTimeout(this.#hoverTimer);
       this.setCustomState('covered', false);

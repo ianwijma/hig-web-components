@@ -74,6 +74,88 @@ test('without a label the invoker names the menu, and a submenu is named by its 
   });
   expect(names.label).toBeNull();
   expect(names.labelledBy).toEqual(['inv']);
+  // The submenu is named by its parent item.
+  await page().click('#more');
+  await page().waitForFunction(() => document.getElementById('sm')!.matches(':popover-open'));
+  const sub = await page().evaluate(async () => {
+    const submenu = document.getElementById('sm') as MenuLike;
+    await submenu.updateComplete;
+    const box = submenu.shadowRoot!.querySelector('[part=menu]') as HTMLElement;
+    return { labelledBy: box.ariaLabelledByElements?.map((element) => element.id) ?? [], label: box.getAttribute('aria-label') };
+  });
+  expect(sub).toEqual({ labelledBy: ['more'], label: null });
+});
+
+/** The ids that name the menu `m` now (after its next render). */
+const namedBy = (): Promise<string[]> =>
+  page().evaluate(async () => {
+    const menu = document.getElementById('m') as MenuLike;
+    await menu.updateComplete;
+    return (menu.shadowRoot!.querySelector('[part=menu]') as HTMLElement).ariaLabelledByElements?.map((element) => element.id) ?? [];
+  });
+
+test('showPopover({ source }) names the menu by the source, also where ToggleEvent.source is missing (the layer keeps the call source)', async () => {
+  await mount(menuMarkup(ITEMS).replace('label="Actions"', ''));
+  // Hide the event's own `source`, as the oldest browsers of the floor do: only the option of the call is left.
+  await page().evaluate(() => {
+    Object.defineProperty(ToggleEvent.prototype, 'source', { configurable: true, get: () => null });
+    (document.getElementById('m') as HTMLElement & { showPopover(options: { source: HTMLElement }): void }).showPopover({ source: document.getElementById('before')! });
+  });
+  expect(await namedBy()).toEqual(['before']);
+});
+
+test('a command that does not open the menu leaves no invoker: a later script call has none', async () => {
+  await mount(menuMarkup(ITEMS).replace('label="Actions"', '') + '<button id="custom" commandfor="m" command="--x">x</button><button id="hide" commandfor="m" command="hide-popover">h</button>');
+  await page().click('#custom');
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
+  expect(await namedBy()).toEqual([]);
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).hidePopover());
+  await page().click('#hide');
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
+  expect(await namedBy()).toEqual([]);
+});
+
+test('static markup on the page before define: no item throws, the menu finds its items and its toggle state', async () => {
+  const errors: string[] = [];
+  page().on('pageerror', (error) => errors.push(error.message));
+  await page().evaluate((html) => {
+    document.title = 'Menu';
+    document.documentElement.lang = 'en';
+    document.body.innerHTML = html;
+  }, menuMarkup(`<glass-menu-item id="a">A</glass-menu-item><glass-menu-item id="b" type="checkbox" checked>B</glass-menu-item><glass-menu-item id="c">C</glass-menu-item>`));
+  await page().evaluate(async () => {
+    window.glassMenuComponent.defineAll();
+    await Promise.all([...document.querySelectorAll('glass-menu, glass-menu-item')].map((element) => (element as MenuLike).updateComplete));
+  });
+  expect(errors).toEqual([]);
+  const result = await page().evaluate(() => ({
+    toggle: document.getElementById('m')!.matches(':state(has-toggle)'),
+    // The roving tabindex: exactly one item is a Tab stop.
+    stops: ['a', 'b', 'c'].filter((id) => document.getElementById(id)!.tabIndex === 0).length,
+  }));
+  expect(result).toEqual({ toggle: true, stops: 1 });
+  await page().click('#inv');
+  await page().waitForFunction(() => document.getElementById('m')!.matches(':popover-open'));
+  await page().waitForFunction(() => document.activeElement?.id === 'a');
+});
+
+test('a submenu without toggle items has no checkmark column, also inside a macOS menu that has one', async () => {
+  await mount(
+    menuMarkup(
+      `<glass-menu-item id="t" type="checkbox" checked>Toggle</glass-menu-item>
+       <glass-menu-item id="more">More<glass-menu id="sm" slot="submenu" label="More"><glass-menu-item id="inner">Inner</glass-menu-item></glass-menu></glass-menu-item>`,
+      'macos',
+    ),
+  );
+  await page().click('#inv');
+  await page().waitForFunction(() => document.getElementById('m')!.matches(':popover-open'));
+  await page().click('#more');
+  await page().waitForFunction(() => document.getElementById('sm')!.matches(':popover-open'));
+  const column = await page().evaluate(() => {
+    const display = (id: string) => getComputedStyle(document.getElementById(id)!.shadowRoot!.querySelector('.check')!).display;
+    return { parent: display('t'), submenu: display('inner') };
+  });
+  expect(column).toEqual({ parent: 'flex', submenu: 'none' });
 });
 
 test('the items of the menu are the ones in it and in its sections, not the ones of a submenu', async () => {

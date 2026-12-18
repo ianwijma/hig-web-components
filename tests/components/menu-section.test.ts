@@ -63,6 +63,29 @@ test('a line separates the sections: none before the first, one before each of t
   expect(shown).toEqual([false, true, true]);
 });
 
+test('a line also separates a section from the loose items after it, and not from a section or the end of the menu', async () => {
+  await mount(
+    menuMarkup(`
+      <glass-menu-item id="top">Top</glass-menu-item>
+      <glass-menu-section id="s1"><glass-menu-item id="a">A</glass-menu-item></glass-menu-section>
+      <glass-menu-item id="loose">Loose</glass-menu-item>
+      <glass-menu-section id="s2"><glass-menu-item id="b">B</glass-menu-item></glass-menu-section>
+      <glass-menu-section id="s3"><glass-menu-item id="c">C</glass-menu-item></glass-menu-section>`),
+  );
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
+  const shown = await page().evaluate(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const display = (id: string, part: string) => getComputedStyle(document.getElementById(id)!.shadowRoot!.querySelector(part)!).display !== 'none';
+    return {
+      // Above: every section that is not the first child (one after a loose item has its own line above).
+      above: ['s1', 's2', 's3'].map((id) => display(id, '.separator')),
+      // Below: only the section that a loose item follows.
+      below: ['s1', 's2', 's3'].map((id) => display(id, '.separator-after')),
+    };
+  });
+  expect(shown).toEqual({ above: [true, true, true], below: [true, false, false] });
+});
+
 test('the separator is the kit height: 21 on iOS and 11 on macOS', async () => {
   const heights = () =>
     page().evaluate(async () => {
@@ -109,6 +132,29 @@ test('small and medium layouts: tiles in a row on iOS, a list on macOS', async (
   await mount(menuMarkup(markup('medium'), 'macos'));
   await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
   expect(await read()).toMatchObject({ stacked: true, small: false, medium: false });
+});
+
+test('a checked checkbox or radio tile looks different from an unchecked one, in forced colours too', async () => {
+  const markup = `<glass-menu-section id="g" layout="medium">
+      <glass-menu-item id="on" type="checkbox" checked><span slot="icon">1</span>On</glass-menu-item>
+      <glass-menu-item id="off" type="checkbox"><span slot="icon">2</span>Off</glass-menu-item>
+    </glass-menu-section>`;
+  const looks = () =>
+    page().evaluate(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const row = (id: string) => getComputedStyle(document.getElementById(id)!.shadowRoot!.querySelector('.row')!);
+      const on = row('on');
+      const off = row('off');
+      return { fill: [on.backgroundColor, off.backgroundColor], text: [on.color, off.color] };
+    });
+  await mount(menuMarkup(markup, 'ios'));
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
+  const normal = await looks();
+  expect(normal.fill[0]).not.toBe(normal.fill[1]);
+  expect(normal.text[0]).not.toBe(normal.text[1]);
+  await page().emulateMedia({ forcedColors: 'active' });
+  const forced = await looks();
+  expect(forced.fill[0]).not.toBe(forced.fill[1]);
 });
 
 test('the items of a tile row are still menu items, in order, and a section without a valid layout is a list', async () => {
