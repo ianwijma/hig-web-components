@@ -47,6 +47,8 @@ export class GlassModalTest extends GlassElement {
       },
       returnFocus: () => document.getElementById(host.getAttribute('fallback') ?? ''),
       exitMotion: () => host.exitMotionTest?.() ?? Promise.resolve(),
+      // The attribute `switchable`: the dialog can be made non-modal while it is open (`setModal`), without the focus moving.
+      switchable: () => host.hasAttribute('switchable'),
     });
     // The attribute `refuse-open` makes the host prevent `beforetoggle` of an open.
     for (const type of ['beforetoggle', 'toggle']) {

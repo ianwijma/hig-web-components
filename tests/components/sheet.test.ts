@@ -1676,7 +1676,16 @@ function undimmedMarkup(attributes = '', extra = ''): string {
     <glass-sheet id="s" aria-label="Test sheet" grabber-label="Resize sheet" detents="medium large" undimmed-detent="medium" ${attributes}>${FILLER}</glass-sheet>${extra}`;
 }
 
-const isModalNow = (id = 's'): Promise<boolean> => onSheet((el) => el.shadowRoot!.querySelector('dialog')!.matches(':modal'), undefined, id);
+/** Whether the sheet blocks the page now: a native modal, or a sheet with an undimmed detent while it is modal (it is shown once, as a non-modal dialog, and the layer holds the page). */
+const isModalNow = (id = 's'): Promise<boolean> =>
+  onSheet(
+    (el) => {
+      const dialog = el.shadowRoot!.querySelector('dialog')!;
+      return dialog.matches(':modal') || dialog.hasAttribute('data-glass-modal');
+    },
+    undefined,
+    id,
+  );
 const rootLocked = (): Promise<boolean> => page.evaluate(() => document.documentElement.style.overflow === 'hidden');
 const behindClicks = (): Promise<number> => page.evaluate(() => (window as unknown as { __behind?: number }).__behind ?? 0);
 /** What a real click on the top-corner button would hit. */
@@ -1934,6 +1943,9 @@ test('undimmed-detent: a modal that opens from the page stacks above the sheet a
   await pause(500);
   expect(await isModalNow()).toBe(true);
   expect(await isOpen()).toBe(true);
+  // The state follows, and the focus (back on the page, where the second sheet's opener was) moves into the sheet that is modal now (QU5).
+  expect(await onSheet((el) => el.matches(':state(non-modal)'))).toBe(false);
+  expect(await activeIn()).toBe('inner');
   expect((await allLog()).filter((entry) => !entry.startsWith('change'))).toEqual([]);
 });
 
@@ -1967,19 +1979,250 @@ test('undimmed-detent: the scroll lock follows the swap, and a close from the un
   expect(await allLog()).toEqual(['beforetoggle:closed>open', 'toggle:closed>open']);
 });
 
-test('undimmed-detent: without the attribute the sheet is modal at every detent, as before', async () => {
+test('undimmed-detent: without the attribute the sheet is a native modal at every detent; the attribute is read when the sheet opens', async () => {
   await mount(undimmedMarkup('').replace('undimmed-detent="medium"', ''));
   await open();
   expect(await isModalNow()).toBe(true);
   expect(await rootLocked()).toBe(true);
+  expect(await onSheet((el) => el.shadowRoot!.querySelector('dialog')!.matches(':modal'))).toBe(true);
+  // A native modal cannot become non-modal without being shown again (which moves the focus): the change waits for the next open.
   await onSheet((el) => {
     el.undimmedDetent = 'medium';
   });
   await pause(200);
+  expect(await isModalNow()).toBe(true);
+  await onSheet((el) => el.close());
+  await closed();
+  await open();
+  await pause(200);
   expect(await isModalNow()).toBe(false);
+  // Taken away while it is open: it is modal at once (the page is held out of reach again).
   await onSheet((el) => {
     el.undimmedDetent = '';
   });
   await pause(200);
   expect(await isModalNow()).toBe(true);
+  expect(await rootLocked()).toBe(true);
+});
+
+// Second review: removal during the exit, no focus movement in the switch, a resize during a drag, the delayed switch to modal
+
+/** A fake visual viewport (as above) and a count of the `resize` listeners of the window and every listener of the viewport that are alive. */
+const SPY_LISTENERS = (): void => {
+  const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+  Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+  const alive = { window: new Set<unknown>(), viewport: new Set<unknown>() };
+  const spy = (target: EventTarget, set: Set<unknown>, only?: string): void => {
+    const add = target.addEventListener.bind(target);
+    const remove = target.removeEventListener.bind(target);
+    target.addEventListener = (type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void => {
+      if (listener && (only === undefined || type === only)) set.add(`${type}:${String(listener)}`);
+      add(type, listener, options);
+    };
+    target.removeEventListener = (type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void => {
+      set.delete(`${type}:${String(listener)}`);
+      remove(type, listener, options);
+    };
+  };
+  spy(window, alive.window, 'resize');
+  spy(viewport, alive.viewport);
+  (window as unknown as { __alive: () => { resize: number; viewport: number } }).__alive = () => ({ resize: alive.window.size, viewport: alive.viewport.size });
+  (window as unknown as { __viewport: typeof viewport }).__viewport = viewport;
+};
+
+const alive = (): Promise<{ resize: number; viewport: number }> => page.evaluate(() => (window as unknown as { __alive: () => { resize: number; viewport: number } }).__alive());
+
+test('removing a sheet during its exit motion lets go of its listeners and states, and the element can be shown again (close() then remove() in one task)', async () => {
+  await openPage(PHONE, SPY_LISTENERS);
+  await mount();
+  const idle = await alive();
+  await open();
+  const held = await alive();
+  // Sanity: an open sheet holds the window resize listener and the visual viewport tracker.
+  expect(held.resize).toBeGreaterThan(idle.resize);
+  expect(held.viewport).toBeGreaterThan(idle.viewport);
+  await record();
+  await onSheet((el) => {
+    (window as unknown as { __held: Sheet }).__held = el;
+    // The exit motion starts in `close()`; the element is gone in the same task (React: `open` false and unmount in one render).
+    void el.close();
+    el.remove();
+  });
+  await pause(200);
+  expect(await alive()).toEqual(idle);
+  expect(await log()).toEqual([]);
+  const state = await page.evaluate(() => {
+    const el = (window as unknown as { __held: Sheet }).__held;
+    return { closing: el.matches(':state(closing)'), nonModal: el.matches(':state(non-modal)'), dragging: el.matches(':state(dragging)'), open: el.open };
+  });
+  expect(state).toEqual({ closing: false, nonModal: false, dragging: false, open: false });
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+  // Put back and shown again: it opens at its detent, and a normal close lets go again.
+  await page.evaluate(() => {
+    const el = (window as unknown as { __held: Sheet }).__held;
+    document.body.append(el);
+    return el.show();
+  });
+  await rest();
+  expect(await isOpen()).toBe(true);
+  expect((await box()).height).toBeCloseTo(MEDIUM, 0);
+  expect((await alive()).resize).toBe(held.resize);
+  await onSheet((el) => el.close());
+  await closed();
+  await pause(100);
+  expect(await alive()).toEqual(idle);
+});
+
+test('removing a sheet during its exit motion also works when the exit has run for a while', async () => {
+  await openPage(PHONE, SPY_LISTENERS);
+  await mount();
+  const idle = await alive();
+  await open();
+  await onSheet((el) => {
+    void el.close();
+  });
+  await pause(60);
+  expect(await onSheet((el) => el.matches(':state(closing)'))).toBe(true);
+  await onSheet((el) => el.remove());
+  await pause(200);
+  expect(await alive()).toEqual(idle);
+});
+
+/** The page behind has a button (`behind`), the sheet has a field with text that is not committed yet. Events of the focus and of `change` go into `window.__focus`. */
+async function focusProbe(): Promise<void> {
+  await mount(undimmedMarkup('').replace(FILLER, '<input id="field">'));
+  await page.focus('#behind');
+  await open();
+  await page.evaluate(() => {
+    const log: string[] = [];
+    (window as unknown as { __focus: string[] }).__focus = log;
+    const record = (target: EventTarget, name: string, types: string[]): void => {
+      for (const type of types) target.addEventListener(type, () => log.push(`${name}:${type}`), true);
+    };
+    record(document.getElementById('field')!, 'field', ['focus', 'blur', 'focusin', 'focusout', 'change']);
+    record(document.getElementById('behind')!, 'behind', ['focus', 'blur', 'focusin', 'focusout']);
+    record(document, 'document', ['focus', 'blur', 'focusin', 'focusout', 'change']);
+  });
+}
+
+const focusLog = (): Promise<string[]> => page.evaluate(() => [...(window as unknown as { __focus: string[] }).__focus]);
+
+/** The user types in the field of the sheet (the text is not committed: a blur would fire `change`), and nothing has moved the focus yet. */
+async function typeInField(): Promise<void> {
+  await focusProbe();
+  expect(await activeIn()).toBe('field');
+  await page.keyboard.type('abc');
+  expect(await focusLog()).toEqual([]);
+}
+
+chromiumOnly('undimmed-detent: a real touch drag across the boundary and back moves no focus: no blur, focus or change on the field, the opener or the document', async () => {
+  await typeInField();
+  const g = await grabberPoint();
+  const finger = await fingerDrag(g, -150);
+  expect(await isModalNow()).toBe(true);
+  await finger.move(g.y);
+  await pause(150);
+  expect(await isModalNow()).toBe(false);
+  await finger.move(g.y - 250);
+  await pause(150);
+  expect(await isModalNow()).toBe(true);
+  await finger.end();
+  await rest();
+  expect(await detent()).toBe('large');
+  expect(await isModalNow()).toBe(true);
+  expect(await focusLog()).toEqual([]);
+  expect(await activeIn()).toBe('field');
+  expect(await page.evaluate(() => (document.getElementById('field') as HTMLInputElement).value)).toBe('abc');
+});
+
+test('undimmed-detent: crossing the boundary by `detent` moves no focus: no blur, focus or change on the field, the opener or the document', async () => {
+  await typeInField();
+  const before = await box();
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
+  await onSheet((el) => {
+    el.detent = 'medium';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(false);
+  expect((await box()).height).toBeCloseTo(before.height, 0);
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(true);
+  expect(await focusLog()).toEqual([]);
+  expect(await activeIn()).toBe('field');
+  expect(await page.evaluate(() => (document.getElementById('field') as HTMLInputElement).value)).toBe('abc');
+});
+
+test('undimmed-detent: a focus on a page element stays there while the sheet is non-modal, through a layout change and the same detent', async () => {
+  await focusProbe();
+  // A sheet at the undimmed detent leaves the page usable: the user focuses a page control.
+  await page.focus('#behind');
+  expect(await isModalNow()).toBe(false);
+  await page.evaluate(() => {
+    (window as unknown as { __focus: string[] }).__focus.length = 0;
+  });
+  await onSheet((el) => {
+    el.detent = 'medium';
+  });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await rest();
+  await pause(200);
+  expect(await isModalNow()).toBe(false);
+  expect(await onSheet((el) => el.matches(':state(non-modal)'))).toBe(true);
+  expect(await activeIn()).toBe('behind');
+  expect(await focusLog()).toEqual([]);
+});
+
+/** Puts a finger on the grabber and drags it up by `dy`, without lifting it. */
+async function fingerUp(dy: number): Promise<Finger> {
+  const g = await grabberPoint();
+  return fingerDrag(g, -dy);
+}
+
+chromiumOnly('a viewport resize during a touch drag: the release rests at the detent of the new window, not above the top', async () => {
+  await mount(sheetMarkup('detents="medium large"'));
+  await open();
+  const finger = await fingerUp(100);
+  expect((await box()).height).toBeCloseTo(MEDIUM + 100, 0);
+  // The phone turns, or the window shrinks, with the finger still down.
+  await page.setViewportSize({ width: 390, height: 600 });
+  await pause(150);
+  // Live: the sheet follows the finger inside the new bounds (not out of the new window).
+  expect((await box()).top).toBeGreaterThanOrEqual(0);
+  await finger.end();
+  await rest();
+  const resting = await box();
+  expect(await detent()).toBe('large');
+  expect(resting.height).toBeCloseTo(600 - 10, 0);
+  expect(resting.top).toBeGreaterThanOrEqual(9.5);
+  expect(resting.bottom).toBeCloseTo(600, 0);
+});
+
+chromiumOnly('the on-screen keyboard opening during a touch drag: the release rests at the detent of the room that is left', async () => {
+  await openPage(PHONE, FAKE_VIEWPORT);
+  await mount(sheetMarkup('detents="medium large"'));
+  await open();
+  const finger = await fingerUp(100);
+  await setKeyboard(300);
+  await pause(150);
+  // Live: above the keyboard already, and not taller than the room (the finger may stretch it a little into the top gap, never out of the window).
+  const during = await box();
+  expect(during.bottom).toBeLessThanOrEqual(844 - 300 + 0.5);
+  expect(during.top).toBeGreaterThanOrEqual(0);
+  await finger.end();
+  await rest();
+  const resting = await box();
+  expect(await detent()).toBe('large');
+  expect(resting.bottom).toBeLessThanOrEqual(844 - 300 + 0.5);
+  expect(resting.top).toBeGreaterThanOrEqual(9.5);
+  expect(resting.height).toBeCloseTo(844 - 300 - 10, 0);
 });

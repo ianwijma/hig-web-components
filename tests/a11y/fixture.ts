@@ -98,7 +98,7 @@ function openTestModal(): () => void {
   const dialog = document.createElement('dialog');
   dialog.id = 'test-modal';
   document.body.append(dialog);
-  const managed: ManagedModal = { dialog, host: dialog, modal: true, closing: false, requestClose: async () => true, close: async () => {}, release: () => unregisterModal(managed) };
+  const managed: ManagedModal = { dialog, host: dialog, modal: true, native: true, closing: false, requestClose: async () => true, close: async () => {}, release: () => unregisterModal(managed) };
   dialog.showModal();
   registerModal(managed);
   return () => {

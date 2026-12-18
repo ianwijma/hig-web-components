@@ -1886,13 +1886,14 @@ test('RTL: focus, Tab, Esc and focus return work with dir rtl, and a popover ins
 // setModal: an open dialog that is not modal (the page behind stays usable), and back
 
 const SWAP_MARKUP = pageMarkup(`<div id="fx" style="position:fixed;z-index:2147483647;left:440px;top:330px;width:140px;height:100px;background:red"></div>
-  <glass-modal-test id="a"><div id="sc" style="height:60px;overflow:auto"><div style="height:1000px"></div></div><input id="in">
+  <glass-modal-test id="a" switchable><div id="sc" style="height:60px;overflow:auto"><div style="height:1000px"></div></div><input id="in">
   <iframe id="fr" style="width:80px;height:30px" srcdoc="<script>parent.__loads=(parent.__loads||0)+1<\\/script>"></iframe></glass-modal-test>
   <glass-modal-test id="b"></glass-modal-test>`);
 
 const setModal = (modal: boolean, id = 'a'): Promise<void> =>
   page.evaluate(([id, modal]) => (document.getElementById(id as string) as GlassModalTest).modal.setModal(modal as boolean), [id, modal] as const);
-const isModal = (id = 'a'): Promise<boolean> => page.evaluate((id) => (document.getElementById(id) as GlassModalTest).shadowRoot!.querySelector('dialog')!.matches(':modal'), id);
+/** Whether the dialog blocks the page now (the layer's word: a switchable dialog is never `:modal` to the browser). */
+const isModal = (id = 'a'): Promise<boolean> => page.evaluate((id) => (document.getElementById(id) as GlassModalTest).modal.modal, id);
 const frames = (count = 8): Promise<void> =>
   page.evaluate(
     (count) =>
@@ -1963,6 +1964,34 @@ testBoth('setModal(false): no cancel, close, beforetoggle or toggle on the host;
   expect(await toggles()).toEqual(togglesBefore);
 });
 
+testBoth('setModal: no blur, focus, focusin, focusout or change anywhere, either way; the page is inert only while the dialog is modal', async () => {
+  await openWithState();
+  await page.evaluate(() => {
+    const log: string[] = [];
+    (window as unknown as { __focus: string[] }).__focus = log;
+    for (const [name, target] of [['in', document.getElementById('in')!], ['opener', document.getElementById('opener')!], ['document', document]] as const) {
+      for (const type of ['focus', 'blur', 'focusin', 'focusout', 'change']) target.addEventListener(type, () => log.push(`${name}:${type}`), true);
+    }
+  });
+  const inertBehind = (): Promise<boolean> => page.evaluate(() => document.getElementById('behind')!.hasAttribute('inert') || document.getElementById('behind')!.closest('[inert]') !== null);
+  expect(await inertBehind()).toBe(true);
+  await setModal(false);
+  await frames();
+  expect(await inertBehind()).toBe(false);
+  await setModal(true);
+  await frames();
+  expect(await inertBehind()).toBe(true);
+  await setModal(false);
+  await setModal(true);
+  await frames();
+  expect(await page.evaluate(() => (window as unknown as { __focus: string[] }).__focus)).toEqual([]);
+  expect((await state()).active).toBe('in');
+  // Closed: nothing stays inert, and nothing the app had inert is touched.
+  await requestClose();
+  await closed();
+  expect(await page.evaluate(() => document.querySelectorAll('[inert]').length)).toBe(0);
+});
+
 test('setModal(false): the page behind can be clicked and scrolled, the scroll lock is off, the dialog stays above the page', async () => {
   await openWithState();
   expect(await rootLocked()).toBe(true);
@@ -2028,7 +2057,7 @@ testBoth('setModal(false): Esc is a close request only while focus is inside the
 });
 
 test('setModal(false) with closedby any: a tap on the page goes to the page and never closes the dialog', async () => {
-  await mount(SWAP_MARKUP.replace('<glass-modal-test id="a">', '<glass-modal-test id="a" closed-by="any">'));
+  await mount(SWAP_MARKUP.replace('<glass-modal-test id="a" switchable>', '<glass-modal-test id="a" switchable closed-by="any">'));
   await openFromOpener();
   // Modal: a click on the backdrop closes (the control of this test).
   await setModal(false);
@@ -2230,7 +2259,7 @@ test('setModal: a reopen right after a close from the non-modal state: the host 
 async function openChildNonModal(): Promise<void> {
   await mount(
     pageMarkup(`<glass-modal-test id="a" closed-by="any"><button id="ina" type="button">In a</button>
-      <glass-modal-test id="c"><input id="inc"></glass-modal-test></glass-modal-test>`),
+      <glass-modal-test id="c" switchable><input id="inc"></glass-modal-test></glass-modal-test>`),
   );
   await openFromOpener();
   await page.focus('#ina');

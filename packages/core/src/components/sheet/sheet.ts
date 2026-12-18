@@ -366,12 +366,25 @@ export class GlassSheet extends GlassDialogBase {
       else modal = this.modalLayer.modal && height > limit;
     }
     if (modal === this.modalLayer.modal) return;
+    // The layer tells `didChangeModal()` when it switched (at once, or later when it waited for a modal above).
+    this.modalLayer.setModal(modal);
+  }
+
+  /** The layer made the sheet modal or non-modal: the state follows, and a sheet that becomes modal over a page that has the focus takes it. */
+  protected override didChangeModal(): void {
+    const dialog = this.#dialogElement;
+    const modal = this.modalLayer.modal;
+    this.setCustomState('non-modal', !modal);
+    if (!modal || !dialog) return;
     // The page had the focus while the sheet was not modal: the sheet takes it when it becomes modal (QU5), the page is inert now.
     // (`:focus-within` is not true for the host while the focus is in its shadow root, so it is asked in two places.)
     const inside = (this.renderRoot as ParentNode & { activeElement?: Element | null }).activeElement != null || (document.activeElement !== null && this.contains(document.activeElement));
-    this.modalLayer.setModal(modal);
-    this.setCustomState('non-modal', !this.modalLayer.modal);
-    if (modal && this.modalLayer.modal && !inside) this.#initialFocus(dialog);
+    if (!inside) this.#initialFocus(dialog);
+  }
+
+  /** Read when the sheet opens: with an `undimmed-detent` the sheet can become non-modal while it is open (a later change of the attribute takes effect at the next open). */
+  protected override isSwitchable(): boolean {
+    return this.undimmedDetent.trim() !== '';
   }
 
   /** While the sheet moves, the swap is checked once per frame (the spring writes the height, nobody tells the sheet). */
@@ -630,7 +643,14 @@ export class GlassSheet extends GlassDialogBase {
 
   /** The window or the keyboard changed: heights again, and the sheet goes to its detent at the new height. */
   #relayout(): void {
-    if (this.#dragging) return;
+    if (this.#dragging) {
+      // The finger still holds the sheet: the new heights are the bounds of the drag from now on (the sheet follows the finger
+      // within them at once, and the release picks from the new detents), and the sheet does not spring anywhere yet.
+      this.#layout();
+      this.#applyDrag();
+      this.requestUpdate();
+      return;
+    }
     const id = this.#target?.id;
     this.#layout();
     const entry = (id ? this.#entryFor(id) : undefined) ?? this.#heights[0];
@@ -667,6 +687,13 @@ export class GlassSheet extends GlassDialogBase {
     const dialog = this.#dialogElement;
     if (!dialog || !this.#dragging || this.#heights.length === 0) return;
     this.#position = this.#positionStart - state.dy;
+    this.#applyDrag();
+  }
+
+  /** Puts the sheet where the finger holds it (`#position`), inside the bounds of the detents of now. */
+  #applyDrag(): void {
+    const dialog = this.#dialogElement;
+    if (!dialog || !this.#dragging || this.#heights.length === 0) return;
     const smallest = this.#heights[0]!.height;
     const largest = this.#heights.at(-1)!.height;
     let height = this.#position;

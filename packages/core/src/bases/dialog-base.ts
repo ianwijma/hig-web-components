@@ -97,6 +97,11 @@ export abstract class GlassDialogBase extends GlassElement {
   #returnValue = '';
   /** Whether `didOpen()` has run for the current session (`false` again when the exit starts). */
   #opened = false;
+  /**
+   * `didOpen()` ran and `didClose()` did not yet: the subclass holds listeners and trackers. Unlike `#opened` it stays `true`
+   * through the exit motion, so an element that is removed during it still lets go (the layer releases it without a `close`).
+   */
+  #holding = false;
   #warnedName = false;
   /** Counts the calls of `show()`, `close()` and `requestClose()`: a call that waits and was overtaken does nothing more. */
   #intent = 0;
@@ -113,6 +118,8 @@ export abstract class GlassDialogBase extends GlassElement {
         return CLOSED_BY_VALUES.includes(host.closedBy) ? host.closedBy : 'closerequest';
       },
       exitMotion: () => this.#exitMotion(),
+      switchable: () => this.isSwitchable(),
+      modalChanged: () => this.didChangeModal(),
     });
     // A `returnValue` set before `define()` is an own property that hides the accessor: move it into our state.
     if (Object.hasOwn(this, 'returnValue')) {
@@ -241,10 +248,25 @@ export abstract class GlassDialogBase extends GlassElement {
     return Promise.resolve();
   }
 
+  /**
+   * Read when the dialog opens: whether it can become non-modal while it is open (`modalLayer.setModal()`) without the
+   * focus moving. Such a dialog is shown once, as a non-modal dialog in the top layer, and the modal layer does the rest of
+   * what a modal does (the inert page, the scroll lock, Esc and light dismiss). Default: `false`, a native modal.
+   */
+  protected isSwitchable(): boolean {
+    return false;
+  }
+
+  /** Called after an open dialog became modal or non-modal (`modalLayer.setModal()`, or the delayed switch back to modal that waited for a modal above). Default: nothing. */
+  protected didChangeModal(): void {}
+
   /** Called when the dialog has opened, in the task of `show()` before the next paint (also when it was opened again during its exit). Default: nothing. */
   protected didOpen(): void {}
 
-  /** Called when the dialog has closed (after the `close` event), and when the element is removed while open (no event then). Default: nothing. */
+  /**
+   * Called when the dialog has closed (after the `close` event), and when the element is removed while open or during its
+   * exit motion (no event then). Release what `didOpen()` took (listeners, trackers, timers) here. Default: nothing.
+   */
   protected didClose(): void {}
 
   protected override render(): TemplateResult {
@@ -271,12 +293,19 @@ export abstract class GlassDialogBase extends GlassElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // The layer let go without events (like the browser): the state follows.
-    if (this.#opened) {
+    // The layer let go without events (like the browser): the state follows. Also during the exit motion, which `#opened`
+    // does not cover: the exit is over for good, so nothing the open took may stay (listeners, trackers, states).
+    if (this.#opened || this.#holding) {
       this.#opened = false;
       this.open = false;
-      this.didClose();
+      this.#release();
     }
+  }
+
+  /** `didClose()`, once per `didOpen()`. */
+  #release(): void {
+    this.#holding = false;
+    this.didClose();
   }
 
   /** Brings `open`, `didOpen()` in line with what the layer says. */
@@ -284,6 +313,7 @@ export abstract class GlassDialogBase extends GlassElement {
     if (this.open !== open) this.open = open;
     if (open && !this.#opened) {
       this.#opened = true;
+      this.#holding = true;
       this.#returnValue = '';
       this.didOpen();
     }
@@ -306,7 +336,7 @@ export abstract class GlassDialogBase extends GlassElement {
     // A close the browser made (a `<form method="dialog">`) did not go through the exit motion.
     this.#opened = false;
     if (this.open) this.open = false;
-    this.didClose();
+    this.#release();
   };
 
   /** A dialog without a name is read as "dialog" by a screen reader: say so once per element in development. */

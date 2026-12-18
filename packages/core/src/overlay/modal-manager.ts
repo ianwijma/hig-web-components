@@ -16,10 +16,12 @@
 
 /** What the manager needs to know about an open modal. */
 export interface ManagedModal {
-  /** The `<dialog>` that is shown, modally or (see `modal`) as a popover. */
+  /** The `<dialog>` that is shown, modally or (see `native`) as a popover. */
   readonly dialog: HTMLDialogElement;
-  /** Whether the dialog blocks the page (`:modal`). `false` while it is open without being modal. */
+  /** Whether the dialog blocks the page. `false` while it is open without being modal. */
   readonly modal: boolean;
+  /** Whether the dialog was opened with `showModal()` (`:modal`). `false` for a switchable dialog: it is a manual popover all along. */
+  readonly native: boolean;
   /** The component that owns the dialog. */
   readonly host: HTMLElement;
   /** Asks the modal to close through its guard. Resolves `true` when it closed, `false` when the guard refused. */
@@ -46,10 +48,10 @@ const stack: Entry[] = [];
  * Whether an open dialog has left the top layer without a `close` event: it is no longer in the document (a re-render
  * removed it), or it was moved (it keeps its `open` attribute but is no longer `:modal`, or no longer `:popover-open`
  * for one that is open without being modal). A dialog that the browser closed has no `open` attribute and is still
- * connected: its controller finishes through the `close` event.
+ * connected: its controller finishes through the `close` event. `native` is whether it was opened with `showModal()`.
  */
-export function isDetached(dialog: HTMLDialogElement | null | undefined, modal = true): boolean {
-  return !dialog?.isConnected || (dialog.hasAttribute('open') && !dialog.matches(modal ? ':modal' : ':popover-open'));
+export function isDetached(dialog: HTMLDialogElement | null | undefined, native = true): boolean {
+  return !dialog?.isConnected || (dialog.hasAttribute('open') && !dialog.matches(native ? ':modal' : ':popover-open'));
 }
 
 /**
@@ -58,7 +60,7 @@ export function isDetached(dialog: HTMLDialogElement | null | undefined, modal =
  */
 function prune(): void {
   for (const { modal } of stack.slice()) {
-    if (isDetached(modal.dialog, modal.modal)) modal.release();
+    if (isDetached(modal.dialog, modal.native)) modal.release();
   }
 }
 

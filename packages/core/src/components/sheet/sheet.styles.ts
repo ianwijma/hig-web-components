@@ -18,7 +18,7 @@ export const sheetStyles = css`
     transition: none;
   }
   @starting-style {
-    dialog[part='dialog']:modal {
+    dialog[part='dialog']:is(:modal, [data-glass-modal]) {
       opacity: 1;
     }
   }
@@ -67,7 +67,7 @@ export const sheetStyles = css`
       1
     );
   }
-  dialog[part='dialog']:modal::backdrop {
+  dialog[part='dialog']:is(:modal, [data-glass-modal])::backdrop {
     opacity: var(--glass-sheet-scrim, 1);
   }
   dialog[part='dialog'][data-closing]::backdrop {

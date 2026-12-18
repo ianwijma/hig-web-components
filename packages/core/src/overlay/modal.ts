@@ -40,11 +40,11 @@ import {
   notifyStackChange,
   onStackChange,
   parentFor,
-  raiseModal,
   registerModal,
   unregisterModal,
   type ManagedModal,
 } from './modal-manager';
+import { inertOutside } from './page-inert';
 import { lockScroll } from './scroll-lock';
 
 /** Who may close the modal besides the code: `any` (Esc and a click on the backdrop), `closerequest` (Esc and Back), `none`. */
@@ -66,6 +66,16 @@ export interface ModalControllerOptions {
    * `getAnimations()` together, at most 2 seconds. A rejection counts as done. Default: nothing.
    */
   exitMotion?: () => Promise<unknown>;
+  /**
+   * Read when the dialog opens. A switchable dialog can be made non-modal and modal again while it is open (see
+   * {@link ModalController.setModal}) without the focus moving. It is shown once, as a non-modal dialog in the top layer
+   * (a manual popover), and the controller itself holds what `showModal()` gives while it is modal: the inert page
+   * ({@link inertOutside}), the scroll lock, `aria-modal`, Esc and light dismiss (the native `closedby` works on a non-modal
+   * dialog too). A dialog that is not switchable is a native modal, and `setModal()` does nothing. Default: `false`.
+   */
+  switchable?: () => boolean;
+  /** Called after the dialog became modal or non-modal by itself, or by `setModal()` (also the delayed one that waited for a modal above). */
+  modalChanged?: () => void;
 }
 
 /** Attribute that is set while the exit motion runs. */
@@ -159,6 +169,8 @@ export class ModalController implements ReactiveController {
   #frame = 0;
   /** A pointer press on the backdrop started (the fallback of `closedby="any"`). */
   #pressedBackdrop = false;
+  /** What the pointer listeners of the fallback are on: the dialog, or the document for a switchable one. */
+  #pointerTarget: EventTarget | null = null;
   #returnValue = '';
   readonly #managed: ManagedModal;
   /** The dialog that the toggle forwarding listeners are on. */
@@ -169,6 +181,10 @@ export class ModalController implements ReactiveController {
   #closeAnnounced = false;
   /** `false` while the dialog is open without being modal (see {@link setModal}). */
   #modal = true;
+  /** This session is switchable: the dialog is a non-modal dialog in the top layer all along, and `#modal` is what the controller makes of it. */
+  #emulated = false;
+  /** Lets the page behind go again (it is inert while an emulated dialog is modal). */
+  #releaseInert: (() => void) | null = null;
   /** What the last call of {@link setModal} asked for: a swap to modal that waits for the modals above is still wanted. */
   #wantModal = true;
   /** The events of a swap are swallowed while this is set. */
@@ -195,6 +211,9 @@ export class ModalController implements ReactiveController {
       host,
       get modal(): boolean {
         return controller.#modal;
+      },
+      get native(): boolean {
+        return !controller.#emulated;
       },
       get closing(): boolean {
         return controller.#state === 'closing';
@@ -231,8 +250,8 @@ export class ModalController implements ReactiveController {
   /** Ends the session of a dialog that is no longer in the document, or no longer modal (moved): it has left the top layer, so no `close` comes. */
   #checkDialog(): void {
     if (this.#state === 'closed') return;
-    // A dialog that is open without being modal is a popover: it has left the top layer when it is not `:popover-open` any more.
-    if (isDetached(this.#dialog, this.#modal)) this.#release();
+    // A switchable dialog is a popover all along: it has left the top layer when it is not `:popover-open` any more.
+    if (isDetached(this.#dialog, !this.#emulated)) this.#release();
   }
 
   /** Lets go of an open modal without events (the host or its dialog left the document), after the ones above it. */
@@ -264,23 +283,23 @@ export class ModalController implements ReactiveController {
 
   /**
    * Makes an open dialog non-modal, or modal again, without closing it (an "undimmed" sheet: the page behind stays usable).
-   * Nothing is lost: focus, scroll positions, form state and iframes stay, and the host sees no `cancel`, `close`,
-   * `beforetoggle` or `toggle` of the swap. The dialog stays in the top layer, so it stays above the page.
+   * Only for a switchable dialog (see {@link ModalControllerOptions.switchable}); for any other it does nothing. Nothing
+   * is shown again, so nothing moves: the focus (no `blur`, `focusout` or `change` on the field that has it), the scroll
+   * positions, the form state and the iframes stay, and the host sees no `cancel`, `close`, `beforetoggle` or `toggle`. The
+   * dialog stays in the top layer, so it stays above the page.
    *
-   * - Non-modal: the page is not inert, the root scroll lock and the scrim are off, there is no light dismiss, and Esc
-   *   asks `requestClose()` only while focus is inside the dialog (the controller takes it, the browser sends none). The
-   *   dialog keeps its place on the modal stack and its parent: it closes with its parent, but it does not block (a modal
+   * - Non-modal: the page is not inert, the root scroll lock, the scrim and `aria-modal` are off, there is no light dismiss,
+   *   and Esc asks `requestClose()` only while focus is inside the dialog (the controller takes it, the browser sends none).
+   *   The dialog keeps its place on the modal stack and its parent: it closes with its parent, but it does not block (a modal
    *   that opens from the page stacks above it and does not close it).
-   * - Modal: everything as `show()` made it. While a modal is open above it, the swap waits until that one closed (or
-   *   stopped being modal).
+   * - Modal: the page is inert, the scroll is locked, the scrim and `aria-modal` are on, and Esc and light dismiss are the
+   *   browser's (`closedby`). While a modal is open above it, this waits until that one closed (or stopped being modal).
    *
-   * The swap is `close()` + `showModal()` (or `show()` + `showPopover()`) in one task. The events it makes are
-   * swallowed by a capture listener on the dialog, which holds for a few frames (the `close` and `toggle` events are
-   * queued tasks). Focus that was inside the dialog is put back. Does nothing while the dialog is closed or closing.
+   * Does nothing while the dialog is closed or closing.
    */
   setModal(modal: boolean): void {
     this.#wantModal = modal;
-    if (this.#state !== 'open' || !this.#dialog) return;
+    if (this.#state !== 'open' || !this.#dialog || !this.#emulated) return;
     if (modal === this.#modal) {
       this.#stopWaiting?.();
       this.#stopWaiting = null;
@@ -289,7 +308,7 @@ export class ModalController implements ReactiveController {
     if (!modal) {
       this.#stopWaiting?.();
       this.#stopWaiting = null;
-      this.#swap(false);
+      this.#applyModal(false);
       return;
     }
     if (blockedAbove(this.#managed)) {
@@ -297,46 +316,50 @@ export class ModalController implements ReactiveController {
       this.#stopWaiting ??= onStackChange(() => queueMicrotask(() => this.#settleWanted()));
       return;
     }
-    this.#swap(true);
+    this.#applyModal(true);
   }
 
-  /** The stack changed: the swap to modal that was waiting for the modals above can go on when none is left. */
+  /** The stack changed: the switch to modal that was waiting for the modals above can go on when none is left. */
   #settleWanted(): void {
     if (this.#state !== 'open' || !this.#wantModal || this.#modal || blockedAbove(this.#managed)) return;
     this.#stopWaiting?.();
     this.#stopWaiting = null;
-    this.#swap(true);
+    this.#applyModal(true);
   }
 
-  /** The swap itself (see {@link setModal}). */
-  #swap(toModal: boolean): void {
+  /**
+   * Makes a switchable dialog modal or not: the page is inert and the scroll locked while it is modal, and the hooks of
+   * the styles (`data-glass-modal` for the scrim) and of the accessibility tree (`aria-modal`) follow. The dialog itself
+   * is not touched (see {@link setModal}).
+   */
+  #applyModal(modal: boolean): void {
     const dialog = this.#dialog!;
-    const active = deepActiveElement();
-    const keep = active instanceof HTMLElement && flatContains(dialog, active) ? active : null;
-    this.#holdSwap();
-    if (toModal) {
-      if (dialog.matches(':popover-open')) dialog.hidePopover();
-      dialog.removeAttribute('popover');
-      dialog.close();
-      dialog.showModal();
-      this.#modal = true;
+    this.#modal = modal;
+    this.#applyModalState(dialog);
+    this.#applyClosedBy(dialog);
+    // It stays on the stack, but blocks no more: a dialog below that waits to be modal can go on.
+    if (!modal) notifyStackChange();
+    this.#options.modalChanged?.();
+  }
+
+  /** Puts what a modal holds on or off the page and the dialog, as `#modal` says. */
+  #applyModalState(dialog: HTMLDialogElement): void {
+    if (this.#modal) {
+      // A native modal has all of this from `showModal()`.
+      if (this.#emulated) {
+        dialog.setAttribute('data-glass-modal', '');
+        dialog.setAttribute('aria-modal', 'true');
+        this.#releaseInert ??= inertOutside(dialog);
+      }
       if (this.#options.scrollLock !== false && !this.#releaseScroll) this.#releaseScroll = lockScroll();
-      // `showModal()` put it on top of the top layer: the stack follows.
-      raiseModal(this.#managed);
     } else {
-      dialog.close();
-      dialog.setAttribute('popover', 'manual');
-      dialog.show();
-      dialog.showPopover();
-      this.#modal = false;
+      dialog.removeAttribute('data-glass-modal');
+      dialog.removeAttribute('aria-modal');
+      this.#releaseInert?.();
+      this.#releaseInert = null;
       this.#releaseScroll?.();
       this.#releaseScroll = null;
-      // It stays on the stack, but blocks no more: a dialog below that waits to be modal can go on.
-      notifyStackChange();
     }
-    this.#applyClosedBy(dialog);
-    // The browser moves focus in a swap (Chromium to the scroller): put it back where it was.
-    keep?.focus({ preventScroll: true });
   }
 
   /**
@@ -572,10 +595,12 @@ export class ModalController implements ReactiveController {
     this.#closeAnnounced = false;
     this.#modal = true;
     this.#wantModal = true;
+    this.#emulated = this.#options.switchable?.() === true;
     this.#owedOpenToggle = nativeDialogToggle;
     this.#listenToToggle(dialog);
     // A dialog that closed as a popover keeps the attribute until its `close` came (see #dropPopover): `showModal()` needs
-    // it gone. Taking it away makes toggle events of its own, in some engines in a later task: they are swallowed.
+    // it gone, and a switchable dialog starts from nothing too. Taking it away makes toggle events of its own, in some
+    // engines in a later task: they are swallowed.
     if (dialog.hasAttribute('popover')) {
       this.#holdSwap();
       dialog.removeAttribute('popover');
@@ -586,14 +611,27 @@ export class ModalController implements ReactiveController {
     // can refuse it. Its `toggle` comes later; when it is swallowed, the host gets it from {@link #endSwap}.
     this.#opening = true;
     try {
-      dialog.showModal();
+      if (this.#emulated) {
+        // A switchable dialog is never shown as a native modal (which cannot become non-modal): `show()` opens it, and a manual
+        // popover puts it in the top layer. The `beforetoggle` of the popover is not the host's: it is swallowed with the rest.
+        dialog.setAttribute('popover', 'manual');
+        dialog.show();
+      } else {
+        dialog.showModal();
+      }
     } finally {
       this.#opening = false;
     }
     // A refusal that the engine could not honour (a `beforetoggle` that is not cancelable) is undone.
     if (this.#refused || !dialog.open) {
       if (dialog.open) dialog.close();
+      dialog.removeAttribute('popover');
+      this.#emulated = false;
       return false;
+    }
+    if (this.#emulated) {
+      this.#holdSwap();
+      dialog.showPopover();
     }
     if (!nativeDialogToggle) this.#queueToggle('closed', 'open');
     this.#dialog = dialog;
@@ -611,11 +649,14 @@ export class ModalController implements ReactiveController {
     if (!nativeClosedBy) document.addEventListener('keydown', this.#onKeydown);
     // `any` needs the pointer fallback without the `closedby` attribute, and while a dialog that is not modal is open
     // inside this one: the browser light-dismisses only the last opened dialog.
+    // A switchable dialog has no backdrop that takes the pointer (the one of a popover is `pointer-events: none`): a press
+    // anywhere outside it is the "backdrop", and the document hears it.
     if (this.#closedBy === 'any') {
-      dialog.addEventListener('pointerdown', this.#onPointerDown);
-      dialog.addEventListener('pointerup', this.#onPointerUp);
+      this.#pointerTarget = this.#emulated ? document : dialog;
+      this.#pointerTarget.addEventListener('pointerdown', this.#onPointerDown as EventListener);
+      this.#pointerTarget.addEventListener('pointerup', this.#onPointerUp as EventListener);
     }
-    if (this.#options.scrollLock !== false) this.#releaseScroll = lockScroll();
+    this.#applyModalState(dialog);
     registerModal(this.#managed, parentFor(this.#host, opener));
     // A re-render that removes the dialog while the host stays ends the session (no `close` comes from the browser).
     this.#observer = new MutationObserver(() => this.#checkDialog());
@@ -786,19 +827,25 @@ export class ModalController implements ReactiveController {
     this.#pressedBackdrop = false;
     this.#releaseScroll?.();
     this.#releaseScroll = null;
+    this.#releaseInert?.();
+    this.#releaseInert = null;
+    this.#pointerTarget?.removeEventListener('pointerdown', this.#onPointerDown as EventListener);
+    this.#pointerTarget?.removeEventListener('pointerup', this.#onPointerUp as EventListener);
+    this.#pointerTarget = null;
     unregisterModal(this.#managed);
     if (dialog) {
       dialog.removeEventListener('keydown', this.#onDialogKeydown);
-      if (!this.#modal) this.#dropPopover(dialog);
+      if (this.#emulated) this.#dropPopover(dialog);
       dialog.removeEventListener('cancel', this.#onCancel);
       dialog.removeEventListener('close', this.#onClose);
-      dialog.removeEventListener('pointerdown', this.#onPointerDown);
-      dialog.removeEventListener('pointerup', this.#onPointerUp);
       dialog.removeAttribute(CLOSING_ATTRIBUTE);
+      dialog.removeAttribute('data-glass-modal');
+      dialog.removeAttribute('aria-modal');
     }
     this.#dialog = null;
     this.#modal = true;
     this.#wantModal = true;
+    this.#emulated = false;
   }
 
   /**
@@ -864,7 +911,7 @@ export class ModalController implements ReactiveController {
   };
 
   readonly #onPointerDown = (event: PointerEvent): void => {
-    this.#pressedBackdrop = event.button === 0 && onBackdrop(this.#dialog, event);
+    this.#pressedBackdrop = event.button === 0 && onBackdrop(this.#dialog, event, this.#emulated);
   };
 
   readonly #onPointerUp = (event: PointerEvent): void => {
@@ -873,7 +920,7 @@ export class ModalController implements ReactiveController {
     // With `closedby` the browser light-dismisses, unless a dialog that is not modal was opened inside this one (it is the
     // last opened dialog, and its `closedby` is `none`).
     if (this.#nativeClosedBy && modalsAbove(this.#managed).length === 0) return;
-    if (this.#modal && pressed && event.button === 0 && onBackdrop(this.#dialog, event)) void this.requestClose();
+    if (this.#modal && pressed && event.button === 0 && onBackdrop(this.#dialog, event, this.#emulated) && !blockedAbove(this.#managed)) void this.requestClose();
   };
 
   /**
@@ -959,9 +1006,14 @@ function focusAutofocus(dialog: HTMLDialogElement): void {
   if (target instanceof HTMLElement && deepActiveElement() !== target) target.focus();
 }
 
-/** Whether a pointer event is on the backdrop: on the dialog element, outside its box. */
-function onBackdrop(dialog: HTMLDialogElement | null, event: PointerEvent): boolean {
-  if (!dialog || event.target !== dialog) return false;
+/**
+ * Whether a pointer event is on the backdrop: on the dialog element, outside its box. A switchable dialog has no backdrop
+ * that takes the pointer (the page behind it is inert, so the press lands on the document): it is anywhere outside the dialog.
+ */
+function onBackdrop(dialog: HTMLDialogElement | null, event: PointerEvent, switchable: boolean): boolean {
+  if (!dialog) return false;
+  if (switchable) return !event.composedPath().includes(dialog);
+  if (event.target !== dialog) return false;
   const box = dialog.getBoundingClientRect();
   return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
 }
@@ -1013,11 +1065,11 @@ export const modalStyles = css`
     overscroll-behavior: contain;
     transition: opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
   }
-  dialog:modal {
+  dialog:is(:modal, [data-glass-modal]) {
     opacity: 1;
   }
   @starting-style {
-    dialog:modal {
+    dialog:is(:modal, [data-glass-modal]) {
       opacity: 0;
     }
   }
@@ -1032,11 +1084,11 @@ export const modalStyles = css`
     opacity: 0;
     transition: opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
   }
-  dialog:modal::backdrop {
+  dialog:is(:modal, [data-glass-modal])::backdrop {
     opacity: 1;
   }
   @starting-style {
-    dialog:modal::backdrop {
+    dialog:is(:modal, [data-glass-modal])::backdrop {
       opacity: 0;
     }
   }
