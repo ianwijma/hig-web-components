@@ -35,8 +35,9 @@ type ShowPopover = (options?: { source?: Element }) => void;
  * wraps a `glass-app-icon` (the icon then presses by itself). The element listens on the trigger and opens, anchored to it
  * (`showPopover({ source })`):
  *
- * - a long press: the pointer held for 500 ms without moving more than 10 px (PROVISIONAL, S46-i). The click that follows
- *   is swallowed, so the app is not launched;
+ * - a long press: the pointer held for 500 ms without moving more than 10 px, Apple's defaults (S46-i); the
+ *   `long-press-duration` and `long-press-movement` settings change them. The click that follows is swallowed, so the app is
+ *   not launched;
  * - a `contextmenu` event (a right click, and the long press of Android and desktop touch screens): the browser's menu is
  *   replaced;
  * - the ContextMenu key or Shift+F10 while the trigger has focus (the WAI-ARIA context menu convention, PROVISIONAL, S46-o).
@@ -131,6 +132,8 @@ export class GlassQuickActions extends GlassMenu {
     if (!found) return;
     this.#trigger = found;
     this.#detachLongPress = attachLongPress(found, {
+      delay: () => resolveSetting(this, 'longPressDuration'),
+      tolerance: () => resolveSetting(this, 'longPressMovement'),
       onLongPress: (event) => {
         this.#open(found);
         if (this.matches(':popover-open')) this.#keepOpenThroughRelease(event.pointerId);

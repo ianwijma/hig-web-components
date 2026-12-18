@@ -155,6 +155,27 @@ test('moving more than 10 px during the hold cancels the long press', async () =
   await page.mouse.up();
 });
 
+test('long-press-duration on the element sets the hold time (S46-i)', async () => {
+  await mount(markup(ITEMS, 'long-press-duration="2500"'));
+  await longPress(); // 700 ms: not enough for 2500
+  expect(await isOpen()).toBe(false);
+  await page.mouse.up();
+
+  await mount(markup(ITEMS, 'long-press-duration="150"'));
+  const { x, y } = await center('#app');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await waitOpen(); // opens well before the 500 ms default
+  await page.mouse.up();
+});
+
+test('long-press-movement on the element sets the movement tolerance (S46-i)', async () => {
+  await mount(markup(ITEMS, 'long-press-movement="0"'));
+  await longPress(2);
+  expect(await isOpen()).toBe(false);
+  await page.mouse.up();
+});
+
 test('a tiny movement during the hold still opens', async () => {
   await mount(markup());
   // The 10 px edge is the unit test's. A real mouse over a link starts the browser's link drag after a few px.
