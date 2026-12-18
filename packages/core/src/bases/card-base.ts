@@ -136,7 +136,8 @@ export abstract class GlassCardBase extends GlassElement {
     super();
     // `aria-label`, `aria-labelledby` and `aria-describedby` of the host name and describe the article; `label` is the last name.
     new GlassLabelController(this, () => this.renderRoot?.querySelector('[part="base"]'), {
-      fallbackName: () => this.label.trim() || null,
+      // A removed `label` attribute sets the property to `null`.
+      fallbackName: () => (this.label ?? '').trim() || null,
     });
   }
 
@@ -166,6 +167,17 @@ export abstract class GlassCardBase extends GlassElement {
     super.willUpdate(changed);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
     this.#radius = this.#readRadius();
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    // A property that is reflected to an attribute (a subclass `family`) changes the radius in CSS only after `willUpdate`:
+    // read it again, and draw once more when it moved.
+    const radius = this.#readRadius();
+    if (radius !== this.#radius) {
+      this.#radius = radius;
+      this.requestUpdate();
+    }
   }
 
   protected override firstUpdated(changed: PropertyValues): void {

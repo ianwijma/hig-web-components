@@ -237,3 +237,55 @@ test('label names the article', async () => {
   await mount('<glass-widget label="Tasks today">Hi</glass-widget>');
   expect(await page.getByRole('article', { name: 'Tasks today' }).count()).toBe(1);
 });
+
+test('removing the label, family and rendering-mode attributes throws nothing and warns nothing', async () => {
+  await mount('<glass-widget platform="ios" label="Tasks" family="system-large" rendering-mode="accented">Hi</glass-widget>');
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-widget') as Updatable;
+    el.removeAttribute('label');
+    el.removeAttribute('family');
+    el.removeAttribute('rendering-mode');
+    await el.updateComplete;
+  });
+  expect(await box()).toEqual([158, 158]);
+  expect(await hasState('rendering-full-color')).toBe(true);
+  expect(warnings.filter((text) => !text.startsWith('Lit is in dev mode'))).toEqual([]);
+});
+
+test('properties set before define() are kept', async () => {
+  await page.evaluate(async () => {
+    const el = document.createElement('glass-widget') as Updatable & { family: string; renderingMode: string; label: string };
+    el.family = 'system-medium';
+    el.renderingMode = 'accented';
+    el.label = 'Early';
+    el.setAttribute('platform', 'ios');
+    document.body.append(el);
+    window.glassWidget.defineAll();
+    await el.updateComplete;
+  });
+  expect(await box()).toEqual([338, 158]);
+  expect(await hasState('rendering-accented')).toBe(true);
+  expect(await page.getByRole('article', { name: 'Early' }).count()).toBe(1);
+});
+
+test('the height is a minimum: taller content makes the card taller, the circle keeps its shape', async () => {
+  await mount('<glass-widget platform="ios"><div style="height: 300px">Tall</div></glass-widget>');
+  const [, tall] = await box();
+  expect(tall).toBeGreaterThanOrEqual(300 + 32);
+  expect(await page.evaluate(() => Math.round(document.querySelector('glass-widget')!.shadowRoot!.querySelector('[part="surface"]')!.getBoundingClientRect().height))).toBe(tall!);
+  await mount('<glass-widget platform="ios" family="accessory-circular"><div style="height: 300px">Tall</div></glass-widget>');
+  expect(await box()).toEqual([72, 72]);
+});
+
+test('the surface radius follows a family set as a property', async () => {
+  await mount('<glass-widget platform="ios">Hi</glass-widget>');
+  const radius = await page.evaluate(async () => {
+    const el = document.querySelector('glass-widget') as Updatable & { family: string };
+    el.family = 'accessory-rectangular';
+    await el.updateComplete;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await el.updateComplete;
+    return (el.shadowRoot!.querySelector('glass-surface') as unknown as { radius: number }).radius;
+  });
+  expect(radius).toBe(12);
+});

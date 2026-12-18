@@ -14,8 +14,25 @@ export const widgetStyles = css`
     --_glass-card-radius: var(--glass-widget-radius, var(--glass-radius-widget));
     --_glass-card-padding: var(--glass-widget-padding, var(--glass-space-widget-padding));
     inline-size: var(--_glass-widget-width);
-    block-size: var(--_glass-widget-height);
+    /* The height of the family is a minimum: bigger text (Dynamic Type, \`textScale\`) makes the card taller and does not cut the content. */
+    min-block-size: var(--_glass-widget-height);
+    display: flex;
+    flex-direction: column;
     -webkit-tap-highlight-color: transparent;
+  }
+  :host([hidden]) {
+    display: none;
+  }
+  /* The card fills the host, also when the host is taller than its content. */
+  [part='base'] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    block-size: auto;
+  }
+  [part='content'] {
+    flex: 1 1 auto;
+    block-size: auto;
   }
   :host([family='system-medium']) {
     --_glass-widget-width: var(--glass-widget-width, var(--glass-size-widget-medium-width));
@@ -35,6 +52,8 @@ export const widgetStyles = css`
     --_glass-widget-height: var(--glass-widget-height, var(--glass-size-widget-accessory-circular-size));
     --_glass-card-radius: var(--glass-widget-radius, var(--glass-radius-capsule));
     --_glass-card-padding: var(--glass-widget-padding, 0);
+    /* The circle keeps its shape: its content is a number or a gauge, cut at the edge. */
+    block-size: var(--_glass-widget-height);
   }
   :host([family='accessory-rectangular']) {
     --_glass-widget-width: var(--glass-widget-width, var(--glass-size-widget-accessory-rectangular-width));

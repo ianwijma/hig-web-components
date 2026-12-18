@@ -34,7 +34,8 @@ export type GlassWidgetRenderingMode = (typeof WIDGET_RENDERING_MODES)[number];
  * `family` (Apple's `WidgetFamily`): `system-small` (default), `system-medium`, `system-large`, `system-extra-large`,
  * `accessory-circular`, `accessory-rectangular` and `accessory-inline` (one line of text without background). The sizes are
  * tokens (iOS and macOS sets) and PROVISIONAL, see decision S46-b. Set `--glass-widget-width` and `--glass-widget-height`
- * on the host to give a card another size. The content margin is 16 on the system families and none on the accessory
+ * on the host to give a card another size. The height is a minimum (except `accessory-circular`): larger text makes the card
+ * taller and does not cut the content. The content margin is 16 on the system families and none on the accessory
  * families, where the content fills the shape.
  *
  * `rendering-mode` (Apple's `WidgetRenderingMode`): `full-color` (default) is the glass card with the content in full
@@ -47,6 +48,10 @@ export type GlassWidgetRenderingMode = (typeof WIDGET_RENDERING_MODES)[number];
  * Under Reduce Transparency the glass is the opaque material (surface behaviour), under Increase Contrast and forced
  * colours the card gets an outline. When the content of the default slot changes it cross-fades (`state` motion,
  * Reduce Motion: a fade, `motion="none"`: none). `enter` and `exit` are run by the container.
+ *
+ * Server rendering: before the tag is defined the content is plain text on the page and the `background` content is drawn
+ * as it is. Hide the background until then with `glass-widget:not(:defined) > [slot="background"] { display: none; }` in the
+ * page's CSS.
  *
  * @example
  * // <glass-widget family="system-medium"><strong>Weather</strong><span>21°</span></glass-widget>
@@ -105,7 +110,8 @@ export class GlassWidget extends GlassCardBase {
 
   protected override willUpdate(changed: PropertyValues): void {
     // The mode and family states come first: the base reads the radius (a CSS custom property of the family) in `willUpdate`.
-    if (changed.has('family') && this.family !== this.resolvedFamily) {
+    // A removed attribute sets the property to `null`: that is the default, not a wrong value.
+    if (changed.has('family') && this.family && this.family !== this.resolvedFamily) {
       devWarn(`<glass-widget> family "${this.family}" is not one of ${WIDGET_FAMILIES.join(', ')}. system-small is used.`);
     }
     if (changed.has('renderingMode') && this.renderingMode && this.renderingMode !== this.resolvedRenderingMode) {

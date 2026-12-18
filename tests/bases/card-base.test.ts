@@ -97,6 +97,17 @@ test('label names the article; aria-label wins over it', async () => {
   expect(await page.getByRole('article', { name: 'Forecast' }).count()).toBe(1);
 });
 
+test('removing the label attribute leaves the article unnamed and throws nothing', async () => {
+  await mount('<glass-card-test label="Weather">x</glass-card-test>');
+  await onCard(async (el) => {
+    el.removeAttribute('label');
+    await el.updateComplete;
+  });
+  expect(await onCard((el) => el.label)).toBe(null);
+  expect(await page.getByRole('article', { name: 'Weather' }).count()).toBe(0);
+  expect(await page.getByRole('article').count()).toBe(1);
+});
+
 test('glass-level and renderer of the host go to the surface', async () => {
   await mount('<glass-card-test glass-level="thin" renderer="css">x</glass-card-test>');
   expect(await onCard((el) => (el.shadowRoot!.querySelector('glass-surface') as unknown as { glassLevel: string }).glassLevel)).toBe('thin');
