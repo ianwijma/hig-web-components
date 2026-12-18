@@ -87,7 +87,7 @@ const IOS_SIZES: Record<string, number[]> = {
   'system-small': [158, 158],
   'system-medium': [338, 158],
   'system-large': [338, 354],
-  'system-extra-large': [715, 338],
+  'system-extra-large': [716, 342], // 715.5 x 342 (iPad 820x1180 canvas), rounded by box()
   'accessory-circular': [72, 72],
   'accessory-rectangular': [160, 72],
   'accessory-inline': [234, 26],

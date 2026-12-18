@@ -280,8 +280,8 @@ export const metricTokenStyles = css`
   --glass-size-widget-medium-height: 158px;
   --glass-size-widget-large-width: 338px;
   --glass-size-widget-large-height: 354px;
-  --glass-size-widget-extra-large-width: 715px;
-  --glass-size-widget-extra-large-height: 338px;
+  --glass-size-widget-extra-large-width: 715.5px;
+  --glass-size-widget-extra-large-height: 342px;
   --glass-size-widget-accessory-circular-size: 72px;
   --glass-size-widget-accessory-rectangular-width: 160px;
   --glass-size-widget-accessory-rectangular-height: 72px;
