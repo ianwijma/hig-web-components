@@ -13,6 +13,13 @@ export interface SsrResult {
   /** A scroll view with children and a vertical separator (S04). */
   scrollView: string;
   separator: string;
+  /** A titled box and a card link (S18). */
+  box: string;
+  card: string;
+  /** A disclosure group, a disclosure button and an accordion (S18). */
+  disclosureGroup: string;
+  disclosureButton: string;
+  accordion: string;
   /** A backdrop given a gradient object, and one given its JSON text. */
   backdropObject: string;
   backdropText: string;
@@ -46,6 +53,12 @@ export function expectServerOutput(result: SsrResult): void {
   // S04 W-3: the plain tag, its attributes and the light children; no `tabindex` (the element adds it after it measured).
   expect(result.scrollView).toBe('<glass-scroll-view edge-effect="hard" edges="top leading" scrollbar="hidden" aria-label="Inbox">Row 1</glass-scroll-view>');
   expect(result.separator).toBe('<glass-separator orientation="vertical" inset="leading"></glass-separator>');
+  // S18: the plain tags with their attributes and the light children.
+  expect(result.box).toBe('<glass-box label="Account">Body</glass-box>');
+  expect(result.card).toBe('<glass-card href="/plans/pro" target="_blank">Pro</glass-card>');
+  expect(result.disclosureGroup).toBe('<glass-disclosure-group label="More" open name="faq">Body</glass-disclosure-group>');
+  expect(result.disclosureButton).toBe('<glass-disclosure-button label="Details">Body</glass-disclosure-button>');
+  expect(result.accordion).toBe('<glass-accordion>Items</glass-accordion>');
   // An object for a prop that also has an attribute is a property: the server writes no attribute for it (no
   // "[object Object]", no literal ".gradient"), while the JSON text is the attribute.
   expect(result.backdropObject).toBe('<glass-backdrop></glass-backdrop>');
