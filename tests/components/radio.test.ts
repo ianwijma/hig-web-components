@@ -448,6 +448,20 @@ test('Increase Contrast: a strong edge in the label colour', async () => {
   expect(after).toMatch(/\b2px\b/);
 });
 
+test('forced colours: off and on look different (the Highlight fill and the dot show only when on)', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<glass-radio motion="none">A</glass-radio><glass-radio motion="none" checked>B</glass-radio>');
+  const look = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-radio')].map((el) => {
+      const box = el.shadowRoot!.querySelector('.box')!;
+      return { fill: getComputedStyle(box, '::before').opacity, dot: getComputedStyle(box.querySelector('.dot')!).opacity };
+    }),
+  );
+  expect(look[0]!.fill).toBe('0');
+  expect(look[1]!.fill).toBe('1');
+  expect(look[0]!.dot).not.toBe(look[1]!.dot);
+});
+
 test('forced colours: the on fill is Highlight and the dot HighlightText', async () => {
   await mount('<glass-radio checked></glass-radio>');
   await page.emulateMedia({ forcedColors: 'active' });

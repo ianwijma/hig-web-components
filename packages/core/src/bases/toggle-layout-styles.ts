@@ -58,9 +58,12 @@ export const toggleLayoutStyles = css`
   }
   /* Touch: the input grows to the hit target around the box. The box keeps its size. */
   @media (pointer: coarse) {
+    /* Centred on the box in both axes: with inset 0 and auto margins a box wider than its container is not centred. */
     .control {
-      inset: 0;
-      margin: auto;
+      inset: auto;
+      inset-inline-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
+      inset-block-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
+      margin: 0;
       inline-size: max(100%, var(--glass-size-hit-target));
       block-size: max(100%, var(--glass-size-hit-target));
     }

@@ -180,6 +180,26 @@ test('a cancelled click does not toggle', async () => {
 
 // Remove
 
+test('on touch the remove target is centred on the remove button: it reaches as far to each side', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('<glass-chip removable platform="macos">Swift</glass-chip>');
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-chip')!.shadowRoot!;
+    const remove = root.querySelector('.remove') as HTMLElement;
+    const rect = remove.getBoundingClientRect();
+    const cy = rect.top + rect.height / 2;
+    const cx = rect.left + rect.width / 2;
+    const hits = (dx: number) => (root.elementFromPoint(cx + dx, cy) as HTMLElement | null)?.closest('.remove') === remove;
+    return { coarse: matchMedia('(pointer: coarse)').matches, width: rect.width, left: hits(-20), right: hits(20), farLeft: hits(-24), farRight: hits(24) };
+  });
+  if (!result.coarse || result.width > 40) return;
+  expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false });
+});
+
 test('the remove button fires only glass-remove (bubbles, composed, not cancelable) and the chip stays', async () => {
   await mount('<glass-chip removable>Swift</glass-chip>');
   await record();

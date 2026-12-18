@@ -385,7 +385,21 @@ test('forced colours: system colours when off and on', async () => {
   });
   expect(await style('color', 'button', 0)).toBe(probe);
   expect(parseFloat(await style('border-top-width', '.fill', 1))).toBeGreaterThan(0);
-  expect(await style('border-top-color', '.fill', 1)).toBe(probe);
+  // On differs from off: the highlight pair (off keeps ButtonFace, ButtonText).
+  const pair = await page.evaluate(() => {
+    const read = (value: string, property: 'color' | 'backgroundColor') => {
+      const el = document.createElement('div');
+      document.body.append(el);
+      el.style[property] = value;
+      return getComputedStyle(el)[property];
+    };
+    return { highlight: read('Highlight', 'backgroundColor'), highlightText: read('HighlightText', 'color'), face: read('ButtonFace', 'backgroundColor') };
+  });
+  expect(await style('background-color', '.fill', 1)).toBe(pair.highlight);
+  expect(await style('color', 'button', 1)).toBe(pair.highlightText);
+  expect(await style('background-color', '.fill', 0)).toBe(pair.face);
+  expect(await style('background-color', '.fill', 0)).not.toBe(await style('background-color', '.fill', 1));
+  expect(await style('color', 'button', 0)).not.toBe(await style('color', 'button', 1));
 });
 
 test('RTL: the icon leads on the right', async () => {

@@ -151,9 +151,9 @@ export const chipStyles = css`
     .remove::before {
       content: '';
       position: absolute;
-      inset-inline: 0;
-      inset-block: 0;
-      margin: auto;
+      inset: auto;
+      inset-inline-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
+      inset-block-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
       inline-size: max(100%, var(--glass-size-hit-target));
       block-size: max(100%, var(--glass-size-hit-target));
     }

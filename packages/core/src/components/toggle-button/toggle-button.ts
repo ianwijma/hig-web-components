@@ -1,5 +1,7 @@
+import type { CSSResultGroup } from 'lit';
 import { property } from 'lit/decorators.js';
 import { GlassButton, type GlassButtonVariant } from '../button/button';
+import { toggleButtonStyles } from './toggle-button.styles';
 
 /**
  * A button that stays pressed: on or off, like a checkbox in the shape of a button (APG Button, toggle). It has every
@@ -44,6 +46,8 @@ import { GlassButton, type GlassButtonVariant } from '../button/button';
  */
 export class GlassToggleButton extends GlassButton {
   static override tagName = 'glass-toggle-button';
+
+  static override styles: CSSResultGroup = [GlassButton.styles, toggleButtonStyles];
 
   protected static override toggleProperty: string | null = 'pressed';
 

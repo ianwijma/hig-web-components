@@ -108,10 +108,14 @@ export class GlassRadioGroup extends GlassElement {
    */
   adopt(): void {
     this.#pass();
+    // A `value` set before the radios were defined waits until the radio it names is there (a radio upgraded earlier may not be it).
+    if (this.#pending !== null && this.#radios().some((radio) => radio.value === this.#pending)) this.value = this.#pending;
   }
 
   /** @internal Called by a radio that leaves this group (removed, or moved to another one): it gets back what the group passed. */
   release(radio: GlassRadio): void {
+    // The roving focus of this group left `tabindex="-1"` on the input: outside the group the radio is a Tab stop again.
+    radio.inputElement?.removeAttribute('tabindex');
     if (this.#names.has(radio)) {
       if (radio.name === this.#names.get(radio)) radio.name = '';
       this.#names.delete(radio);

@@ -450,6 +450,21 @@ test('forced colours: the on fill is Highlight and the mark HighlightText', asyn
   expect(result.mark).toBe(result.highlightText);
 });
 
+test('forced colours: off, on and mixed look different (the Highlight fill and the mark show only when on or mixed)', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<glass-checkbox motion="none"></glass-checkbox><glass-checkbox motion="none" checked></glass-checkbox><glass-checkbox motion="none" indeterminate></glass-checkbox>');
+  const look = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-checkbox')].map((el) => {
+      const box = el.shadowRoot!.querySelector('.box')!;
+      const mark = box.querySelector(el.matches(':state(indeterminate)') ? '.mark-dash' : '.mark-check')!;
+      return { fill: getComputedStyle(box, '::before').opacity, mark: getComputedStyle(mark).opacity };
+    }),
+  );
+  expect(look[0]).toEqual({ fill: '0', mark: '0' });
+  expect(look[1]).toEqual({ fill: '1', mark: '1' });
+  expect(look[2]).toEqual({ fill: '1', mark: '1' });
+});
+
 test('on touch the input grows to the hit target and the box keeps its size', async () => {
   await context.close();
   context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
@@ -468,6 +483,28 @@ test('on touch the input grows to the hit target and the box keeps its size', as
   expect(sizes.box).toBe(16);
   if (sizes.coarse) expect(sizes.input).toBeGreaterThanOrEqual(44);
   else expect(sizes.input).toBe(16);
+});
+
+test('on touch the grown input is centred on the box, in both axes', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('<glass-checkbox platform="macos"></glass-checkbox>');
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-checkbox')!.shadowRoot!;
+    const box = root.querySelector('.box')!.getBoundingClientRect();
+    const input = root.querySelector('input')!.getBoundingClientRect();
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      dx: input.left + input.width / 2 - (box.left + box.width / 2),
+      dy: input.top + input.height / 2 - (box.top + box.height / 2),
+    };
+  });
+  if (!result.coarse) return;
+  expect(Math.abs(result.dx)).toBeLessThan(0.5);
+  expect(Math.abs(result.dy)).toBeLessThan(0.5);
 });
 
 test('motion: the fill follows checked, at once with motion="none", as a fade with Reduce Motion', async () => {

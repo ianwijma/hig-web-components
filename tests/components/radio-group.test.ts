@@ -458,6 +458,43 @@ test('a radio moved to another group gives back what the old group passed and ta
   expect(result).toEqual({ moved: { name: 'b', disabled: false, required: false }, out: { name: '', disabled: false, required: false } });
 });
 
+test('a radio moved out of a group is a Tab stop again: no tabindex is left on its input', async () => {
+  await mount(`<glass-radio-group id="g" name="s"><glass-radio id="a" value="a" checked>A</glass-radio><glass-radio id="b" value="b">B</glass-radio></glass-radio-group>`);
+  expect(await tabs()).toEqual([0, -1]);
+  await page.evaluate(async () => {
+    const b = document.getElementById('b') as Radio;
+    document.body.append(b);
+    await b.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  const input = await page.evaluate(() => {
+    const el = document.getElementById('b')!.shadowRoot!.querySelector('input')!;
+    return { attribute: el.getAttribute('tabindex'), tabIndex: el.tabIndex };
+  });
+  expect(input).toEqual({ attribute: null, tabIndex: 0 });
+  // Tab from the checked radio of the group reaches it.
+  await page.evaluate(() => document.getElementById('a')!.shadowRoot!.querySelector('input')!.focus());
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe('b');
+});
+
+test('a group value set before the radios are defined is applied once they are', async () => {
+  const result = await page.evaluate(async () => {
+    const w = window as unknown as { glassRadioGroup: { defineGroup(): void; defineRadio(): void } };
+    w.glassRadioGroup.defineGroup();
+    document.body.innerHTML =
+      '<glass-radio-group id="g" name="s"><glass-radio value="a">A</glass-radio><glass-radio value="b">B</glass-radio></glass-radio-group>';
+    const group = document.getElementById('g') as Group;
+    await group.updateComplete;
+    group.value = 'b';
+    w.glassRadioGroup.defineRadio();
+    await customElements.whenDefined('glass-radio');
+    await new Promise((resolve) => setTimeout(resolve));
+    return { value: group.value, checked: [...document.querySelectorAll('glass-radio')].map((r) => (r as Radio).checked) };
+  });
+  expect(result).toEqual({ value: 'b', checked: [false, true] });
+});
+
 test('a group detached before its radios are defined and attached again still passes its props to them', async () => {
   const result = await page.evaluate(async () => {
     const w = window as unknown as { glassRadioGroup: { defineGroup(): void; defineRadio(): void } };
