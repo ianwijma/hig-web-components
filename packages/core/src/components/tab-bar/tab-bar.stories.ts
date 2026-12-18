@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { tablerBell, tablerHome, tablerSettings, tablerStar, tablerWifi } from '../../icons/tabler.generated';
-import { defaultStory, type ComponentStories } from '../../../../../stories/template';
+import { defaultStory, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassScrollView } from '../scroll-view/scroll-view';
 import { GlassTabAccessory } from '../tab-accessory/tab-accessory';
 import { GlassTabBarItem } from '../tab-bar-item/tab-bar-item';
@@ -113,7 +113,16 @@ const stories: ComponentStories = {
 };
 
 /** A bar of three tabs; edit the attributes in the controls. */
-export const Default = defaultStory(stories);
+const defaultBase = defaultStory(stories);
+export const Default: StoryObj = {
+  ...defaultBase,
+  // On the page background like the other stories: the bar is glass, so the label colours depend on what is behind it.
+  render: (args, context) => {
+    const page = wrapper();
+    page.append((defaultBase.render as (a: unknown, c: unknown) => HTMLElement)(args, context));
+    return page;
+  },
+};
 
 /** Selected (the second tab), disabled, a count badge and a text badge; and right-to-left. */
 export const States: StoryObj = {
