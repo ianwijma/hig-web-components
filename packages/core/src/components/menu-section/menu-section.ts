@@ -3,6 +3,7 @@ import { property } from 'lit/decorators.js';
 import { GlassElement, type GlassPlatform } from '../../glass-element';
 import type { MotionMap } from '../../motion/motion-map';
 import { upgradeProperties } from '../../mixins/upgrade-properties';
+import { MENU_OWNER_SELECTOR } from '../../interaction/menu-owner';
 import { menuSectionStyles } from './menu-section.styles';
 
 /** How the items of a section are laid out: a list of rows, a row of up to four icon-only tiles, or a row of up to three tiles with a label. */
@@ -78,7 +79,7 @@ export class GlassMenuSection extends GlassElement {
   override get resolvedPlatform(): GlassPlatform {
     const own = this.platform;
     if (own === 'ios' || own === 'macos') return own;
-    return (this.closest('glass-menu') as (HTMLElement & { resolvedPlatform?: GlassPlatform }) | null)?.resolvedPlatform ?? super.resolvedPlatform;
+    return (this.closest(MENU_OWNER_SELECTOR) as (HTMLElement & { resolvedPlatform?: GlassPlatform }) | null)?.resolvedPlatform ?? super.resolvedPlatform;
   }
 
   /** @internal The layout in use: `small` and `medium` only on iOS, `list` everywhere else (and for a value that is not a layout). */
