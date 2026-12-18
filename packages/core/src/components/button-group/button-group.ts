@@ -1,4 +1,4 @@
-import type { CSSResultGroup, PropertyValues } from 'lit';
+import type { PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
 import { devWarn } from '../../config/dev';
 import { GlassEffectGroup } from '../effect-group/effect-group';
@@ -38,7 +38,7 @@ export type GlassButtonGroupOrientation = 'horizontal' | 'vertical';
 export class GlassButtonGroup extends GlassEffectGroup {
   static override tagName = 'glass-button-group';
 
-  static override styles: CSSResultGroup = buttonGroupStyles;
+  static override styles = buttonGroupStyles;
 
   /** `horizontal` lays the buttons out in a row in the writing direction (mirrored in RTL), `vertical` in a column. */
   @property({ reflect: true })

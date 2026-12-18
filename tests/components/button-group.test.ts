@@ -141,7 +141,7 @@ test('layout: an inline row with no gap, the token is 0px, the default orientati
   const info = await page.evaluate(() => {
     const g = document.getElementById('g')!;
     const style = getComputedStyle(g);
-    return { display: style.display, direction: style.flexDirection, gap: style.columnGap, token: style.getPropertyValue('--glass-space-button-group').trim(), orientation: g.orientation };
+    return { display: style.display, direction: style.flexDirection, gap: style.columnGap, token: style.getPropertyValue('--glass-space-button-group').trim(), orientation: (g as unknown as { orientation: string }).orientation };
   });
   expect(info).toEqual({ display: 'inline-flex', direction: 'row', gap: '0px', token: '0px', orientation: 'horizontal' });
   const [a, b, c] = [await box('#b0'), await box('#b1'), await box('#b2')];
