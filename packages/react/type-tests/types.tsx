@@ -17,6 +17,7 @@ import {
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassIconButton,
+  GlassInspector,
   GlassLink,
   GlassList,
   GlassListRow,
@@ -30,6 +31,8 @@ import {
   GlassSeparator,
   GlassSkeleton,
   GlassSpinner,
+  GlassSplitPane,
+  GlassSplitView,
   GlassSwitch,
   GlassSurface,
   GlassToggleButton,
@@ -42,10 +45,13 @@ import {
   type GlassCardElement,
   type GlassEffectGroupElement,
   type GlassIconButtonElement,
+  type GlassInspectorElement,
   type GlassLinkElement,
   type GlassListElement,
   type GlassScrollViewElement,
   type GlassSeparatorElement,
+  type GlassSplitPaneElement,
+  type GlassSplitViewElement,
   type GlassSwitchElement,
 } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
@@ -264,6 +270,32 @@ export const wrongSelected = <GlassListRow selected="yes" />;
 
 // @ts-expect-error a section has no selection
 export const sectionSelection = <GlassListSection selection="single" />;
+
+// The split view, its panes and the inspector (S36): numbers for the widths, `onToggle` gets a ToggleEvent, the refs are the element classes.
+const splitRef = createRef<GlassSplitViewElement>();
+const paneRef = createRef<GlassSplitPaneElement>();
+const inspectorRef = createRef<GlassInspectorElement>();
+export const splitViews = (
+  <GlassSplitView ref={splitRef} compactPane="detail" platform="macos">
+    <GlassSplitPane ref={paneRef} name="sidebar" label="Sidebar" width={280} minWidth={200} maxWidth={400} fixed>
+      Sidebar
+    </GlassSplitPane>
+    <GlassSplitPane name="detail" label="Detail">
+      Detail
+    </GlassSplitPane>
+    <GlassInspector ref={inspectorRef} open label="Details" onToggle={(e) => e.newState}>
+      Details
+    </GlassInspector>
+  </GlassSplitView>
+);
+export const paneWidth: number | null | undefined = paneRef.current?.width;
+export const compactPane: string | undefined = splitRef.current?.compactPane;
+
+// @ts-expect-error the width is a number
+export const wrongPaneWidth = <GlassSplitPane width="wide" />;
+
+// @ts-expect-error the inspector has no compact pane
+export const inspectorCompactPane = <GlassInspector compactPane="detail" />;
 
 // @ts-expect-error a variant that does not exist
 export const wrongVariant = <GlassButton variant="nope" />;

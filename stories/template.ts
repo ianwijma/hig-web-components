@@ -80,6 +80,21 @@ function label(text: string): HTMLElement {
   return element;
 }
 
+/**
+ * Wraps a story so every `label` attribute in it is unique ("Sidebar 1", "Sidebar 2"). A landmark name must be unique on the
+ * page (axe `landmark-unique`), and the States and Sizes helpers repeat one label for every element they make.
+ */
+export function uniqueLabels(story: StoryObj): StoryObj {
+  return {
+    ...story,
+    render: (args, context) => {
+      const root = (story.render as unknown as (a: unknown, c: unknown) => HTMLElement)(args, context);
+      root.querySelectorAll('[label]').forEach((element, index) => element.setAttribute('label', `${element.getAttribute('label')} ${index + 1}`));
+      return root;
+    },
+  };
+}
+
 /** Default story: one element. `config.args` are its attributes and editable in the controls. */
 export function defaultStory(config: ComponentStories): StoryObj {
   return {

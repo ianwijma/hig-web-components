@@ -36,6 +36,8 @@ export class GlassNavTest extends GlassElement {
   readonly nav = new NavigationStack(this, {
     root: { key: 'root', title: 'Root' },
     restore: this.restore,
+    // A test sets `window.glassNavEventsOff` before it mounts the host to try the `events: false` option.
+    events: !window.glassNavEventsOff,
     onNavigate: (change) => {
       this.changes.push(change);
       this.marks.push(document.documentElement.dataset.glassNav);
@@ -80,6 +82,7 @@ declare global {
     __rafCalls: number;
     __navListeners: number;
     __historyCalls: number;
+    glassNavEventsOff?: boolean;
   }
 }
 

@@ -20,6 +20,10 @@ export interface SsrResult {
   disclosureGroup: string;
   disclosureButton: string;
   accordion: string;
+  /** A split view, a split pane and an inspector (S36). */
+  splitView: string;
+  splitPane: string;
+  inspector: string;
   /** A backdrop given a gradient object, and one given its JSON text. */
   backdropObject: string;
   backdropText: string;
@@ -59,6 +63,10 @@ export function expectServerOutput(result: SsrResult): void {
   expect(result.disclosureGroup).toBe('<glass-disclosure-group label="More" open name="faq">Body</glass-disclosure-group>');
   expect(result.disclosureButton).toBe('<glass-disclosure-button label="Details">Body</glass-disclosure-button>');
   expect(result.accordion).toBe('<glass-accordion>Items</glass-accordion>');
+  // S36: the plain tags with their attributes (numbers and booleans) and the light children.
+  expect(result.splitView).toBe('<glass-split-view compact-pane="detail">Panes</glass-split-view>');
+  expect(result.splitPane).toBe('<glass-split-pane name="sidebar" width="280" fixed label="Sidebar">Sidebar</glass-split-pane>');
+  expect(result.inspector).toBe('<glass-inspector open label="Details">Details</glass-inspector>');
   // An object for a prop that also has an attribute is a property: the server writes no attribute for it (no
   // "[object Object]", no literal ".gradient"), while the JSON text is the attribute.
   expect(result.backdropObject).toBe('<glass-backdrop></glass-backdrop>');

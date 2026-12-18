@@ -29,6 +29,9 @@
  * With `document.startViewTransition`, `onNavigate` runs inside a view transition and `data-glass-nav="<direction>-<transition>"`
  * (for example `push-slide`) is set on `<html>` until it finishes, so the app can style `::view-transition-*`. No CSS ships here.
  *
+ * A host can keep a step out of the history (`push(entry, { history: false })`, popped alone later) and can switch the
+ * fallback events off (`events: false`).
+ *
  * Push and pop that arrive while a transition runs wait their turn. Push after the host has connected: before that, or
  * after it disconnects, a push or pop changes the stack alone (no history entry, no event) where the Navigation API exists.
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
@@ -93,6 +96,21 @@ export interface NavigationStackOptions<S = unknown> {
    * Default: a number by creation order, which is stable as long as the stacks are created in the same order.
    */
   id?: string;
+  /**
+   * Whether the stack fires `glass-push` and `glass-pop` where the Navigation API is missing. Default true. A host that
+   * declares no event of its own (a component whose task allows none) sets `false`: it learns of changes through `onNavigate`.
+   */
+  events?: boolean;
+}
+
+/** Options of one `push` or `pop`. */
+export interface NavigationStepOptions {
+  /**
+   * Whether the step writes to the browser history. Default true. With `false` the stack changes alone (no history entry,
+   * no traversal), like a stack that is not connected: for steps the user did not ask for, such as setting up the starting
+   * screen. An entry pushed this way is also popped alone, whatever the trigger.
+   */
+  history?: boolean;
 }
 
 // The parts of the Navigation API and View Transitions that this file uses. The DOM lib may not have them yet.
@@ -169,6 +187,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   #swiping = false;
   #swipeWidth = 1;
   #rtl = false;
+  /** The entries pushed without a history entry: they are popped without one too. */
+  readonly #memoryOnly = new WeakSet<NavigationEntry<S>>();
   readonly #drag: DragTracker | undefined;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: NavigationStackOptions<S>) {
@@ -240,12 +260,15 @@ export class NavigationStack<S = unknown> implements ReactiveController {
    * Pushes an entry and reports it. Resolves when `onNavigate` and the transition are done.
    * A push that comes while another change runs waits for it.
    */
-  push(entry: NavigationEntry<S>): Promise<void> {
+  push(entry: NavigationEntry<S>, options: NavigationStepOptions = {}): Promise<void> {
     return this.#enqueue(async () => {
       this.#saveSnapshot();
       this.#forward = [];
       const nav = this.#api;
-      if (nav) await this.#pushWithApi(nav, entry);
+      if (options.history === false) {
+        this.#memoryOnly.add(entry);
+        await this.#commitPush(entry, 'api');
+      } else if (nav) await this.#pushWithApi(nav, entry);
       else if (this.#hasApi()) await this.#commitPush(entry, 'api'); // Not connected: nothing intercepts a navigation, so the stack changes alone.
       else {
         history.pushState(this.#state(undefined, { key: entry.key, depth: this.#entries.length + 1 }), '', entry.url);
@@ -259,16 +282,17 @@ export class NavigationStack<S = unknown> implements ReactiveController {
    *
    * @returns `false` at the root, `true` when an entry was popped.
    */
-  pop(): Promise<boolean> {
-    return this.#pop('api');
+  pop(options: NavigationStepOptions = {}): Promise<boolean> {
+    return this.#pop('api', options.history !== false);
   }
 
-  #pop(trigger: Trigger): Promise<boolean> {
+  #pop(trigger: Trigger, history = true): Promise<boolean> {
     return this.#enqueue(async () => {
       if (!this.canGoBack) return false;
       const index = this.#entries.length - 2;
       const nav = this.#api;
-      if (nav) await this.#popWithApi(nav, index, trigger);
+      if (!history || this.#memoryOnly.has(this.current)) await this.#commitPop(index, trigger);
+      else if (nav) await this.#popWithApi(nav, index, trigger);
       else if (this.#hasApi()) await this.#commitPop(index, trigger);
       else await this.#popWithHistory(index, trigger);
       return true;
@@ -440,7 +464,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       trigger,
     };
     await this.#render(change);
-    if (!this.#hasApi()) {
+    if (!this.#hasApi() && this.#options.events !== false) {
       // No Navigation API: there is no native event, so these report the change (D: P17).
       if (direction === 'push') {
         this.host.dispatchEvent(new CustomEvent('glass-push', { bubbles: true, composed: true, detail: change }));

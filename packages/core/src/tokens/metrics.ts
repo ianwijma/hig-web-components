@@ -469,6 +469,18 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },
   { name: 'sheet-grabber-height', ios: 4, macos: 4, ref: 'S11 / kit hig/10' },
   { name: 'sheet-max-inline-size', ios: 640, macos: 640, ref: 'S11 Q12 / size class 640' },
+
+  // Split view (S36-d). All PROVISIONAL: Apple gives no web numbers. Width, minimum and maximum of a split pane and of the
+  // inspector, in px. The divider line is 1 (HIG: thin divider); its grab area is 8 on a fine pointer (a coarse pointer uses
+  // `--glass-size-hit-target`).
+  { name: 'split-pane-width', ios: 320, macos: 320, ref: 'S36-d, PROVISIONAL' },
+  { name: 'split-pane-min-width', ios: 200, macos: 200, ref: 'S36-d, PROVISIONAL' },
+  { name: 'split-pane-max-width', ios: 480, macos: 480, ref: 'S36-d, PROVISIONAL' },
+  { name: 'inspector-width', ios: 320, macos: 320, ref: 'S36-d, PROVISIONAL' },
+  { name: 'inspector-min-width', ios: 240, macos: 240, ref: 'S36-d, PROVISIONAL' },
+  { name: 'inspector-max-width', ios: 420, macos: 420, ref: 'S36-d, PROVISIONAL' },
+  { name: 'split-divider-width', ios: 1, macos: 1, ref: 'S36-d / HIG thin divider 1pt' },
+  { name: 'split-divider-hit', ios: 8, macos: 8, ref: 'S36-d, PROVISIONAL' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
