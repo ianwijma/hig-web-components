@@ -1,13 +1,13 @@
 import { css } from 'lit';
 
 /**
- * Styles of `glass-skeleton` (extra component, S41-d). Every shape is a rounded block in the Apple quaternary system fill
+ * Styles of `glass-skeleton` (extra component, S41-d). Every shape is a rounded block in the Apple secondary system fill
  * (S41-r). The text bar height and radius scale with `--glass-text-scale` (the tokens do that); `rect` and `circle` do not.
  * Forced colours: the shapes get a `CanvasText` outline, because a translucent fill is not visible there.
  */
 export const skeletonStyles = css`
   :host {
-    --_glass-skeleton-fill: var(--glass-color-fill-quaternary);
+    --_glass-skeleton-fill: var(--glass-color-fill-secondary);
     --_glass-skeleton-line-gap: calc(var(--glass-size-skeleton-text-height) / 2);
     display: block;
     box-sizing: border-box;
@@ -18,7 +18,7 @@ export const skeletonStyles = css`
   }
   /* Increase Contrast: a stronger fill. */
   :host(:state(more-contrast)) {
-    --_glass-skeleton-fill: var(--glass-color-fill-tertiary);
+    --_glass-skeleton-fill: var(--glass-color-fill);
   }
   /* A circle is as wide as its token while the placeholder shows; the app sets a width on the host to change it. The height
      follows. Once the content has loaded the host is a plain block again, so the content keeps its own width. */

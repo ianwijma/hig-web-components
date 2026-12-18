@@ -19,7 +19,7 @@ const PULSE_LOW = 0.4;
 
 /**
  * A skeleton (extra component, D: P18, S41-d): a gray placeholder shown while content loads. Apple has no skeleton
- * component (SwiftUI has `.redacted(reason: .placeholder)`), so this one is built from the Apple quaternary system fill.
+ * component (SwiftUI has `.redacted(reason: .placeholder)`), so this one is built from the Apple secondary system fill (S41-v).
  * One tag, used two ways:
  *
  * - Standalone shape: with nothing in the default slot the skeleton shows its placeholder, a `text` bar (or `lines` bars),
@@ -65,7 +65,7 @@ const PULSE_LOW = 0.4;
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting). `none` stops the pulse.
  * @attr {string} motion-loop - Motion override of the pulse (setting). `none` stops it.
  *
- * @cssprop [--glass-color-fill-quaternary] - Fill colour of the shapes.
+ * @cssprop [--glass-color-fill-secondary] - Fill colour of the shapes.
  */
 export class GlassSkeleton extends GlassElement {
   static tagName = 'glass-skeleton';

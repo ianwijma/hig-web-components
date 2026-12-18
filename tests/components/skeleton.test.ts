@@ -537,13 +537,13 @@ test('without forced colours there is no outline', async () => {
   expect(style).toBe('none');
 });
 
-test('colour: the quaternary system fill, a stronger fill under Increase Contrast', async () => {
+test('colour: the secondary system fill, the strongest system fill under Increase Contrast', async () => {
   await mount('<glass-skeleton></glass-skeleton>');
   const fill = () => page.evaluate(() => getComputedStyle(document.querySelector('glass-skeleton')!.shadowRoot!.querySelector('.bar')!).backgroundColor);
   const normal = await fill();
   const token = await page.evaluate(() => {
     const probe = document.createElement('i');
-    probe.style.background = 'var(--glass-color-fill-quaternary)';
+    probe.style.background = 'var(--glass-color-fill-secondary)';
     document.querySelector('glass-skeleton')!.shadowRoot!.append(probe);
     const value = getComputedStyle(probe).backgroundColor;
     probe.remove();

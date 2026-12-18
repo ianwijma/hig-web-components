@@ -411,7 +411,7 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // Skeleton (S41-q, S41-r). Text bar: PROVISIONAL, about 2/3 of the body line box (iOS 22, macOS 16), so lines show a gap;
   // it follows the text settings. The line box is the body line height, `--glass-font-body-line-height`. The bar radius is
   // half the bar height, rounded. The default circle (and rect) size is PROVISIONAL, near the medium avatar. The fill is
-  // `--glass-color-fill-quaternary` (Apple quaternary system fill).
+  // `--glass-color-fill-secondary` (Apple secondary system fill, S41-v).
   { name: 'skeleton-text-height', ios: 14, macos: 10, scales: true, ref: 'S41 spec 7, PROVISIONAL, about 2/3 of the body line height' },
   { name: 'skeleton-text-radius', ios: 7, macos: 5, scales: true, ref: 'S41 spec 7, PROVISIONAL, half the bar height' },
   { name: 'skeleton-circle', ios: 40, macos: 32, ref: 'S41 spec 7, PROVISIONAL, near avatar-medium' },

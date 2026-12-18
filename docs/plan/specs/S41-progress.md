@@ -59,7 +59,7 @@ One tag, both uses (S41-d):
 - Placeholder is shown when `loading` is set OR the default slot has no assigned content (a standalone shape). Otherwise the content shows.
 - Shadow: `<div part="base" aria-busy=…>` containing `.placeholder` (`slot="placeholder"` if the app gives one, else bars built from `shape` + `lines`, `aria-hidden`) and the default slot (hidden and `inert` while loading). `aria-busy="true"` on the base while the placeholder shows, removed otherwise.
 - Wrapper: when `loading` is removed the content fades in (`enter`).
-- Shapes: `text` = rounded bars at the text line height (scales with `--glass-text-scale`), last line shorter (row S41-q); `rect` = rounded rectangle filling the host size; `circle` = circle at the host size (default size token). Colour: Apple fill colour (quaternary system fill, light/dark) (row S41-r).
+- Shapes: `text` = rounded bars at the text line height (scales with `--glass-text-scale`), last line shorter (row S41-q); `rect` = rounded rectangle filling the host size; `circle` = circle at the host size (default size token). Colour: Apple fill colour (secondary system fill, light 16 % / dark 32 %; first the quaternary fill, 8 % / 18 %, was almost invisible on white) (rows S41-r, S41-v); Increase Contrast uses the base system fill (20 % / 36 %).
 - Pulse (S41-e): soft opacity pulse, `loop`; keeps running under Reduce Motion (only opacity, like G24b-p); `motion="none"` stands still.
 - Forced colours: shapes get a `CanvasText` outline so they stay visible.
 
