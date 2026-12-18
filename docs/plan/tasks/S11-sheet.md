@@ -46,11 +46,11 @@ Stop and report `QUESTION:` instead of deciding these.
 
 ## Done when
 
-- [ ] Every component passes the definition of done in [registry A4](../component-registry.md#a4-definition-of-done-g23).
-- [ ] Detents snap, with keyboard alternatives for drag.
-- [ ] Drag to dismiss follows the finger 1:1 and settles with velocity.
-- [ ] Focus trap, return and scroll lock work on the browser floor.
-- [ ] Detent event decision recorded in the CEM.
+- [x] Every component passes the definition of done in [registry A4](../component-registry.md#a4-definition-of-done-g23).
+- [x] Detents snap, with keyboard alternatives for drag.
+- [x] Drag to dismiss follows the finger 1:1 and settles with velocity.
+- [x] Focus trap, return and scroll lock work on the browser floor.
+- [x] Detent event decision recorded in the CEM.
 
 ## Suggested names
 

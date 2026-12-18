@@ -175,7 +175,28 @@ function warnOwnAria(control: Element): void {
  * this.updateComplete`) and call the returned function in `disconnectedCallback`. Never wire only in
  * `firstUpdated`: the host is unwired on disconnect and would stay unwired after a move.
  */
-export function wireLabel(host: HTMLElement, control: Element): () => void {
+export function wireLabel(host: HTMLElement, control: Element, options: GlassLabelOptions = {}): () => void {
+  return wire(host, control, options).stop;
+}
+
+/**
+ * Own name and description sources of a component, used only when the host gives none (G14 precedence first). A dialog
+ * that renders its own title (an alert) names itself this way; host `aria-labelledby` and `aria-label` still win.
+ */
+export interface GlassLabelOptions {
+  /** Elements that name the control when the host has no `aria-labelledby`, `aria-label` or label element. Read on every update. */
+  fallbackLabel?: () => readonly Element[];
+  /** Elements that describe the control when the host has no `aria-describedby`. Read on every update. */
+  fallbackDescription?: () => readonly Element[];
+}
+
+/** A wiring: `stop` unwires, `update` reads the host and the fallbacks again. */
+interface Wire {
+  stop(): void;
+  update(): void;
+}
+
+function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): Wire {
   let scheduled = false;
   let stopped = false;
   let root: Node | undefined;
@@ -216,6 +237,8 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
           const wrapping = host.closest('label');
           if (wrapping && !nameElements.includes(wrapping)) nameElements.push(wrapping);
         }
+        // Last: the component's own source (a title it renders).
+        if (nameElements.length === 0) nameElements = [...(options.fallbackLabel?.() ?? [])];
       }
     }
     if (nameElements.length > 0) {
@@ -228,7 +251,8 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
       control.removeAttribute('aria-label');
       clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
     }
-    const describing = byIds(current, host.getAttribute('aria-describedby'));
+    let describing = byIds(current, host.getAttribute('aria-describedby'));
+    if (describing.length === 0) describing = [...(options.fallbackDescription?.() ?? [])];
     if (describing.length > 0) setAriaElements(control, 'ariaDescribedByElements', describing);
     else clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
   };
@@ -242,14 +266,17 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
 
   update();
 
-  return () => {
-    stopped = true;
-    hostObserver.disconnect();
-    if (root) detach(root, wiring);
-    root = undefined;
-    control.removeAttribute('aria-label');
-    clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
-    clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
+  return {
+    update: () => update(),
+    stop: () => {
+      stopped = true;
+      hostObserver.disconnect();
+      if (root) detach(root, wiring);
+      root = undefined;
+      control.removeAttribute('aria-label');
+      clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
+      clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
+    },
   };
 }
 
@@ -262,17 +289,20 @@ export function wireLabel(host: HTMLElement, control: Element): () => void {
  * #label = new GlassLabelController(this, () => this.renderRoot.querySelector('button'));
  * ```
  *
- * See {@link wireLabel} for what is wired.
+ * See {@link wireLabel} for what is wired. With fallback sources (`options`) the wiring is read again after every update
+ * of the host, so a title the component renders names the control as soon as it is there.
  */
 export class GlassLabelController implements ReactiveController {
   #host: ReactiveControllerHost & HTMLElement;
   #control: () => Element | null | undefined;
+  #options: GlassLabelOptions;
   #wired: Element | undefined;
-  #unwire: (() => void) | undefined;
+  #wiring: Wire | undefined;
 
-  constructor(host: ReactiveControllerHost & HTMLElement, control: () => Element | null | undefined) {
+  constructor(host: ReactiveControllerHost & HTMLElement, control: () => Element | null | undefined, options: GlassLabelOptions = {}) {
     this.#host = host;
     this.#control = control;
+    this.#options = options;
     host.addController(this);
   }
 
@@ -288,17 +318,21 @@ export class GlassLabelController implements ReactiveController {
 
   /** Lit controller hook: unwires the control when the host disconnects. */
   hostDisconnected(): void {
-    this.#unwire?.();
-    this.#unwire = undefined;
+    this.#wiring?.stop();
+    this.#wiring = undefined;
     this.#wired = undefined;
   }
 
   #sync(): void {
     const control = this.#control() ?? undefined;
-    if (control === this.#wired && (this.#unwire || !control)) return;
-    this.#unwire?.();
-    this.#unwire = undefined;
+    if (control === this.#wired && (this.#wiring || !control)) {
+      // The own sources are rendered by the host: they may have changed with this update.
+      if (this.#options.fallbackLabel || this.#options.fallbackDescription) this.#wiring?.update();
+      return;
+    }
+    this.#wiring?.stop();
+    this.#wiring = undefined;
     this.#wired = control;
-    if (control) this.#unwire = wireLabel(this.#host, control);
+    if (control) this.#wiring = wire(this.#host, control, this.#options);
   }
 }

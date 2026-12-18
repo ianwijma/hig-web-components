@@ -211,6 +211,10 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'button-gap-small', ios: 3, macos: 3, ref: 'D10:30 / macOS PROVISIONAL (iOS reused)' },
   { name: 'button-gap-medium', ios: 4, macos: 4, ref: 'D10:31 / macOS PROVISIONAL (iOS reused)' },
   { name: 'button-gap-large', ios: 4, macos: 4, ref: 'D10:32 / macOS PROVISIONAL (iOS reused)' },
+  // Sheet (S11, Apple kit): the grabber sits 6 from the top (a 10 high slot, padding-top 6); at a partial detent
+  // the sheet floats 6 from the sides and the bottom (390 of 402 wide at medium, Q10). macOS uses the same values (Q13).
+  { name: 'sheet-grabber-top', ios: 6, macos: 6, ref: 'S11 / kit hig/10 grabber slot' },
+  { name: 'sheet-inset', ios: 6, macos: 6, ref: 'S11 Q10 / kit 390 of 402' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -348,6 +352,31 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'avatar-small', ios: 30, macos: 20, ref: 'S03-d' },
   { name: 'avatar-medium', ios: 42, macos: 28, ref: 'S03-d' },
   { name: 'avatar-large', ios: 60, macos: 40, ref: 'S03-d' },
+  // Sheet (S11). Grabber capsule 60x4 (kit; the 36x5 of hig/06 is unverified and not used). The widest a bottom sheet
+  // gets in a wide window is 640 (the compact size class breakpoint, Q12); macOS is the same bottom sheet (Q13).
+  { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },
+  { name: 'sheet-grabber-height', ios: 4, macos: 4, ref: 'S11 / kit hig/10' },
+  { name: 'sheet-max-inline-size', ios: 640, macos: 640, ref: 'S11 Q12 / size class 640' },
+]);
+
+/** A token with a full name and a CSS value that is the same on every platform. */
+export interface SharedValue {
+  /** The full custom property name. */
+  readonly name: string;
+  readonly value: string;
+  readonly ref: string;
+}
+
+/**
+ * Sheet tokens that are no plain px length (S11): a fraction, and values that refer to other tokens, so they follow
+ * the platform and the safe area.
+ */
+export const SHEET_VALUES: readonly SharedValue[] = Object.freeze([
+  // 459 of 874 in the kit: the medium detent is this fraction of the available height.
+  { name: '--glass-size-sheet-detent-medium', value: '0.5252', ref: 'kit 459/874' },
+  // The kit's 62 is the iPhone safe area top. Without a safe area (desktop, most mobile browsers) a 10px gap remains (Q11).
+  { name: '--glass-space-sheet-large-top', value: 'max(var(--glass-space-safe-area-top, 0px), 10px)', ref: 'S11 Q11' },
+  { name: '--glass-radius-sheet-grabber', value: 'var(--glass-radius-capsule)', ref: 'kit r100' },
 ]);
 
 /**

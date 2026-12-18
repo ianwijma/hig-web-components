@@ -166,7 +166,7 @@ Native events each group uses, and the few places where no native event fits.
 |---|---|---|
 | Value controls (tiers 1, 2) | `input`, `change`, `invalid` | none |
 | Popovers, menus, tooltips, tips | `beforetoggle`, `toggle`; items via `command` / `click` | none |
-| Dialog-based (sheets, alerts, panels) | `close`, `cancel`, `beforetoggle`, `toggle` | `glass-detent-change` (sheet detent) |
+| Dialog-based (sheets, alerts, panels) | `close`, `cancel`, `beforetoggle`, `toggle` | `glass-detent-change`, `glass-detent-settle` (sheet detent) |
 | Disclosure, accordion | `toggle` (from `<details>`) | none |
 | Lists, tables, collections | `change` (selection), native DnD events | `glass-reorder`, `glass-sort`, `glass-swipe-action` |
 | Navigation (stack, tab bar, sidebar) | `change` (selection), Navigation API `navigate` | `glass-push`, `glass-pop` if Navigation API is missing |
@@ -411,7 +411,7 @@ Variants are separate tags; these rows share code through one base.
 | Row base | C3-03, C3-18, C5-12 |
 | Disclosure base | C3-11, C3-12, C3-13 |
 | Popover base (G15) | C4-01, C4-02, C4-09, C4-10, C4-21 |
-| Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`), base class in S11. |
+| Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. |
 | Toolbar base | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Tab item base | C5-08, C5-09 |
 | Pane base | C5-14, C5-15 |

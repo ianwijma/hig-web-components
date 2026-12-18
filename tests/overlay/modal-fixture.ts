@@ -25,6 +25,12 @@ export class GlassModalTest extends GlassElement {
 
   readonly events: string[] = [];
 
+  /** Every `beforetoggle` and `toggle` on the host: `type:oldState>newState:cancelable:bubbles`. Kept apart from `events`. */
+  readonly toggles: string[] = [];
+
+  /** The test sets this: what the exit waits for besides the transitions (`exitMotion` of the controller). */
+  exitMotionTest: (() => Promise<unknown>) | undefined;
+
   // The options are getters, so the attributes are read when the modal opens, not in the constructor.
   readonly modal: ModalController;
 
@@ -40,7 +46,18 @@ export class GlassModalTest extends GlassElement {
         return !host.hasAttribute('no-scroll-lock');
       },
       returnFocus: () => document.getElementById(host.getAttribute('fallback') ?? ''),
+      exitMotion: () => host.exitMotionTest?.() ?? Promise.resolve(),
+      // The attribute `switchable`: the dialog can be made non-modal while it is open (`setModal`), without the focus moving.
+      switchable: () => host.hasAttribute('switchable'),
     });
+    // The attribute `refuse-open` makes the host prevent `beforetoggle` of an open.
+    for (const type of ['beforetoggle', 'toggle']) {
+      this.addEventListener(type, (event) => {
+        const toggle = event as ToggleEvent;
+        this.toggles.push(`${type}:${toggle.oldState}>${toggle.newState}:${event.cancelable}:${event.bubbles}:${event instanceof ToggleEvent}`);
+        if (this.hasAttribute('refuse-open') && type === 'beforetoggle' && toggle.newState === 'open') event.preventDefault();
+      });
+    }
     this.addEventListener('cancel', (event) => {
       this.events.push('cancel');
       if (this.hasAttribute('guard')) event.preventDefault();

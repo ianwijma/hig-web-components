@@ -4,8 +4,9 @@
 //   bun scripts/wrappers/build.ts --check                                 exits 1 when a file is missing or out of date, writes nothing
 // A module that exports no `generator` is a shared helper and is skipped; a malformed `generator` is an error.
 // A generator may write only under packages/<its name>/. Generated files are gitignored, like the Tabler icons.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildModel, declaredTypeNames, type GeneratedFile, type WrapperGenerator } from './model';
 
@@ -60,17 +61,31 @@ function option(name: string): string | undefined {
 if (import.meta.main) {
   const core = join(root, 'packages/core');
   let manifestPath = option('--manifest');
-  if (!manifestPath) {
-    const analyze = Bun.spawnSync([join(root, 'node_modules/.bin/cem'), 'analyze'], { cwd: core, stdout: 'inherit', stderr: 'inherit' });
-    if (analyze.exitCode !== 0) process.exit(analyze.exitCode ?? 1);
-    manifestPath = join(core, 'custom-elements.json');
+  // A run for some generators (`--only`) is what the package typecheck scripts do, in parallel (`bun run --filter '*' typecheck`):
+  // each writes its manifest into its own temporary folder, so no run reads a manifest that another run is still writing.
+  const scratch = !manifestPath && option('--only') ? mkdtempSync(join(tmpdir(), 'cem-')) : undefined;
+  /** Removes the temporary folder, then exits (`process.exit` does not run a `finally`). */
+  const fail = (code: number): never => {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    return process.exit(code);
+  };
+  let model: ReturnType<typeof buildModel>;
+  try {
+    if (!manifestPath) {
+      const analyze = Bun.spawnSync([join(root, 'node_modules/.bin/cem'), 'analyze', ...(scratch ? ['--outdir', relative(core, scratch)] : [])], { cwd: core, stdout: 'inherit', stderr: 'inherit' });
+      if (analyze.exitCode !== 0) fail(analyze.exitCode ?? 1);
+      manifestPath = join(scratch ?? core, 'custom-elements.json');
+    }
+    if (!existsSync(manifestPath)) {
+      console.error(`wrappers/missing: ${manifestPath} was not written`);
+      fail(1);
+    }
+    const packageName = (JSON.parse(readFileSync(join(core, 'package.json'), 'utf8')) as { name: string }).name;
+    model = buildModel(JSON.parse(readFileSync(manifestPath, 'utf8')), { packageName, sourceTypes: sourceTypeNames(join(core, 'src')) });
+  } finally {
+    // A manifest that fails to parse, or a model that fails to build, throws: the folder goes anyway.
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
-  if (!existsSync(manifestPath)) {
-    console.error(`wrappers/missing: ${manifestPath} was not written`);
-    process.exit(1);
-  }
-  const packageName = (JSON.parse(readFileSync(join(core, 'package.json'), 'utf8')) as { name: string }).name;
-  const model = buildModel(JSON.parse(readFileSync(manifestPath, 'utf8')), { packageName, sourceTypes: sourceTypeNames(join(core, 'src')) });
   for (const p of model.problems) console.warn(`wrappers/problem: ${p.where}: ${p.message}`);
 
   const only = option('--only')?.split(',');

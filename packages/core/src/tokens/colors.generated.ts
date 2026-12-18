@@ -39,6 +39,8 @@ export const colorTokenStyles = css`
   --glass-color-background-grouped: light-dark(rgb(242 242 247), rgb(0 0 0));
   --glass-color-background-grouped-secondary: light-dark(rgb(255 255 255), rgb(28 28 30));
   --glass-color-background-grouped-tertiary: light-dark(rgb(242 242 247), rgb(44 44 46));
+  --glass-color-scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.2));
+  --glass-color-sheet-grabber: light-dark(rgb(204 204 204), rgb(51 51 51));
   --glass-color-red-text: light-dark(rgb(182 40 43), rgb(255 97 101));
   --glass-color-red-solid: light-dark(rgb(255 56 60), rgb(255 66 69));
   --glass-color-red-avatar: light-dark(rgb(222 47 51), rgb(217 55 57));

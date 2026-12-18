@@ -47,6 +47,9 @@ export const materialTokenStyles = css`
   --glass-material-scroll-edge-soft-blur: 10px;
   --glass-material-scroll-edge-hard-blur: 6px;
   --glass-material-shadow: 0 10px 30px var(--_glass-material-shadow-1), 0 2px 6px var(--_glass-material-shadow-2);
+  --glass-shadow-sheet: 0 15px 75px rgb(0 0 0 / 0.18);
+  --glass-color-sheet-opaque: var(--glass-color-background);
+  --glass-color-sheet-grabber-pressed: var(--glass-color-label-secondary);
   --glass-material-frosted-tint: light-dark(rgb(255 255 255 / 0.92), rgb(24 24 28 / 0.92));
   --glass-material-frosted-tint-contrast: light-dark(rgb(255 255 255 / 1), rgb(24 24 28 / 1));
   --glass-material-frosted-tint-reduced: light-dark(rgb(255 255 255 / 0.92), rgb(24 24 28 / 0.92));
