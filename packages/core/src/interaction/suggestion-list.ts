@@ -57,6 +57,12 @@ export interface SuggestionListControllerOptions {
   enabled?: () => boolean;
   /** Called on Escape with the list closed and text in the input. Default: nothing. */
   clear?: () => void;
+  /**
+   * Where the `input` event of the text is heard. `host` (default) is after the form mixin read the control, which a
+   * text input wrapped by the mixin needs. A host that does not wrap the input with the mixin (the token field) says
+   * `input`, so it can hide that event from outside listeners.
+   */
+  inputOn?: 'host' | 'input';
 }
 
 /** A Lit element: the host of the controller, with the root its template is drawn in. */
@@ -165,7 +171,7 @@ export class SuggestionListController implements ReactiveController {
   /** Lit lifecycle: registers the popup element, reads the options and starts watching them. */
   hostConnected(): void {
     defineSuggestionPopup();
-    this.#host.addEventListener('input', this.#onInput);
+    if (this.#options.inputOn !== 'input') this.#host.addEventListener('input', this.#onInput);
     this.#all = readOptions(this.#host, this.#base);
     this.#observer = new MutationObserver(this.#onMutation);
     this.#observer.observe(this.#host, {
@@ -197,6 +203,7 @@ export class SuggestionListController implements ReactiveController {
       if (input) {
         input.addEventListener('keydown', this.#onKeyDown);
         input.addEventListener('blur', this.#onBlur);
+        if (this.#options.inputOn === 'input') input.addEventListener('input', this.#onInput);
         this.#bound = input;
       }
     }
@@ -256,6 +263,7 @@ export class SuggestionListController implements ReactiveController {
     if (!input) return;
     input.removeEventListener('keydown', this.#onKeyDown);
     input.removeEventListener('blur', this.#onBlur);
+    input.removeEventListener('input', this.#onInput);
     this.#bound = null;
   }
 
