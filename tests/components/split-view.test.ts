@@ -1,0 +1,717 @@
+// glass-split-view, glass-split-pane and glass-inspector (S36): registration, native elements, the divider (aria values, keys,
+// pointer drag, clamping, right-to-left, the inspector edge, fixed, gestures off), compact width as a navigation stack, the
+// inspector (toggle event, Reduce Motion, compact overlay, Escape) and axe.
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import { axeViolations } from '../visual/support/axe';
+
+setDefaultTimeout(30_000);
+
+const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let warnings: string[];
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./split-view-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await { chromium, webkit, firefox }[engineName].launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+beforeEach(async () => {
+  // A context is needed because axe opens its own pages.
+  context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  page = await context.newPage();
+  warnings = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+  // A page with a real URL: the navigation stack of the compact view writes history entries, which about:blank cannot take.
+  await context.route('https://glass.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
+  await page.goto('https://glass.test/');
+  await page.addScriptTag({ content: code });
+  await page.addStyleTag({ content: 'body { margin: 0; }' });
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+type PaneEl = HTMLElement & { updateComplete: Promise<unknown>; width: number | null; minWidth: number | null; maxWidth: number | null; fixed: boolean; label: string; name: string; resolvedWidth: number; open: boolean };
+type ViewEl = HTMLElement & { updateComplete: Promise<unknown>; compactPane: string };
+
+const THREE =
+  '<glass-split-view id="v" style="block-size: 300px">' +
+  '<glass-split-pane id="a" name="sidebar" label="Sidebar">Sidebar</glass-split-pane>' +
+  '<glass-split-pane id="b" name="content" label="Content">Content</glass-split-pane>' +
+  '<glass-split-pane id="c" name="detail" label="Detail">Detail</glass-split-pane>' +
+  '</glass-split-view>';
+const WITH_INSPECTOR = THREE.replace('</glass-split-view>', '<glass-inspector id="i" label="Inspector">Inspector</glass-inspector></glass-split-view>');
+
+/** Defines the tags (through the view and its dependencies), sets the markup and waits until everything has rendered. */
+async function mount(markup: string) {
+  await page.evaluate(async (m) => {
+    window.glassSplit.defineAll();
+    document.body.innerHTML = m;
+    await settle();
+    async function settle() {
+      const all = [...document.querySelectorAll('glass-split-view, glass-split-pane, glass-inspector')] as ViewEl[];
+      await Promise.all(all.map((el) => el.updateComplete));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.all(all.map((el) => el.updateComplete));
+    }
+  }, markup);
+}
+
+/** Waits a little for the rendering and the motion to settle. */
+function settled(ms = 400) {
+  return page.evaluate(async (wait) => {
+    const all = [...document.querySelectorAll('glass-split-view, glass-split-pane, glass-inspector')] as ViewEl[];
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    await Promise.all(all.map((el) => el.updateComplete));
+  }, ms);
+}
+
+/** The width of a pane as the property and the divider report it. */
+function paneState(id: string) {
+  return page.evaluate((paneId) => {
+    const pane = document.getElementById(paneId) as PaneEl;
+    const divider = pane.shadowRoot!.querySelector('[part="divider"]');
+    return {
+      width: pane.width,
+      resolved: pane.resolvedWidth,
+      box: Math.round(pane.getBoundingClientRect().width),
+      attribute: pane.getAttribute('width'),
+      now: divider?.getAttribute('aria-valuenow') ?? null,
+    };
+  }, id);
+}
+
+function focusDivider(id: string) {
+  return page.evaluate((paneId) => (document.getElementById(paneId) as PaneEl).shadowRoot!.querySelector<HTMLElement>('[part="divider"]')!.focus(), id);
+}
+
+/** The centre of the divider of a pane. */
+function dividerCentre(id: string) {
+  return page.evaluate((paneId) => {
+    const rect = (document.getElementById(paneId) as PaneEl).shadowRoot!.querySelector('[part="divider"]')!.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  }, id);
+}
+
+async function drag(id: string, dx: number) {
+  const { x, y } = await dividerCentre(id);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, y, { steps: 4 });
+  await page.mouse.move(x + dx, y, { steps: 4 });
+  await page.mouse.up();
+  await settled(50);
+}
+
+/** Per pane: whether it is shown (rendered) and inert. */
+function visibility() {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('glass-split-pane')].map((pane) => ({
+      id: pane.id,
+      shown: getComputedStyle(pane).display !== 'none',
+      inert: (pane as HTMLElement).inert,
+    })),
+  );
+}
+
+// S36-1: registration and native elements.
+test('S36-1 the view registers the pane and the inspector as dependencies; the tags are not defined before', async () => {
+  const before = await page.evaluate(() => ['glass-split-view', 'glass-split-pane', 'glass-inspector'].map((tag) => customElements.get(tag) !== undefined));
+  expect(before).toEqual([false, false, false]);
+  await page.evaluate(() => window.glassSplit.defineAll());
+  const after = await page.evaluate(() => ['glass-split-view', 'glass-split-pane', 'glass-inspector'].map((tag) => customElements.get(tag) !== undefined));
+  expect(after).toEqual([true, true, true]);
+});
+
+test('S36-2 the pane renders a section, the inspector an aside, named by the label', async () => {
+  await mount(WITH_INSPECTOR);
+  const result = await page.evaluate(() => {
+    const base = (id: string) => document.getElementById(id)!.shadowRoot!.querySelector('[part="base"]')!;
+    return {
+      pane: base('a').localName,
+      paneName: base('a').getAttribute('aria-label'),
+      inspector: base('i').localName,
+      inspectorName: base('i').getAttribute('aria-label'),
+      dividerName: document.getElementById('a')!.shadowRoot!.querySelector('[part="divider"]')!.getAttribute('aria-label'),
+    };
+  });
+  expect(result).toEqual({ pane: 'section', paneName: 'Sidebar', inspector: 'aside', inspectorName: 'Inspector', dividerName: 'Sidebar' });
+});
+
+// S36-3: layout.
+test('S36-3 regular width: the panes sit side by side, the last one fills the rest, the default widths are the tokens', async () => {
+  await mount(THREE);
+  const boxes = await page.evaluate(() => {
+    const view = document.getElementById('v')!.getBoundingClientRect();
+    return ['a', 'b', 'c'].map((id) => {
+      const rect = document.getElementById(id)!.getBoundingClientRect();
+      return { left: Math.round(rect.left - view.left), width: Math.round(rect.width) };
+    });
+  });
+  expect(boxes[0]).toEqual({ left: 0, width: 320 });
+  expect(boxes[1]).toEqual({ left: 320, width: 320 });
+  expect(boxes[2]!.left).toBe(640);
+  expect(boxes[2]!.width).toBe(await page.evaluate(() => Math.round(document.getElementById('v')!.getBoundingClientRect().width)) - 640);
+});
+
+// S36-4: the divider.
+test('S36-4 the divider carries the window splitter aria values; the last pane and a fixed pane have none', async () => {
+  await mount(WITH_INSPECTOR.replace('id="b"', 'id="b" fixed'));
+  const result = await page.evaluate(() => {
+    const divider = (id: string) => document.getElementById(id)!.shadowRoot!.querySelector('[part="divider"]');
+    const first = divider('a')!;
+    return {
+      role: first.getAttribute('role'),
+      orientation: first.getAttribute('aria-orientation'),
+      tabindex: first.getAttribute('tabindex'),
+      now: first.getAttribute('aria-valuenow'),
+      min: first.getAttribute('aria-valuemin'),
+      max: first.getAttribute('aria-valuemax'),
+      fixed: divider('b'),
+      last: divider('c'),
+      inspector: divider('i')?.getAttribute('aria-valuenow'),
+      inspectorMin: divider('i')?.getAttribute('aria-valuemin'),
+      inspectorMax: divider('i')?.getAttribute('aria-valuemax'),
+    };
+  });
+  expect(result).toEqual({
+    role: 'separator',
+    orientation: 'vertical',
+    tabindex: '0',
+    now: '320',
+    min: '200',
+    max: '480',
+    fixed: null,
+    last: null,
+    inspector: '320',
+    inspectorMin: '240',
+    inspectorMax: '420',
+  });
+});
+
+test('S36-5 arrow keys change the width by 10 (Shift 50), Home and End jump, and the width clamps', async () => {
+  await mount(THREE);
+  await focusDivider('a');
+  await page.keyboard.press('ArrowRight');
+  expect(await paneState('a')).toMatchObject({ width: 330, box: 330, attribute: '330', now: '330' });
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await paneState('a')).width).toBe(380);
+  await page.keyboard.press('ArrowLeft');
+  expect((await paneState('a')).width).toBe(370);
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect((await paneState('a')).width).toBe(320);
+  await page.keyboard.press('Home');
+  expect((await paneState('a')).width).toBe(200);
+  await page.keyboard.press('ArrowLeft');
+  expect((await paneState('a')).width).toBe(200);
+  await page.keyboard.press('End');
+  expect((await paneState('a')).width).toBe(480);
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await paneState('a')).width).toBe(480);
+  // The next pane moved with it.
+  expect(await page.evaluate(() => Math.round(document.getElementById('b')!.getBoundingClientRect().left - document.getElementById('v')!.getBoundingClientRect().left))).toBe(480);
+});
+
+test('S36-6 right-to-left flips the keys and the drag', async () => {
+  await mount('<div dir="rtl">' + THREE + '</div>');
+  await focusDivider('a');
+  await page.keyboard.press('ArrowLeft');
+  expect((await paneState('a')).width).toBe(330);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  expect((await paneState('a')).width).toBe(310);
+  await drag('a', -40);
+  expect((await paneState('a')).width).toBe(350);
+});
+
+test('S36-7 the inspector divider is on its leading edge: the keys and the drag are inverted', async () => {
+  await mount(WITH_INSPECTOR.replace('id="i"', 'id="i" open'));
+  await focusDivider('i');
+  await page.keyboard.press('ArrowLeft');
+  expect((await paneState('i')).width).toBe(330);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  expect((await paneState('i')).width).toBe(310);
+  await drag('i', -60);
+  expect((await paneState('i')).width).toBe(370);
+  const edge = await page.evaluate(() => {
+    const pane = document.getElementById('i')!;
+    const divider = pane.shadowRoot!.querySelector('[part="divider"]')!.getBoundingClientRect();
+    const box = pane.getBoundingClientRect();
+    return { dividerCentre: divider.x + divider.width / 2, left: box.left, hit: divider.width };
+  });
+  // The hit area is centred on the 1px line, which is the first px of the inspector.
+  expect(edge.hit).toBeGreaterThanOrEqual(8);
+  expect(Math.abs(edge.dividerCentre - (edge.left + 0.5))).toBeLessThan(0.1);
+});
+
+test('S36-8 a pointer drag follows the pointer and clamps to the minimum and the maximum', async () => {
+  await mount(THREE);
+  await drag('a', 60);
+  expect(await paneState('a')).toMatchObject({ width: 380, box: 380 });
+  await drag('a', 500);
+  expect((await paneState('a')).width).toBe(480);
+  await drag('a', -450);
+  expect((await paneState('a')).width).toBe(200);
+  await page.evaluate(() => {
+    const pane = document.getElementById('b') as PaneEl;
+    pane.minWidth = 250;
+    pane.maxWidth = 300;
+  });
+  await settled(50);
+  expect((await paneState('b')).width).toBe(null);
+  expect((await paneState('b')).resolved).toBe(300);
+});
+
+test('S36-9 gestures off: no pointer drag, the keys still work (P11)', async () => {
+  await mount(THREE);
+  await page.evaluate(() => window.glassSplit.configure({ gestures: false }));
+  await settled(50);
+  await drag('a', 60);
+  expect((await paneState('a')).width).toBe(null);
+  await focusDivider('a');
+  await page.keyboard.press('ArrowRight');
+  expect((await paneState('a')).width).toBe(330);
+});
+
+test('S36-10 a minimum above the maximum warns and uses the minimum', async () => {
+  await mount(THREE.replace('id="a"', 'id="a" min-width="400" max-width="300"'));
+  expect((await paneState('a')).resolved).toBe(400);
+  expect(warnings.some((text) => text.includes('min-width'))).toBe(true);
+});
+
+test('S36-11 a view with one pane warns and still renders', async () => {
+  await mount('<glass-split-view><glass-split-pane name="only">Only</glass-split-pane></glass-split-view>');
+  expect(warnings.some((text) => text.includes('two or three'))).toBe(true);
+  expect(await page.evaluate(() => document.querySelector('glass-split-pane')!.getBoundingClientRect().width)).toBeGreaterThan(0);
+});
+
+// S36-12: compact width.
+test('S36-12 compact width: one pane is shown at full width, the others are hidden and inert, there are no dividers', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(WITH_INSPECTOR);
+  await settled(100);
+  expect(await visibility()).toEqual([
+    { id: 'a', shown: false, inert: true },
+    { id: 'b', shown: false, inert: true },
+    { id: 'c', shown: true, inert: false },
+  ]);
+  const shown = await page.evaluate(() => ({
+    pane: Math.round(document.getElementById('c')!.getBoundingClientRect().width),
+    view: Math.round(document.getElementById('v')!.getBoundingClientRect().width),
+    dividers: [...document.querySelectorAll('glass-split-pane, glass-inspector')].filter((pane) => pane.shadowRoot!.querySelector('[part="divider"]')).length,
+  }));
+  expect(shown).toEqual({ pane: 600, view: 600, dividers: 0 });
+});
+
+test('S36-13 compact-pane picks the pane by name; an unknown name shows the last pane', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(THREE.replace('id="v"', 'id="v" compact-pane="sidebar"'));
+  await settled(500);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([true, false, false]);
+  await page.evaluate(() => ((document.getElementById('v') as ViewEl).compactPane = 'content'));
+  await settled(500);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
+  await page.evaluate(() => ((document.getElementById('v') as ViewEl).compactPane = 'nothing'));
+  await settled(500);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, false, true]);
+});
+
+test('S36-14 Alt+ArrowLeft goes back to the previous pane and updates compact-pane', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(THREE.replace('>Sidebar<', '><button id="go-a">Go</button><').replace('>Content<', '><button id="go-b">Go</button><').replace('>Detail<', '><button id="go-c">Go</button><'));
+  await settled(500);
+  await page.evaluate(() => document.getElementById('go-c')!.focus());
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.waitForFunction(() => document.getElementById('v')!.getAttribute('compact-pane') === 'content');
+  await settled(500);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
+  await page.evaluate(() => document.getElementById('go-b')!.focus());
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.waitForFunction(() => document.getElementById('v')!.getAttribute('compact-pane') === 'sidebar');
+  await settled(500);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([true, false, false]);
+});
+
+test('S36-15 back to regular width: every pane shows again with the width it had', async () => {
+  await mount(THREE);
+  await focusDivider('a');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await paneState('a')).width).toBe(420);
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(500);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, false, true]);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await settled(500);
+  expect(await visibility()).toEqual([
+    { id: 'a', shown: true, inert: false },
+    { id: 'b', shown: true, inert: false },
+    { id: 'c', shown: true, inert: false },
+  ]);
+  expect(await paneState('a')).toMatchObject({ width: 420, box: 420 });
+  // The dividers are back.
+  expect(await page.evaluate(() => document.getElementById('a')!.shadowRoot!.querySelector('[part="divider"]') !== null)).toBe(true);
+});
+
+// S36-16: the inspector.
+test('S36-16 the inspector is hidden until it opens, and opens and closes with a toggle event', async () => {
+  await mount(WITH_INSPECTOR);
+  const state = () =>
+    page.evaluate(() => {
+      const inspector = document.getElementById('i') as PaneEl;
+      return { shown: getComputedStyle(inspector).display !== 'none', inert: inspector.inert, open: inspector.open, width: Math.round(inspector.getBoundingClientRect().width) };
+    });
+  expect(await state()).toEqual({ shown: false, inert: true, open: false, width: 0 });
+  await page.evaluate(() => {
+    const events: string[] = [];
+    (window as unknown as { toggles: string[] }).toggles = events;
+    document.getElementById('i')!.addEventListener('toggle', (event) => {
+      const toggle = event as ToggleEvent;
+      events.push(`${toggle.oldState}>${toggle.newState}`);
+    });
+    (document.getElementById('i') as PaneEl).open = true;
+  });
+  await page.waitForFunction(() => Math.round(document.getElementById('i')!.getBoundingClientRect().width) === 320, undefined, { timeout: 5000 });
+  expect(await state()).toEqual({ shown: true, inert: false, open: true, width: 320 });
+  await page.evaluate(() => document.getElementById('i')!.removeAttribute('open'));
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  expect(await state()).toEqual({ shown: false, inert: true, open: false, width: 0 });
+  expect(await page.evaluate(() => (window as unknown as { toggles: string[] }).toggles)).toEqual(['closed>open', 'open>closed']);
+});
+
+test('S36-17 an inspector that is open at the start shows at once and fires nothing', async () => {
+  // The listener is on the element before it connects, so it would see an event of the first render.
+  await page.evaluate(async (markup) => {
+    window.glassSplit.defineAll();
+    const events: string[] = [];
+    (window as unknown as { toggles: string[] }).toggles = events;
+    const holder = document.createElement('div');
+    holder.innerHTML = markup;
+    holder.querySelector('#i')!.addEventListener('toggle', () => events.push('toggle'));
+    document.body.append(holder);
+    await Promise.all([...holder.querySelectorAll('glass-split-view, glass-split-pane, glass-inspector')].map((el) => (el as ViewEl).updateComplete));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }, WITH_INSPECTOR.replace('id="i"', 'id="i" open'));
+  expect(await page.evaluate(() => Math.round(document.getElementById('i')!.getBoundingClientRect().width))).toBe(320);
+  expect(await page.evaluate(() => (window as unknown as { toggles: string[] }).toggles)).toEqual([]);
+});
+
+test('S36-18 Reduce Motion: the room appears at once and the inspector only fades', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount(WITH_INSPECTOR);
+  const sample = await page.evaluate(async () => {
+    const inspector = document.getElementById('i') as PaneEl;
+    inspector.open = true;
+    await inspector.updateComplete;
+    // Samples every frame for 300 ms: the lowest opacity (a fade ran) and the furthest the column sat from its place (no slide).
+    let lowest = 1;
+    let offset = 0;
+    const start = performance.now();
+    while (performance.now() - start < 300) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      lowest = Math.min(lowest, Number(getComputedStyle(inspector).opacity));
+      offset = Math.max(offset, Math.abs(Math.round(inspector.getBoundingClientRect().right) - 1000));
+    }
+    return { width: Math.round(inspector.getBoundingClientRect().width), lowest, offset };
+  });
+  expect(sample.width).toBe(320);
+  expect(sample.offset).toBe(0);
+  expect(sample.lowest).toBeLessThan(1);
+  await settled(600);
+  expect(await page.evaluate(() => Number(getComputedStyle(document.getElementById('i')!).opacity))).toBe(1);
+});
+
+test('S36-19 compact width: an open inspector is an overlay from the bottom; Escape closes it', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(WITH_INSPECTOR.replace('id="i"', 'id="i" open'));
+  await settled(300);
+  const overlay = await page.evaluate(() => {
+    const rect = document.getElementById('i')!.getBoundingClientRect();
+    return { position: getComputedStyle(document.getElementById('i')!).position, width: Math.round(rect.width), bottom: Math.round(rect.bottom), viewport: innerHeight };
+  });
+  expect(overlay).toEqual({ position: 'fixed', width: 600, bottom: 700, viewport: 700 });
+  await page.evaluate(() => {
+    (window as unknown as { toggles: string[] }).toggles = [];
+    document.getElementById('i')!.addEventListener('toggle', (event) => (window as unknown as { toggles: string[] }).toggles.push((event as ToggleEvent).newState));
+  });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  expect(await page.evaluate(() => ({ open: (document.getElementById('i') as PaneEl).open, attribute: document.getElementById('i')!.hasAttribute('open'), display: getComputedStyle(document.getElementById('i')!).display }))).toEqual({
+    open: false,
+    attribute: false,
+    display: 'none',
+  });
+  expect(await page.evaluate(() => (window as unknown as { toggles: string[] }).toggles)).toEqual(['closed']);
+});
+
+test('S36-20 Escape does nothing to an inspector in regular width', async () => {
+  await mount(WITH_INSPECTOR.replace('id="i"', 'id="i" open'));
+  await page.keyboard.press('Escape');
+  await settled(300);
+  expect(await page.evaluate(() => (document.getElementById('i') as PaneEl).open)).toBe(true);
+});
+
+// S36-21: accessibility.
+const A11Y_PAGE = (inspector: string) =>
+  '<div id="storybook-root"><main><h1>Split view</h1>' + WITH_INSPECTOR.replace('id="i"', `id="i" ${inspector}`) + '</main></div>';
+
+test('S36-21 axe: regular, compact and with the inspector open', async () => {
+  await mount(A11Y_PAGE(''));
+  expect(await axeViolations(page)).toEqual([]);
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(600);
+  expect(await axeViolations(page)).toEqual([]);
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(600);
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+// S36-22: the inspector after the size class changed between runs.
+/** Opens or closes the inspector and waits until its motion has ended. */
+async function setInspector(open: boolean) {
+  await page.evaluate((value) => ((document.getElementById('i') as PaneEl).open = value), open);
+  if (open) await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).opacity === '1', undefined, { timeout: 5000 });
+  else await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  await settled(100);
+}
+
+const inspectorBox = () =>
+  page.evaluate(() => {
+    const rect = document.getElementById('i')!.getBoundingClientRect();
+    return { left: Math.round(rect.left), right: Math.round(rect.right), bottom: Math.round(rect.bottom), width: Math.round(rect.width) };
+  });
+
+test('S36-22 an inspector opened in compact width, then in regular width, sits in place (and the other way round)', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(WITH_INSPECTOR);
+  await settled(100);
+  await setInspector(true);
+  await setInspector(false);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await settled(300);
+  await setInspector(true);
+  expect(await inspectorBox()).toMatchObject({ right: 1000, width: 320 });
+  await setInspector(false);
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(300);
+  await setInspector(true);
+  expect(await inspectorBox()).toMatchObject({ bottom: 700, width: 600, left: 0 });
+});
+
+// S36-23: narrow regular width.
+test('S36-23 at 700 px with three panes the first two shrink and the last pane is fully visible', async () => {
+  await page.setViewportSize({ width: 700, height: 700 });
+  await mount(THREE);
+  await settled(100);
+  const boxes = await page.evaluate(() =>
+    ['a', 'b', 'c'].map((id) => {
+      const rect = document.getElementById(id)!.getBoundingClientRect();
+      return { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) };
+    }),
+  );
+  expect(boxes[2]!.right).toBeLessThanOrEqual(700);
+  expect(boxes[2]!.width).toBeGreaterThanOrEqual(200);
+  expect(boxes[0]!.width).toBeGreaterThanOrEqual(200);
+  expect(boxes[1]!.width).toBeGreaterThanOrEqual(200);
+  expect(boxes[0]!.width).toBeLessThan(320);
+});
+
+// S36-24: back to a pane without a name.
+test('S36-24 going back to an unnamed pane keeps it shown and warns; setting compact-pane again, also to the same value, applies it', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount(
+    THREE.replace(' name="content"', '')
+      .replace('>Sidebar<', '><button id="go-a">Go</button><')
+      .replace('>Content<', '><button id="go-b">Go</button><')
+      .replace('>Detail<', '><button id="go-c">Go</button><'),
+  );
+  await settled(500);
+  await page.evaluate(() => ((document.getElementById('v') as ViewEl).compactPane = 'detail'));
+  await settled(500);
+  await page.evaluate(() => document.getElementById('go-c')!.focus());
+  await page.keyboard.press('Alt+ArrowLeft');
+  await settled(600);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
+  expect(warnings.some((text) => text.includes('without a name'))).toBe(true);
+  await page.evaluate(() => ((document.getElementById('v') as ViewEl).compactPane = 'detail'));
+  await settled(600);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, false, true]);
+});
+
+// S36-25: the hit area of the divider is centred on the line.
+test('S36-25 the divider hit area is centred on the 1px line of the pane and at least 8px wide', async () => {
+  await mount(THREE);
+  const result = await page.evaluate(() => {
+    const pane = document.getElementById('a')!;
+    const divider = pane.shadowRoot!.querySelector('[part="divider"]')!.getBoundingClientRect();
+    const line = pane.getBoundingClientRect().right - 0.5;
+    return { hit: divider.width, off: Math.abs(divider.x + divider.width / 2 - line) };
+  });
+  expect(result.hit).toBeGreaterThanOrEqual(8);
+  expect(result.off).toBeLessThan(0.1);
+});
+
+// S36-26: forced colours.
+test('S36-26 forced colours: hover, focus and drag of the divider each look different', async () => {
+  // WebKit does not emulate forced colours in Playwright.
+  if (engineName === 'webkit') return;
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(THREE);
+  const look = () =>
+    page.evaluate(() => {
+      const pane = document.getElementById('a') as PaneEl;
+      const divider = pane.shadowRoot!.querySelector('[part="divider"]')!;
+      const line = getComputedStyle(divider, '::before');
+      return { outline: getComputedStyle(divider).outlineStyle, lineWidth: line.width, line: line.backgroundColor, resizing: pane.matches(':state(resizing)') };
+    });
+  const rest = await look();
+  // Hover.
+  const { x, y } = await dividerCentre('a');
+  await page.mouse.move(x, y);
+  const hover = await look();
+  // Focus (the pointer is away).
+  await page.mouse.move(x + 200, y + 100);
+  await focusDivider('a');
+  await page.keyboard.press('ArrowRight');
+  const focus = await look();
+  // Drag.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const centre = await dividerCentre('a');
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.down();
+  await page.mouse.move(centre.x + 30, centre.y, { steps: 4 });
+  const dragging = await look();
+  await page.mouse.up();
+  expect(dragging.resizing).toBe(true);
+  expect(hover.line).not.toBe(rest.line);
+  expect(focus.outline).not.toBe(hover.outline);
+  expect(dragging.lineWidth).not.toBe(hover.lineWidth);
+  expect(dragging.lineWidth).not.toBe(focus.lineWidth);
+});
+
+// S36-27: removed attributes and odd values.
+test('S36-27 removing attributes or setting odd values never throws', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount(WITH_INSPECTOR.replace('id="a"', 'id="a" width="400" min-width="250" max-width="450"').replace('id="v"', 'id="v" compact-pane="detail"'));
+  await page.evaluate(async () => {
+    for (const id of ['a', 'b', 'c', 'i']) {
+      const el = document.getElementById(id)!;
+      for (const name of ['label', 'width', 'min-width', 'max-width', 'fixed', 'name', 'open']) el.removeAttribute(name);
+      el.setAttribute('width', 'abc');
+      el.setAttribute('min-width', '');
+      (el as PaneEl).label = null as unknown as string;
+      (el as PaneEl).name = null as unknown as string;
+    }
+    const view = document.getElementById('v') as ViewEl;
+    view.removeAttribute('compact-pane');
+    view.compactPane = null as unknown as string;
+    await Promise.all([...document.querySelectorAll('glass-split-view, glass-split-pane, glass-inspector')].map((el) => (el as ViewEl).updateComplete));
+  });
+  await settled(100);
+  expect(errors).toEqual([]);
+  expect((await paneState('a')).resolved).toBeGreaterThan(0);
+});
+
+// S36-28: values set after connect and before the first render.
+test('S36-28 width, open and compact-pane set right after connect, before the first render, are kept', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await page.evaluate(async (markup) => {
+    window.glassSplit.defineAll();
+    document.body.innerHTML = markup;
+    const get = (id: string) => document.getElementById(id) as PaneEl;
+    get('a').width = 260;
+    get('i').open = true;
+    (document.getElementById('v') as ViewEl).compactPane = 'content';
+    await Promise.all([...document.querySelectorAll('glass-split-view, glass-split-pane, glass-inspector')].map((el) => (el as ViewEl).updateComplete));
+  }, WITH_INSPECTOR);
+  await settled(500);
+  expect((await paneState('a')).width).toBe(260);
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('i')!).display)).not.toBe('none');
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await settled(500);
+  // The open inspector takes room, so the first pane may shrink; its width value stays.
+  expect(await paneState('a')).toMatchObject({ width: 260, attribute: '260' });
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([true, true, true]);
+});
+
+// S36-29: elements removed during a drag or an animation.
+test('S36-29 a pane removed during a drag does not stay in the resizing state', async () => {
+  await mount(THREE);
+  const { x, y } = await dividerCentre('a');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 4 });
+  expect(await page.evaluate(() => document.getElementById('a')!.matches(':state(resizing)'))).toBe(true);
+  await page.evaluate(() => {
+    const pane = document.getElementById('a')!;
+    (window as unknown as { held: Element }).held = pane;
+    pane.remove();
+  });
+  await page.mouse.up();
+  expect(await page.evaluate(() => (window as unknown as { held: Element }).held.matches(':state(resizing)'))).toBe(false);
+  expect(await page.evaluate(() => document.getElementById('v')!.children.length)).toBe(2);
+});
+
+test('S36-30 an inspector removed while it opens and added again ends open, in place and not revealing', async () => {
+  await mount(WITH_INSPECTOR);
+  await page.evaluate(async () => {
+    const inspector = document.getElementById('i') as PaneEl;
+    const view = document.getElementById('v')!;
+    inspector.open = true;
+    await inspector.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    inspector.remove();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    view.append(inspector);
+  });
+  await settled(800);
+  expect(await page.evaluate(() => document.getElementById('i')!.matches(':state(revealing)'))).toBe(false);
+  expect(await inspectorBox()).toMatchObject({ right: 1000, width: 320 });
+  expect(await page.evaluate(() => Number(getComputedStyle(document.getElementById('i')!).opacity))).toBe(1);
+});
+
+// S36-31: a size class change during a drag.
+test('S36-31 the view turning compact during a drag ends the drag and keeps the width', async () => {
+  await mount(THREE);
+  const { x, y } = await dividerCentre('a');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 4 });
+  expect((await paneState('a')).width).toBe(360);
+  await page.setViewportSize({ width: 600, height: 700 });
+  await settled(300);
+  expect(await page.evaluate(() => document.getElementById('a')!.matches(':state(resizing)'))).toBe(false);
+  await page.mouse.move(x + 100, y, { steps: 4 });
+  await page.mouse.up();
+  expect((await paneState('a')).width).toBe(360);
+});

@@ -21,6 +21,7 @@ import {
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassInlineTip,
+  GlassInspector,
   GlassList,
   GlassListRow,
   GlassListSection,
@@ -36,6 +37,8 @@ import {
   GlassSheet,
   GlassSkeleton,
   GlassSpinner,
+  GlassSplitPane,
+  GlassSplitView,
   GlassSurface,
   GlassSwitch,
   GlassTablerIcon,
@@ -293,6 +296,26 @@ test('S41: the progress components print their props as attributes and no functi
   const refresh = renderToString(createElement(GlassRefreshControl, { refreshing: true, disabled: true, onGlassRefresh: () => {} }, createElement(GlassScrollView)));
   expect(attrs(refresh, 'glass-refresh-control')).toEqual({ refreshing: '', disabled: '' });
   expect(customElements.get('glass-refresh-control')).toBeUndefined();
+});
+
+test('GlassSplitView, GlassSplitPane and GlassInspector (S36): the plain tags, their attributes, the slotted children; handlers are dropped', () => {
+  const html = renderToString(
+    createElement(
+      GlassSplitView,
+      { compactPane: 'detail' },
+      createElement(GlassSplitPane, { name: 'sidebar', label: 'Sidebar', width: 280, minWidth: 200, maxWidth: 400, fixed: true }, 'Sidebar'),
+      createElement(GlassSplitPane, { name: 'detail', label: 'Detail' }, 'Detail'),
+      createElement(GlassInspector, { open: true, label: 'Details', onToggle: () => {} }, 'Details'),
+    ),
+  );
+  expect(attrs(html, 'glass-split-view')).toEqual({ 'compact-pane': 'detail' });
+  expect(attrs(html, 'glass-split-pane')).toEqual({ name: 'sidebar', label: 'Sidebar', width: '280', 'min-width': '200', 'max-width': '400', fixed: '' });
+  expect(attrs(html, 'glass-inspector')).toEqual({ open: '', label: 'Details' });
+  expect(html).toContain('>Details</glass-inspector>');
+  expect(html).not.toContain('ontoggle');
+  expect(renderToString(createElement(GlassSplitView))).toBe('<glass-split-view></glass-split-view>');
+  expect(renderToString(createElement(GlassInspector))).toBe('<glass-inspector></glass-inspector>');
+  expect(customElements.get('glass-split-view')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {

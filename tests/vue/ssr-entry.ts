@@ -9,8 +9,11 @@ import {
   GlassCard,
   GlassDisclosureButton,
   GlassDisclosureGroup,
+  GlassInspector,
   GlassScrollView,
   GlassSeparator,
+  GlassSplitPane,
+  GlassSplitView,
   GlassSwitch,
   GlassTablerIcon,
 } from '../../packages/vue/src/index';
@@ -26,8 +29,11 @@ export {
   GlassCard,
   GlassDisclosureButton,
   GlassDisclosureGroup,
+  GlassInspector,
   GlassScrollView,
   GlassSeparator,
+  GlassSplitPane,
+  GlassSplitView,
   GlassSwitch,
   GlassTablerIcon,
 };

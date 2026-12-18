@@ -43,6 +43,9 @@ const result = {
   disclosureGroup: await render(mod.GlassDisclosureGroup, { label: 'More', open: true, name: 'faq' }, 'Body'),
   disclosureButton: await render(mod.GlassDisclosureButton, { label: 'Details', open: false }, 'Body'),
   accordion: await render(mod.GlassAccordion, {}, 'Items'),
+  splitView: await render(mod.GlassSplitView, { compactPane: 'detail' }, 'Panes'),
+  splitPane: await render(mod.GlassSplitPane, { name: 'sidebar', label: 'Sidebar', width: 280, fixed: true }, 'Sidebar'),
+  inspector: await render(mod.GlassInspector, { open: true, label: 'Details' }, 'Details'),
   after: globalsOf(),
   // Lit's Node build puts a `customElements` shim on the global when core loads. Setup on the server must not
   // register anything in it.
