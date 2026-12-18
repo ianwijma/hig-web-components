@@ -6,16 +6,21 @@ import {
   GlassBadge,
   GlassButton,
   GlassButtonGroup,
+  GlassCheckbox,
+  GlassChip,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassIconButton,
   GlassLink,
+  GlassRadio,
+  GlassRadioGroup,
   GlassScrollView,
   GlassSeparator,
   GlassSpinner,
   GlassSwitch,
   GlassSurface,
+  GlassToggleButton,
   type GlassButtonElement,
   type GlassButtonGroupElement,
   type GlassEffectGroupElement,
@@ -42,6 +47,20 @@ export const fine = (
     </GlassBadge>
     <GlassDisclosureTriangle open textStyle="headline" scale="small" />
     <GlassDisclosureChevron open={false} />
+    <GlassToggleButton defaultPressed variant="glass" name="bold" onChange={(e) => e.currentTarget.pressed}>
+      Bold
+    </GlassToggleButton>
+    <GlassChip selectable removable defaultSelected removeLabel="Remove" onGlassRemove={(e) => e.detail} onChange={(e) => e.currentTarget.selected}>
+      Swift
+    </GlassChip>
+    <GlassCheckbox defaultChecked indeterminate name="agree" onChange={(e) => e.currentTarget.checked}>
+      Agree
+    </GlassCheckbox>
+    <GlassRadioGroup name="size" label="Size" orientation="horizontal" value="a">
+      <GlassRadio value="a" checked onChange={(e) => e.currentTarget.checked}>
+        A
+      </GlassRadio>
+    </GlassRadioGroup>
   </>
 );
 
@@ -65,6 +84,12 @@ export const wrongIconButtonVariant = <GlassIconButton variant="blue" label="x" 
 
 // @ts-expect-error `icon` is icon data, not a name
 export const wrongIcon = <GlassIconButton icon="settings" label="x" />;
+
+// @ts-expect-error `pressed` is a boolean
+export const wrongPressed = <GlassToggleButton pressed="yes" />;
+
+// @ts-expect-error a radio group has no `checked`
+export const wrongGroupChecked = <GlassRadioGroup checked />;
 
 // @ts-expect-error a badge look that does not exist
 export const wrongBadgeVariant = <GlassBadge variant="blue" />;

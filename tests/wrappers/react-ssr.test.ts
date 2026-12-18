@@ -10,9 +10,13 @@ import {
   GlassBackdrop,
   GlassBadge,
   GlassButton,
+  GlassCheckbox,
+  GlassChip,
   GlassDisclosureChevron,
   GlassDisclosureTriangle,
   GlassEffectGroup,
+  GlassRadio,
+  GlassRadioGroup,
   GlassScrollView,
   GlassSeparator,
   GlassSheet,
@@ -20,6 +24,7 @@ import {
   GlassSurface,
   GlassSwitch,
   GlassTablerIcon,
+  GlassToggleButton,
 } from '../../packages/react/src/index';
 
 /** Opening tag text of the first element called `tag`, lower-cased like an HTML parser does with attribute names. */
@@ -167,6 +172,23 @@ test('S01: GlassEffectGroup prints spacing as an attribute and keeps its childre
   expect(group).toContain('<glass-button variant="glass">Cut</glass-button></glass-effect-group>');
   expect(renderToString(createElement(GlassEffectGroup, { spacing: null }))).toBe('<glass-effect-group></glass-effect-group>');
   expect(customElements.get('glass-effect-group')).toBeUndefined();
+});
+
+test('S07: the toggle components print their defaults as attributes and no function', () => {
+  const toggle = renderToString(createElement(GlassToggleButton, { defaultPressed: true, name: 'bold', variant: 'glass' }, 'Bold'));
+  expect(attrs(toggle, 'glass-toggle-button')).toEqual({ pressed: '', name: 'bold', variant: 'glass' });
+  const chip = renderToString(createElement(GlassChip, { selectable: true, removable: true, defaultSelected: true, removeLabel: 'Remove', onGlassRemove: () => {} }, 'Swift'));
+  expect(attrs(chip, 'glass-chip')).toEqual({ selectable: '', removable: '', selected: '', 'remove-label': 'Remove' });
+  const checkbox = renderToString(createElement(GlassCheckbox, { defaultChecked: true, indeterminate: true, name: 'agree' }, 'Agree'));
+  expect(attrs(checkbox, 'glass-checkbox')).toEqual({ checked: '', indeterminate: '', name: 'agree' });
+  const group = renderToString(
+    createElement(GlassRadioGroup, { name: 'size', label: 'Size', orientation: 'horizontal' }, createElement(GlassRadio, { value: 'a', defaultChecked: true }, 'A')),
+  );
+  expect(attrs(group, 'glass-radio-group')).toEqual({ name: 'size', label: 'Size', orientation: 'horizontal' });
+  // The tag name is a prefix of glass-radio-group, so the radio is read from the part after the group's opening tag.
+  expect(attrs(group.slice(group.indexOf('>') + 1), 'glass-radio')).toEqual({ value: 'a', checked: '' });
+  expect(group).toContain('>A</glass-radio></glass-radio-group>');
+  expect(customElements.get('glass-chip')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {
