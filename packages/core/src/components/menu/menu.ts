@@ -195,7 +195,10 @@ export class GlassMenu extends GlassPopoverBase {
   #syncToggle(): void {
     for (const child of this.children) {
       if (child.localName === 'glass-menu-section') {
-        (child as HTMLElement & { _beforeItemChanged?: (before: boolean) => void })._beforeItemChanged?.(child.nextElementSibling?.localName === 'glass-menu-item');
+        // A `hidden` sibling draws nothing, so it does not count as what follows.
+        let next = child.nextElementSibling;
+        while (next instanceof HTMLElement && next.hidden) next = next.nextElementSibling;
+        (child as HTMLElement & { _beforeItemChanged?: (before: boolean) => void })._beforeItemChanged?.(next?.localName === 'glass-menu-item');
       }
     }
     this.setCustomState('has-toggle', this.#items().some((item) => item.type === 'checkbox' || item.type === 'radio'));
@@ -263,17 +266,24 @@ export class GlassMenu extends GlassPopoverBase {
     // (where `ToggleEvent.source` is missing), or the button of a `command` that opens. A `command` that does not open
     // (`hide-popover`, `--x`, a cancelled one) leaves no invoker behind, so a later script call has none.
     this.#invoker = this.#parentItem ?? this.layerAnchor;
+    // Take the hover flag for this open now: `toggle` fires later, and a cancelled open fires none, which would leave the flag
+    // set for a later open that does not come through `_openSubmenu` (a script `showPopover()`).
+    this.#focusThisOpen = this._focusOnOpen;
+    this._focusOnOpen = true;
     this.requestUpdate();
   };
 
   /** @internal The submenu focuses its first item when it opens. An item sets it to false for a hover open (macOS), which leaves focus where it is. */
   _focusOnOpen = true;
 
+  /** Whether the open that is under way focuses the first item: `_focusOnOpen` as it was at `beforetoggle`. */
+  #focusThisOpen = true;
+
   readonly #onToggle = (event: Event): void => {
     const toggle = event as ToggleEventLike;
     if (toggle.newState === 'open') {
-      const focus = this._focusOnOpen;
-      this._focusOnOpen = true;
+      const focus = this.#focusThisOpen;
+      this.#focusThisOpen = true;
       if (focus && this.matches(':popover-open')) this.#roving.move('first');
     } else {
       this._focusOnOpen = true;
@@ -305,7 +315,8 @@ export class GlassMenu extends GlassPopoverBase {
     const current = this.#roving.itemFromEvent(event) as GlassMenuItem | null;
     // Not an item of this menu.
     if (!current) return;
-    this.#escaped = event.key === 'Escape' && !this.#parentItem;
+    // Esc on the root with a submenu open (a hover open leaves focus here) closes only that submenu.
+    this.#escaped = event.key === 'Escape' && !this.#parentItem && !this.#items().some((item) => item._submenuOpen);
     if (event.key === 'Tab') {
       // No preventDefault: focus moves on from the invoker, where the browser put it back.
       const root = this.#rootMenu();

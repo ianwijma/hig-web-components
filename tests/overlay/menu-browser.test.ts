@@ -329,6 +329,59 @@ test('Reduce Motion: no flash, the menu closes in the click', async () => {
   expect(closed.open).toBe(false);
 }, { reducedMotion: 'reduce' });
 
+test('macOS: Esc on the parent item after a hover open closes only the submenu, and a click outside later does not send focus to the invoker', async () => {
+  await mount(menuMarkup(ITEMS, 'macos'));
+  await openMenu();
+  await page().hover('#more');
+  await waitOpen('sm');
+  await page().waitForTimeout(150);
+  expect(await active()).toBe('more');
+  await page().keyboard.press('Escape');
+  await waitClosed('sm');
+  expect(await isOpen('m')).toBe(true);
+  await page().evaluate(() => (document.getElementById('last') as HTMLElement).focus());
+  await page().mouse.click(2, 2);
+  await waitClosed('m');
+  expect(await active()).not.toBe('inv');
+});
+
+test('a hidden loose item after a section does not draw the line below the section', async () => {
+  await mount(
+    menuMarkup(`
+      <glass-menu-section id="s"><glass-menu-item id="a">One</glass-menu-item></glass-menu-section>
+      <glass-menu-item id="h" hidden>Hidden</glass-menu-item>`),
+  );
+  await openMenu('a');
+  expect(await page().evaluate(() => document.getElementById('s')!.matches(':state(before-item)'))).toBe(false);
+  await page().evaluate(() => {
+    document.getElementById('h')!.hidden = false;
+    document.getElementById('m')!.append(document.createElement('glass-menu-item'));
+  });
+  await page().waitForFunction(() => document.getElementById('s')!.matches(':state(before-item)'));
+});
+
+test('a hover open that is cancelled leaves no hover flag behind: a later script open focuses the first item', async () => {
+  await mount(menuMarkup(ITEMS, 'macos'));
+  await openMenu();
+  await page().evaluate(() => {
+    const sm = document.getElementById('sm')!;
+    (window as unknown as { cancel: (e: Event) => void }).cancel = (event) => {
+      if ((event as Event & { newState: string }).newState === 'open') event.preventDefault();
+    };
+    sm.addEventListener('beforetoggle', (window as unknown as { cancel: (e: Event) => void }).cancel);
+  });
+  await page().hover('#more');
+  await page().waitForTimeout(400);
+  expect(await isOpen('sm')).toBe(false);
+  await page().evaluate(() => {
+    const sm = document.getElementById('sm') as HTMLElement & { showPopover: (o?: unknown) => void };
+    sm.removeEventListener('beforetoggle', (window as unknown as { cancel: (e: Event) => void }).cancel);
+    sm.showPopover({ source: document.getElementById('more') });
+  });
+  await waitOpen('sm');
+  await waitFocus('share');
+});
+
 test('a tile row: ArrowLeft and ArrowRight move through the row in order, and swap in right-to-left text', async () => {
   const items = `
     <glass-menu-section layout="small">
