@@ -65,12 +65,12 @@ New `packages/core/src/interaction/suggestion-list.ts`, `SuggestionListControlle
 
 | ID | Decision | Written into |
 |---|---|---|
-| S25-a | Token field: one form entry per token under `name` | this spec 6, conventions (new section 32), token-field.ts JSDoc |
-| S25-b | Combo choices are child `<option>` elements; no `options` property | this spec 3, conventions 32, combo-box.ts JSDoc |
-| S25-c | List filters by typed prefix by default; `filter="none"` shows the full list | this spec 3/5, conventions 32, combo-box.ts JSDoc |
-| S25-d | Token field suggestions reuse the combo list (`<option>` children) | this spec 3/6, conventions 32 |
-| S25-e | Search field: clear button and Esc clear; no Cancel text button | this spec 4, conventions 32, search-field.ts JSDoc |
-| S25-f | Search tokens added by app, removed by user, form value is the text only | this spec 4, conventions 32, search-field.ts JSDoc |
+| S25-a | Token field: one form entry per token under `name` | this spec 6, conventions (new section 34), token-field.ts JSDoc |
+| S25-b | Combo choices are child `<option>` elements; no `options` property | this spec 3, conventions 34, combo-box.ts JSDoc |
+| S25-c | List filters by typed prefix by default; `filter="none"` shows the full list | this spec 3/5, conventions 34, combo-box.ts JSDoc |
+| S25-d | Token field suggestions reuse the combo list (`<option>` children) | this spec 3/6, conventions 34 |
+| S25-e | Search field: clear button and Esc clear; no Cancel text button | this spec 4, conventions 34, search-field.ts JSDoc |
+| S25-f | Search tokens added by app, removed by user, form value is the text only | this spec 4, conventions 34, search-field.ts JSDoc |
 
 Further P19-style choices made in this spec (for the decisions file): prefix match, case-insensitive; Esc closes list then clears text (APG); combo chevron button is not a Tab stop; tokens inside search/token field are not Tab stops (one Tab stop per field, arrows reach tokens); token field `value` attribute = comma-separated default tokens; Enter, comma and blur tokenize; search field always removes a token chip on its `glass-remove`; Up/Down clamp at the list ends (NSComboBox); duplicate tokens allowed (NSTokenField); token field's inner input `input`/`change` from typing are not passed on (typing is no value change), the host fires `input`+`change` only when tokens change; search field iOS height 44 (`field-height`); active option uses the `fill` colour (accent fails contrast); the suggestion popup is an internal element without manifest entry.
 
@@ -86,4 +86,4 @@ Further P19-style choices made in this spec (for the decisions file): prefix mat
 2. `glass-search-field`, stories, tests.
 3. `glass-combo-box`, stories, tests.
 4. `glass-token-field`, stories, tests.
-5. Final: conventions section 32 (search, combo, token), registry/plan touch-ups, manifest, wrappers, a11y lists, tracker S25 `"status":"done"`, visual baselines, full run.
+5. Final: conventions section 34 (search, combo, token), registry/plan touch-ups, manifest, wrappers, a11y lists, tracker S25 `"status":"done"`, visual baselines, full run.
