@@ -2,12 +2,12 @@ import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { ref } from 'lit/directives/ref.js';
+import { styleMap } from 'lit/directives/style-map.js';
 import { GlassLabelController } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { GlassElement } from '../../glass-element';
 import { GROUP_OPT_OUT } from '../../glass/group-link';
 import { FocusRingController, focusRingStyles } from '../../interaction/focus-ring';
-import { resolveDirection } from '../../locale/resolve';
 import { FormAssociatedMixin, type GlassNativeControl } from '../../mixins/form-associated';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
@@ -22,6 +22,28 @@ const FADE = '--glass-slider-fade';
 
 let probe: HTMLInputElement | undefined;
 
+/** A valid floating-point number, as the HTML parsing rules read it. Anything else (`10px`, `Infinity`, `5.`) is not one. */
+const VALID_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?$/;
+
+function parseValid(text: string | null | undefined): number | undefined {
+  const text_ = text?.trim() ?? '';
+  if (!VALID_NUMBER.test(text_)) return undefined;
+  const number = Number(text_);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+/**
+ * The range as a native `<input type="range">` reads it: an invalid `min` is 0, an invalid `max` is 100, a `max` below `min`
+ * is `min`, and a `step` that is not a number above 0 is 1 (`any` stays `any`).
+ */
+function readRange(min: string | null | undefined, max: string | null | undefined, step: string | null | undefined) {
+  const low = parseValid(min) ?? 0;
+  const high = Math.max(low, parseValid(max) ?? 100);
+  const parsed = parseValid(step);
+  const size = step?.trim().toLowerCase() === 'any' ? ('any' as const) : parsed !== undefined && parsed > 0 ? parsed : 1;
+  return { min: low, max: high, step: size };
+}
+
 /** The keys the slider handles itself, so every engine agrees (S23-c). Arrow keys are native. */
 const OWN_KEYS: readonly string[] = ['Home', 'End', 'PageUp', 'PageDown', 'ArrowLeft', 'ArrowRight'];
 
@@ -34,8 +56,9 @@ const OWN_KEYS: readonly string[] = ['Home', 'End', 'PageUp', 'PageDown', 'Arrow
  *
  * The thumb is solid white at rest. While it is pressed or dragged it grows into a glass lens (S23-b): the embedded
  * `glass-surface` follows the `renderer` and `glass-level` of the slider; with `webgl` the lens is given the track as its `under`.
- * Define `GlassSurface` too: `define(GlassSlider, GlassSurface)`. On release the lens settles back with the `drag` motion. Under
- * Reduce Motion the thumb changes size at once and the lens fades; the position still follows the pointer.
+ * `define(GlassSlider)` registers the `glass-surface` it needs. On release the lens settles back with the `drag` motion (no
+ * bounce under Reduce Motion). Under Reduce Motion the thumb grows at once on press and the lens fades; the position still follows
+ * the pointer.
  *
  * Pointer: a press on the track moves the thumb there, then it follows the pointer (native, S23-c). Keys: arrows step (Left and
  * Right flip in right-to-left text; the slider does it itself, because WebKit does not), Home and End go to the minimum and the maximum, PageUp and PageDown move by one
@@ -68,7 +91,7 @@ const OWN_KEYS: readonly string[] = ['Home', 'End', 'PageUp', 'PageDown', 'Arrow
  *
  * @attr {string} min - Smallest value. Default `0`.
  * @attr {string} max - Largest value. Default `100`.
- * @attr {string} step - Step of the value, and of the arrow keys. A number, or `any`. Default `1`.
+ * @attr {string} step - Step of the value, and of the arrow keys. A number above 0, or `any` (an arrow then moves a hundredth of the range). Anything else is `1`, as in a native range. Default `1`.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
  * @attr {string} motion-press - Motion override of the thumb growing (setting).
  * @attr {string} motion-drag - Motion override of the release (setting).
@@ -156,17 +179,17 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
 
   /** Where the value is between the minimum (0) and the maximum (1). */
   #fraction(): number {
-    const min = parseFloat(this.min ?? '') || 0;
-    const max = Number.isNaN(parseFloat(this.max ?? '')) ? 100 : parseFloat(this.max);
+    const { min, max } = readRange(this.min, this.max, this.step);
     const value = parseFloat(this.value);
     if (!(max > min) || Number.isNaN(value)) return 0;
     return Math.min(1, Math.max(0, (value - min) / (max - min)));
   }
 
   protected override render(): TemplateResult {
+    // `styleMap` sets the property through the CSSOM, which a strict `style-src` CSP allows (a `style` attribute it blocks).
     return html`<span class="base" part="base">
       <slot name="leading"></slot>
-      <span class="field" style=${`--_fraction:${this.#fraction()}`}>
+      <span class="field" style=${styleMap({ '--_fraction': String(this.#fraction()) })}>
         <span class="track" part="track"><span class="fill" part="fill"></span></span>
         <span class="thumb" part="thumb"
           ><span class="knob"></span
@@ -200,6 +223,8 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
   override connectedCallback(): void {
     super.connectedCallback();
     this.addEventListener('pointerdown', this.#onPointerDown);
+    // `disconnectedCallback` dropped the lens; draw again, so a slider put back in the page does not keep a stale shadow tree.
+    this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
@@ -289,15 +314,16 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
     const control = this.nativeControl as HTMLInputElement | null;
     if (!control || this.formDisabled || control.disabled) return;
     event.preventDefault();
-    const min = parseFloat(control.min) || 0;
-    const max = Number.isNaN(parseFloat(control.max)) ? 100 : parseFloat(control.max);
+    const { min, max, step: size } = readRange(control.min, control.max, control.step);
     const current = parseFloat(control.value);
-    const step = control.step === 'any' ? 0 : parseFloat(control.step) || 1;
+    const step = size === 'any' ? 0 : size;
     // A tenth of the range, rounded to the step, and never less than one step. With step `any` the tenth stays as it is.
     const tenth = (max - min) / 10;
     const page = step ? Math.max(step, Math.round(tenth / step) * step) : tenth;
-    // Left and Right flip in right-to-left text. WebKit does not do it natively, so every engine is done here.
-    const toward = (resolveDirection(this) === 'rtl' ? -1 : 1) * (step || 1);
+    // Left and Right flip with the direction the track is drawn in (CSS `direction`, which the native drag follows too), not
+    // with the locale: `lang="ar"` without `dir` lays the track out left to right. WebKit does not flip natively, so it is done here.
+    // With step `any` an arrow moves a hundredth of the range, like the native ArrowUp.
+    const toward = (getComputedStyle(control).direction === 'rtl' ? -1 : 1) * (step || (max - min) / 100);
     const next = {
       Home: min,
       End: max,
@@ -307,7 +333,8 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
       ArrowLeft: current - toward,
     }[event.key]!;
     const before = control.value;
-    control.value = String(Math.min(max, Math.max(min, next)));
+    // `toPrecision` drops the float noise of a fractional step (0.1 + 0.2).
+    control.value = String(Number(Math.min(max, Math.max(min, next)).toPrecision(12)));
     if (control.value === before) return;
     // The same two native events a drag fires. The mixin reads the value at the first one.
     control.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));

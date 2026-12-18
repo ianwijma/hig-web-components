@@ -465,8 +465,10 @@ test('Reduce Motion: the thumb changes size at once, the lens fades, and the pos
   });
   // Measured in the same task as the event: no animation frame ran, so a spring would still be at the start.
   expect(widths.pressed).toBeGreaterThan(widths.rest);
-  // The release is the drag motion without bounce: the size settles back (it is not a jump) and the lens fades out.
-  expect(widths.released).toBeGreaterThanOrEqual(widths.rest);
+  // The release is the drag motion without bounce: the size settles back (it is not a jump) and the lens fades out. Same task
+  // again: it has not moved from the pressed size yet, and it never goes past it.
+  expect(widths.released).toBeGreaterThan(widths.rest);
+  expect(widths.released).toBeLessThanOrEqual(widths.pressed);
   await page.waitForFunction(() => document.querySelector('glass-slider')!.shadowRoot!.querySelector('.thumb')!.getBoundingClientRect().width === 38);
   await page.waitForFunction(() => !document.querySelector('glass-slider')!.shadowRoot!.querySelector('glass-surface'));
   const start = await thumbCentre();
@@ -502,8 +504,8 @@ test('the lens follows the renderer: css, svg and webgl, and a live renderer swi
   // The svg renderer is Chromium only: elsewhere the surface steps down to css. The attribute still reached the lens (G3).
   await page.evaluate(() => document.querySelector('glass-slider')!.setAttribute('renderer', 'webgl'));
   await press();
-  // Without a registered WebGL renderer the surface steps down to css. The value is the same.
-  expect(['css', 'webgl', 'svg']).toContain(await lensRenderer());
+  // Without a registered WebGL renderer the surface steps down: to svg in Chromium, to css elsewhere. The value is the same.
+  expect(await lensRenderer()).toBe(engineName === 'chromium' ? 'svg' : 'css');
   expect(await value()).toBe('40');
   await release();
 });
@@ -533,13 +535,13 @@ chromiumOnly('webgl: the lens of a pressed slider shows the accent fill, not onl
   expect(mode).toBe('gl');
 });
 
-test('the pressed lens is given every glass level, and the level is kept on the lens', async () => {
+test('the pressed lens is given every glass level: the lens resolves the level of the slider', async () => {
   for (const level of ['frosted', 'thick', 'regular', 'thin', 'clear']) {
     await mount(`<glass-slider ${BASE} glass-level="${level}"></glass-slider>`);
     await page.mouse.move(await thumbCentre(), 60);
     await page.mouse.down();
     await page.waitForSelector('glass-slider >> glass-surface');
-    expect(await page.evaluate(() => document.querySelector('glass-slider')!.getAttribute('glass-level'))).toBe(level);
+    expect(await page.evaluate(() => window.glassSlider.resolveLevel(document.querySelector('glass-slider')!.shadowRoot!.querySelector('glass-surface')!))).toBe(level);
     await page.mouse.up();
     await page.waitForFunction(() => !document.querySelector('glass-slider')!.shadowRoot!.querySelector('glass-surface'));
   }
@@ -603,12 +605,15 @@ test('Increase Contrast adds borders on the track and the thumb', async () => {
   expect(parseFloat(more.knob)).toBeGreaterThan(0);
 });
 
-test('Reduce Transparency: the slider still renders its lens and keeps its value', async () => {
+test('Reduce Transparency: the lens is drawn by the css renderer (no refraction), and the slider keeps its value', async () => {
   await mount(`<glass-slider ${BASE} value="35"></glass-slider>`);
   await page.evaluate(() => window.glassSlider.configure({ transparency: 'reduced' }));
   await page.mouse.move(await thumbCentre(), 60);
   await page.mouse.down();
   await page.waitForSelector('glass-slider >> glass-surface');
+  await page.waitForFunction(
+    () => (document.querySelector('glass-slider')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string | null }).activeRenderer === 'css',
+  );
   await page.mouse.up();
   expect(await value()).toBe('35');
 });
@@ -625,6 +630,181 @@ test('forced colours: the fill is Highlight', async () => {
     return { highlight, fill: getComputedStyle(fill).backgroundColor };
   });
   expect(result.fill).toBe(result.highlight);
+});
+
+test('forced colours: a disabled fill is GrayText, and the pressed thumb keeps its CanvasText outline (no lens)', async () => {
+  await mount(`<glass-slider ${BASE} value="50"></glass-slider><glass-slider ${BASE} value="50" disabled></glass-slider>`);
+  await page.emulateMedia({ forcedColors: 'active' });
+  const colour = (property: string, name: string) =>
+    page.evaluate(
+      ([p, n]) => {
+        const probe = document.createElement('div');
+        probe.style.setProperty(p!, n!);
+        document.body.append(probe);
+        return getComputedStyle(probe).getPropertyValue(p!);
+      },
+      [property, name],
+    );
+  const grayText = await colour('background-color', 'GrayText');
+  const canvasText = await colour('border-top-color', 'CanvasText');
+  const disabledFill = await page.evaluate(() => getComputedStyle(document.querySelectorAll('glass-slider')[1]!.shadowRoot!.querySelector('.fill')!).backgroundColor);
+  expect(disabledFill).toBe(grayText);
+  await page.mouse.move(await thumbCentre(), 60);
+  await page.mouse.down();
+  await page.waitForFunction(() => document.querySelector('glass-slider')!.shadowRoot!.querySelector('.thumb')!.getBoundingClientRect().width === 58);
+  const pressed = await page.evaluate(() => {
+    const root = document.querySelector('glass-slider')!.shadowRoot!;
+    const knob = getComputedStyle(root.querySelector('.knob')!);
+    const lens = root.querySelector('glass-surface');
+    return { opacity: knob.opacity, border: knob.borderTopColor, width: knob.borderTopWidth, lens: lens ? getComputedStyle(lens).display : 'none' };
+  });
+  await page.mouse.up();
+  expect(pressed.opacity).toBe('1');
+  expect(pressed.border).toBe(canvasText);
+  expect(parseFloat(pressed.width)).toBeGreaterThan(0);
+  // The lens (which has no forced-colours outline of its own) is not drawn, so the knob is the only thumb.
+  expect(pressed.lens).toBe('none');
+});
+
+test('step="any": an arrow moves a hundredth of the range, not 1', async () => {
+  await mount('<glass-slider min="0" max="1" step="any" value="0.5"></glass-slider><glass-slider min="0" max="1000" step="any" value="500"></glass-slider>');
+  await page.focus('glass-slider');
+  await page.keyboard.press('ArrowRight');
+  expect(await value(0)).toBe('0.51');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  expect(await value(0)).toBe('0.49');
+  await page.focus('glass-slider >> nth=1');
+  await page.keyboard.press('ArrowRight');
+  expect(await value(1)).toBe('510');
+});
+
+test('an invalid or non-positive step is 1, like a native range', async () => {
+  await mount(
+    ['-5', '0', '5abc', 'abc'].map((step) => `<glass-slider min="0" max="100" step="${step}" value="50"></glass-slider>`).join(''),
+  );
+  for (let i = 0; i < 4; i++) {
+    await page.focus(`glass-slider >> nth=${i}`);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    expect([i, await value(i)]).toEqual([i, '51']);
+  }
+});
+
+test('min and max are read like a native range: an invalid number is the default, Infinity too, and max below min is min', async () => {
+  await mount(
+    `<glass-slider min="0" max="10px" value="100"></glass-slider>
+     <glass-slider min="0" max="Infinity" value="100"></glass-slider>
+     <glass-slider min="abc" max="50" value="0"></glass-slider>
+     <glass-slider min="10" max="5" value="7"></glass-slider>`,
+  );
+  // The thumb is at the right end for 100 of 0..100: it is drawn from the same numbers the native input uses.
+  const atEnd = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-slider')].map((el) => {
+      const root = el.shadowRoot!;
+      const field = root.querySelector('.field')!.getBoundingClientRect();
+      const thumb = root.querySelector('.thumb')!.getBoundingClientRect();
+      return Math.round(field.right - thumb.right);
+    }),
+  );
+  expect(atEnd.slice(0, 2)).toEqual([0, 0]);
+  await page.focus('glass-slider');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  expect(await value(0)).toBe('100');
+  await page.focus('glass-slider >> nth=1');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  expect(await value(1)).toBe('100');
+  await page.focus('glass-slider >> nth=2');
+  await page.keyboard.press('End');
+  expect(await value(2)).toBe('50');
+  // max below min is min: the value is min, the keys change nothing and the thumb sits at the start.
+  await page.focus('glass-slider >> nth=3');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('PageUp');
+  expect(await value(3)).toBe('10');
+});
+
+test('the arrow keys follow the drawn direction (CSS), not the locale: lang="ar" without dir is still left to right', async () => {
+  await page.evaluate(() => (document.documentElement.lang = 'ar'));
+  await mount(`<glass-slider ${BASE} min="0" max="100" step="10" value="50"></glass-slider>`);
+  const before = await thumbCentre();
+  await page.focus('glass-slider');
+  await page.keyboard.press('ArrowRight');
+  expect(await value()).toBe('60');
+  // The thumb moved to the right: the key and the drawing agree.
+  expect(await thumbCentre()).toBeGreaterThan(before);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  expect(await value()).toBe('40');
+});
+
+test('under a strict CSP (no inline style attributes) the thumb and the fill still follow the value', async () => {
+  await page.route('http://csp.test/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      headers: { 'Content-Security-Policy': "script-src 'unsafe-inline' 'unsafe-eval'; style-src-attr 'none'" },
+      body: `<!doctype html><body><script>${code}</script>`,
+    }),
+  );
+  await page.goto('http://csp.test/');
+  await mount('<glass-slider platform="ios" value="100"></glass-slider>');
+  const gap = await page.evaluate(() => {
+    const root = document.querySelector('glass-slider')!.shadowRoot!;
+    return Math.round(root.querySelector('.field')!.getBoundingClientRect().right - root.querySelector('.thumb')!.getBoundingClientRect().right);
+  });
+  expect(gap).toBe(0);
+});
+
+test('the input is at least the hit target high, centred on the slider, while the look keeps its height', async () => {
+  // The token is 44 on a coarse pointer and 28 with a mouse; it is set here to test the touch size.
+  await mount('<glass-slider platform="ios" style="inline-size:300px;margin:40px;--glass-size-hit-target:44px"></glass-slider>');
+  const rects = await page.evaluate(() => {
+    const root = document.querySelector('glass-slider')!.shadowRoot!;
+    const box = (selector: string) => {
+      const rect = root.querySelector(selector)!.getBoundingClientRect();
+      return { height: rect.height, middle: rect.top + rect.height / 2 };
+    };
+    return { input: box('input'), thumb: box('.thumb'), field: box('.field') };
+  });
+  expect(rects.input.height).toBeGreaterThanOrEqual(44);
+  expect(rects.field.height).toBe(38);
+  expect(rects.input.middle).toBeCloseTo(rects.thumb.middle, 0);
+});
+
+// Firefox puts the thumb under the pointer on every press, also on the thumb; Blink and WebKit keep the offset of a grab.
+const grabsThumb = engineName === 'firefox' ? test.skip : test;
+
+grabsThumb('a press beside the middle of the native thumb grabs it and does not move the value', async () => {
+  await mount(`<glass-slider ${BASE} step="any" value="50"></glass-slider>`);
+  const centre = await thumbCentre();
+  const box = (await page.locator('glass-slider').boundingBox())!;
+  // 8 px off the middle of the 38 px thumb, at the height of the thumb: on the native thumb, so no jump to the pointer.
+  await page.mouse.move(centre + 8, box.y + box.height / 2);
+  await page.mouse.down();
+  const pressed = parseFloat(await value());
+  await page.mouse.up();
+  expect(pressed).toBeCloseTo(50, 0);
+});
+
+test('a slider taken out while pressed and put back draws no stale lens', async () => {
+  await mount(`<glass-slider ${BASE}></glass-slider>`);
+  const lens = await page.evaluate(async () => {
+    const el = document.querySelector('glass-slider') as Sl;
+    const input = el.shadowRoot!.querySelector('input')!;
+    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerId: 3, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 }));
+    await el.updateComplete;
+    const during = !!el.shadowRoot!.querySelector('glass-surface');
+    el.remove();
+    document.body.append(el);
+    await el.updateComplete;
+    return { during, after: !!el.shadowRoot!.querySelector('glass-surface') };
+  });
+  expect(lens).toEqual({ during: true, after: false });
 });
 
 test('the min and max symbols are slots, take the gap, and flip in right to left', async () => {

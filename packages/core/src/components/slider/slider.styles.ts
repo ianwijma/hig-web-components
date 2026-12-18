@@ -6,7 +6,8 @@ import { css } from 'lit';
  * The native range input is the hit area and is transparent. The track, the fill and the thumb are our own elements. The thumb
  * and the fill are placed by one number, `--_fraction` (0 at the minimum, 1 at the maximum), which the template sets from the
  * value, so they follow the input 1:1 with no animation. The thumb centre travels from half a thumb width to half a thumb width
- * short of the end, exactly like the native thumb, so a press on the thumb does not move it. Positions are logical: right-to-left
+ * short of the end, exactly like the native thumb, so a press on the thumb does not move it (Blink and WebKit; Firefox puts the
+ * thumb under the pointer on every press). Positions are logical: right-to-left
  * (where the native input also runs backwards) needs no extra rule.
  *
  * Two motion channels grow the pressed thumb: `--glass-slider-grow` (the size, a movement) and `--glass-slider-fade` (white thumb
@@ -111,10 +112,12 @@ export const sliderStyles = css`
     appearance: none;
     -webkit-appearance: none;
     position: absolute;
-    inset: 0;
+    inset-inline: 0;
+    /* At least the hit target high (44 on touch, 28 with a mouse), centred on the field. The look keeps its height. */
+    inset-block-start: calc((100% - max(100%, var(--glass-size-hit-target))) / 2);
     box-sizing: border-box;
     inline-size: 100%;
-    block-size: 100%;
+    block-size: max(100%, var(--glass-size-hit-target));
     margin: 0;
     padding: 0;
     border: 0;
@@ -126,10 +129,12 @@ export const sliderStyles = css`
     cursor: default;
   }
   /* The native thumb has the size of ours and no look, so the hit area and the travel are the same. */
+  /* The track is as high as the thumb, so the engine centres both in the input and the thumb needs no margin (a percentage
+     margin would resolve against the width). */
   .control::-webkit-slider-runnable-track {
     appearance: none;
     -webkit-appearance: none;
-    block-size: 100%;
+    block-size: var(--_thumb-height);
     background: transparent;
     border: 0;
   }
@@ -138,7 +143,7 @@ export const sliderStyles = css`
     -webkit-appearance: none;
     inline-size: var(--_thumb-width);
     block-size: var(--_thumb-height);
-    margin-block-start: calc((100% - var(--_thumb-height)) / 2);
+    margin: 0;
     background: transparent;
     border: 0;
     box-shadow: none;
@@ -191,9 +196,20 @@ export const sliderStyles = css`
       border: var(--_strong) solid CanvasText;
       box-shadow: none;
     }
+    /* Pressed: the thumb stays the solid Canvas knob with its CanvasText outline and grows with the thumb. The glass lens is not
+       drawn, so no state loses the outline. */
+    .knob {
+      opacity: 1;
+    }
+    .lens {
+      display: none;
+    }
     :host(:state(disabled)) .track,
     :host(:state(disabled)) .knob {
       border-color: GrayText;
+    }
+    :host(:state(disabled)) .fill {
+      background: GrayText;
     }
   }
 `;

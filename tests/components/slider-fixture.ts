@@ -7,6 +7,7 @@ import {
   GlassSurface,
   registerRenderer,
   resetConfig,
+  resolveSetting,
   setGlassBackdrop,
   webglRenderer,
 } from '../../packages/core/src/index';
@@ -29,6 +30,8 @@ const api = {
   },
   getWebglSurfaceMode,
   getWebglSurfaceCanvas,
+  /** The glass level the config system resolves for an element (the lens inside the slider reads it through the shadow root). */
+  resolveLevel: (element: Element) => resolveSetting(element, 'glassLevel') as string,
 };
 
 declare global {
