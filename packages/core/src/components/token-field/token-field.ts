@@ -123,6 +123,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   #parsed: { value: string; list: string[] } | null = null;
   #settingTokens = false;
   #focusingChip = false;
+  #early: string[] | null = null;
   #custom = '';
   #interacted = false;
   #composing = false;
@@ -147,6 +148,21 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
     setAria(this.internals, { role: 'group' });
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
     this.addEventListener('invalid', this.#onInvalid);
+    // `tokens` set before `define()` is an own property that hides the accessor: keep it, and apply it on connect (the form
+    // value is sent there, like the early `value` of the mixin).
+    if (Object.hasOwn(this, 'tokens')) {
+      this.#early = (this as { tokens?: string[] }).tokens ?? [];
+      delete (this as { tokens?: unknown }).tokens;
+    }
+  }
+
+  override connectedCallback(): void {
+    if (this.#early) {
+      const early = this.#early;
+      this.#early = null;
+      this.tokens = early;
+    }
+    super.connectedCallback();
   }
 
   /** The tokens, in order. A new array each time. Setting it replaces them and fires no event. */

@@ -135,6 +135,24 @@ test('ArrowDown opens on the first option and then moves to the next; ArrowUp mo
   expect((await state()).active).toBe('Cherry');
 });
 
+test('an input method composing text does not open or filter the list until the composition ends', async () => {
+  await mount();
+  await input().focus();
+  const during = await page.evaluate(() => {
+    const inner = document.querySelector('glass-suggestion-test')!.shadowRoot!.querySelector('input')!;
+    inner.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, composed: true }));
+    inner.value = 'ap';
+    inner.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', isComposing: true, bubbles: true, composed: true }));
+    return document.querySelector('glass-suggestion-test')!.shadowRoot!.querySelector('glass-suggestion-popup')!.matches(':popover-open');
+  });
+  expect(during).toBe(false);
+  await page.evaluate(() => {
+    const inner = document.querySelector('glass-suggestion-test')!.shadowRoot!.querySelector('input')!;
+    inner.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, composed: true }));
+  });
+  expect(await state()).toMatchObject({ shown: true, options: ['Apple', 'Apricot'] });
+});
+
 test('ArrowUp opens on the last option', async () => {
   await mount();
   await input().press('ArrowUp');

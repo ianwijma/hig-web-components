@@ -99,6 +99,8 @@ export class SuggestionListController implements ReactiveController {
   #open = false;
   /** True while the host's `accept` runs. */
   #accepting = false;
+  #silent = false;
+  #composing = false;
   /** Index in the visible suggestions of the active option, or -1. */
   #active = -1;
   #popup: GlassSuggestionPopup | null = null;
@@ -203,6 +205,8 @@ export class SuggestionListController implements ReactiveController {
       if (input) {
         input.addEventListener('keydown', this.#onKeyDown);
         input.addEventListener('blur', this.#onBlur);
+        input.addEventListener('compositionstart', this.#onCompositionStart);
+        input.addEventListener('compositionend', this.#onCompositionEnd);
         if (this.#options.inputOn === 'input') input.addEventListener('input', this.#onInput);
         this.#bound = input;
       }
@@ -263,6 +267,8 @@ export class SuggestionListController implements ReactiveController {
     if (!input) return;
     input.removeEventListener('keydown', this.#onKeyDown);
     input.removeEventListener('blur', this.#onBlur);
+    input.removeEventListener('compositionstart', this.#onCompositionStart);
+    input.removeEventListener('compositionend', this.#onCompositionEnd);
     input.removeEventListener('input', this.#onInput);
     this.#bound = null;
   }
@@ -355,7 +361,13 @@ export class SuggestionListController implements ReactiveController {
         } else if (this.#options.clear && (this.#options.input()?.value ?? '') !== '') {
           event.preventDefault();
           event.stopPropagation();
-          this.#options.clear();
+          // The clear fires `input`, which would open the list again (an empty text matches every option): it is silent here.
+          this.#silent = true;
+          try {
+            this.#options.clear();
+          } finally {
+            this.#silent = false;
+          }
         }
         break;
       case 'Tab':
@@ -369,14 +381,30 @@ export class SuggestionListController implements ReactiveController {
     // Listened to on the host, not on the input: the form mixin reads the control on the shadow root, which comes first. A
     // render that this handler starts must not run before the value was read, or it would write the old value back.
     if (event.composedPath()[0] !== this.#bound) return;
-    if (!this.#enabled || this.#accepting) return;
+    // Text that an input method is still composing is not a query yet: the list follows once it ends.
+    if (this.#composing || (event as InputEvent).isComposing) return;
+    this.#refresh();
+  };
+
+  readonly #onCompositionStart = (): void => {
+    this.#composing = true;
+  };
+
+  readonly #onCompositionEnd = (): void => {
+    this.#composing = false;
+    this.#refresh();
+  };
+
+  /** The text changed: open the list, or close it when nothing matches. Not for a clear or an accept (they are silent). */
+  #refresh(): void {
+    if (!this.#enabled || this.#accepting || this.#silent) return;
     this.#active = -1;
     // Only a text with no match closes the list: an empty text matches every option.
     if (this.#open) {
       if (this.suggestions.length === 0) this.close();
       else this.#host.requestUpdate();
     } else this.open();
-  };
+  }
 
   readonly #onBlur = (): void => {
     this.close();

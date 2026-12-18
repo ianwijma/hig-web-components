@@ -223,7 +223,16 @@ test('Escape closes the list and keeps the text; with the list closed it clears 
   await record();
   await input().press('Escape');
   expect(await events()).toEqual(['input:deleteContentBackward', 'change']);
-  expect(await state()).toMatchObject({ value: '', inner: '' });
+  expect(await state()).toMatchObject({ value: '', inner: '', shown: false });
+});
+
+test('Escape on a text with no match clears it and leaves the list closed', async () => {
+  await mount();
+  await input().focus();
+  await input().fill('xyz');
+  expect(await state()).toMatchObject({ shown: false });
+  await input().press('Escape');
+  expect(await state()).toMatchObject({ value: '', inner: '', shown: false });
 });
 
 test('Tab closes the list without accepting', async () => {

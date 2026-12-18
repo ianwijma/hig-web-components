@@ -376,6 +376,22 @@ test('read-only: no remove buttons, no new tokens, no list', async () => {
   expect((await state()).shown).toBe(false);
 });
 
+test('tokens set before define() are kept: chips and form entries', async () => {
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = '<form><glass-token-field name="tags" aria-label="Tags"></glass-token-field></form>';
+    const host = document.querySelector('glass-token-field') as Field;
+    host.tokens = ['early', 'a,b'];
+    window.glassTokenField.defineAll();
+    await host.updateComplete;
+    return {
+      tokens: host.tokens,
+      chips: host.shadowRoot!.querySelectorAll('glass-chip').length,
+      data: [...new FormData(document.querySelector('form')!).entries()],
+    };
+  });
+  expect(result).toEqual({ tokens: ['early', 'a,b'], chips: 2, data: [['tags', 'early'], ['tags', 'a,b']] });
+});
+
 test('disabled: the input and the tokens are disabled', async () => {
   await mount('disabled value="Swift"');
   const result = await page.evaluate(() => {
