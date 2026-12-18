@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { axeViolations } from './support/axe';
+import { animationsSettled } from './support/motion';
 import { openStory } from './support/stories';
 
 // glass-tooltip stories (S09, C4-09): the open tooltips are measured, not compared with a baseline. The full-page
@@ -59,6 +60,7 @@ test('States: every tooltip is open next to its anchor, the long one wraps, axe 
     if (tip.placement === 'top') expect(tip.t.bottom).toBeLessThanOrEqual(tip.a.top);
     if (tip.placement === 'end') expect(tip.t.left).toBeGreaterThanOrEqual(tip.a.right);
   }
+  await animationsSettled(page);
   expect(await axeViolations(page), 'axe violations').toEqual([]);
   await testInfo.attach('states', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
 });
@@ -122,6 +124,7 @@ test('Default: hover shows the tooltip after the delay, Esc hides it, axe is cle
   await openStory(page, 'components-tooltip--default', base);
   await page.locator('glass-button').hover();
   await page.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+  await animationsSettled(page); // axe measures the contrast of a tooltip that is half faded in against the page
   expect(await axeViolations(page), 'axe violations').toEqual([]);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });

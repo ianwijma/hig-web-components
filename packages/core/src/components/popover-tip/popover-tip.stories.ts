@@ -251,8 +251,8 @@ export const RTL: StoryObj = {
     const content: TipContent = { title: 'جرّب البحث الجديد', message: 'ابحث في كل ألبوماتك دفعة واحدة.' };
     return page(
       [
-        cell({ label: 'start (right)', dir: 'rtl', content, attributes: { placement: 'start' }, at: 'inset-block-start: 60px; inset-inline-end: 20px;' }),
-        cell({ label: 'end (left)', dir: 'rtl', content, attributes: { placement: 'end' }, at: 'inset-block-start: 60px; inset-inline-start: 20px;' }),
+        cell({ label: 'start (right)', dir: 'rtl', content, attributes: { placement: 'start' }, at: 'inset-block-start: 60px; inset-inline-end: 20px; inline-size: 76px;' }),
+        cell({ label: 'end (left)', dir: 'rtl', content, attributes: { placement: 'end' }, at: 'inset-block-start: 60px; inset-inline-start: 20px; inline-size: 76px;' }),
       ],
       2,
     );
