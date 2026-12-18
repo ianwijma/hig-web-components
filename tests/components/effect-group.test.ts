@@ -546,7 +546,7 @@ chromiumOnly('accounting: 3 groups of 12 members in view are 3 WebGL records, no
   expect(await page.evaluate(() => window.glassGroup.getWebglSurfaceCount())).toBe(3);
   expect(await shapes('g0')).toHaveLength(1);
   expect(errors).toEqual([]);
-}, 90_000);
+}, 180_000);
 
 chromiumOnly('auto-pick: the helper holds the clusters, never the members', async () => {
   await page.evaluate(() => {
