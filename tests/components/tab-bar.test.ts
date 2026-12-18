@@ -1,0 +1,653 @@
+// glass-tab-bar (S34): roles, the selection model, keyboard (automatic and manual, RTL), input and change, a bar of links,
+// drag between tabs, minimise on scroll, platform sizes, Reduce Motion, live renderer switching, axe.
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import { axeViolations } from '../visual/support/axe';
+
+const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let warnings: string[];
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./tab-bar-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await { chromium, webkit, firefox }[engineName].launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+beforeEach(async () => {
+  // A context is needed because axe opens its own pages.
+  context = await browser.newContext();
+  page = await context.newPage();
+  warnings = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+type BarEl = HTMLElement & {
+  updateComplete: Promise<unknown>;
+  value: string;
+  activation: string;
+  minimise: string;
+  minimised: boolean;
+  scrollTarget: Element | null;
+  internals: ElementInternals;
+};
+type ItemEl = HTMLElement & { updateComplete: Promise<unknown>; selected: boolean; disabled: boolean; internals: ElementInternals };
+
+/** Defines the tags, sets the page markup and waits until every element has rendered and the bar has found its items. */
+async function mount(markup: string) {
+  await page.evaluate(async (m) => {
+    window.glassTabs.defineAll();
+    document.body.innerHTML = m;
+    await settle();
+    // Records `input` and `change` of every bar, in order, with the flags that matter.
+    const events: string[] = [];
+    (window as unknown as { events: string[] }).events = events;
+    for (const bar of document.querySelectorAll('glass-tab-bar')) {
+      for (const type of ['input', 'change']) {
+        bar.addEventListener(type, (event) => events.push(`${type}${event.bubbles ? ':bubbles' : ''}${event.composed ? ':composed' : ''}`));
+      }
+    }
+    async function settle() {
+      const all = [...document.querySelectorAll('glass-tab-bar, glass-tab-bar-item, glass-tab-accessory, glass-surface')] as ItemEl[];
+      await Promise.all(all.map((el) => el.updateComplete));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.all(all.map((el) => el.updateComplete));
+    }
+  }, markup);
+}
+
+/** Waits one tick for the elements to render after a change. */
+function settled() {
+  return page.evaluate(async () => {
+    const all = [...document.querySelectorAll('glass-tab-bar, glass-tab-bar-item, glass-tab-accessory')] as ItemEl[];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all(all.map((el) => el.updateComplete));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+const events = () => page.evaluate(() => (window as unknown as { events: string[] }).events.slice());
+const clearEvents = () => page.evaluate(() => ((window as unknown as { events: string[] }).events.length = 0));
+const item = (index: number) => page.locator('glass-tab-bar-item').nth(index);
+const value = () => page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).value);
+/** Per item: whether it is selected (the property). */
+const selection = () => page.evaluate(() => [...document.querySelectorAll('glass-tab-bar-item')].map((el) => (el as ItemEl).selected));
+/** The value attribute of the item that has DOM focus, or `null`. */
+const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('value') ?? null);
+const tabindexes = () => page.evaluate(() => [...document.querySelectorAll('glass-tab-bar-item')].map((el) => el.getAttribute('tabindex')));
+
+const ITEM = (v: string, extra = '') => `<glass-tab-bar-item value="${v}" ${extra}>${v.toUpperCase()}</glass-tab-bar-item>`;
+const ITEMS = (extra: string[] = ['', '', '']) => ['a', 'b', 'c'].map((v, i) => ITEM(v, extra[i])).join('');
+const BAR = (attributes = '', items = ITEMS()) =>
+  `<glass-tab-bar platform="ios" aria-label="Sections" style="inline-size: 360px" ${attributes}>${items}</glass-tab-bar>`;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Roles and the selection model
+
+/** The role, orientation and name of the box of the items in the shadow root of the bar (it holds the role, not the host). */
+const itemsBox = () =>
+  page.evaluate(() => {
+    const box = document.querySelector('glass-tab-bar')!.shadowRoot!.querySelector('.items')!;
+    return { role: box.getAttribute('role'), orientation: box.getAttribute('aria-orientation'), label: box.getAttribute('aria-label') };
+  });
+
+test('T-1 a bar of tabs: the box of the items is a tablist, the items are tabs with aria-selected, the first enabled one is selected', async () => {
+  await mount(BAR('', ITEMS(['disabled', '', 'disabled'])));
+  expect(
+    await page.evaluate(() => {
+      const bar = document.querySelector('glass-tab-bar') as BarEl;
+      const items = [...document.querySelectorAll('glass-tab-bar-item')] as ItemEl[];
+      return {
+        hostRole: bar.internals.role,
+        roles: items.map((el) => el.internals.role),
+        selected: items.map((el) => el.internals.ariaSelected),
+        disabled: items.map((el) => el.internals.ariaDisabled),
+        value: bar.value,
+        attribute: items.map((el) => el.hasAttribute('selected')),
+        roleAttribute: bar.getAttribute('role'),
+      };
+    }),
+  ).toEqual({
+    hostRole: null,
+    roles: ['tab', 'tab', 'tab'],
+    selected: ['false', 'true', 'false'],
+    disabled: ['true', null, 'true'],
+    value: 'b',
+    attribute: [false, true, false],
+    roleAttribute: null,
+  });
+  // The tablist is the box of the items in the shadow root, named from the host's aria-label.
+  expect(await itemsBox()).toEqual({ role: 'tablist', orientation: 'horizontal', label: 'Sections' });
+});
+
+test('T-2 value and selected: set from code they select without an event; an item without a value is known by its index', async () => {
+  await mount(BAR('', '<glass-tab-bar-item>A</glass-tab-bar-item><glass-tab-bar-item>B</glass-tab-bar-item><glass-tab-bar-item>C</glass-tab-bar-item>'));
+  expect(await value()).toBe('0');
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).value = '2'));
+  await settled();
+  expect(await selection()).toEqual([false, false, true]);
+  expect(await value()).toBe('2');
+  await page.evaluate(() => ((document.querySelectorAll('glass-tab-bar-item')[1] as ItemEl).selected = true));
+  await settled();
+  expect(await selection()).toEqual([false, true, false]);
+  expect(await value()).toBe('1');
+  expect(await events()).toEqual([]);
+  // The `value` attribute works too.
+  await mount(BAR('value="c"'));
+  expect(await selection()).toEqual([false, false, true]);
+  expect(await value()).toBe('c');
+  expect(await events()).toEqual([]);
+});
+
+test('T-3 exactly one item is selected: two `selected` in the markup leave the first; unselecting the only one picks one again; a missing value waits for its item', async () => {
+  await mount(BAR('', ITEMS(['selected', 'selected', ''])));
+  expect(await selection()).toEqual([true, false, false]);
+  await page.evaluate(() => ((document.querySelectorAll('glass-tab-bar-item')[0] as ItemEl).selected = false));
+  await settled();
+  expect((await selection()).filter(Boolean).length).toBe(1);
+  // A value that matches no item changes nothing, and is applied when the item arrives.
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).value = 'z'));
+  await settled();
+  expect((await selection()).filter(Boolean).length).toBe(1);
+  await page.evaluate(() => document.querySelector('glass-tab-bar')!.insertAdjacentHTML('beforeend', '<glass-tab-bar-item value="z">Z</glass-tab-bar-item>'));
+  await settled();
+  expect(await selection()).toEqual([false, false, false, true]);
+  expect(await value()).toBe('z');
+  // The selected item leaves: the first enabled one takes over, without an event.
+  await page.evaluate(() => document.querySelector('glass-tab-bar-item[value="z"]')!.remove());
+  await settled();
+  expect((await selection()).filter(Boolean).length).toBe(1);
+  expect(await events()).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Keyboard and events
+
+test('T-4 automatic activation: Arrow keys, Home and End move focus and select; input then change fire once per change', async () => {
+  await mount(BAR());
+  expect(await tabindexes()).toEqual(['0', '-1', '-1']);
+  await item(0).focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe('b');
+  expect(await selection()).toEqual([false, true, false]);
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+  expect(await tabindexes()).toEqual(['-1', '0', '-1']);
+  await clearEvents();
+  await page.keyboard.press('End');
+  expect(await focused()).toBe('c');
+  await page.keyboard.press('ArrowRight'); // wraps
+  expect(await focused()).toBe('a');
+  await page.keyboard.press('ArrowLeft'); // wraps back
+  expect(await focused()).toBe('c');
+  await page.keyboard.press('Home');
+  expect(await focused()).toBe('a');
+  expect(await selection()).toEqual([true, false, false]);
+  expect((await events()).length).toBe(8); // four changes, input and change each
+  // Space and Enter on the selected tab change nothing.
+  await clearEvents();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  expect(await events()).toEqual([]);
+});
+
+test('T-5 disabled items are skipped by the keys and cannot be selected by a click', async () => {
+  await mount(BAR('', ITEMS(['', 'disabled', ''])));
+  await item(0).focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe('c');
+  expect(await selection()).toEqual([false, false, true]);
+  await clearEvents();
+  await item(1).click({ force: true });
+  expect(await selection()).toEqual([false, false, true]);
+  expect(await events()).toEqual([]);
+});
+
+test('T-6 manual activation: the arrow keys only move focus; Space and Enter select', async () => {
+  await mount(BAR('activation="manual"'));
+  await item(0).focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe('b');
+  expect(await selection()).toEqual([true, false, false]);
+  expect(await events()).toEqual([]);
+  await page.keyboard.press('Space');
+  expect(await selection()).toEqual([false, true, false]);
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+  await page.keyboard.press('ArrowRight');
+  await clearEvents();
+  await page.keyboard.press('Enter');
+  expect(await selection()).toEqual([false, false, true]);
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+});
+
+test('T-7 right-to-left: ArrowLeft is next and ArrowRight is previous, and the items run from the right', async () => {
+  await mount('<div dir="rtl">' + BAR() + '</div>');
+  const lefts = await page.evaluate(() => [...document.querySelectorAll('glass-tab-bar-item')].map((el) => el.getBoundingClientRect().left));
+  expect(lefts[0]! > lefts[1]! && lefts[1]! > lefts[2]!).toBe(true);
+  await item(0).focus();
+  await page.keyboard.press('ArrowLeft');
+  expect(await focused()).toBe('b');
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe('a');
+});
+
+test('T-8 a click or tap selects and fires input then change once; a click on the selected item fires nothing', async () => {
+  await mount(BAR());
+  await item(2).click();
+  expect(await selection()).toEqual([false, false, true]);
+  expect(await value()).toBe('c');
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+  await clearEvents();
+  await item(2).click();
+  expect(await events()).toEqual([]);
+});
+
+test('T-9 the bar has no event of its own and is not form-associated', async () => {
+  await mount('<form>' + BAR('name="nav"') + '</form>');
+  await item(1).click();
+  expect(await page.evaluate(() => new FormData(document.querySelector('form')!).has('nav'))).toBe(false);
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as unknown as { form?: unknown }).form ?? null)).toBeNull();
+  const types = await page.evaluate(async () => {
+    const seen: string[] = [];
+    const bar = document.querySelector('glass-tab-bar')!;
+    for (const type of ['glass-change', 'glass-select', 'glass-tab-change']) bar.addEventListener(type, () => seen.push(type));
+    (document.querySelectorAll('glass-tab-bar-item')[2] as HTMLElement).click();
+    return seen;
+  });
+  expect(types).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A bar of links
+
+test('T-10 links mode: an item with href makes the bar a nav of native links; the selected one has aria-current; no roving focus', async () => {
+  await mount(
+    BAR(
+      '',
+      '<glass-tab-bar-item value="a" href="#a">A</glass-tab-bar-item><glass-tab-bar-item value="b" href="#b">B</glass-tab-bar-item><glass-tab-bar-item value="c" href="#c" disabled>C</glass-tab-bar-item>',
+    ),
+  );
+  expect(
+    await page.evaluate(() => {
+      const bar = document.querySelector('glass-tab-bar') as BarEl;
+      const items = [...document.querySelectorAll('glass-tab-bar-item')] as ItemEl[];
+      return {
+        hostRole: bar.internals.role,
+        roles: items.map((el) => el.internals.role),
+        anchors: items.map((el) => el.shadowRoot!.querySelector('a')?.getAttribute('href') ?? null),
+        current: items.map((el) => el.shadowRoot!.querySelector('a')?.getAttribute('aria-current') ?? null),
+        disabled: items.map((el) => el.shadowRoot!.querySelector('a')?.getAttribute('aria-disabled') ?? null),
+        tabindex: items.map((el) => el.getAttribute('tabindex')),
+      };
+    }),
+  ).toEqual({
+    hostRole: null,
+    roles: ['none', 'none', 'none'],
+    anchors: ['#a', '#b', null],
+    current: ['page', null, null],
+    disabled: [null, null, 'true'],
+    tabindex: [null, null, null],
+  });
+  expect(await itemsBox()).toEqual({ role: 'navigation', orientation: null, label: 'Sections' });
+  // Tab visits each link (no roving focus), and the arrow keys do not select.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('value'))).toBe('b');
+  await page.keyboard.press('ArrowLeft');
+  expect(await events()).toEqual([]);
+  // A click selects (and the link is followed by the browser, here only the hash).
+  await item(1).click();
+  expect(await selection()).toEqual([false, true, false]);
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+  expect(await page.evaluate(() => (document.querySelectorAll('glass-tab-bar-item')[1] as ItemEl).shadowRoot!.querySelector('a')!.getAttribute('aria-current'))).toBe('page');
+  // Without any href the bar is a tablist again.
+  await page.evaluate(() => document.querySelectorAll('glass-tab-bar-item').forEach((el) => el.removeAttribute('href')));
+  await settled();
+  expect((await itemsBox()).role).toBe('tablist');
+  expect(await tabindexes()).toEqual(['-1', '0', '-1']);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Drag between tabs
+
+/** The centre of an item on the page. */
+async function centre(index: number) {
+  const box = (await item(index).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test('T-11 drag across the bar: a lens follows the pointer, release selects the item under it (input then change, once)', async () => {
+  await mount(BAR());
+  const from = await centre(0);
+  const to = await centre(2);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, from.y, { steps: 6 });
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  const during = await page.evaluate(() => {
+    const bar = document.querySelector('glass-tab-bar') as BarEl;
+    const lens = bar.shadowRoot!.querySelector('.lens') as HTMLElement;
+    const items = [...document.querySelectorAll('glass-tab-bar-item')] as ItemEl[];
+    const lensBox = lens.getBoundingClientRect();
+    const target = items[2]!.getBoundingClientRect();
+    return {
+      dragging: bar.matches(':state(dragging)'),
+      targeted: items.map((el) => el.matches(':state(targeted)')),
+      lensCentre: Math.round(lensBox.left + lensBox.width / 2),
+      targetCentre: Math.round(target.left + target.width / 2),
+      selected: items.map((el) => el.selected),
+    };
+  });
+  expect(during.dragging).toBe(true);
+  expect(during.targeted).toEqual([false, false, true]);
+  expect(Math.abs(during.lensCentre - during.targetCentre)).toBeLessThanOrEqual(3);
+  // Nothing is selected until the pointer is released.
+  expect(during.selected).toEqual([true, false, false]);
+  expect(await events()).toEqual([]);
+  await page.mouse.up();
+  expect(await selection()).toEqual([false, false, true]);
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+  await page.waitForFunction(() => !document.querySelector('glass-tab-bar')!.matches(':state(dragging)'), undefined, { polling: 'raf' });
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-tab-bar-item')].some((el) => el.matches(':state(targeted)')))).toBe(false);
+});
+
+test('T-12 a drag that ends on the selected item changes nothing; Reduce Motion keeps the lens under the finger and still selects', async () => {
+  await mount(BAR());
+  const from = await centre(0);
+  const mid = await centre(1);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(mid.x, mid.y, { steps: 5 });
+  await page.mouse.move(from.x, from.y, { steps: 5 });
+  await page.mouse.up();
+  expect(await selection()).toEqual([true, false, false]);
+  expect(await events()).toEqual([]);
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'reduced' }));
+  const to = await centre(1);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  const lens = await page.evaluate(() => {
+    const el = document.querySelector('glass-tab-bar')!.shadowRoot!.querySelector('.lens') as HTMLElement;
+    const box = el.getBoundingClientRect();
+    return Math.round(box.left + box.width / 2);
+  });
+  expect(Math.abs(lens - Math.round(to.x))).toBeLessThanOrEqual(3);
+  await page.mouse.up();
+  expect(await selection()).toEqual([false, true, false]);
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+});
+
+test('T-13 gestures off: a drag does nothing (a click still selects); a bar of links has no drag', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ gestures: false }));
+  await mount(BAR());
+  const from = await centre(0);
+  const to = await centre(2);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  expect(await page.evaluate(() => document.querySelector('glass-tab-bar')!.matches(':state(dragging)'))).toBe(false);
+  await page.mouse.up();
+  expect(await selection()).not.toEqual([false, false, true]);
+  await item(1).click();
+  expect(await selection()).toEqual([false, true, false]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Minimise on scroll
+
+const SCROLLER = '<div id="scroller" style="block-size: 200px; overflow: auto"><div style="block-size: 2000px"></div></div>';
+/** Scrolls the scroller (or the page with `window`) and waits two frames, so the browser has sent the scroll event before the next step. */
+const scrollTo = (top: number, id = 'scroller') =>
+  page.evaluate(
+    async ([t, target]) => {
+      if (target === 'window') window.scrollTo(0, t as number);
+      else (document.getElementById(target as string) as HTMLElement).scrollTop = t as number;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    },
+    [top, id] as const,
+  );
+const minimised = () => page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).minimised);
+const untilMinimised = (expected: boolean) =>
+  page.waitForFunction((e) => (document.querySelector('glass-tab-bar') as BarEl).minimised === e, expected, { polling: 'raf' });
+
+test('T-14 minimise="scroll-down": scrolling down minimises, scrolling back up or to the top restores', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('minimise="scroll-down" scroll-target="scroller"'));
+  expect(await minimised()).toBe(false);
+  await scrollTo(120);
+  await untilMinimised(true);
+  expect(await page.evaluate(() => document.querySelector('glass-tab-bar')!.matches(':state(minimised)'))).toBe(true);
+  expect(await page.evaluate(() => document.querySelector('glass-tab-bar')!.hasAttribute('minimised'))).toBe(true);
+  await scrollTo(60);
+  await untilMinimised(false);
+  await scrollTo(200);
+  await untilMinimised(true);
+  await scrollTo(0);
+  await untilMinimised(false);
+  expect(await events()).toEqual([]);
+});
+
+test('T-15 minimise="scroll-up": scrolling up minimises (not at the top); scrolling down and the top restore', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('minimise="scroll-up" scroll-target="scroller"'));
+  await scrollTo(300);
+  await page.waitForTimeout(100);
+  expect(await minimised()).toBe(false);
+  await scrollTo(200);
+  await untilMinimised(true);
+  await scrollTo(400);
+  await untilMinimised(false);
+  await scrollTo(300);
+  await untilMinimised(true);
+  await scrollTo(0);
+  await untilMinimised(false);
+});
+
+test('T-16 the default is never; the scroller can be the scrollTarget property; the mode and the source can change; the page scrolls without a target', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('scroll-target="scroller"'));
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).minimise)).toBe('never');
+  await scrollTo(150);
+  await page.waitForTimeout(100);
+  expect(await minimised()).toBe(false);
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimise = 'scroll-down'));
+  await settled();
+  await scrollTo(0);
+  await scrollTo(150);
+  await untilMinimised(true);
+  // Mode off again: the scroller no longer matters.
+  await page.evaluate(() => {
+    const bar = document.querySelector('glass-tab-bar') as BarEl;
+    bar.minimised = false;
+    bar.minimise = 'never';
+  });
+  await settled();
+  await scrollTo(0);
+  await scrollTo(150);
+  expect(await minimised()).toBe(false);
+  // The property wins over the attribute.
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('afterbegin', '<div id="other" style="block-size: 100px; overflow: auto"><div style="block-size: 1000px"></div></div>');
+    const bar = document.querySelector('glass-tab-bar') as BarEl;
+    bar.scrollTarget = document.getElementById('other');
+    bar.minimise = 'scroll-down';
+  });
+  await settled();
+  await scrollTo(0);
+  await scrollTo(100);
+  expect(await minimised()).toBe(false);
+  await scrollTo(100, 'other');
+  await untilMinimised(true);
+  // Without a target the page scrolls the bar.
+  await mount('<div style="block-size: 3000px"></div>' + BAR('minimise="scroll-down"'));
+  await scrollTo(400, 'window');
+  await untilMinimised(true);
+  await scrollTo(100, 'window');
+  await untilMinimised(false);
+});
+
+test('T-17 a minimised bar is a compact capsule with the selected icon only; a tap on it restores it and selects nothing; observers are released on disconnect', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(BAR('minimised', ITEMS(['', 'selected', ''])));
+  const shape = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('glass-tab-bar') as BarEl;
+      const base = bar.shadowRoot!.querySelector('.bar') as HTMLElement;
+      const box = base.getBoundingClientRect();
+      const items = [...document.querySelectorAll('glass-tab-bar-item')] as HTMLElement[];
+      return {
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        shown: items.map((el) => el.checkVisibility()),
+        compact: items.map((el) => el.matches(':state(compact)')),
+        labelOpacity: getComputedStyle(items[1]!.shadowRoot!.querySelector('.label')!).opacity,
+      };
+    });
+  expect(await shape()).toEqual({ width: 62, height: 62, shown: [false, true, false], compact: [true, true, true], labelOpacity: '0' });
+  await item(1).click();
+  await untilMinimised(false);
+  expect(await events()).toEqual([]);
+  expect((await shape()).width).toBe(360);
+  expect((await shape()).shown).toEqual([true, true, true]);
+  await item(2).click();
+  expect(await selection()).toEqual([false, false, true]);
+});
+
+test('T-18 an app can set minimised; the animation moves the progress with the scroll motion key and ends in the new shape', async () => {
+  await mount(BAR());
+  const width = () => page.evaluate(() => Math.round((document.querySelector('glass-tab-bar')!.shadowRoot!.querySelector('.bar') as HTMLElement).getBoundingClientRect().width));
+  expect(await width()).toBe(360);
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+  await page.waitForFunction(() => !document.querySelector('glass-tab-bar')!.matches(':state(animating)') && document.querySelector('glass-tab-bar')!.matches(':state(minimised)'), undefined, { polling: 'raf' });
+  expect(await width()).toBe(62);
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = false));
+  await page.waitForFunction(() => !document.querySelector('glass-tab-bar')!.matches(':state(animating)') && !document.querySelector('glass-tab-bar')!.matches(':state(minimised)'), undefined, { polling: 'raf' });
+  expect(await width()).toBe(360);
+});
+
+test('T-19 Reduce Motion: the width jumps and the bar fades instead', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'reduced' }));
+  await mount(BAR());
+  await page.evaluate(() => {
+    (document.querySelector('glass-tab-bar') as BarEl).minimised = true;
+    (window as unknown as { samples: number[] }).samples = [];
+    const base = document.querySelector('glass-tab-bar')!.shadowRoot!.querySelector('.bar') as HTMLElement;
+    const sample = () => {
+      (window as unknown as { samples: number[] }).samples.push(Math.round(base.getBoundingClientRect().width));
+      if ((window as unknown as { samples: number[] }).samples.length < 30) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await page.waitForFunction(() => (window as unknown as { samples: number[] }).samples.length >= 30, undefined, { polling: 'raf' });
+  const samples = await page.evaluate(() => (window as unknown as { samples: number[] }).samples);
+  // Only the two end widths are ever seen.
+  expect([...new Set(samples)].every((w) => w === 360 || w === 62)).toBe(true);
+  expect(samples.at(-1)).toBe(62);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Platform, glass, renderers
+
+test('T-20 platform sizes: iOS 62 high, macOS 48 high; the items reach the hit target; the surface is glass', async () => {
+  await mount(BAR() + BAR().replace('platform="ios"', 'platform="macos"'));
+  const sizes = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-tab-bar')].map((bar) => {
+      const base = bar.shadowRoot!.querySelector('.bar') as HTMLElement;
+      const items = [...bar.querySelectorAll('glass-tab-bar-item')] as HTMLElement[];
+      const hit = parseFloat(getComputedStyle(bar).getPropertyValue('--glass-size-hit-target'));
+      return {
+        height: Math.round(base.getBoundingClientRect().height),
+        itemHeight: Math.round(items[0]!.getBoundingClientRect().height),
+        hit,
+        surface: bar.shadowRoot!.querySelector('glass-surface') !== null,
+      };
+    }),
+  );
+  expect(sizes[0]!.height).toBe(62);
+  expect(sizes[1]!.height).toBe(48);
+  for (const size of sizes) {
+    expect(size.itemHeight).toBeGreaterThanOrEqual(size.hit);
+    expect(size.surface).toBe(true);
+  }
+});
+
+test('T-21 live renderer switching keeps the selection and the focus', async () => {
+  await mount(BAR());
+  await item(1).click();
+  for (const renderer of ['svg', 'css']) {
+    await page.evaluate((r) => window.glassTabs.configure({ renderer: r as 'svg' | 'css' }), renderer);
+    await settled();
+    expect(await selection()).toEqual([false, true, false]);
+    expect(await value()).toBe('b');
+  }
+  expect(await events()).toEqual(['input:bubbles:composed', 'change:bubbles']);
+});
+
+test('T-22 hidden hides the bar; the bar does not set a position of its own', async () => {
+  await mount(BAR().replace('style="inline-size: 360px"', ''));
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('glass-tab-bar')!).position)).toBe('static');
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as HTMLElement).hidden = true));
+  expect(await page.evaluate(() => document.querySelector('glass-tab-bar')!.checkVisibility())).toBe(false);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Accessibility
+
+test('T-23 axe: a bar of tabs, a bar of links and a minimised bar are clean', async () => {
+  await mount(
+    '<main><h1>Tabs</h1>' +
+      BAR('aria-label="Tabs"') +
+      BAR('aria-label="Links"', '<glass-tab-bar-item value="a" href="#a">A</glass-tab-bar-item><glass-tab-bar-item value="b" href="#b">B</glass-tab-bar-item>') +
+      BAR('aria-label="Compact" minimised') +
+      '</main>',
+  );
+  await page.evaluate(() => {
+    document.documentElement.lang = 'en';
+    document.title = 'tab bar test';
+  });
+  // Colour contrast is checked in its own test below.
+  const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+});
+
+test('T-24 axe contrast of the labels in light and dark', async () => {
+  const markup = '<div id="storybook-root"><main><h1>Tabs</h1>' + BAR('aria-label="Tabs"') + '</main></div>';
+  await mount(markup);
+  await page.evaluate(() => {
+    document.documentElement.lang = 'en';
+    document.title = 'tab bar test';
+  });
+  const found = (await axeViolations(page)).filter((entry) => entry.startsWith('color-contrast') && !entry.endsWith(': h1'));
+  expect(found).toEqual([]);
+});
