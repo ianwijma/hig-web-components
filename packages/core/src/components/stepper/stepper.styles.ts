@@ -8,6 +8,8 @@ import { css } from 'lit';
  */
 export const stepperStyles = css`
   :host {
+    /* The hit target as the stepper sees it. The buttons inside set the token again on their own host, so the halves read this copy. */
+    --_hit-target: var(--glass-size-hit-target);
     display: inline-block;
     flex: none;
     vertical-align: middle;
@@ -17,7 +19,7 @@ export const stepperStyles = css`
     display: none;
   }
 
-  /* The capsule clips the halves to its shape. iOS: the halves side by side; macOS: one above the other. */
+  /* The capsule. iOS: the halves side by side; macOS: one above the other. */
   .base {
     position: relative;
     display: flex;
@@ -26,7 +28,7 @@ export const stepperStyles = css`
     inline-size: var(--glass-size-stepper-width);
     block-size: var(--glass-size-stepper-height);
     border-radius: var(--glass-size-stepper-radius);
-    overflow: hidden;
+    /* No overflow clip: it would cut the hit areas of the halves. */
     isolation: isolate;
   }
   :host(:state(platform-macos)) .base {
@@ -65,16 +67,48 @@ export const stepperStyles = css`
     inline-size: var(--glass-size-stepper-half-width);
     block-size: var(--glass-size-stepper-half-height);
   }
-  /* The inner button fills the half and has no corners of its own: the capsule clips it. */
+  /* The inner button fills the half. Its corners are the capsule's on the outer side and square on the inner side: the capsule
+     does not clip (that would cut the hit areas below), each half rounds its own outer corners. */
   .half::part(base) {
     inline-size: 100%;
     block-size: 100%;
     min-block-size: 0;
     border-radius: 0;
   }
+  /* iOS, a row: the first half is the inline-start end, the second the inline-end end. */
+  .half:first-of-type::part(base) {
+    border-start-start-radius: var(--glass-size-stepper-radius);
+    border-end-start-radius: var(--glass-size-stepper-radius);
+  }
+  .half:last-of-type::part(base) {
+    border-start-end-radius: var(--glass-size-stepper-radius);
+    border-end-end-radius: var(--glass-size-stepper-radius);
+  }
+  /* macOS, a column: the first half is the top, the second the bottom. */
+  :host(:state(platform-macos)) .half:first-of-type::part(base) {
+    border-radius: var(--glass-size-stepper-radius) var(--glass-size-stepper-radius) 0 0;
+  }
+  :host(:state(platform-macos)) .half:last-of-type::part(base) {
+    border-radius: 0 0 var(--glass-size-stepper-radius) var(--glass-size-stepper-radius);
+  }
+  /* The hit area (S13-l: the hit target, 44 on touch and 28 with a mouse, centred on the half), as the buttons do it. It must not
+     reach into the other half, so on the axis the halves share it is the half itself; on the other axis it grows evenly. iOS
+     shares the inline axis (46 wide, so already over 44 on touch), macOS the block axis (12 high: the halves cannot be taller). */
+  .half::part(base)::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block: calc((min(100%, var(--_hit-target)) - var(--_hit-target)) / 2);
+  }
+  :host(:state(platform-macos)) .half::part(base)::before {
+    inset-inline: calc((min(100%, var(--_hit-target)) - var(--_hit-target)) / 2);
+    inset-block: 0;
+  }
   /* The glyph size of the platform. */
   .half::part(icon) {
     --glass-icon-text-size: var(--glass-size-stepper-glyph);
+    /* The glyph box can be taller than a macOS half (12) and would take presses from the half next to it. */
+    pointer-events: none;
   }
   /* macOS: the chevrons are the label colour, not the accent. A disabled half keeps the tertiary label of the button. */
   :host(:state(platform-macos)) .half:not(:state(disabled))::part(base) {
@@ -116,7 +150,9 @@ export const stepperStyles = css`
 
   /* Forced colours: system colours only. */
   @media (forced-colors: active) {
+    /* The border sits outside the halves (content-box), so it neither clips the last half nor moves the separator off the join. */
     .base {
+      box-sizing: content-box;
       border: var(--glass-width-stroke) solid ButtonText;
     }
     .separator {

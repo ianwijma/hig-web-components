@@ -7,7 +7,6 @@ import { GlassElement } from '../../glass-element';
 import { tablerChevronDown, tablerChevronUp, tablerMinus, tablerPlus } from '../../icons/tabler.generated';
 import type { TablerIconData } from '../../icons/types';
 import { FocusRingController } from '../../interaction/focus-ring';
-import { resolveDirection } from '../../locale/resolve';
 import { DEFAULT_DECREASE_LABEL, DEFAULT_INCREASE_LABEL } from '../../locale/strings';
 import { FormAssociatedMixin } from '../../mixins/form-associated';
 import type { MotionMap } from '../../motion/motion-map';
@@ -48,12 +47,20 @@ function stepInput(input: HTMLInputElement, direction: 1 | -1, count: number): v
   } catch {
     const current = input.valueAsNumber;
     let next = (Number.isFinite(current) ? current : 0) + direction * count;
-    const min = input.min === '' ? NaN : Number(input.min);
-    const max = input.max === '' ? NaN : Number(input.max);
+    const min = boundOf(input.min);
+    const max = boundOf(input.max);
     if (Number.isFinite(max)) next = Math.min(next, max);
     if (Number.isFinite(min)) next = Math.max(next, min);
+    // Like the native `stepUp()`, never move against the direction (a value past a bound is not pulled back by a step).
+    if (Number.isFinite(current) && (next - current) * direction <= 0) return;
     input.value = String(next);
   }
+}
+
+/** A `min` or `max` as a number, or `NaN` when a native number input would not take it (`abc`, `Infinity`, `0x10`). */
+function boundOf(text: string): number {
+  const clean = sanitizeNumber(text);
+  return clean === '' ? NaN : Number(clean);
 }
 
 /** Whether a step in `direction` would change the value, asked of a scratch input with the same constraints. */
@@ -89,11 +96,12 @@ function canStep(direction: 1 | -1, value: string, min: string, max: string, ste
  *
  * A button held down repeats (S23-f): the first repeat comes after 500 ms, then one every 100 ms. Set `no-autorepeat` to
  * turn it off. The repeat is not motion, so it also runs under Reduce Motion. Every step fires the native `input` then
- * `change` on the host, like the native number spinner.
+ * `change` on the host, like the native number spinner. A touch press steps when the finger lifts (or at the first repeat), not
+ * when it lands, so a scroll that starts on the stepper changes nothing.
  *
  * Looks (S23-g): iOS is a 92x32 capsule with minus and plus; macOS is a 20x24 control with a chevron up and down. It is
- * flat (the kit fill) by default; `variant="glass"` draws the capsule as a glass surface. Define `GlassSurface` for it:
- * `define(GlassStepper, GlassSurface)`.
+ * flat (the kit fill) by default; `variant="glass"` draws the capsule as a glass surface (`define(GlassStepper)` registers
+ * the `glass-surface` it needs).
  *
  * @example
  * // <glass-stepper name="qty" aria-label="Quantity" min="0" max="10" value="1"></glass-stepper>
@@ -179,6 +187,8 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
   #canIncrease = true;
   #canDecrease = true;
   #holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The direction of a touch press that has not stepped yet (it steps on lift or at the first repeat), or `undefined`. */
+  #touchStep: 1 | -1 | undefined;
   /** What `formDisabled` was when the template last rendered. */
   #renderedDisabled = false;
 
@@ -283,27 +293,44 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
     event.preventDefault();
   };
 
-  /** A press steps at once and starts the repeat. A touch or a mouse: the primary button only. */
+  /**
+   * A mouse or pen press steps at once and starts the repeat. A touch press waits: it steps when the finger lifts, or at the
+   * first repeat when held, so a scroll that starts on the stepper (the browser then sends `pointercancel`) changes nothing,
+   * like a native button or a UIStepper in a scroll view. The primary button only.
+   */
   #onPointerDown(event: PointerEvent, direction: 1 | -1): void {
     if (event.button !== 0 || !event.isPrimary || this.formDisabled) return;
     this.#stopHold();
-    if (!this.#step(direction) || this.noAutorepeat) return;
+    const touch = event.pointerType === 'touch';
+    if (!touch && (!this.#step(direction) || this.noAutorepeat)) return;
     // The end of the press, wherever the pointer is then: the button may be disabled by the step (a bound), which hides its events.
-    window.addEventListener('pointerup', this.#stopHold);
+    window.addEventListener('pointerup', this.#onPointerUp);
     window.addEventListener('pointercancel', this.#stopHold);
     window.addEventListener('blur', this.#stopHold);
+    if (touch) this.#touchStep = direction;
+    if (touch && this.noAutorepeat) return;
     this.#holdTimer = setTimeout(() => this.#repeat(direction), REPEAT_DELAY_MS);
   }
 
   #repeat(direction: 1 | -1): void {
+    // The first repeat of a touch is its first step.
+    this.#touchStep = undefined;
     if (!this.#step(direction)) return this.#stopHold();
     this.#holdTimer = setTimeout(() => this.#repeat(direction), REPEAT_INTERVAL_MS);
   }
 
+  /** The finger lifted before the first repeat: a touch press steps now. */
+  readonly #onPointerUp = (): void => {
+    const direction = this.#touchStep;
+    this.#stopHold();
+    if (direction) this.#step(direction);
+  };
+
   readonly #stopHold = (): void => {
     if (this.#holdTimer !== undefined) clearTimeout(this.#holdTimer);
     this.#holdTimer = undefined;
-    window.removeEventListener('pointerup', this.#stopHold);
+    this.#touchStep = undefined;
+    window.removeEventListener('pointerup', this.#onPointerUp);
     window.removeEventListener('pointercancel', this.#stopHold);
     window.removeEventListener('blur', this.#stopHold);
   };
@@ -328,7 +355,8 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
   /** Goes to `min` or `max`, like Home and End. Does nothing when the bound is not set. */
   #toBound(bound: 'min' | 'max'): boolean {
     const control = this.nativeControl;
-    if (!control || this.formDisabled || control[bound] === '') return false;
+    // A bound the native input does not take (`min="abc"`) is not set: Home and End do nothing then.
+    if (!control || this.formDisabled || !Number.isFinite(boundOf(control[bound]))) return false;
     const before = control.value;
     control.value = control[bound];
     // A `max` off the step grid: the largest value on it below `max`.
@@ -347,7 +375,8 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    const rtl = resolveDirection(this) === 'rtl';
+    // The direction the capsule is laid out in (CSS), so a key goes toward the half it points at. `lang="ar"` without `dir` is ltr.
+    const rtl = getComputedStyle(this).direction === 'rtl';
     switch (event.key) {
       case 'ArrowUp':
         return this.#key(event, () => this.#step(1));

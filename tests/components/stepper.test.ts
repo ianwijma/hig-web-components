@@ -489,7 +489,9 @@ test('the glass variant draws a glass surface, the flat one does not, and a rend
   expect(surfaces).toEqual([true, false]);
   // The halves of the glass look are borderless: the surface is the capsule.
   expect(await page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('.increase')!.getAttribute('variant'))).toBe('borderless');
-  for (const renderer of ['svg', 'webgl', 'css']) {
+  // The svg renderer is Chromium only, and no WebGL renderer is registered here: both step down (svg in Chromium, css elsewhere).
+  const down = engineName === 'chromium' ? 'svg' : 'css';
+  for (const [renderer, expected] of [['svg', down], ['webgl', down], ['css', 'css']] as const) {
     const kept = await page.evaluate(async (r) => {
       const el = document.getElementById('g') as Stepper;
       el.setAttribute('renderer', r);
@@ -499,6 +501,11 @@ test('the glass variant draws a glass surface, the flat one does not, and a rend
       return el.value;
     }, renderer);
     expect(kept).toBe('4');
+    // The renderer reached the glass surface of the capsule.
+    await page.waitForFunction(
+      (name) => (document.getElementById('g')!.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string | null }).activeRenderer === name,
+      expected,
+    );
   }
 });
 
@@ -554,19 +561,25 @@ test('the platform resolves at four levels: the default, the global setting, a g
   await page.evaluate(() => window.glassStepper.resetConfig());
 });
 
-test('light and dark: the iOS half is the tertiary fill, and the glyph is readable in both', async () => {
-  const fill = async (scheme: 'light' | 'dark') => {
+test('light and dark: the iOS half is the tertiary fill, and the glyph colour differs from the fill in both', async () => {
+  const colours = async (scheme: 'light' | 'dark') => {
     await page.emulateMedia({ colorScheme: scheme });
     await mount('<glass-stepper aria-label="Qty" platform="ios"></glass-stepper>');
     return page.evaluate(() => {
       const half = document.querySelector('glass-stepper')!.shadowRoot!.querySelector('.increase')!;
-      return getComputedStyle(half.shadowRoot!.querySelector('.fill')!).backgroundColor;
+      const button = half.shadowRoot!.querySelector('button')!;
+      return { fill: getComputedStyle(half.shadowRoot!.querySelector('.fill')!).backgroundColor, glyph: getComputedStyle(button).color };
     });
   };
-  const light = await fill('light');
-  const dark = await fill('dark');
-  expect(light).not.toBe('rgba(0, 0, 0, 0)');
-  expect(dark).not.toBe(light);
+  const light = await colours('light');
+  const dark = await colours('dark');
+  expect(light.fill).not.toBe('rgba(0, 0, 0, 0)');
+  expect(dark.fill).not.toBe(light.fill);
+  // The glyph is drawn in the colour of the button: visible (not clear) and not the fill colour, in each scheme.
+  for (const scheme of [light, dark]) {
+    expect(scheme.glyph).not.toBe('rgba(0, 0, 0, 0)');
+    expect(scheme.glyph).not.toBe(scheme.fill);
+  }
 });
 
 test('the focus ring shows on the capsule while the spin button has the focus from the keyboard', async () => {
@@ -588,6 +601,140 @@ test('forced colours: the capsule has a border and the glass is not drawn', asyn
   });
   expect(result.border).not.toBe('0px');
   expect(result.surface).toBe('none');
+});
+
+/** Fires a touch pointer event on a half of the first stepper (the browser does this for a finger; the test has no touch screen). */
+function touch(type: 'pointerdown' | 'pointerup' | 'pointercancel', which: 'increase' | 'decrease' = 'increase') {
+  return page.evaluate(
+    ([t, w]) => {
+      const half = document.querySelector('glass-stepper')!.shadowRoot!.querySelector(`.${w}`)!;
+      const init = { bubbles: true, composed: true, pointerId: 11, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0 };
+      (t === 'pointerdown' ? half : window).dispatchEvent(new PointerEvent(t!, init));
+    },
+    [type, which] as const,
+  );
+}
+
+test('touch: a press does not step when it lands, so a scroll that starts on the stepper (pointercancel) changes nothing', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5"></glass-stepper>');
+  await record();
+  await touch('pointerdown');
+  expect(await value()).toBe('5');
+  await touch('pointercancel');
+  await page.waitForTimeout(700);
+  // No step at the landing, none at the cancel and no repeat afterwards.
+  expect(await value()).toBe('5');
+  expect(await log()).toEqual([]);
+});
+
+test('touch: a tap steps once when the finger lifts, and a hold steps from the first repeat on', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5"></glass-stepper>');
+  await touch('pointerdown');
+  await touch('pointerup');
+  expect(await value()).toBe('6');
+  await page.waitForTimeout(700);
+  expect(await value()).toBe('6');
+  await touch('pointerdown', 'decrease');
+  expect(await value()).toBe('6');
+  await page.waitForTimeout(650);
+  const held = Number(await value());
+  // Held past 500 ms: the first repeat has stepped down, and the lift adds nothing.
+  expect(held).toBeLessThan(6);
+  await touch('pointerup', 'decrease');
+  expect(Number(await value())).toBe(held);
+});
+
+test('touch with no-autorepeat: a tap steps once on lift, a hold steps only on lift', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5" no-autorepeat></glass-stepper>');
+  await touch('pointerdown');
+  await page.waitForTimeout(700);
+  expect(await value()).toBe('5');
+  await touch('pointerup');
+  expect(await value()).toBe('6');
+});
+
+test('the hit areas are the hit target (44 on touch), centred on each half, and never reach into the other half (iOS)', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="20" value="10" no-autorepeat style="margin:40px;--glass-size-hit-target:44px"></glass-stepper>');
+  const box = async (which: 'increase' | 'decrease') => (await page.locator(`glass-stepper .${which}`).boundingBox())!;
+  const inc = await box('increase');
+  const dec = await box('decrease');
+  // The halves are 32 high: 6 px above or below is inside a 44 high hit area, centred on the half.
+  await page.mouse.click(inc.x + inc.width / 2, inc.y - 5);
+  expect(await value()).toBe('11');
+  await page.mouse.click(dec.x + dec.width / 2, dec.y + dec.height + 5);
+  expect(await value()).toBe('10');
+  // Outside 44 high nothing is hit.
+  await page.mouse.click(inc.x + inc.width / 2, inc.y - 9);
+  expect(await value()).toBe('10');
+  // The shared edge: a point on each side of the join belongs to its own half.
+  const join = inc.x > dec.x ? inc.x : dec.x + dec.width;
+  await page.mouse.click(join + 1, inc.y + inc.height / 2);
+  expect(await value()).toBe('11');
+  await page.mouse.click(join - 1, inc.y + inc.height / 2);
+  expect(await value()).toBe('10');
+});
+
+test('the hit areas are the hit target (28 with a mouse), centred on each half, and never reach into the other half (macOS)', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="macos" min="0" max="20" value="10" no-autorepeat style="margin:40px"></glass-stepper>');
+  const box = async (which: 'increase' | 'decrease') => (await page.locator(`glass-stepper .${which}`).boundingBox())!;
+  const inc = await box('increase');
+  const dec = await box('decrease');
+  // The halves are 20 wide: 3 px outside the half, on each side, is inside a 28 wide hit area.
+  await page.mouse.click(inc.x - 3, inc.y + inc.height / 2);
+  expect(await value()).toBe('11');
+  await page.mouse.click(dec.x + dec.width + 3, dec.y + dec.height / 2);
+  expect(await value()).toBe('10');
+  await page.mouse.click(inc.x - 6, inc.y + inc.height / 2);
+  expect(await value()).toBe('10');
+  // The shared edge, one pixel on each side of the join.
+  const join = dec.y;
+  await page.mouse.click(inc.x + inc.width / 2, join - 1);
+  expect(await value()).toBe('11');
+  await page.mouse.click(inc.x + inc.width / 2, join + 1);
+  expect(await value()).toBe('10');
+});
+
+test('the arrow keys follow the drawn direction (CSS), not the locale: lang="ar" without dir is still left to right', async () => {
+  await page.evaluate(() => (document.documentElement.lang = 'ar'));
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="50"></glass-stepper>');
+  await focusStepper();
+  await page.keyboard.press('ArrowRight');
+  expect(await value()).toBe('51');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  expect(await value()).toBe('49');
+  // The plus half is drawn on the right.
+  const right = await page.evaluate(() => {
+    const root = document.querySelector('glass-stepper')!.shadowRoot!;
+    return root.querySelector('.increase')!.getBoundingClientRect().left > root.querySelector('.decrease')!.getBoundingClientRect().left;
+  });
+  expect(right).toBe(true);
+});
+
+test('step="any" never moves against the key: a value past the max does not come down on "+", and Home with a bad min does nothing', async () => {
+  await mount(
+    `<glass-stepper id="a" aria-label="A" step="any" max="10" value="20"></glass-stepper>
+     <glass-stepper id="b" aria-label="B" min="abc" max="Infinity" value="7"></glass-stepper>`,
+  );
+  await focusStepper();
+  await record();
+  await page.keyboard.press('ArrowUp');
+  expect(await value()).toBe('20');
+  expect(await log()).toEqual([]);
+  // "-" from above the max goes to the max (the bound clamps), it does not jump below it.
+  await page.keyboard.press('ArrowDown');
+  expect(await value()).toBe('10');
+  await page.focus('glass-stepper >> nth=1');
+  await page.evaluate(() => {
+    const el = document.getElementById('b') as Stepper;
+    (window as unknown as { log: string[] }).log = [];
+    for (const type of ['input', 'change']) el.addEventListener(type, () => (window as unknown as { log: string[] }).log.push(type));
+  });
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  // `min="abc"` and `max="Infinity"` are no bounds for a native number input: the value stays and nothing fires.
+  expect(await value(1)).toBe('7');
+  expect(await log()).toEqual([]);
 });
 
 test('axe finds nothing on a labelled stepper, flat and glass, at a bound and in the middle', async () => {
