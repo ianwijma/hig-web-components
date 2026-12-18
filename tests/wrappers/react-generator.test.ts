@@ -150,6 +150,12 @@ describe('attribute-only settings', () => {
   test('none: an empty list', async () => {
     expect(await gen(comp())).toContain('  offWhenFalse: [],');
   });
+  test('a `popover` attribute with a documented default is printed in server markup (S09: no flash of text before the upgrade)', async () => {
+    const popover = { name: 'popover', type: t("'auto' | 'manual'"), default: 'auto', description: '', inheritedFrom: null };
+    expect(await gen(comp({ attributeOnly: [popover] }))).toContain("  serverAttributes: {\n    'popover': 'auto',\n  },");
+    // No documented default, or another attribute: nothing is printed.
+    expect(await gen(comp({ attributeOnly: [{ ...popover, default: null }, { ...popover, name: 'mode', default: 'auto' }] }))).toContain('  serverAttributes: {},');
+  });
 
   const withAttrs = comp({
     properties: [prop('form', { readonly: true })],

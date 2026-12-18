@@ -47,10 +47,10 @@ const SHEET_DISMISS_VALUES: readonly GlassSheetDismiss[] = ['grabber', 'close', 
  * @csspart panel - The box that moves while a sheet is dragged.
  * @cssprop {<length>} [--glass-popover-padding=var(--glass-space-content)] - Padding of the body.
  * @cssprop {<length>} [--glass-popover-max-inline-size=min(var(--glass-width-popover), 100vw - 2 * gap)] - Maximum width of the popover (the width token is a placeholder, not in the kit).
- * @fires beforetoggle - Before it opens or closes. Cancelable: `preventDefault()` keeps it as it is. Native `ToggleEvent`.
+ * @fires beforetoggle - Before it opens or closes. Only an open (`newState` `open`) is cancelable: `preventDefault()` keeps it closed. A close cannot be cancelled. Native `ToggleEvent`.
  * @fires toggle - After it opened or closed. Native `ToggleEvent`.
  *
- * @attr {'auto' | 'manual'} popover - Native popover mode. `auto` (default) has light dismiss and Esc, `manual` has neither.
+ * @attr {'auto' | 'manual'} [popover=auto] Native popover mode. `auto` (default) has light dismiss and Esc, `manual` has neither. The wrappers print it in server markup, so the page hides the content until the element is upgraded.
  * @attr {'window' | 'container'} sheet-by - Whether the width of the window or of the container makes it a sheet (setting).
  * @attr {string} glass-level - Glass level (setting). Default `thick`.
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method (setting).

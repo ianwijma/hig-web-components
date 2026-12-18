@@ -36,7 +36,8 @@
  * (G16a). The `gestures` setting turns the drag off; the grabber stays a button, so Enter and Space close it.
  *
  * Server markup: the library adds `popover` on connect, so write `popover` on the tag in server markup (the
- * user agent then hides it before the element is upgraded).
+ * user agent then hides it before the element is upgraded). The React and Vue wrappers print it by default (the
+ * `@attr [popover=...]` default of the component, `serverAttributes` in the generated wrapper).
  *
  * @csspart panel - The box that moves with a sheet drag. Holds the surface, the body and the sheet buttons.
  * @csspart surface - The glass surface (when `static glass` is true).

@@ -31,8 +31,9 @@ let idCount = 0;
  * - **Own bubble everywhere (S09-f).** The tooltip is `popover="hint"` where the browser has it, else `popover="manual"`,
  *   and never the `title` attribute. It writes its own mode, also over a `popover` attribute in server markup. With
  *   `manual` an Esc closes it through a listener of its own, and the browser may close an `auto` popover that is
- *   open under it in the same key press (a known limit of the fallback). In server markup write
- *   `<glass-tooltip popover>`, so the page hides the text before the element is upgraded.
+ *   open under it in the same key press (a known limit of the fallback). In plain server
+ *   markup write `<glass-tooltip popover>`, so the page hides the text before the element is upgraded; the React and Vue
+ *   wrappers print it for you.
  * - **Association.** The tooltip gives itself an `id` (`glass-tooltip-<n>`) when it has none and adds that id to the
  *   `aria-describedby` of the anchor, next to the ids already there. The id leaves again when `for` changes or the
  *   tooltip disconnects. The description exists while the tooltip is closed. A `glass-button` anchor hands it to its
@@ -55,6 +56,7 @@ let idCount = 0;
  * @cssstate reduced-transparency - Reduce Transparency is on (media query or the `transparency` setting). The bubble is opaque.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting). The border is strong.
  *
+ * @attr {'hint' | 'manual'} [popover=hint] Native popover mode. The element writes it itself (`hint`, or `manual` where the browser has no `hint`), also over an author value. The wrappers print `hint` in server markup, so the page hides the text until the element is upgraded.
  * @attr {string} for - Id of the anchor element, looked up in the root node of the tooltip. Property `htmlFor`.
  * @attr {'top' | 'bottom' | 'start' | 'end'} placement - Side of the anchor. Default `bottom`.
  *

@@ -53,10 +53,10 @@ import { popoverTipStyles, tipLayoutStyles } from './popover-tip.styles';
  * @cssprop {<length>} [--glass-tip-padding] - Padding of the tip (provisional, TipKit is not in the kit). iOS 16, macOS 12.
  * @cssprop {<length>} [--glass-tip-gap] - Gap between the parts (provisional). iOS 12, macOS 8.
  * @cssprop {<length>} [--glass-tip-icon-size] - Size of the icon (provisional). iOS 34, macOS 24.
- * @fires beforetoggle - Before it opens or closes. Cancelable: `preventDefault()` keeps it as it is. Native `ToggleEvent`.
+ * @fires beforetoggle - Before it opens or closes. Only an open (`newState` `open`) is cancelable: `preventDefault()` keeps it closed. A close cannot be cancelled. Native `ToggleEvent`.
  * @fires toggle - After it opened or closed. Native `ToggleEvent`.
  *
- * @attr {'auto' | 'manual'} popover - Native popover mode. `auto` (default) has light dismiss and Esc, `manual` has neither.
+ * @attr {'auto' | 'manual'} [popover=auto] Native popover mode. `auto` (default) has light dismiss and Esc, `manual` has neither. The wrappers print it in server markup, so the page hides the content until the element is upgraded.
  * @attr {'top' | 'bottom' | 'start' | 'end'} placement - Side of the anchor. Default `bottom`.
  * @attr {string} close-label - Accessible name of the close button. Default `Close`.
  * @attr {string} glass-level - Glass level (setting). Default `thick`.

@@ -227,13 +227,26 @@ test('S09 tags: attributes are kebab names, handlers and the native toggle event
   const popover = renderToString(
     createElement(GlassPopover, { placement: 'top', closeLabel: 'Done', sheetDismiss: 'close', onToggle: () => {}, onBeforeToggle: () => {} }),
   );
-  expect(attrs(popover, 'glass-popover')).toEqual({ placement: 'top', 'close-label': 'Done', 'sheet-dismiss': 'close' });
+  expect(attrs(popover, 'glass-popover')).toEqual({ placement: 'top', 'close-label': 'Done', 'sheet-dismiss': 'close', popover: 'auto' });
   expect(attrs(renderToString(createElement(GlassTooltip, { htmlFor: 'b', placement: 'bottom' })), 'glass-tooltip')).toEqual({
     for: 'b',
     placement: 'bottom',
+    popover: 'hint',
   });
-  expect(attrs(renderToString(createElement(GlassPopoverTip, { placement: 'end' })), 'glass-popover-tip')).toEqual({ placement: 'end' });
+  expect(attrs(renderToString(createElement(GlassPopoverTip, { placement: 'end' })), 'glass-popover-tip')).toEqual({ placement: 'end', popover: 'auto' });
   expect(renderToString(createElement(GlassInlineTip, { closeLabel: 'Dismiss' }))).toContain('<glass-inline-tip');
+});
+
+test('S09: the popover, tooltip and popover tip print the `popover` attribute, so the page hides their text before the upgrade; the inline tip stays visible', () => {
+  // Without it the content of a popover is plain visible text until the element is upgraded (a flash on a server rendered page).
+  const popover = renderToString(createElement(GlassPopover, null, 'Hidden until opened'));
+  expect(attrs(popover, 'glass-popover').popover).toBe('auto');
+  expect(attrs(renderToString(createElement(GlassPopoverTip)), 'glass-popover-tip').popover).toBe('auto');
+  expect(attrs(renderToString(createElement(GlassTooltip, { htmlFor: 'b' })), 'glass-tooltip').popover).toBe('hint');
+  // The app's own value wins.
+  expect(attrs(renderToString(createElement(GlassPopover, { popover: 'manual' })), 'glass-popover').popover).toBe('manual');
+  // An inline tip is content in the page flow: no `popover`, so it stays visible.
+  expect('popover' in attrs(renderToString(createElement(GlassInlineTip, null, 'Visible')), 'glass-inline-tip')).toBe(false);
 });
 
 test('function props (events) are not in the HTML', () => {
