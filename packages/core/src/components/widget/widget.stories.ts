@@ -110,7 +110,7 @@ export const Families: StoryObj = {
     grid.style.gap = 'var(--glass-space-content)';
     for (const mode of WIDGET_RENDERING_MODES) {
       for (const family of WIDGET_FAMILIES) {
-        grid.append(renderComponent('glass-widget', { family, 'rendering-mode': mode, label: `${family}, ${mode}` }, FAMILY_CONTENT[family].replaceAll('<glass-text ', '<glass-text data-line ')));
+        grid.append(renderComponent('glass-widget', { family, 'rendering-mode': mode, label: `${family}, ${mode}` }, (FAMILY_CONTENT[family] ?? '').replaceAll('<glass-text ', '<glass-text data-line ')));
       }
     }
     root.append(grid);

@@ -103,7 +103,7 @@ test('removing the label attribute leaves the article unnamed and throws nothing
     el.removeAttribute('label');
     await el.updateComplete;
   });
-  expect(await onCard((el) => el.label)).toBe(null);
+  expect(await onCard((el) => el.label)).toBeNull();
   expect(await page.getByRole('article', { name: 'Weather' }).count()).toBe(0);
   expect(await page.getByRole('article').count()).toBe(1);
 });
