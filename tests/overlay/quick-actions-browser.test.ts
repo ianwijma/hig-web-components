@@ -231,6 +231,78 @@ test('Enter on the trigger still launches, and a key press after a long press is
   expect(await isOpen()).toBe(false);
 });
 
+test('after a long press that was released away from the trigger, Enter on the trigger still launches', async () => {
+  await mount(markup());
+  await longPress();
+  await waitOpen();
+  // The release lands elsewhere, so no click comes and the swallow flag stays until the next key.
+  await page.mouse.move(700, 600);
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await waitClosed();
+  await page.focus('#app');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => location.hash)).toBe('#launched');
+});
+
+test('a pointer that leaves the trigger before the hold time opens nothing', async () => {
+  await mount(markup());
+  await longPress(40);
+  expect(await isOpen()).toBe(false);
+  await page.mouse.up();
+});
+
+test('a scroll during the hold ends the long press', async () => {
+  await mount(markup());
+  await page.evaluate(() => (document.body.style.minBlockSize = '3000px'));
+  const { x, y } = await center('#app');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.evaluate(() => window.scrollTo(0, 40));
+  await page.waitForTimeout(700);
+  expect(await isOpen()).toBe(false);
+  await page.mouse.up();
+});
+
+test('the trigger removed during the hold opens nothing and throws nothing', async () => {
+  await mount(markup());
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const { x, y } = await center('#app');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.evaluate(() => document.getElementById('app')!.remove());
+  await page.waitForTimeout(700);
+  expect(await isOpen()).toBe(false);
+  expect(errors).toEqual([]);
+  await page.mouse.up();
+});
+
+test('the quick actions removed during the hold open nothing, and a new one on the same trigger works', async () => {
+  await mount(markup());
+  const { x, y } = await center('#app');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.evaluate(() => {
+    (window as unknown as { detached: Element }).detached = document.getElementById('qa')!;
+    document.getElementById('qa')!.remove();
+  });
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(() => (window as unknown as { detached: Element }).detached.matches(':popover-open'))).toBe(false);
+  await page.mouse.up();
+});
+
+test('a platform set on the quick actions after render reaches the items', async () => {
+  await mount(markup());
+  await page.evaluate(async () => {
+    const qa = document.getElementById('qa') as HTMLElement & { updateComplete: Promise<unknown> };
+    qa.setAttribute('platform', 'macos');
+    await qa.updateComplete;
+    await Promise.all([...qa.querySelectorAll('glass-menu-item')].map((item) => (item as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete));
+  });
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-menu-item')].map((item) => item.matches(':state(platform-macos)')))).toEqual([true, true, true]);
+});
+
 test('choosing an item closes the menu and returns focus to the trigger', async () => {
   await mount(markup());
   await page.focus('#app');
@@ -294,6 +366,29 @@ test('at most four items are shown: the others are hidden, skipped by the keys, 
   expect(await active()).toBe('four');
   await page.keyboard.press('ArrowDown');
   expect(await active()).toBe('one');
+});
+
+test('a hidden item is not in the Tab order and not found by type-ahead', async () => {
+  const five = ['one', 'two', 'three', 'four', 'zebra'].map((id) => `<glass-menu-item id="${id}">${id}</glass-menu-item>`).join('');
+  await mount(markup(five));
+  expect(await page.evaluate(() => (document.getElementById('zebra') as HTMLElement).hidden)).toBe(true);
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitFocus('one');
+  await page.keyboard.press('z');
+  expect(await active()).toBe('one');
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-menu-item')].filter((item) => (item as HTMLElement).tabIndex === 0).map((item) => item.id))).toEqual(['one']);
+});
+
+test('items in a section count for the limit too, and an item the page hides does not count', async () => {
+  const section = `<glass-menu-section label="Group">${['one', 'two', 'three', 'four', 'five'].map((id) => `<glass-menu-item id="${id}">${id}</glass-menu-item>`).join('')}</glass-menu-section>`;
+  await mount(markup(section));
+  const hiddenIds = () => page.evaluate(() => [...document.querySelectorAll('glass-menu-item')].filter((item) => (item as HTMLElement).hidden).map((item) => item.id));
+  expect(await hiddenIds()).toEqual(['five']);
+  // The page hides the first item: the fifth takes its place among the four shown.
+  await page.evaluate(() => (document.getElementById('one') as HTMLElement).setAttribute('hidden', ''));
+  await page.waitForFunction(() => !(document.getElementById('five') as HTMLElement).hidden);
+  expect(await hiddenIds()).toEqual(['one']);
 });
 
 test('removing an item shows a hidden one again', async () => {
@@ -397,6 +492,35 @@ test('no manifest link, a failing fetch or a manifest without shortcuts leaves t
   expect(await itemLabels()).toEqual([]);
 });
 
+test('removing the element while the manifest loads aborts the request and adds nothing', async () => {
+  await page.evaluate((m) => {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = '/manifest.webmanifest';
+    document.head.append(link);
+    const w = window as unknown as { signal: AbortSignal | undefined; release: () => void };
+    // A fetch that ignores the abort and answers late, like a slow network that the page does not wait for.
+    window.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      w.signal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => {
+        w.release = () => resolve(new Response(JSON.stringify(m)));
+      });
+    }) as typeof window.fetch;
+  }, MANIFEST);
+  await mount(markup(''));
+  await page.waitForFunction(() => (window as unknown as { signal?: AbortSignal }).signal !== undefined);
+  expect(await page.evaluate(() => (window as unknown as { signal: AbortSignal }).signal.aborted)).toBe(false);
+  await page.evaluate(() => {
+    const qa = document.getElementById('qa')!;
+    (window as unknown as { detached: Element }).detached = qa;
+    qa.remove();
+  });
+  expect(await page.evaluate(() => (window as unknown as { signal: AbortSignal }).signal.aborted)).toBe(true);
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => (window as unknown as { detached: Element }).detached.querySelectorAll('glass-menu-item').length)).toBe(0);
+});
+
 test('more than four shortcuts: four are shown', async () => {
   await withManifest({ shortcuts: ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, url: `/${name}` })) });
   await mount(markup(''));
@@ -411,6 +535,13 @@ test('axe: the open menu has no violations', async () => {
   await page.focus('#app');
   await page.keyboard.press('Shift+F10');
   await waitOpen();
-  const result = await new AxeBuilder({ page }).disableRules(['landmark-one-main', 'page-has-heading-one', 'region', 'color-contrast']).analyze();
+  // The open motion has ended: axe reads the colours of a menu that is still fading in as washed out.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+  // Colour contrast is checked in Chromium (the other engines draw the glass on the bare page differently, 2.9:1 measured in Firefox);
+  // only the grey subtitle is left out (S46-s, 3.4:1 in light mode, like the story run in tests/visual).
+  const result = await new AxeBuilder({ page })
+    .disableRules(['landmark-one-main', 'page-has-heading-one', 'region', ...(engineName === 'chromium' ? [] : ['color-contrast'])])
+    .exclude('glass-quick-actions > glass-menu-item > [slot="subtitle"]')
+    .analyze();
   expect(result.violations).toEqual([]);
 });

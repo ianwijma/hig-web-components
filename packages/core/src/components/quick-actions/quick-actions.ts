@@ -46,7 +46,8 @@ type ShowPopover = (options?: { source?: Element }) => void;
  * A plain click or Enter still activates the trigger (launches the app). The trigger has to exist when this element
  * connects or `for` is set. The trigger needs a tab stop for the keyboard to work (a link or a button has one).
  *
- * Items: at most four are shown, like iOS. More are hidden (`hidden`, so the arrow keys skip them) and a warning is logged.
+ * Items: at most four are shown, like iOS. More are hidden (`hidden`, so the arrow keys, the Tab order and the type-ahead skip
+ * them) and a warning is logged. An item that the page hid itself stays hidden and does not count.
  *
  * PWA shortcuts (P10, PROVISIONAL, S46-n): when the `systemApis` setting is on and the element has no `glass-menu-item`
  * of its own, it reads the page's manifest (`<link rel="manifest">`) and builds the items from its `shortcuts` member: the
@@ -56,6 +57,9 @@ type ShowPopover = (options?: { source?: Element }) => void;
  * items written in the markup show.
  *
  * Not built: the preview lift of the pressed icon (like S10-i, there is no morph engine yet, S46-q). The motion is the menu's.
+ *
+ * Server rendering: before the tag is defined the items are plain text on the page. Hide them until then with
+ * `glass-quick-actions:not(:defined) { display: none; }` in the page's CSS.
  *
  * @example
  * // <a id="notes" href="/notes"><glass-app-icon src="/notes.png" label="Notes"></glass-app-icon></a>
@@ -80,6 +84,8 @@ type ShowPopover = (options?: { source?: Element }) => void;
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method (setting).
  * @attr {'auto' | 'ios' | 'macos'} platform - Platform look (setting).
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
+ * @attr {number} long-press-duration - Hold time of the long press in ms, above 0 (setting). Default 500.
+ * @attr {number} long-press-movement - How far the pointer may move during the hold, in px, 0 or more (setting). Default 10.
  * @attr {boolean} system-apis - Read the manifest shortcuts (setting, global).
  */
 export class GlassQuickActions extends GlassMenu {
@@ -97,18 +103,25 @@ export class GlassQuickActions extends GlassMenu {
   #warnedMax = false;
   /** The manifest the shortcut items were built from, so a repeat update does not fetch again. */
   #manifestLoaded = false;
+  /** The manifest request that is under way: it ends when the element disconnects or no longer wants the shortcuts. */
+  #manifestRequest: AbortController | undefined;
 
   override connectedCallback(): void {
     super.connectedCallback();
-    this.#observer.observe(this, { childList: true });
+    // Items in a section too (subtree), and an item that the page hides or shows (the four item limit counts what is shown).
+    this.#observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     this.#bindTrigger();
     this.#syncItems();
+    // A reconnect has to read the manifest again (the first connect updates anyway).
+    this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#observer.disconnect();
     this.#unbindTrigger();
+    this.#manifestRequest?.abort();
+    this.#manifestRequest = undefined;
     this.#manifestLoaded = false;
   }
 
@@ -135,6 +148,8 @@ export class GlassQuickActions extends GlassMenu {
       delay: () => resolveSetting(this, 'longPressDuration'),
       tolerance: () => resolveSetting(this, 'longPressMovement'),
       onLongPress: (event) => {
+        // The trigger may have left the page while the finger was down.
+        if (!found.isConnected) return;
         this.#open(found);
         if (this.matches(':popover-open')) this.#keepOpenThroughRelease(event.pointerId);
       },
@@ -206,9 +221,9 @@ export class GlassQuickActions extends GlassMenu {
     return [...this.querySelectorAll<GlassMenuItem>('glass-menu-item')].filter((item) => item.closest(MENU_OWNER_SELECTOR) === this);
   }
 
-  /** Shows the first four items and hides the rest. */
+  /** Shows the first four items and hides the rest. An item that the page hid itself stays hidden and does not count. */
   #syncItems(): void {
-    const items = this.#ownItems();
+    const items = this.#ownItems().filter((item) => !item.hidden || this.#hidden.has(item));
     items.forEach((item, index) => {
       if (index < QUICK_ACTIONS_MAX) {
         if (this.#hidden.has(item)) {
@@ -231,6 +246,8 @@ export class GlassQuickActions extends GlassMenu {
     const own = this.#ownItems().filter((item) => !item.hasAttribute(MANIFEST_ITEM));
     const wanted = resolveSetting(this, 'systemApis') && own.length === 0;
     if (!wanted) {
+      this.#manifestRequest?.abort();
+      this.#manifestRequest = undefined;
       if (this.#manifestLoaded) this.#clearManifestItems();
       this.#manifestLoaded = false;
       return;
@@ -239,16 +256,19 @@ export class GlassQuickActions extends GlassMenu {
     this.#manifestLoaded = true;
     const link = document.querySelector<HTMLLinkElement>('link[rel~="manifest"][href]');
     if (!link) return;
+    const request = new AbortController();
+    this.#manifestRequest = request;
     let manifest: { shortcuts?: ManifestShortcut[] } | undefined;
     try {
-      const response = await fetch(link.href, { credentials: link.crossOrigin === 'use-credentials' ? 'include' : 'same-origin' });
+      const response = await fetch(link.href, { credentials: link.crossOrigin === 'use-credentials' ? 'include' : 'same-origin', signal: request.signal });
       if (!response.ok) return;
       manifest = (await response.json()) as { shortcuts?: ManifestShortcut[] };
     } catch {
       return;
     }
-    // The setting, the connection or the page's own items may have changed while the manifest loaded.
-    if (!this.isConnected || !this.#manifestLoaded || !resolveSetting(this, 'systemApis')) return;
+    // The setting, the connection or the page's own items may have changed while the manifest loaded (an abort says so).
+    if (request.signal.aborted || !this.isConnected || !this.#manifestLoaded || !resolveSetting(this, 'systemApis')) return;
+    this.#manifestRequest = undefined;
     if (this.#ownItems().some((item) => !item.hasAttribute(MANIFEST_ITEM))) return;
     this.#clearManifestItems();
     for (const shortcut of Array.isArray(manifest?.shortcuts) ? manifest.shortcuts : []) {
