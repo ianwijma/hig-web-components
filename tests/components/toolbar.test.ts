@@ -208,6 +208,29 @@ test('overflow hides items from the inline end, shows the overflow button, and t
   expect((await overflowed()).filter(Boolean).length).toBeGreaterThan(hidden);
 });
 
+test('centred items on a half pixel: the shapes of the bar still sit on whole device pixels', async () => {
+  // An item of 41 px centred in a 402 px bar: the centre cell is not an even number wider than the item, so it sits on a half pixel.
+  await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 402px"><glass-button variant="glass" style="inline-size: 41px">A</glass-button></glass-toolbar>`);
+  const edges = () =>
+    page().evaluate(() => {
+      const bar = document.getElementById('bar')!;
+      const item = bar.querySelector('glass-button')!.getBoundingClientRect();
+      const shape = bar.shadowRoot!.querySelector('.shapes > glass-surface')!.getBoundingClientRect();
+      return { itemX: item.x, shapeX: shape.x, shapeRight: shape.right, shapeY: shape.y, shapeBottom: shape.bottom };
+    });
+  // One of the two widths puts the item on a half pixel (the centre cell and the item differ by an odd number in one of them).
+  const itemStarts: number[] = [];
+  for (const width of [402, 403]) {
+    await page().evaluate((px) => (document.getElementById('bar')!.style.inlineSize = `${px}px`), width);
+    await settle();
+    const found = await edges();
+    itemStarts.push(found.itemX);
+    for (const value of [found.shapeX, found.shapeRight, found.shapeY, found.shapeBottom]) expect(Number.isInteger(value)).toBe(true);
+  }
+  expect(itemStarts.some((start) => !Number.isInteger(start))).toBe(true);
+  expect(errors()).toEqual([]);
+});
+
 test('an open overflow menu closes when the bar grows and nothing is hidden any more', async () => {
   await mount(bar(8));
   const open = () => page().evaluate(() => document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));

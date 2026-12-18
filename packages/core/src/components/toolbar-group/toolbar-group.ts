@@ -39,6 +39,11 @@ export class GlassToolbarGroup extends GlassButtonGroup {
   @property({ reflect: true })
   accessor label = '';
 
+  /** A group sits in a bar whose items are centred (on half pixels): its capsule sits on whole device pixels, as the bar's shapes do. */
+  protected override get snapShapes(): boolean {
+    return true;
+  }
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.internals.ariaLabel = (this.label ?? '').trim() || null;

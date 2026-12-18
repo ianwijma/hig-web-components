@@ -323,6 +323,11 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
   @property({ attribute: 'scroll-target' })
   accessor scrollTargetId = '';
 
+  /** The items are centred, which puts them on half pixels: the shapes of the bar sit on whole device pixels. */
+  protected override get snapShapes(): boolean {
+    return true;
+  }
+
   /** The edge of the scroller that content hides behind: `top` for a top bar, `bottom` for a bottom bar. */
   protected get scrollEdge(): 'top' | 'bottom' {
     return 'top';
