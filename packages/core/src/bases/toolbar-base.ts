@@ -159,6 +159,8 @@ export const toolbarBaseStyles = css`
     box-sizing: border-box;
     inline-size: var(--_glass-toolbar-inline-size, 100%);
     max-inline-size: 100%;
+    /* Separate items stay separate shapes: the merge distance is below the gap between items (a toolbar group merges its own). */
+    --glass-space-effect-group: var(--glass-space-toolbar-effect-group);
     /* The safe-area insets are physical (left, right): in right-to-left text they swap. */
     --_glass-toolbar-safe-start: var(--glass-space-safe-area-left);
     --_glass-toolbar-safe-end: var(--glass-space-safe-area-right);
@@ -440,6 +442,11 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     button.hidden = hidden.length === 0;
     this.#hidden = hidden;
     this.setCustomState('overflowing', hidden.length > 0);
+    // Nothing is hidden any more (the bar grew): an open menu would stay open and empty.
+    if (hidden.length === 0) {
+      const menu = this.renderRoot.querySelector<HTMLElement>('.menu');
+      if (menu?.matches(':popover-open')) menu.hidePopover();
+    }
     if (same) return;
     this.#rebuildMenu();
     this.#roving.sync();
@@ -738,13 +745,20 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
             aria-label=${this.overflowLabel}
             commandfor="overflow-menu"
             command="toggle-popover"
+            @mousedown=${this.#stopMouseDown}
             ><glass-tabler-icon aria-hidden="true" .icon=${macos ? tablerChevronsRight : tablerDots}></glass-tabler-icon
           ></glass-button>
         </div>
         <div class="trailing" part="trailing"><slot name="trailing" @slotchange=${this.#onZoneSlot}></slot></div>
       </div>
-      <glass-menu id="overflow-menu" class="menu" part="menu" popover label=${this.overflowLabel} @beforetoggle=${this.#onBeforeToggle} @toggle=${this.#onMenuToggle}></glass-menu>`;
+      <glass-menu id="overflow-menu" class="menu" part="menu" popover label=${this.overflowLabel} @mousedown=${this.#stopMouseDown} @beforetoggle=${this.#onBeforeToggle} @toggle=${this.#onMenuToggle}></glass-menu>`;
   }
+
+  /**
+   * A press on the overflow button or its menu is not a press on the bar: it stops here, so a drag region on the host (the window
+   * toolbar's `data-tauri-drag-region`) does not start a window drag from them.
+   */
+  readonly #stopMouseDown = (event: Event): void => event.stopPropagation();
 
   readonly #onZoneSlot = (): void => {
     this.#widthsStale = true;

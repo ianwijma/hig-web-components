@@ -3,6 +3,9 @@
 // over flat colour bands (the bar is transparent, so the glass items are what shows), laid out in a labelled grid.
 import { configure } from '../packages/core/src/config/store';
 import { define } from '../packages/core/src/define';
+import { GlassBackdrop } from '../packages/core/src/components/backdrop/backdrop';
+import { registerRenderer } from '../packages/core/src/glass/registry';
+import { webglRenderer } from '../packages/core/src/glass/renderer-webgl';
 import { GlassBottomToolbar } from '../packages/core/src/components/bottom-toolbar/bottom-toolbar';
 import { GlassButton } from '../packages/core/src/components/button/button';
 import { GlassIconButton } from '../packages/core/src/components/icon-button/icon-button';
@@ -146,6 +149,21 @@ export function grid(cells: Cell[]): HTMLElement {
     root.append(wrapper);
   }
   return root;
+}
+
+/** The gradient `glass-backdrop` declares behind the bars of the WebGL stories. */
+const BACKDROP_GRADIENT = '{"type":"linear","angle":135,"stops":[[0,"#ffd60a"],[0.55,"#ff375f"],[1,"#5e5ce6"]]}';
+
+/**
+ * Puts the cells in a `glass-backdrop`: the glass items of the bars are drawn by the WebGL renderer when the toolbar `renderer` is
+ * `webgl` (without a declared backdrop they use CSS). The renderer registers when the story asks for it, never on import.
+ */
+export function webglCells(cells: Cell[]): HTMLElement {
+  define(GlassBackdrop);
+  registerRenderer(webglRenderer);
+  const backdrop = el('glass-backdrop', { gradient: BACKDROP_GRADIENT });
+  backdrop.append(grid(cells));
+  return backdrop;
 }
 
 /** Waits for the bar to have laid out its overflow, then opens its overflow menu. */

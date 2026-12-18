@@ -13,6 +13,7 @@ import {
   openOverflow,
   registerToolbars,
   styleGroup,
+  webglCells,
 } from '../../../../../stories/toolbar';
 import { tablerPlus, tablerShare } from '../../icons/tabler.generated';
 import { define } from '../../define';
@@ -102,6 +103,11 @@ export const OverflowOpen: StoryObj = {
     void openOverflow(root);
     return root;
   },
+};
+
+/** The bar over a declared `glass-backdrop`: with the WebGL renderer (toolbar `renderer`) its glass items are drawn by WebGL. */
+export const Webgl: StoryObj = {
+  render: () => webglCells([{ name: 'bar over a backdrop', element: bar('glass-bottom-toolbar', { centre: centreItems(2) }) }]),
 };
 
 /** A group of items in one glass capsule. */

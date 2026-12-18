@@ -315,6 +315,9 @@ export const TARGET_GAPS: readonly FixedLength[] = Object.freeze([
   { name: 'target-gap-bezeled', value: 12, ref: 'D1:192' },
   { name: 'target-gap-unbezeled', value: 24, ref: 'D1:192' },
   { name: 'effect-group', value: 16, ref: 'S01-a' },
+  // The effect group spacing of a toolbar (S32 PROVISIONAL): below half the gap between its items (5 on iOS), so separate items stay
+  // separate shapes (the shapes merge from twice the spacing). A `glass-toolbar-group` merges its own items through its gap of 0.
+  { name: 'toolbar-effect-group', value: 2, ref: 'S32 PROVISIONAL' },
   // The gap between the buttons of a `glass-button-group` (S06-f): Apple groups toolbar items in one capsule, no gap, iOS and macOS the same.
   { name: 'button-group', value: 0, ref: 'S06-f' },
 ]);

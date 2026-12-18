@@ -129,6 +129,80 @@ test('drag region: the box of the bar is a drag region, slotted items and the ov
   expect(await page().evaluate(() => (window as unknown as { targets: string[] }).targets)).toEqual(['bar', 'lead']);
 });
 
+test('the title stays in the drag region: only the items and the overflow button opt out', async () => {
+  await mount(bar());
+  if (engineName !== 'chromium') return;
+  const region = await page().evaluate(() => {
+    const style = getComputedStyle(document.getElementById('title')!);
+    return style.getPropertyValue('app-region') || style.getPropertyValue('-webkit-app-region');
+  });
+  // The title is no item: it is not set to no-drag, so the area under it drags the window (the box's `drag` applies).
+  expect(region).not.toBe('no-drag');
+});
+
+test('items are 36 high (24 in the compact style); the title slot is not sized as an item', async () => {
+  await mount(bar());
+  const heights = () =>
+    page().evaluate(() => ({
+      lead: document.getElementById('lead')!.getBoundingClientRect().height,
+      centre: document.getElementById('b0')!.getBoundingClientRect().height,
+      trail: document.getElementById('trail')!.getBoundingClientRect().height,
+      control: getComputedStyle(document.getElementById('title')!).getPropertyValue('--glass-size-control-height'),
+    }));
+  const unified = await heights();
+  expect([unified.lead, unified.centre, unified.trail]).toEqual([36, 36, 36]);
+  // The title keeps whatever the page gives it: the bar's item height is not set on it.
+  expect(unified.control).not.toBe('36px');
+  await page().evaluate(() => document.getElementById('bar')!.setAttribute('toolbar-style', 'compact'));
+  await settle();
+  const compact = await heights();
+  expect([compact.lead, compact.centre, compact.trail]).toEqual([24, 24, 24]);
+  expect(errors()).toEqual([]);
+});
+
+test('a press on the overflow button or its menu does not reach the host (no window drag); the empty bar area does', async () => {
+  await mount(
+    `<glass-window-toolbar id="bar" platform="macos" aria-label="Window" style="inline-size: 420px">
+      <glass-button id="lead" slot="leading" variant="glass" ${WIDE}>Sidebar</glass-button>${buttons(8, () => WIDE)}
+    </glass-window-toolbar>`,
+  );
+  await page().evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { seen: string[] }).seen = seen;
+    document.addEventListener('mousedown', (event) => seen.push((event.target as HTMLElement).id || (event.target as HTMLElement).localName));
+  });
+  const seen = () => page().evaluate(() => (window as unknown as { seen: string[] }).seen.splice(0));
+  const press = async (selector: string) => {
+    const box = (await page().locator(selector).first().boundingBox())!;
+    await page().mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page().mouse.down();
+    await page().mouse.up();
+  };
+  // The overflow button: nothing reaches the document, and its click still opens the menu.
+  await press('#bar .overflow');
+  expect(await seen()).toEqual([]);
+  await page().waitForFunction(() => document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
+  // The menu: a press on an entry stays inside.
+  const entry = (await page().locator('#bar glass-menu-item').first().boundingBox())!;
+  await page().mouse.move(entry.x + 4, entry.y + entry.height / 2);
+  await page().mouse.down();
+  expect(await seen()).toEqual([]);
+  await page().mouse.up();
+  await settle();
+  // A press on an item keeps its own target, and the empty area of the bar (retargeted to the host) is seen.
+  await press('#lead');
+  expect(await seen()).toEqual(['lead']);
+  const empty = await page().evaluate(() => {
+    const rect = document.getElementById('bar')!.getBoundingClientRect();
+    return { x: rect.left + 2, y: rect.top + 2 };
+  });
+  await page().mouse.move(empty.x, empty.y);
+  await page().mouse.down();
+  await page().mouse.up();
+  expect(await seen()).toEqual(['bar']);
+  expect(errors()).toEqual([]);
+});
+
 test('drag-region="none" turns the drag region off: no Tauri attribute, no app-region on the box; it can change at run time', async () => {
   await mount(bar('drag-region="none"'));
   expect(await page().evaluate(() => document.getElementById('bar')!.hasAttribute('data-tauri-drag-region'))).toBe(false);

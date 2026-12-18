@@ -78,7 +78,7 @@ export const windowToolbarStyles = css`
     display: flex;
     align-items: center;
     column-gap: var(--glass-space-window-toolbar-title-gap);
-    block-size: var(--glass-size-window-toolbar-title-height);
+    min-block-size: var(--glass-size-window-toolbar-title-height);
   }
   :host([toolbar-style='expanded']:not(:state(has-title))) .title {
     display: none;
@@ -89,11 +89,21 @@ export const windowToolbarStyles = css`
     min-block-size: var(--glass-size-window-toolbar-row-height);
   }
 
-  /* Drag region: the empty area of the bar drags the window; what is slotted in it, and the overflow button, does not. */
-  ::slotted(*),
+  /* Drag region: the empty area of the bar drags the window; the items slotted in it, and the overflow button, do not. The title
+     stays part of the drag region (it is text, not a control). */
+  ::slotted(:not([slot='title'])),
   .overflow {
     app-region: no-drag;
     -webkit-app-region: no-drag;
+  }
+  /* The items of the bar are 36 high (XL, D10:368; S32-v, confirmed by the owner on 2026-12-19), 24 in the compact style. The title is no item. */
+  ::slotted(:not([slot='title'])),
+  .overflow {
+    --glass-size-control-height: var(--glass-size-window-toolbar-item-height);
+  }
+  :host([toolbar-style='compact']) ::slotted(:not([slot='title'])),
+  :host([toolbar-style='compact']) .overflow {
+    --glass-size-control-height: var(--glass-size-window-toolbar-item-height-compact);
   }
   :host([drag-region='none']) .base {
     app-region: no-drag;

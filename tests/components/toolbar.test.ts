@@ -208,6 +208,64 @@ test('overflow hides items from the inline end, shows the overflow button, and t
   expect((await overflowed()).filter(Boolean).length).toBeGreaterThan(hidden);
 });
 
+test('an open overflow menu closes when the bar grows and nothing is hidden any more', async () => {
+  await mount(bar(8));
+  const open = () => page().evaluate(() => document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
+  await page().focus('#before');
+  await page().keyboard.press('Tab');
+  await page().keyboard.press('End');
+  await page().keyboard.press('Enter');
+  await page().waitForFunction(() => document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
+  expect(await open()).toBe(true);
+  // Still some hidden: the menu stays open.
+  await width(560);
+  await settle();
+  expect((await overflowed()).some(Boolean)).toBe(true);
+  expect(await open()).toBe(true);
+  // Everything fits: the menu would be empty, so it closes with the button.
+  await width(900);
+  await settle();
+  expect(await overflowed()).toEqual(Array(8).fill(false));
+  expect(await open()).toBe(false);
+  expect((await overflowButton()).hidden).toBe(true);
+  expect(errors()).toEqual([]);
+});
+
+test('live renderer switching (css, svg, webgl, css) keeps the overflow, the focus and the shapes of every bar', async () => {
+  const MARKUP: Record<string, string> = {
+    'glass-toolbar': `<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 500px">${buttons(8, () => WIDE)}</glass-toolbar>`,
+    'glass-bottom-toolbar': `<glass-bottom-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 500px">${buttons(8, () => WIDE)}</glass-bottom-toolbar>`,
+    'glass-window-toolbar': `<glass-window-toolbar id="bar" platform="macos" aria-label="A" style="inline-size: 500px">${buttons(8, () => WIDE)}</glass-window-toolbar>`,
+  };
+  for (const [tag, markup] of Object.entries(MARKUP)) {
+    await mount(markup);
+    await page().evaluate(() => document.getElementById('b1')!.focus());
+    const snapshot = () =>
+      page().evaluate(() => {
+        const bar = document.getElementById('bar')!;
+        const states = (bar as unknown as { internals: ElementInternals }).internals.states;
+        return {
+          flags: [...bar.querySelectorAll(':scope > glass-button')].map((el) => el.hasAttribute('data-glass-overflowed')),
+          overflowing: states.has('overflowing'),
+          active: document.activeElement?.id,
+          stops: [...bar.querySelectorAll(':scope > glass-button')].map((el) => el.getAttribute('tabindex')),
+          shapes: bar.shadowRoot!.querySelectorAll('.shapes > glass-surface').length,
+          role: (bar as unknown as { internals: ElementInternals }).internals.role,
+        };
+      });
+    const before = await snapshot();
+    expect(before.overflowing).toBe(true);
+    expect(before.active).toBe('b1');
+    expect(before.shapes).toBeGreaterThan(0);
+    for (const renderer of ['svg', 'webgl', 'css'] as const) {
+      await page().evaluate((name) => window.glassToolbar.configure({ renderer: name }), renderer);
+      await settle();
+      expect(await snapshot(), `${tag} after ${renderer}`).toEqual(before);
+    }
+  }
+  expect(errors()).toEqual([]);
+});
+
 test('overflow="never" keeps an item visible: the next one from the end goes instead', async () => {
   await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 500px">${buttons(8, (index) => (index === 7 ? `overflow="never" ${WIDE}` : WIDE))}</glass-toolbar>`);
   const flags = await overflowed();
@@ -512,8 +570,16 @@ test('scrollTarget property and the page: without an id the page scroll counts',
   await page().evaluate(() => window.scrollTo(0, 0));
   await page().waitForFunction(() => !(document.getElementById('bar') as unknown as { internals: ElementInternals }).internals.states.has('scrolled-under'));
   // Removed from the page, the bar stops listening (no error, no state change).
-  await page().evaluate(() => document.getElementById('bar')!.remove());
-  await page().evaluate(() => window.scrollTo(0, 400));
+  // A leftover listener would set the state on the detached bar when the page scrolls; the reference is kept to read it.
+  const state = await page().evaluate(async () => {
+    const bar = document.getElementById('bar') as unknown as HTMLElement & { internals: ElementInternals };
+    bar.remove();
+    window.scrollTo(0, 400);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return { scrolled: window.scrollY, under: bar.internals.states.has('scrolled-under') };
+  });
+  expect(state.scrolled).toBeGreaterThan(0);
+  expect(state.under).toBe(false);
   expect(errors()).toEqual([]);
 });
 

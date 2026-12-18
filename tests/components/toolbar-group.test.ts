@@ -74,7 +74,8 @@ test('in a toolbar the items of a group merge into one capsule, and split back i
   expect(group).toHaveLength(1);
   // The bar merges nothing of its own: the group's buttons belong to the group's effect group.
   expect(await shapes('bar')).toHaveLength(0);
-  // Moved out of the group into the bar: the buttons are glass shapes of the bar (they merge with each other there, if near enough).
+  // Moved out of the group into the bar: the buttons are glass shapes of the bar, and the gap between items (5 on iOS) is wider than
+  // the merge reach of the bar, so they are two separate capsules.
   await page().evaluate(() => {
     const bar = document.getElementById('bar')!;
     const group = document.getElementById('g')!;
@@ -82,9 +83,8 @@ test('in a toolbar the items of a group merge into one capsule, and split back i
     group.remove();
   });
   await settle();
-  const barShapes = await shapes('bar');
-  expect(barShapes.length).toBeGreaterThanOrEqual(1);
-  // Apart from each other (a gap wider than the spacing) they are two capsules again.
+  expect(await shapes('bar')).toHaveLength(2);
+  // Further apart still, they stay two capsules.
   await page().evaluate(() => {
     const [first, second] = [document.getElementById('g0')!, document.getElementById('g1')!];
     first.style.marginInlineEnd = '120px';
@@ -105,6 +105,14 @@ test('in a toolbar the items of a group merge into one capsule, and split back i
   });
   await settle();
   expect(await shapes('again')).toHaveLength(1);
+  expect(errors()).toEqual([]);
+});
+
+test('a filled (glass-prominent) item never merges with a plain glass item next to it, and the overflow button stays its own shape', async () => {
+  await mount(`<glass-toolbar-group id="mix" label="Mixed"><glass-button variant="glass">A</glass-button><glass-button variant="glass-prominent">B</glass-button></glass-toolbar-group>
+    <glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 700px"><glass-button variant="glass">A</glass-button><glass-button variant="glass-prominent">Send</glass-button></glass-toolbar>`);
+  expect(await shapes('mix')).toHaveLength(2);
+  expect(await shapes('bar')).toHaveLength(2);
   expect(errors()).toEqual([]);
 });
 

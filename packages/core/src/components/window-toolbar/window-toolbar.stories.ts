@@ -16,6 +16,7 @@ import {
   registerToolbars,
   sidebarToggle,
   styleGroup,
+  webglCells,
   type BarOptions,
   type Cell,
 } from '../../../../../stories/toolbar';
@@ -169,6 +170,11 @@ export const OverflowOpen: StoryObj = {
     void openOverflow(root);
     return root;
   },
+};
+
+/** The bar over a declared `glass-backdrop`: with the WebGL renderer (toolbar `renderer`) its glass items are drawn by WebGL. */
+export const Webgl: StoryObj = {
+  render: () => webglCells([windowCell('bar over a backdrop', windowBar({ attributes: { platform: 'macos' } }))]),
 };
 
 /** A group of items in one glass capsule. */
