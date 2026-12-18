@@ -49,7 +49,7 @@ function registry(): Set<GlassDisclosureBase> {
  * @csspart base - The native `<details>`.
  * @csspart summary - The native `<summary>`.
  * @csspart content - The wrapper of the revealed content.
- * A subclass may add an `accessory` slot with `renderAccessory()`: it is rendered outside the `<details>`, so interactive
+ * A subclass may add an `accessory` slot with `renderAccessory()`: it is rendered before the `<details>` (outside it, so it stays visible when closed; Tab order: accessory, summary, content), so interactive
  * content in it is not flattened into the summary button (S18-r).
  *
  * @slot - The content that is shown while the disclosure is open.
@@ -261,13 +261,16 @@ export abstract class GlassDisclosureBase extends GlassElement {
   };
 
   protected override render(): TemplateResult {
-    return html`<details part="base" name=${ifDefined(this.name || undefined)} @toggle=${this.#onToggle}>
+    // The accessory comes before the details in the DOM: the content of a native `<details>` is hidden when it is closed, so
+    // an accessory inside it would vanish, and one after it would come after the content controls in the Tab order.
+    // Tab order: accessory, summary, content (the accessory is placed at the trailing edge of the header row by CSS).
+    return html`${this.renderAccessory()}<details part="base" name=${ifDefined(this.name || undefined)} @toggle=${this.#onToggle}>
       <summary part="summary" @click=${this.#onSummaryClick}>${this.renderSummary()}</summary>
       <div part="content"><div class="inner"><slot></slot></div></div>
-    </details>${this.renderAccessory()}`;
+    </details>`;
   }
 
-  /** Content beside the summary, outside it (a trailing `accessory` slot). Nothing by default. */
+  /** Content beside the summary, outside it (a trailing `accessory` slot), before the details in the DOM. Nothing by default. */
   protected renderAccessory(): TemplateResult | typeof nothing {
     return nothing;
   }

@@ -88,7 +88,9 @@ export class GlassDisclosureGroup extends GlassDisclosureBase {
   readonly #checkLabelSlot = (event: Event): void => {
     if (this.#warned) return;
     const nodes = (event.target as HTMLSlotElement).assignedElements();
-    const found = nodes.some((node) => node.matches(INTERACTIVE) || node.querySelector(INTERACTIVE) !== null);
+    // The library's own controls (glass-button, glass-link, glass-switch, ...) have no tabindex: their shadow root delegates focus.
+    const isControl = (element: Element): boolean => element.matches(INTERACTIVE) || element.shadowRoot?.delegatesFocus === true;
+    const found = nodes.some((node) => isControl(node) || [...node.querySelectorAll('*')].some(isControl));
     if (!found) return;
     this.#warned = true;
     devWarn('<glass-disclosure-group> has an interactive element (link, button, field) in the "label" slot. The summary is a button, so assistive technology flattens it. Move it to the "accessory" slot.');

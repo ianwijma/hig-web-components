@@ -168,7 +168,7 @@ test('Enter and Space on the focused summary toggle', async () => {
   await until(() => !document.getElementById('g')!.hasAttribute('open'));
 });
 
-test('the summary reports aria-expanded through the native details', async () => {
+test('a real click on the summary flips the native details closed, open, closed (its expanded state); Chromium also reads the accessibility tree', async () => {
   await mount(GROUP);
   const expanded = () => page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('summary')!.matches('details[open] > summary'));
   expect(await expanded()).toBe(false);
@@ -535,6 +535,49 @@ test('an interactive element in the label slot logs one development warning', as
   expect(warnings.filter((text) => text.includes('"accessory" slot'))).toEqual([]);
 });
 
+test('a library-style control (shadow root with delegatesFocus, no tabindex) in the label slot also logs the warning, also nested', async () => {
+  const warnings: string[] = [];
+  page.on('console', (message) => message.type() === 'warning' && warnings.push(message.text()));
+  await page.evaluate(() => {
+    customElements.define(
+      'x-control',
+      class extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML = '<button type="button">x</button>';
+        }
+      },
+    );
+  });
+  await mount(
+    '<glass-disclosure-group id="a" label="A"><x-control slot="label"></x-control>x</glass-disclosure-group>' +
+      '<glass-disclosure-group id="b" label="B"><span slot="label">See <x-control></x-control></span>y</glass-disclosure-group>',
+  );
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(warnings.filter((text) => text.includes('"accessory" slot')).length).toBe(2);
+  expect(warnings.length).toBe(2);
+});
+
+test('Tab order in an open group: accessory, summary, then the content controls', async () => {
+  await mount(
+    '<button id="before" type="button">before</button><glass-disclosure-group id="g" label="A" open motion="none"><button slot="accessory" id="acc" type="button">Add</button><button id="inner" type="button">Inside</button></glass-disclosure-group>',
+  );
+  await page.locator('#before').focus();
+  const order: (string | undefined)[] = [];
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab');
+    order.push(
+      await page.evaluate(() => {
+        const host = document.getElementById('g')!;
+        const active = document.activeElement;
+        if (active === host) return host.shadowRoot!.activeElement?.localName;
+        return active?.id;
+      }),
+    );
+  }
+  expect(order).toEqual(['acc', 'summary', 'inner']);
+});
+
 test('a removed label or name attribute (null) does not throw', async () => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -553,7 +596,14 @@ test('a removed label or name attribute (null) does not throw', async () => {
   expect(await page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('.label')!.textContent!.trim())).toBe('');
 });
 
-test('on touch the group row is at least 44 high; with a mouse it keeps the macOS size', async () => {
+test('with a mouse the group row keeps the macOS size (under 44)', async () => {
+  await mount('<glass-disclosure-group id="g" label="A">x</glass-disclosure-group>');
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(false);
+  const fine = await page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('summary')!.getBoundingClientRect().height);
+  expect(fine).toBeLessThan(44);
+});
+
+test('on touch the group row is at least 44 high', async () => {
   const touch = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 400, height: 400 } });
   const touchPage = await touch.newPage();
   await touchPage.goto('about:blank');
@@ -568,9 +618,6 @@ test('on touch the group row is at least 44 high; with a mouse it keeps the macO
   await touch.close();
   if (!result.coarse) return console.warn(`${engineName}: no coarse pointer, skipped`);
   expect(result.height).toBeGreaterThanOrEqual(44);
-  await mount('<glass-disclosure-group id="g" label="A">x</glass-disclosure-group>');
-  const fine = await page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('summary')!.getBoundingClientRect().height);
-  expect(fine).toBeLessThan(44);
 });
 
 test('the padding is not on the animated box: a box with the height motion channel at 0 is 0 high', async () => {
