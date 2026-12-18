@@ -21,8 +21,6 @@ export const linkStyles = [
       font: inherit;
       letter-spacing: inherit;
       text-decoration: none;
-      -webkit-user-select: none;
-      user-select: none;
       touch-action: manipulation;
       transition: opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
     }

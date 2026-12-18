@@ -161,6 +161,16 @@ test('a button without a name warns in development builds, one with a name does 
   expect(warnings.filter((text) => text.includes('no accessible name')).length).toBe(1);
 });
 
+test('a slotted icon with its own label names the button: no warning', async () => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+  await mount('<glass-icon-button><glass-tabler-icon label="Add"></glass-tabler-icon></glass-icon-button>');
+  await frames();
+  expect(warnings.filter((text) => text.includes('no accessible name'))).toEqual([]);
+});
+
 // Icon
 
 test('the icon property draws an internal glass-tabler-icon, hidden from assistive technology', async () => {

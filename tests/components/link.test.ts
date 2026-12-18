@@ -211,6 +211,52 @@ test('pressing Enter sets the pressed state and releasing it clears it', async (
   expect(await hasState('pressed')).toBe(false);
 });
 
+test('a touch that drifts off the link and lifts there still follows the link: no click is cancelled', async () => {
+  await mount('<p>Read <glass-link href="#touched">terms</glass-link> now.</p>');
+  const result = await page.evaluate(async () => {
+    const link = document.querySelector<HTMLElement>('glass-link')!;
+    const anchor = link.shadowRoot!.querySelector('a')!;
+    const box = link.getBoundingClientRect();
+    const init = { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, composed: true, cancelable: true };
+    const at = (x: number, y: number) => ({ ...init, clientX: x, clientY: y });
+    anchor.dispatchEvent(new PointerEvent('pointerdown', { ...at(box.left + 2, box.top + 2), buttons: 1 }));
+    const pressed = link.matches(':state(pressed)');
+    // The finger drifts below the line box and lifts there.
+    document.dispatchEvent(new PointerEvent('pointermove', { ...at(box.left + 2, box.bottom + 60), buttons: 1 }));
+    document.dispatchEvent(new PointerEvent('pointerup', at(box.left + 2, box.bottom + 60)));
+    const click = new MouseEvent('click', { detail: 1, bubbles: true, composed: true, cancelable: true });
+    anchor.dispatchEvent(click);
+    return { pressed, defaultPrevented: click.defaultPrevented, hash: location.hash, stillPressed: link.matches(':state(pressed)') };
+  });
+  expect(result.pressed).toBe(true);
+  expect(result.stillPressed).toBe(false);
+  expect(result.defaultPrevented).toBe(false);
+  expect(result.hash).toBe('#touched');
+});
+
+test('the link text can be selected (it is copied with the sentence)', async () => {
+  await mount('<glass-link href="#a">Copy me</glass-link>');
+  expect(await style('user-select')).not.toBe('none');
+});
+
+test('aria-label, aria-labelledby, aria-describedby and aria-current on the host reach the anchor', async () => {
+  await mount(
+    '<span id="n">Named by span</span><span id="d">Described</span>' +
+      '<glass-link id="one" href="#a" aria-label="Settings" aria-current="page" aria-describedby="d"><svg width="8" height="8"></svg></glass-link>' +
+      '<glass-link id="two" href="#b" aria-labelledby="n">x</glass-link>',
+  );
+  expect(await page.getByRole('link', { name: 'Settings', exact: true }).count()).toBe(1);
+  expect(await page.getByRole('link', { name: 'Named by span', exact: true }).count()).toBe(1);
+  const read = () =>
+    page.evaluate(() => {
+      const anchor = document.querySelector('#one')!.shadowRoot!.querySelector('a')!;
+      return { current: anchor.getAttribute('aria-current'), described: anchor.ariaDescribedByElements?.[0]?.id ?? null };
+    });
+  expect(await read()).toEqual({ current: 'page', described: 'd' });
+  await page.evaluate(() => document.querySelector('#one')!.removeAttribute('aria-current'));
+  await until(() => document.querySelector('#one')!.shadowRoot!.querySelector('a')!.getAttribute('aria-current') === null);
+});
+
 test('without href the link is plain text: not focusable, no link role, no pointer cursor, never pressed', async () => {
   await mount('<button id="before">before</button><glass-link>Plain</glass-link><button id="after">after</button>');
   await page.locator('#before').focus();

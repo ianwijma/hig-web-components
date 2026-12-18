@@ -86,7 +86,9 @@ export class GlassIconButton extends GlassButtonLookBase {
       this.getAttribute('aria-label')?.trim() ||
       this.hasAttribute('aria-labelledby') ||
       this.labels.length > 0 ||
-      this.textContent?.trim();
+      this.textContent?.trim() ||
+      // A slotted icon with its own name (`<glass-tabler-icon label="Add">`) names the button.
+      [...this.children].some((child) => child.getAttribute('label')?.trim() || child.getAttribute('aria-label')?.trim());
     if (named) return;
     this.#warned = true;
     devWarn('<glass-icon-button> has no accessible name. Set the "label" attribute, or aria-label or aria-labelledby on the host.');

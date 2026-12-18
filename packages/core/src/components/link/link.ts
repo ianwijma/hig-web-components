@@ -1,6 +1,7 @@
 import { html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
+import { GlassLabelController } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import { GlassElement } from '../../glass-element';
@@ -26,7 +27,8 @@ const UNDERLINES: readonly GlassLinkUnderline[] = ['none', 'hover', 'always'];
  * once, without a fade. The underline follows `underline` (`none`, `hover`, `always`) and is always on under Increase
  * Contrast. Forced colours use `LinkText`. It is an inline element, so it can sit inside a sentence.
  *
- * The accessible name is the text in the default slot.
+ * The accessible name is the text in the default slot, or `aria-label` / `aria-labelledby` on the host (an icon-only link
+ * needs one). `aria-describedby` and `aria-current` on the host are passed to the anchor too.
  *
  * @example
  * // <p>Read the <glass-link href="/terms">terms</glass-link> first.</p>
@@ -62,14 +64,28 @@ export class GlassLink extends GlassElement {
 
   readonly #preferences = new GlassPreferencesController(this);
 
+  /** `aria-current` on the host is passed to the anchor, so it is watched too. */
+  static override get observedAttributes(): string[] {
+    return [...super.observedAttributes, 'aria-current'];
+  }
+
+  override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
+    super.attributeChangedCallback(name, old, value);
+    if (name === 'aria-current') this.requestUpdate();
+  }
+
   constructor() {
     super();
     // The controllers add themselves to the host; nothing needs to hold them. Enter presses a link (not Space).
+    // `swallowClick: false`: the press only dims the text, it never cancels a click (a touch that drifts off the line still opens the link).
     new PressController(this, {
       onChange: (pressed) => this.setCustomState('pressed', pressed),
       disabled: () => !this.href,
       keys: ['Enter'],
+      swallowClick: false,
     });
+    // `aria-label`, `aria-labelledby` and `aria-describedby` of the host name and describe the inner anchor.
+    new GlassLabelController(this, () => this.renderRoot?.querySelector('a[part="base"]'));
     new HoverController(this, {
       onChange: (hovered) => this.setCustomState('hover', hovered),
       disabled: () => !this.href,
@@ -144,6 +160,7 @@ export class GlassLink extends GlassElement {
   protected override render(): TemplateResult {
     return html`<a
       part="base"
+      aria-current=${ifDefined(this.getAttribute('aria-current') ?? undefined)}
       href=${ifDefined(this.href ?? undefined)}
       target=${ifDefined(this.target ?? undefined)}
       rel=${ifDefined(this.rel ?? undefined)}
