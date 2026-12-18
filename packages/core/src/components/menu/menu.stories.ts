@@ -190,8 +190,12 @@ function rtlStory(): StoryObj {
 /** The five glass levels. A menu is `regular` unless it is told otherwise. */
 function glassLevelsStory(): StoryObj {
   return {
+    // Three columns: the second row stays inside the window, so no menu flips up over the cell above it.
     render: () =>
-      menuPage(GLASS_LEVELS.map((level) => menuCell({ label: level === 'regular' ? 'regular (default)' : level, entries: BASIC, attributes: { 'glass-level': level }, height: 300 }))),
+      menuPage(
+        GLASS_LEVELS.map((level) => menuCell({ label: level === 'regular' ? 'regular (default)' : level, entries: BASIC, attributes: { 'glass-level': level }, height: 300 })),
+        3,
+      ),
   };
 }
 
