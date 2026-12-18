@@ -64,7 +64,7 @@ export function renderComponent(
 }
 
 /** A page-like wrapper with the story styles, so every story reads the same way. */
-function wrapper(): HTMLElement {
+export function wrapper(): HTMLElement {
   const root = document.createElement('div');
   root.className = 'glass-story';
   const style = document.createElement('style');

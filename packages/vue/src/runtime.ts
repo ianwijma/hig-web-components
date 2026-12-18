@@ -51,7 +51,7 @@ export interface WrapperSpec {
   /** Prop names rendered as properties (objects, arrays, functions, fields without an attribute). */
   properties: string[];
   /** Element property bound to v-model. */
-  model?: { field: string };
+  model?: { field: string; /** A component that is not form-associated (a radio group): events of its descendants count too. */ group?: true };
   /** Slot names the element has. '' is the default slot. */
   slots: string[];
 }
@@ -179,7 +179,10 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
         });
       }
       function onModelEvent(event: Event): void {
-        if (event.target === el.value) commit();
+        // Only a group (a radio group) hears the events of its children: the target is the radio, and the model is the
+        // group's value. Any other element reacts to its own events, not to a text field slotted into it.
+        const host = el.value;
+        if (event.target === host || (model!.group === true && host && event.target instanceof Node && host.contains(event.target))) commit();
       }
 
       // A form reset restores the element after the `reset` event, so look again a task later.

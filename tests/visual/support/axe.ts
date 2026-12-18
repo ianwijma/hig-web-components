@@ -21,6 +21,25 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
       'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"], ' +
       'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"]',
   },
+  // A toggle button that is on in a filled look (bordered-prominent, glass-prominent, or the primary role, which makes it
+  // prominent) keeps Apple's accent fill with a white label, about 3.5:1 (S07-o, G24b-s, docs/conventions.md section 26).
+  // Only its own label (a path into its shadow root, so slotted content is still checked) and only while on: off it
+  // looks bordered/glass, and bordered-tinted on keeps the accent text shade, so those must pass.
+  {
+    rule: 'color-contrast',
+    selector: {
+      fromShadowDom: [
+        'glass-toggle-button:state(on):is([variant="bordered-prominent"], [variant="glass-prominent"], [button-role="primary"])',
+        '.label',
+      ],
+    },
+  },
+  // A selected chip keeps Apple's accent fill with a white label, about 3.5:1 (S07-o, S07-b, G24b-s, docs/conventions.md
+  // section 26). Only the label of a chip that is on (a path into its shadow root); unselected chips must pass.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-chip:state(on)', '.label'] },
+  },
   // The red badge keeps Apple's red with white text, about 3.5:1 (S05-f, G24b-s, docs/conventions.md section 26).
   // Only the badge's own box (a path into its shadow root), so slotted content is still checked.
   {

@@ -33,9 +33,15 @@ export type { GlassButtonRole, GlassButtonVariant } from './components/button/bu
 export { GlassIconButton } from './components/icon-button/icon-button';
 export { GlassLink } from './components/link/link';
 export type { GlassLinkUnderline } from './components/link/link';
+export { GlassToggleButton } from './components/toggle-button/toggle-button';
+export { GlassChip } from './components/chip/chip';
+export type { GlassChipVariant } from './components/chip/chip';
 export { GlassToggleInputBase } from './bases/toggle-input-base';
 export type { GlassToggleInputOptions } from './bases/toggle-input-base';
 export { GlassSwitch } from './components/switch/switch';
+export { GlassCheckbox } from './components/checkbox/checkbox';
+export { GlassRadio } from './components/radio/radio';
+export { GlassRadioGroup } from './components/radio-group/radio-group';
 export { GlassImage } from './components/image/image';
 export type { GlassImageFit, GlassImageRadius } from './components/image/image';
 export { GlassAvatarBase } from './bases/avatar-base';

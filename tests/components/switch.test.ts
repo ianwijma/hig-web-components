@@ -853,6 +853,28 @@ test('disabled uses the disabled opacity token, and a disabled switch ignores a 
   expect(await checked()).toBe(false);
 });
 
+test('on touch the grown input is centred on the track, in both axes', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('<glass-switch platform="ios" control-size="small"></glass-switch>');
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-switch')!.shadowRoot!;
+    const track = root.querySelector('.track')!.getBoundingClientRect();
+    const input = root.querySelector('input')!.getBoundingClientRect();
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      dx: input.left + input.width / 2 - (track.left + track.width / 2),
+      dy: input.top + input.height / 2 - (track.top + track.height / 2),
+    };
+  });
+  if (!result.coarse) return;
+  expect(Math.abs(result.dx)).toBeLessThan(0.5);
+  expect(Math.abs(result.dy)).toBeLessThan(0.5);
+});
+
 test('on touch the input grows to the hit target and the track keeps its size', async () => {
   await context.close();
   context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });

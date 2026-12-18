@@ -126,7 +126,7 @@ function generateComponent(c: ComponentModel, imports: Map<string, Set<string>>,
   out += `    props: ${entry(propEntries)},\n`;
   out += `    attributes: ${entry(attributeEntries)},\n`;
   out += `    properties: [${propertyNames.join(', ')}],\n`;
-  if (modelled) out += `    model: { field: ${quote(value.property)} },\n`;
+  if (modelled) out += `    model: { field: ${quote(value.property)}${c.form!.associated ? '' : ', group: true'} },\n`;
   out += `    slots: [${slots.map(quote).join(', ')}],\n`;
   out += '  });\n';
   return out;

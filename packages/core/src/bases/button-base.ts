@@ -90,6 +90,8 @@ export const buttonBaseStyles = [
  * button is disabled, so it leaves the tab order like a native one.
  *
  * Fires no events of its own. The native `click` of the inner button is composed and reaches outside listeners.
+ * A subclass can opt in to a toggle (pressed / selected) model: see {@link GlassButtonBase.togglable}. Then it fires
+ * native `input` and `change` on the host after a user toggle, and the plain button behaviour above does not apply.
  *
  * @csspart base - The inner `<button>`.
  * @cssstate pressed - The button is pressed (pointer, Space or Enter).
@@ -97,7 +99,11 @@ export const buttonBaseStyles = [
  * @cssstate focus-ring-apple - The `focusRing` setting is `apple`: the Apple focus ring replaces the browser's.
  * @cssstate disabled - The button is disabled by its own attribute or by a disabled `<fieldset>`.
  * @cssstate loading - The `loading` attribute is set.
+ * @cssstate on - A toggling subclass is on (never set on a plain button). Not `pressed`, which is the press of a pointer or key.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting).
+ *
+ * @fires input - A toggling subclass was turned on or off by the user (never fired by a plain button). Native event, composed.
+ * @fires change - A toggling subclass committed the change (never fired by a plain button). Native event.
  *
  * @attr {'submit' | 'reset' | 'button'} type - What a click does. Default `submit`, like a native button.
  * @attr {string} name - Name sent with the form when this button starts a submit.
@@ -112,13 +118,31 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
   /** Press scales the inner button. `state` is the fade that plain CSS transitions use for hover and colour changes. */
   static motion: MotionMap = { press: { token: 'spring.snappy', interruptible: true }, state: { token: 'fade' } };
 
+  /**
+   * Name of the public property a toggling subclass exposes for the current on state (`pressed`, `selected`, ...).
+   * It is needed for two things only: a value set on the element before `define()` is moved into the model, and
+   * Lit is told this property changed when the user toggles. A plain button leaves it `null`.
+   */
+  protected static toggleProperty: string | null = null;
+
   readonly #motion = new MotionController(this);
   readonly #preferences = new GlassPreferencesController(this);
   #pressed = false;
   #pressOrigin: PressOrigin | null = null;
+  #toggleOn = false;
+  #toggleDirty = false;
+  #toggleFormSet = false;
 
   constructor() {
     super();
+    // A value set before `define()` is an own property that hides the subclass accessor: move it into the model.
+    const name = (this.constructor as typeof GlassButtonBase).toggleProperty;
+    if (name && Object.hasOwn(this, name)) {
+      const early = (this as unknown as Record<string, unknown>)[name];
+      delete (this as unknown as Record<string, unknown>)[name];
+      this.#toggleOn = Boolean(early);
+      this.#toggleDirty = true;
+    }
     // The controllers add themselves to the host; nothing needs to hold them.
     new PressController(this, {
       onChange: (pressed, origin) => {
@@ -177,8 +201,74 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     return this.#pressOrigin;
   }
 
+  /**
+   * Opt-in toggle capability (shared by the toggle button and the selectable chip). A subclass overrides this to
+   * return `true` while it toggles; a plain button never does. While it is `true`:
+   *
+   * - the inner button has `aria-pressed` (`true` / `false`) and `type` is ignored: it never submits or resets;
+   * - an activation (click, Space, Enter) flips the state, then fires native `input` (composed) and `change` on the
+   *   host, in the order of a native checkbox: after the click, and not at all when a listener cancelled the click;
+   * - disabled and loading never toggle;
+   * - the form value is `value` (empty counts as `"on"`) while on and nothing while off; a form reset goes back to
+   *   {@link toggleDefault}; a restore reads `'on'` / `'off'`;
+   * - the custom state `on` follows the state. It is not `pressed`, which is the press of the pointer or key.
+   */
+  protected get togglable(): boolean {
+    return false;
+  }
+
+  /** The default on state (what a form reset goes back to). A toggling subclass returns its `defaultPressed`-like property. */
+  protected get toggleDefault(): boolean {
+    return false;
+  }
+
+  /** The current on state: the default until {@link setToggleOn} is called or the user toggles. */
+  protected get toggleOn(): boolean {
+    return this.#toggleDirty ? this.#toggleOn : this.toggleDefault;
+  }
+
+  /** Sets the current on state from code (the subclass's property setter). No events. Form value follows at once. */
+  protected setToggleOn(next: boolean): void {
+    const old = this.toggleOn;
+    this.#toggleOn = Boolean(next);
+    this.#toggleDirty = true;
+    this.#syncToggleForm();
+    this.#requestToggleUpdate(old);
+  }
+
+  /** Called by the browser on `form.reset()`: back to the default on state. */
+  formResetCallback(): void {
+    const old = this.toggleOn;
+    this.#toggleDirty = false;
+    this.#toggleOn = false;
+    this.#syncToggleForm();
+    this.#requestToggleUpdate(old);
+  }
+
+  /** Called by the browser when it restores the state (history navigation, autofill): `'on'` or `'off'`. */
+  formStateRestoreCallback(state: string | File | FormData | null, _mode: 'restore' | 'autocomplete'): void {
+    if (state === 'on' || state === 'off') this.setToggleOn(state === 'on');
+  }
+
+  #requestToggleUpdate(old: boolean): void {
+    const name = (this.constructor as typeof GlassButtonBase).toggleProperty;
+    this.requestUpdate(name ?? undefined, old);
+  }
+
+  /** Sends the toggle's form value. A button that stopped toggling takes its value back out. */
+  #syncToggleForm(): void {
+    if (this.togglable) {
+      this.#toggleFormSet = true;
+      this.internals.setFormValue(this.toggleOn ? this.value || 'on' : null, this.toggleOn ? 'on' : 'off');
+    } else if (this.#toggleFormSet) {
+      this.#toggleFormSet = false;
+      this.internals.setFormValue(null);
+    }
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
+    this.#syncToggleForm();
     // After the controllers (they listen on the same target), so the press swallow runs first.
     this.addEventListener('click', this.#onClickCapture, true);
   }
@@ -191,7 +281,14 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.setCustomState('loading', this.loading);
+    this.setCustomState('on', this.togglable && this.toggleOn);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    // `value`, `togglable` or the default may have changed.
+    this.#syncToggleForm();
   }
 
   /**
@@ -203,11 +300,15 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     // behaviour after the whole click dispatch and only when no listener cancelled the click, so `preventDefault()`
     // anywhere on the path (an ancestor too) stops it, like a native button. The inner form's `submit` and `reset`
     // are caught here and handed to the real form of the host.
+    // A toggling button uses the same path: its inner button is `submit` in the private form, and the inner submit
+    // flips the state (never the host's form), so the toggle runs after the click, and not when it was cancelled.
+    const toggles = this.togglable;
     return html`<form novalidate @submit=${this.#onInnerSubmit} @reset=${this.#onInnerReset}>
       <button
         part="base"
-        type=${this.type === 'reset' ? 'reset' : this.type === 'button' ? 'button' : 'submit'}
+        type=${toggles || (this.type !== 'reset' && this.type !== 'button') ? 'submit' : this.type}
         ?disabled=${this.formDisabled}
+        aria-pressed=${toggles ? String(this.toggleOn) : nothing}
         aria-busy=${this.loading ? 'true' : nothing}
       >${content}</button>
     </form>`;
@@ -233,6 +334,11 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
   readonly #onInnerSubmit = (event: Event): void => {
     event.preventDefault();
     event.stopPropagation();
+    if (this.togglable) {
+      // `disabled` is checked again at the end, like a native button.
+      if (!this.formDisabled) this.#activateToggle();
+      return;
+    }
     // `disabled` is checked again at the end, like a native button.
     const form = this.form;
     if (form && !this.formDisabled) this.#submit(form);
@@ -245,6 +351,13 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     const form = this.form;
     if (form && !this.formDisabled) form.reset();
   };
+
+  /** The user activated a toggling button: flip, then native `input` (composed) and `change` on the host. */
+  #activateToggle(): void {
+    this.setToggleOn(!this.toggleOn);
+    this.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+    this.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 
   /** Submits with this button's own `name` and `value`, for this submit only (G24b-h). */
   #submit(form: HTMLFormElement): void {

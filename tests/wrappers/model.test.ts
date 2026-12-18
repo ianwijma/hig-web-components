@@ -169,6 +169,12 @@ describe('form', () => {
     expect(one(el({ members: [...checked] })).form).toBeNull();
     expect(one(el({ members: [{ kind: 'field', name: 'formAssociated', static: true, default: 'false' }] })).form).toBeNull();
   });
+  test('a component that is not form-associated but has a plain value and fires input or change is modelled on it (radio group)', () => {
+    const f = one(el({ members: [field('value')], events: [{ name: 'input' }, { name: 'change' }] })).form!;
+    expect(f).toMatchObject({ associated: false, firesInput: true, firesChange: true, value: { property: 'value', kind: 'value' } });
+    expect(one(el({ members: [field('value')] })).form).toBeNull();
+    expect(one(el({ members: [field('value', { attribute: 'value' })], events: [{ name: 'input' }] })).form).toBeNull();
+  });
   test('a boolean pair is preferred and is kind checked', () => {
     const f = one(formEl([...value, ...checked])).form!;
     expect(f.value).toMatchObject({ property: 'checked', defaultProperty: 'defaultChecked', attribute: 'checked', kind: 'checked' });

@@ -2,6 +2,11 @@
   "$comment": "Central list of custom glass- events, kept in step with the @fires lines by the conventions check. See docs/conventions.md. Read by the conventions checker and by the manifest check (scripts/check-manifest.ts).",
   "events": [
     {
+      "name": "glass-remove",
+      "tag": "glass-chip",
+      "reason": "No native event reports that a user asked to remove an item (the remove button or Delete and Backspace). The chip never removes itself (S07-e)."
+    },
+    {
       "name": "glass-push",
       "class": "NavigationStack",
       "file": "src/navigation/navigation-stack.ts",
