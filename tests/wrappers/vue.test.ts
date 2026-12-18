@@ -197,7 +197,9 @@ describe('vue generator (real model)', () => {
     expect(call(source, 'GlassPopoverTip')).toContain("serverAttributes: { popover: 'auto' },");
     expect(call(source, 'GlassTooltip')).toContain("serverAttributes: { popover: 'hint' },");
     expect(call(source, 'GlassInlineTip')).not.toContain('serverAttributes');
-    expect(source.match(/serverAttributes:/g)?.length).toBe(3);
+    // The menu (S10) is on the same base and prints it too.
+    expect(call(source, 'GlassMenu')).toContain("serverAttributes: { popover: 'auto' },");
+    expect(source.match(/serverAttributes:/g)?.length).toBe(4);
   });
   test('every element has a wrapper and an element re-export', () => {
     const wrappers = source.match(/\/\* @__PURE__ \*\/ defineWrapper\(/g) ?? [];
