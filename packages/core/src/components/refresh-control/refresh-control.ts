@@ -19,14 +19,18 @@ const FALLBACK_THRESHOLD = 64;
 
 /** The `touch-action` of the scroller: at its top a downward pull is ours, elsewhere it scrolls as usual. */
 const TOUCH_SCROLLED = 'pan-x pan-y';
+/** Whether the browser knows `pan-down`; read once, on first use (never at import time, so SSR is safe). */
+let panDownSupported: boolean | undefined;
 /**
  * Firefox and WebKit have no `pan-down`: the declaration is dropped. There the scroller keeps `pan-x pan-y` at the top as
- * well, so scrolling stays safe and a touch pull is left to the browser's own overscroll.
+ * well; the touch pull still works because the non-passive `touchmove` listener of `ScrollHandoff` cancels the downward
+ * move at scroll top, so the browser never starts its own pan.
  */
-const touchAtTop = (): string =>
-  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('touch-action', 'pan-x pan-down')
-    ? 'pan-x pan-down'
-    : TOUCH_SCROLLED;
+const touchAtTop = (): string => {
+  panDownSupported ??=
+    typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('touch-action', 'pan-x pan-down');
+  return panDownSupported ? 'pan-x pan-down' : TOUCH_SCROLLED;
+};
 
 /** What a mouse press must not start a pull from: a field the user types or selects in. */
 const EDITABLE = 'input, textarea, select';
@@ -91,8 +95,10 @@ export class GlassRefreshEvent extends CustomEvent<null> {
  *
  * Touch: at the top the scroller gets `touch-action: pan-x pan-down` (otherwise `pan-x pan-y`) and `overscroll-behavior-y:
  * contain` while the control is attached, so the browser leaves a downward pull to the control and scrolling works as
- * usual. The old values come back when the control is removed or its gestures are off. A press that
- * starts inside a nested scroller that is scrolled down scrolls that scroller.
+ * usual. Firefox and WebKit have no `pan-down`; there the non-passive `touchmove` listener of `ScrollHandoff` cancels
+ * the downward move at scroll top, so the browser never starts its pan. The old values come back when the control is
+ * removed or its gestures are off. A press that starts inside a nested scroller that is scrolled down scrolls that
+ * scroller.
  *
  * Mouse: a pull starts only at the top, past the usual 10 px, mostly vertical, not from an `input`, `textarea`,
  * `select` or editable element, and not while the page has a text selection. Once a mouse pull has started it keeps text

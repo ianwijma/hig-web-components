@@ -568,6 +568,48 @@ test('touch-action: pan-x pan-down at the top, pan-x pan-y scrolled, overscroll 
   expect(await read()).toEqual(['pan-y', 'auto']);
 });
 
+/** Sends a cancelable one-finger `touchmove` 5 px down from the press and reports `defaultPrevented`. */
+function touchMoveDown(): Promise<boolean | 'unsupported'> {
+  return page.evaluate(() => {
+    if (typeof Touch === 'undefined' || typeof TouchEvent === 'undefined') return 'unsupported' as const;
+    const target = document.querySelector('#text') as HTMLElement;
+    try {
+      const touch = new Touch({ identifier: 1, target, clientX: 50, clientY: 105 });
+      const event = new TouchEvent('touchmove', {
+        bubbles: true, composed: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch],
+      });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    } catch {
+      return 'unsupported' as const; // WebKit desktop: `Touch` cannot be constructed.
+    }
+  });
+}
+
+test('the handoff cancels a downward touchmove at scroll top, so a browser without pan-down never pans', async () => {
+  await context.close();
+  await fresh({ hasTouch: true });
+  await mount();
+  await down('touch');
+  const result = await touchMoveDown();
+  if (result === 'unsupported') return;
+  expect(result).toBe(true);
+  await up('touch', 5);
+});
+
+test('the handoff leaves a downward touchmove alone when the scroller is scrolled down', async () => {
+  await context.close();
+  await fresh({ hasTouch: true });
+  await mount();
+  await page.evaluate(() => ((document.querySelector('#sv') as HTMLElement).scrollTop = 50));
+  await frames();
+  await down('touch');
+  const result = await touchMoveDown();
+  if (result === 'unsupported') return;
+  expect(result).toBe(false);
+  await up('touch', 5);
+});
+
 test('the first slotted element is the scroller when there is no scroll view', async () => {
   await mount('', '<div id="plain" style="overflow: auto; block-size: 100px"><div style="block-size: 400px">x</div></div>');
   const atTop = (await page.evaluate(() => CSS.supports('touch-action', 'pan-x pan-down'))) ? 'pan-x pan-down' : 'pan-x pan-y';
