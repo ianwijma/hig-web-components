@@ -99,7 +99,8 @@ export class GlassBox extends GlassElement {
   }
 
   protected override render(): TemplateResult {
-    const text = this.label.trim();
+    // `label` is null when the attribute was removed (Lit).
+    const text = (this.label ?? '').trim();
     const legend =
       this.#hasLabelSlot || text
         ? html`<legend part="title"><slot name="label">${text}</slot></legend>`

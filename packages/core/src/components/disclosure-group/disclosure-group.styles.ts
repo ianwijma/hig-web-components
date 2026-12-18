@@ -17,10 +17,33 @@ export const disclosureGroupStyles = [
       font-weight: var(--glass-font-body-weight);
       letter-spacing: var(--glass-font-body-tracking);
     }
+    :host {
+      position: relative;
+      /* The height of the header row: the minimum control size with a mouse (macOS size kept), the full hit target on touch. */
+      --_glass-disclosure-row: var(--glass-size-hit-target-min, 0);
+    }
+    @media (pointer: coarse) {
+      :host {
+        --_glass-disclosure-row: var(--glass-size-hit-target, 0);
+      }
+    }
     [part='summary'] {
       gap: var(--glass-space-disclosure-gap);
-      min-block-size: var(--glass-size-hit-target-min, 0);
+      min-block-size: var(--_glass-disclosure-row);
       border-radius: var(--glass-radius-small);
+      /* Room for the accessory slot, which sits over the trailing end of the row (its width is measured in the class). */
+      /* glass-allow-value: the measured width is a plain number (px); 1px only gives it its unit */
+      padding-inline-end: calc(var(--_glass-disclosure-accessory-inline, 0) * 1px);
+    }
+    /* The accessory sits beside the summary, outside it: the trailing edge of the header row, mirrored in RTL. */
+    [part='accessory'] {
+      position: absolute;
+      inset-inline-end: 0;
+      inset-block-start: 0;
+      display: flex;
+      align-items: center;
+      gap: var(--glass-space-disclosure-gap);
+      block-size: var(--_glass-disclosure-row);
     }
     glass-disclosure-triangle {
       flex: none;

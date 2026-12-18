@@ -1,4 +1,4 @@
-import { css, html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
+import { css, html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { GlassLabelController } from '../a11y/label';
@@ -9,9 +9,6 @@ import type { MotionMap } from '../motion/motion-map';
 
 /** The motion channel that holds the height of the content while it opens or closes (px, without a unit). */
 const HEIGHT = '--glass-disclosure-height';
-
-/** Elements that handle a click themselves. */
-const INTERACTIVE = 'a, button, input, select, textarea, [tabindex], [contenteditable]:not([contenteditable="false"])';
 
 /** The connected disclosures. Created on first use, not at import (D: Q24). */
 let connected: Set<GlassDisclosureBase> | undefined;
@@ -52,6 +49,9 @@ function registry(): Set<GlassDisclosureBase> {
  * @csspart base - The native `<details>`.
  * @csspart summary - The native `<summary>`.
  * @csspart content - The wrapper of the revealed content.
+ * A subclass may add an `accessory` slot with `renderAccessory()`: it is rendered outside the `<details>`, so interactive
+ * content in it is not flattened into the summary button (S18-r).
+ *
  * @slot - The content that is shown while the disclosure is open.
  *
  * @attr {boolean} open - The disclosure is open. Two-way with the inner `<details>`.
@@ -121,6 +121,7 @@ export abstract class GlassDisclosureBase extends GlassElement {
 
   /** Group name: at most one open disclosure with the same name in the same tree, like `<details name>`. */
   @property({ reflect: true })
+  // Lit sets `null` when the attribute is removed: every read only tests it for truthiness, so null means "no name".
   accessor name = '';
 
   /** Whether the inner `<details>` got its first state (that one does not animate). */
@@ -244,11 +245,7 @@ export abstract class GlassDisclosureBase extends GlassElement {
 
   /** A click on the summary (mouse, Enter or Space) toggles `open` here, so a close can run its motion before the details closes. */
   readonly #onSummaryClick = (event: Event): void => {
-    // A click on interactive content in the label slot (link, button, field) is that content's own: no toggle, no preventDefault.
-    for (const node of event.composedPath()) {
-      if (node === event.currentTarget) break;
-      if (node instanceof Element && node.matches(INTERACTIVE)) return;
-    }
+    // Interactive content does not live in the summary (it goes in the `accessory` slot, outside), so every click here toggles.
     event.preventDefault();
     this.open = !this.open;
   };
@@ -267,6 +264,11 @@ export abstract class GlassDisclosureBase extends GlassElement {
     return html`<details part="base" name=${ifDefined(this.name || undefined)} @toggle=${this.#onToggle}>
       <summary part="summary" @click=${this.#onSummaryClick}>${this.renderSummary()}</summary>
       <div part="content"><div class="inner"><slot></slot></div></div>
-    </details>`;
+    </details>${this.renderAccessory()}`;
+  }
+
+  /** Content beside the summary, outside it (a trailing `accessory` slot). Nothing by default. */
+  protected renderAccessory(): TemplateResult | typeof nothing {
+    return nothing;
   }
 }

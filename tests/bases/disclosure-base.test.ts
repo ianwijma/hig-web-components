@@ -170,10 +170,29 @@ test('Enter and Space on the focused summary toggle', async () => {
 
 test('the summary reports aria-expanded through the native details', async () => {
   await mount(GROUP);
+  const expanded = () => page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('summary')!.matches('details[open] > summary'));
+  expect(await expanded()).toBe(false);
+  expect(await page.locator('glass-disclosure-group').ariaSnapshot()).toContain('Advanced');
+  // The browser's accessibility tree carries the expanded state of the summary (Chromium only; the others have the native check).
+  const axExpanded = async (): Promise<boolean | undefined> => {
+    if (engineName !== 'chromium') return undefined;
+    const client = await context.newCDPSession(page);
+    const { nodes } = (await client.send('Accessibility.getFullAXTree')) as {
+      nodes: { name?: { value?: string }; properties?: { name: string; value: { value: unknown } }[] }[];
+    };
+    await client.detach();
+    const node = nodes.find((n) => n.name?.value === 'Advanced' && n.properties?.some((p) => p.name === 'expanded'));
+    return node?.properties?.find((p) => p.name === 'expanded')?.value.value as boolean | undefined;
+  };
+  if (engineName === 'chromium') expect(await axExpanded()).toBe(false);
   await page.locator('glass-disclosure-group summary').click();
   await until(() => document.getElementById('g')!.hasAttribute('open'));
-  const snapshot = await page.locator('glass-disclosure-group').ariaSnapshot();
-  expect(snapshot).toContain('Advanced');
+  expect(await expanded()).toBe(true);
+  if (engineName === 'chromium') expect(await axExpanded()).toBe(true);
+  await page.locator('glass-disclosure-group summary').click();
+  await until(() => !document.getElementById('g')!.shadowRoot!.querySelector('details')!.open);
+  expect(await expanded()).toBe(false);
+  if (engineName === 'chromium') expect(await axExpanded()).toBe(false);
 });
 
 test('a close made by the browser itself (the details opened from inside) is taken over by open', async () => {
@@ -447,23 +466,111 @@ test('motion none set during the close motion settles the close', async () => {
   expect(result).toEqual({ open: false, animating: false });
 });
 
-test('a click on interactive content in the label slot is left alone, a click on plain label text toggles', async () => {
+test('links and buttons in the accessory slot sit outside the summary, work on their own and never toggle; plain label text toggles', async () => {
   await mount(
-    '<glass-disclosure-group id="g" label="A" motion="none"><span slot="label">Plain <a id="lnk" href="#x">link</a> <button id="btn" type="button">b</button></span>Hidden text</glass-disclosure-group>',
+    '<main><h1>Test</h1><glass-disclosure-group id="g" label="Plain label" motion="none"><a slot="accessory" id="lnk" href="#x">Edit</a><button slot="accessory" id="btn" type="button">Add</button>Hidden text</glass-disclosure-group></main>',
   );
-  const prevented = await page.evaluate(() => {
-    const out: Record<string, boolean> = {};
+  // The width of the accessory reaches the summary's end padding after the next resize observation.
+  await until(() => parseFloat(getComputedStyle(document.getElementById('g')!.shadowRoot!.querySelector('summary')!).paddingInlineEnd) > 0);
+  const result = await page.evaluate(() => {
+    const host = document.getElementById('g')!;
+    const summary = host.shadowRoot!.querySelector('summary')!;
+    const slot = host.shadowRoot!.querySelector<HTMLSlotElement>('slot[name=accessory]')!;
+    const prevented: Record<string, boolean> = {};
     for (const id of ['lnk', 'btn']) {
       const el = document.getElementById(id)!;
-      el.addEventListener('click', (e) => setTimeout(() => (out[id] = e.defaultPrevented)), { once: true });
+      el.addEventListener('click', (e) => (prevented[id] = e.defaultPrevented), { once: true });
       el.click();
     }
-    return new Promise<Record<string, boolean>>((resolve) => setTimeout(() => resolve(out), 50));
+    const row = summary.getBoundingClientRect();
+    const acc = slot.getBoundingClientRect();
+    return {
+      outside: !summary.contains(slot) && slot.assignedElements().length === 2,
+      prevented,
+      // The accessory is at the trailing edge (right in LTR) and the label does not run under it.
+      trailing: acc.right <= row.right + 1 && acc.left > row.left,
+      padded: parseFloat(getComputedStyle(summary).paddingInlineEnd) >= acc.width - 1,
+    };
   });
-  expect(prevented.btn).toBe(false);
+  expect(result.outside).toBe(true);
+  expect(result.prevented).toEqual({ lnk: false, btn: false });
+  expect(result.trailing).toBe(true);
+  expect(result.padded).toBe(true);
   expect((await state()).open).toBe(false);
-  await page.evaluate(() => (document.querySelector('#g > span') as HTMLElement).click());
+  await page.locator('#btn').click();
+  expect((await state()).open).toBe(false);
+  await page.evaluate(() => {
+    document.documentElement.lang = 'en';
+    document.title = 'accessory test';
+  });
+  const closed = await new AxeBuilder({ page }).analyze();
+  expect(closed.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+  await page.locator('glass-disclosure-group summary').click();
   await until(() => (document.getElementById('g') as HTMLElement & { open: boolean }).open);
+  const open = await new AxeBuilder({ page }).analyze();
+  expect(open.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+});
+
+test('RTL: the accessory sits at the left (trailing) edge', async () => {
+  await mount('<div dir="rtl"><glass-disclosure-group id="g" label="A"><button slot="accessory" type="button">Add</button>x</glass-disclosure-group></div>');
+  const result = await page.evaluate(() => {
+    const host = document.getElementById('g')!;
+    const row = host.shadowRoot!.querySelector('summary')!.getBoundingClientRect();
+    const acc = host.shadowRoot!.querySelector('slot[name=accessory]')!.getBoundingClientRect();
+    return { atLeft: acc.left <= row.left + 1, right: acc.right < row.right };
+  });
+  expect(result).toEqual({ atLeft: true, right: true });
+});
+
+test('an interactive element in the label slot logs one development warning', async () => {
+  const warnings: string[] = [];
+  page.on('console', (message) => message.type() === 'warning' && warnings.push(message.text()));
+  await mount('<glass-disclosure-group id="g" label="A"><span slot="label">See <a href="#x">link</a></span>x</glass-disclosure-group>');
+  await until(() => document.getElementById('g')!.shadowRoot!.querySelector<HTMLSlotElement>('slot[name=label]')!.assignedElements().length === 1);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(warnings.filter((text) => text.includes('"accessory" slot')).length).toBe(1);
+  warnings.length = 0;
+  await mount('<glass-disclosure-group id="g" label="A"><span slot="label">Plain <b>text</b></span>x</glass-disclosure-group>');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(warnings.filter((text) => text.includes('"accessory" slot'))).toEqual([]);
+});
+
+test('a removed label or name attribute (null) does not throw', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount('<glass-disclosure-group id="g" label="A" name="n">x</glass-disclosure-group>');
+  await page.evaluate(async () => {
+    const host = document.getElementById('g') as HTMLElement & { updateComplete: Promise<unknown>; label: string | null; name: string | null; open: boolean };
+    host.removeAttribute('label');
+    host.removeAttribute('name');
+    await host.updateComplete;
+    host.name = null;
+    host.label = null;
+    host.open = true;
+    await host.updateComplete;
+  });
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('.label')!.textContent!.trim())).toBe('');
+});
+
+test('on touch the group row is at least 44 high; with a mouse it keeps the macOS size', async () => {
+  const touch = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 400, height: 400 } });
+  const touchPage = await touch.newPage();
+  await touchPage.goto('about:blank');
+  await touchPage.addScriptTag({ content: code });
+  const result = await touchPage.evaluate(async () => {
+    window.glassDisclosureBase.defineAll();
+    document.body.innerHTML = '<glass-disclosure-group id="g" label="A">x</glass-disclosure-group>';
+    const host = document.getElementById('g') as HTMLElement & { updateComplete: Promise<unknown> };
+    await host.updateComplete;
+    return { coarse: matchMedia('(pointer: coarse)').matches, height: host.shadowRoot!.querySelector('summary')!.getBoundingClientRect().height };
+  });
+  await touch.close();
+  if (!result.coarse) return console.warn(`${engineName}: no coarse pointer, skipped`);
+  expect(result.height).toBeGreaterThanOrEqual(44);
+  await mount('<glass-disclosure-group id="g" label="A">x</glass-disclosure-group>');
+  const fine = await page.evaluate(() => document.getElementById('g')!.shadowRoot!.querySelector('summary')!.getBoundingClientRect().height);
+  expect(fine).toBeLessThan(44);
 });
 
 test('the padding is not on the animated box: a box with the height motion channel at 0 is 0 high', async () => {

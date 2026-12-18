@@ -77,6 +77,48 @@ test('the label names the summary; aria-label on the host wins', async () => {
   expect(names).toEqual(['Show details', 'Own']);
 });
 
+test('a removed label attribute (null) does not throw; the name is gone', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount(BUTTON);
+  await page.evaluate(async () => {
+    const host = document.getElementById('b') as HTMLElement & { updateComplete: Promise<unknown> };
+    host.removeAttribute('label');
+    await host.updateComplete;
+  });
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => document.getElementById('b')!.shadowRoot!.querySelector('summary')!.ariaLabel)).toBeNull();
+});
+
+test('on touch the hit area is 44 by 44 and centred on the 24 by 24 look', async () => {
+  const touch = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 400, height: 400 } });
+  const touchPage = await touch.newPage();
+  await touchPage.goto('about:blank');
+  await touchPage.addScriptTag({ content: code });
+  const result = await touchPage.evaluate(async () => {
+    window.glassDisclosureBase.defineAll();
+    document.body.innerHTML = '<glass-disclosure-button id="b" label="Show">x</glass-disclosure-button>';
+    const host = document.getElementById('b') as HTMLElement & { updateComplete: Promise<unknown> };
+    await host.updateComplete;
+    const summary = host.shadowRoot!.querySelector('summary')!;
+    const before = getComputedStyle(summary, '::before');
+    const look = summary.getBoundingClientRect();
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      look: [Math.round(look.width), Math.round(look.height)],
+      hit: [parseFloat(before.width), parseFloat(before.height)],
+      insets: [parseFloat(before.left), parseFloat(before.top)],
+    };
+  });
+  await touch.close();
+  if (!result.coarse) return console.warn(`${engineName}: no coarse pointer, skipped`);
+  expect(result.look).toEqual([24, 24]);
+  expect(result.hit[0]).toBeGreaterThanOrEqual(44);
+  expect(result.hit[1]).toBeGreaterThanOrEqual(44);
+  expect(result.insets[0]).toBeLessThanOrEqual(-10);
+  expect(result.insets[1]).toBeLessThanOrEqual(-10);
+});
+
 test('click, Enter and Space toggle; the content shows below the button', async () => {
   await mount(BUTTON);
   await page.keyboard.press('Tab');

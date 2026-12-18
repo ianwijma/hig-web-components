@@ -112,6 +112,19 @@ test('without a label there is no legend and the box is still a group named by a
   expect(await page.getByRole('group', { name: 'Settings' }).count()).toBe(1);
 });
 
+test('a removed label attribute (null) does not throw and removes the legend', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount('<glass-box label="Account"><p>x</p></glass-box>');
+  await page.evaluate(async () => {
+    const box = document.querySelector('glass-box') as HTMLElement & { updateComplete: Promise<unknown> };
+    box.removeAttribute('label');
+    await box.updateComplete;
+  });
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => document.querySelector('glass-box')!.shadowRoot!.querySelector('legend'))).toBeNull();
+});
+
 test('the title attribute is not used: no tooltip attribute is set on the host or the parts', async () => {
   await mount('<glass-box label="Account"><p>x</p></glass-box>');
   expect(

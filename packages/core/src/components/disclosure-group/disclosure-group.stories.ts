@@ -38,6 +38,22 @@ const sizes = sizesStory({
 });
 export const Sizes = sizes;
 
+/** Controls go in the `accessory` slot: beside the summary at the trailing edge, outside it (a link inside the summary would be flattened). */
+export const Accessory: StoryObj = {
+  render: () => {
+    stories.register?.();
+    const wrap = document.createElement('div');
+    wrap.className = 'glass-story';
+    wrap.innerHTML = ['ltr', 'rtl']
+      .map(
+        (dir) =>
+          `<glass-disclosure-group label="Attachments" dir="${dir}" open style="${WIDE}"><button slot="accessory" type="button">Add</button>The content is shown while the group is open.</glass-disclosure-group>`,
+      )
+      .join('');
+    return wrap;
+  },
+};
+
 /** Increase Contrast: the triangle takes the bold stroke. The setting is global, so the mode is its own story. */
 export const AccessibilityIncreaseContrast: StoryObj = {
   ...sizes,

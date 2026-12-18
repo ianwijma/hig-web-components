@@ -1,8 +1,12 @@
-import { html, type CSSResultGroup, type TemplateResult } from 'lit';
+import { html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { GlassDisclosureBase } from '../../bases/disclosure-base';
+import { devWarn } from '../../config/dev';
 import { GlassDisclosureTriangle } from '../disclosure-triangle/disclosure-triangle';
 import { disclosureGroupStyles } from './disclosure-group.styles';
+
+/** Elements that are controls on their own. */
+const INTERACTIVE = 'a[href], button, input, select, textarea, [tabindex], [contenteditable]:not([contenteditable="false"])';
 
 /**
  * A group that shows or hides its content with a disclosure triangle (C3-11, like SwiftUI's `DisclosureGroup` and the
@@ -20,7 +24,14 @@ import { disclosureGroupStyles } from './disclosure-group.styles';
  *
  * @tagname glass-disclosure-group
  *
- * @slot label - The label, when it is more than plain text. It replaces the `label` attribute.
+ * Links, buttons and other controls do not belong in the `label` slot: the summary is a button, and a control inside
+ * it is flattened by screen readers (axe `nested-interactive`). Put them in the `accessory` slot (S18-r): it sits beside the
+ * summary at the trailing edge (mirrored in right-to-left text), outside it, and a click on it never toggles the group.
+ * A development warning names an interactive element found in the `label` slot.
+ *
+ * @slot label - The label, when it is more than plain text (text and inline formatting only). It replaces the `label` attribute.
+ * @slot accessory - Interactive content (links, buttons) beside the summary, at the trailing edge, outside the summary.
+ * @csspart accessory - The `accessory` slot.
  *
  * @attr {string} label - The label text, shown beside the triangle.
  */
@@ -36,8 +47,50 @@ export class GlassDisclosureGroup extends GlassDisclosureBase {
   @property()
   accessor label = '';
 
+  #warned = false;
+  #resize: ResizeObserver | undefined;
+
   protected override renderSummary(): TemplateResult {
     return html`<glass-disclosure-triangle ?open=${this.open}></glass-disclosure-triangle>
-      <span class="label"><slot name="label">${this.label}</slot></span>`;
+      <span class="label"><slot name="label" @slotchange=${this.#checkLabelSlot}>${this.label ?? ''}</slot></span>`;
   }
+
+  /** The `accessory` slot sits beside the summary, outside it, so controls in it keep their own role and name. */
+  protected override renderAccessory(): TemplateResult {
+    return html`<slot name="accessory" part="accessory"></slot>`;
+  }
+
+  protected override firstUpdated(changed: PropertyValues): void {
+    super.firstUpdated(changed);
+    this.#observeAccessory();
+  }
+
+  /** The summary keeps room for the accessory: its width (px, no unit) is measured, because the slot is positioned over the row. */
+  #observeAccessory(): void {
+    const slot = this.renderRoot?.querySelector<HTMLElement>('slot[name="accessory"]');
+    if (!slot || this.#resize || typeof ResizeObserver === 'undefined') return;
+    this.#resize = new ResizeObserver(() => this.style.setProperty('--_glass-disclosure-accessory-inline', String(slot.offsetWidth)));
+    this.#resize.observe(slot);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#resize?.disconnect();
+    this.#resize = undefined;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.hasUpdated) this.#observeAccessory();
+  }
+
+  /** Interactive content in the `label` slot is not supported (it sits inside the summary button): warn in development builds. */
+  readonly #checkLabelSlot = (event: Event): void => {
+    if (this.#warned) return;
+    const nodes = (event.target as HTMLSlotElement).assignedElements();
+    const found = nodes.some((node) => node.matches(INTERACTIVE) || node.querySelector(INTERACTIVE) !== null);
+    if (!found) return;
+    this.#warned = true;
+    devWarn('<glass-disclosure-group> has an interactive element (link, button, field) in the "label" slot. The summary is a button, so assistive technology flattens it. Move it to the "accessory" slot.');
+  };
 }

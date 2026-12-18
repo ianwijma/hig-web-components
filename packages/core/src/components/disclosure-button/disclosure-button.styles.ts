@@ -20,6 +20,20 @@ export const disclosureButtonStyles = [
       color: var(--glass-color-label-secondary);
       outline-offset: 0;
     }
+    /* A larger target on touch, centred on both axes; the look keeps its size (the same box as the buttons). */
+    @media (pointer: coarse) {
+      [part='summary'] {
+        position: relative;
+      }
+      [part='summary']::before {
+        content: '';
+        position: absolute;
+        /* glass-allow-value: min(0px, ...) caps the growth at 0; the same expression as the button base */
+        inset-inline: min(0px, calc((100% - var(--glass-size-hit-target)) / 2));
+        /* glass-allow-value: same */
+        inset-block: min(0px, calc((100% - var(--glass-size-hit-target)) / 2));
+      }
+    }
     /* Hover only where the device hovers; the press fill below wins. */
     @media (hover: hover) {
       [part='summary']:hover {

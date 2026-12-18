@@ -69,7 +69,8 @@ export class GlassDisclosureButton extends GlassDisclosureBase {
   }
 
   protected override get ownLabel(): string | null {
-    return this.label.trim() || null;
+    // `label` is null when the attribute was removed (Lit).
+    return (this.label ?? '').trim() || null;
   }
 
   protected override willUpdate(changed: PropertyValues): void {
