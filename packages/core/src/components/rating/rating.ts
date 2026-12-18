@@ -211,7 +211,8 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
   /** `required` set from code reaches every star and the validity in the same task, like a native control. */
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     super.requestUpdate(name, oldValue, options);
-    if ((name === 'required' || name === 'disabled') && this.hasUpdated) this.#applyRadios();
+    // `value` too: validity follows a `value` set from code, a reset and a restore in the same task, not at the next render.
+    if ((name === 'required' || name === 'disabled' || name === 'value') && this.hasUpdated) this.#applyRadios();
   }
 
   get #baseElement(): HTMLElement | null {
@@ -375,7 +376,11 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
     }
     // `detail` is 0 for a key (Space) and for `click()`: only a pointer click on the current star clears. The click is not
     // cancelled: the radio was checked already, so it fires nothing, and a cancel would put the check back after this.
-    if (event.detail > 0 && Number(radio.value) === this.#number && this.clear !== 'never') this.#commit(0, false);
+    if (event.detail > 0 && Number(radio.value) === this.#number && this.clear !== 'never') {
+      // The pointer is still over the star: drop the hover preview, or it keeps the stars filled until the pointer leaves.
+      this.#hover = 0;
+      this.#commit(0, false);
+    }
   };
 
   /** Hover preview: a mouse or pen over a star fills the stars up to it. */

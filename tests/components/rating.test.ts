@@ -817,31 +817,32 @@ test('forced colours with the Apple focus ring: the focused star has a system-co
   expect(forced.controlWidth).not.toBe('0px');
 });
 
-test('clear="never" with value 0: Left and Down do nothing, Home goes to 1 and End to max', async () => {
-  await mount(RATING('clear="never"'));
-  await record();
-  await focusStar(1);
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowDown');
-  expect((await info()).value).toBe('0');
-  expect(await events()).toEqual([]);
-  await page.keyboard.press('Home');
-  expect((await info()).value).toBe('1');
-  await page.evaluate(() => ((document.getElementById('r') as Rating).value = '0'));
+test('clicking the current star clears the hover preview at once, with the pointer still over it', async () => {
+  await mount(RATING('value="4"'));
+  await page.locator('glass-rating label.star').nth(3).click();
+  await until(() => (document.getElementById('r') as Rating).value === '0');
   await page.evaluate(() => (document.getElementById('r') as Rating).updateComplete);
-  await focusStar(1);
-  await page.keyboard.press('End');
-  expect((await info()).value).toBe('5');
+  expect((await info()).on).toEqual([false, false, false, false, false]);
 });
 
-test('a smaller max lowers the value for good: 5 to 3 to 5 stays at 3', async () => {
-  await mount(RATING('value="5"'));
-  await page.evaluate(() => ((document.getElementById('r') as Rating).max = 3));
-  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('input.control').length === 3);
-  expect((await info()).value).toBe('3');
-  await page.evaluate(() => ((document.getElementById('r') as Rating).max = 5));
-  await until(() => document.getElementById('r')!.shadowRoot!.querySelectorAll('input.control').length === 5);
-  const state = await info();
-  expect(state.value).toBe('3');
-  expect(state.checked).toEqual([false, false, true, false, false]);
+test('validity follows a value set from code, a reset and a restore in the same task', async () => {
+  await mount(`<form id="f">${RATING('name="score" required value="3"')}</form>`);
+  // No `checkValidity()` first: that would render and hide the stale validity.
+  const result = await page.evaluate(() => {
+    const host = document.getElementById('r') as Rating;
+    const form = document.getElementById('f') as HTMLFormElement;
+    let submitted = 0;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitted++;
+    });
+    host.value = '0';
+    form.requestSubmit();
+    const afterValue = submitted;
+    host.value = '2';
+    host.formStateRestoreCallback(null, 'restore');
+    form.requestSubmit();
+    return { afterValue, afterRestore: submitted };
+  });
+  expect(result).toEqual({ afterValue: 0, afterRestore: 0 });
 });

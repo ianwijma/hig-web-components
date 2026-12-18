@@ -84,6 +84,7 @@ interface SegmentItem {
  *
  * @cssstate dragging - The thumb is being dragged.
  * @cssstate pressed - The thumb is pressed (pointer).
+ * @cssstate invalid - The user touched the control (a change, a failed check or a submit) and it is not valid. Draws the red ring.
  * @cssstate disabled - The control is disabled, by its own attribute or by a disabled `<fieldset>`.
  * @cssstate more-contrast - Increase Contrast is on.
  * @cssstate selected-disabled - The selected segment is disabled.
@@ -223,6 +224,13 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
 
   #touched = false;
 
+  /** Called by the browser on `form.reset()`: back to the default value, and the control is untouched again (no invalid ring). */
+  override formResetCallback(): void {
+    this.#touched = false;
+    super.formResetCallback();
+    this.#syncInvalid();
+  }
+
   readonly #touch = (): void => {
     this.#touched = true;
     this.#syncInvalid();
@@ -297,7 +305,8 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     super.requestUpdate(name, oldValue, options);
     // Not before the first render: there is no radio yet, and `render()` reads both.
-    if ((name === 'required' || name === 'disabled') && this.hasUpdated) this.#applyRadios();
+    // `value` too: validity follows a `value` set from code, a reset and a restore in the same task, not at the next render.
+    if ((name === 'required' || name === 'disabled' || name === 'value') && this.hasUpdated) this.#applyRadios();
   }
 
   // --- the segments ---
@@ -352,6 +361,7 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
   /** Puts value, disabled, required and the custom message on every radio, then sends the form value and validity. */
   #applyRadios(): void {
     const items = this.#items();
+    const selected = this.#selectedItem(items);
     for (const radio of this.#radios()) {
       const slot = radio.nextElementSibling as HTMLSlotElement | null;
       const item = items.find((candidate) => candidate.element === slot?.assignedNodes()[0]);
@@ -359,7 +369,9 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
       // The mixin writes the value, `disabled` and the message to the one radio it knows; the others stay right here.
       if (radio.value !== item.key) radio.value = item.key;
       radio.disabled = this.formDisabled || item.disabled;
-      radio.required = this.required && !this.#selectedItem(items)?.disabled;
+      // The checked radio follows `value` at once, so the validity does too (not at the next render).
+      radio.checked = item === selected && !item.disabled;
+      radio.required = this.required && !selected?.disabled;
       radio.setCustomValidity(this.#customMessage);
     }
     this.syncFormState();
@@ -415,6 +427,8 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
   protected override render(): TemplateResult {
     const items = this.#items();
     const selected = this.#selectedItem(items);
+    // No radio is checked (nothing selected, or the selected one is disabled): only the first enabled radio is a Tab stop, so Shift+Tab does not land on the last one.
+    const tabStop = selected && !selected.disabled ? undefined : items.find((candidate) => !candidate.disabled);
     const selectedPosition = selected ? items.indexOf(selected) : -1;
     return html`<div
       class="base"
@@ -443,6 +457,7 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
             .checked=${live(item === selected && !item.disabled)}
             .disabled=${live(this.formDisabled || item.disabled)}
             ?required=${this.required && !selected?.disabled}
+            tabindex=${ifDefined(!(selected && !selected.disabled) && item !== tabStop ? '-1' : undefined)}
             aria-label=${ifDefined(item.label ?? undefined)}
           /><slot ${ref((slot) => this.#assign(slot, item.element))}></slot
         ></label>`,
@@ -587,6 +602,7 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
     if (this.formDisabled) return this.#onDragCancel();
     const base = this.#base;
     const items = this.#items();
+    const before = this.#selectedPosition(items);
     const velocity = (state.vx * this.#sign) / this.#dragStartCell;
     const end = this.#settleOn(items, this.#progress(), velocity);
     this.#dragging = false;
@@ -598,6 +614,8 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
     if (end >= 0) this.#commit(items[end]!);
     // No commit happened, or the app put `value` back in a listener: the thumb goes where `value` is.
     const now = this.#selectedPosition(this.#items());
+    // `#placeThumb` skips the hook here (the target is set already), so tell the subclass the thumb moved.
+    if (now >= 0 && now !== before) this.thumbMoved(now);
     if (base && now !== end) {
       this.#target = now;
       if (now >= 0) void this.#motion.release({ [POSITION]: now }, undefined, { target: base });

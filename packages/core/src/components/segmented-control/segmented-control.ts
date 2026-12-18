@@ -8,7 +8,7 @@ import { GlassSegmentedBase } from '../../bases/segmented-base';
  *
  * It wraps one native `<input type="radio">` per segment, so it works in a plain `<form>`: the form data holds the `value` of
  * the selected segment (or its index as a string), `required` and `name` are native, a form reset goes back to the `value`
- * attribute. All four arrow keys move and select (right-to-left text is handled by the browser), a tap selects, and the thumb can
+ * attribute. All four arrow keys move and select (the base handles the keys itself, wraps, and flips them in right-to-left text), a tap selects, and the thumb can
  * be dragged along the inline axis. No segment selected is allowed: no thumb is drawn then. The native `input` and `change`
  * events fire once for each user change. The thumb is solid at rest and becomes a glass lens while pressed or dragged
  * (see {@link GlassSegmentedBase}). Define `GlassSurface` and `GlassSegment` too; `define(GlassSegmentedControl)` does it.

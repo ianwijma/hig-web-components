@@ -211,6 +211,46 @@ test('the Tab stop is the checked radio, and the first enabled one while none is
   expect(await focused()).toBe('a');
 });
 
+test('with nothing checked Shift+Tab does not land on the last radio: only the first enabled one is a Tab stop', async () => {
+  await mount(`<button id="before">x</button>${THREE.replace('value="b"', '')}<button id="after">y</button>`);
+  const focused = () => page.evaluate(() => (document.getElementById('s')!.shadowRoot!.activeElement as HTMLInputElement | null)?.value);
+  expect((await info()).radios.map((radio) => radio.checked)).toEqual([false, false, false]);
+  await page.locator('#after').focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await focused()).toBe('a');
+});
+
+test('a reset clears the invalid ring, and validity follows a value set from code at once', async () => {
+  await mount(`<form id="f"><glass-segmented-control id="s" name="v" aria-label="V" required><glass-segment value="a">A</glass-segment><glass-segment value="b">B</glass-segment></glass-segmented-control></form>`);
+  const touched = await page.evaluate(() => {
+    const host = document.getElementById('s') as Control;
+    (document.getElementById('f') as HTMLFormElement).checkValidity();
+    return host.matches(':state(invalid)');
+  });
+  expect(touched).toBe(true);
+  expect(
+    await page.evaluate(() => {
+      (document.getElementById('f') as HTMLFormElement).reset();
+      return document.getElementById('s')!.matches(':state(invalid)');
+    }),
+  ).toBe(false);
+  // No `checkValidity()` first: that would render and hide the stale validity.
+  const submitted = await page.evaluate(() => {
+    const host = document.getElementById('s') as Control;
+    const form = document.getElementById('f') as HTMLFormElement;
+    let count = 0;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      count++;
+    });
+    host.value = 'a';
+    host.value = '';
+    form.requestSubmit();
+    return count;
+  });
+  expect(submitted).toBe(0);
+});
+
 test('focus() lands on the checked radio, else the first enabled one; Space then selects that one', async () => {
   await mount(THREE);
   const focused = () => page.evaluate(() => (document.getElementById('s')!.shadowRoot!.activeElement as HTMLInputElement | null)?.value);
@@ -244,7 +284,7 @@ test('a selected segment that is disabled keeps the selected look and the contro
       tabbable: radios.filter((radio) => !radio.disabled && radio.tabIndex >= 0).length,
     };
   });
-  expect(result).toEqual({ value: 'b', thumb: 1, selectedClass: [false, true, false], checkedAndDisabled: 0, tabbable: 2 });
+  expect(result).toEqual({ value: 'b', thumb: 1, selectedClass: [false, true, false], checkedAndDisabled: 0, tabbable: 1 });
   await page.locator('#before').focus();
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => (document.getElementById('s')!.shadowRoot!.activeElement as HTMLInputElement | null)?.value)).toBe('a');

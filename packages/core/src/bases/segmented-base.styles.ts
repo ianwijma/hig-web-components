@@ -152,9 +152,7 @@ export const segmentedBaseStyles = css`
   }
   /* Touch: the radio grows to the hit target around the segment, centred. The control keeps its size. */
   @media (pointer: coarse) {
-    .segment {
-      min-inline-size: var(--glass-size-hit-target);
-    }
+    /* Only the block axis grows. A minimum width would overflow a narrow column; the radio is as wide as its segment, so the hit areas stay centred and never overlap. */
     .control {
       inset: auto;
       inset-inline-start: 0;
