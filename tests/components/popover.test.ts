@@ -289,6 +289,24 @@ test('placement: start and end follow the writing direction, the arrow side stay
   expect(seen).toEqual({ start: 'right:left', end: 'left:right' });
 });
 
+test('right-to-left: the arrow of a top or bottom popover points at the centre of the anchor, also a 44px one (Firefox right-aligns it)', async () => {
+  for (const placement of ['top', 'bottom']) {
+    await mount(`<div dir="rtl" style="position:relative;block-size:1600px;inline-size:1000px">
+      <button id="inv" style="position:absolute;left:400px;top:300px;inline-size:44px;block-size:44px;padding:0" commandfor="p" command="toggle-popover">+</button>
+      <glass-popover id="p" placement="${placement}"><p style="margin:0;inline-size:200px">Content of the popover</p></glass-popover>
+    </div>`);
+    await openByClick();
+    await settled();
+    const anchor = await box('#inv');
+    const popover = await box('#p');
+    const tip = popover.left + ((await tail())?.offset ?? Number.NaN);
+    const centre = (anchor.left + anchor.right) / 2;
+    expect({ placement, off: Math.abs(tip - centre) < 1.5 }).toEqual({ placement, off: true });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  }
+});
+
 test('right-to-left: the surface grows out of the side of the arrow, in ltr and rtl (physical, not logical)', async () => {
   for (const dir of ['ltr', 'rtl']) {
     for (const placement of ['start', 'end']) {

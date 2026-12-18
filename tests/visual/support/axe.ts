@@ -92,6 +92,22 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     scheme: 'light',
     selector: `${secondaryText('glass-list-row', ['subtitle', 'trailing'])}, ${secondaryText('glass-list-section', ['header', 'footer'])}`,
   },
+  // The title of a menu section keeps Apple's secondary label grey (#8a8a8e), 3.43:1 on white in light mode (S10-m, like the list
+  // header, S13-i); dark mode passes. The title is `aria-hidden` (the section's `label` names the group). Only its own box (a path
+  // into the shadow root of the section), light mode only.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: { fromShadowDom: ['glass-menu-section', '.title'] },
+  },
+  // iOS dims a menu while its submenu is open (state `covered`, S10-d); macOS does not dim. Axe multiplies the dimming through the DOM, and the submenu is a
+  // DOM descendant of the dimmed menu, so it reads the labels of the open submenu as dimmed too, although a top layer popover is not
+  // drawn dimmed (3.6 to 3.9:1 measured). Only the item labels of a covered iOS menu and of the submenus inside it, light mode only.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: { fromShadowDom: ['glass-menu:state(covered):state(platform-ios) glass-menu-item', '.label'] },
+  },
   // The selected row of a focused macOS list: white text on the accent fill, lowest measured 3.52:1 in light and 3.23:1 in dark
   // mode (S13-i, S13-p, like the filled buttons above). Only the row's own text, in both modes: the title (a path into its shadow
   // root) and the plain text of its subtitle and trailing detail. A link, a button or a glass control inside is still checked.

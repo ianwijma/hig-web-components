@@ -197,6 +197,23 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'alert', ios: 14, macos: 16, ref: 'D10:209 / D10:408' },
   { name: 'menu-inline', ios: 16, macos: 12, ref: 'D10:224 / D10:400' },
   { name: 'menu-block', ios: 10, macos: 5, ref: 'D10:226 / D10:400' },
+  // Menu items, separators, section titles and the small / medium tile rows (S10). iOS: D10:227 to D10:231 (item pad 0/8/0/6,
+  // gap 6, separator pad 10/8, title pad 4/8/10/8, control group pad 10 gap 6, tile pad 6/4 gap 5). macOS: the separator is
+  // 11 high with a 1 px line (5 + 1 + 5, D10:403), the header pad is 5/0/4/0 with a 20 inset (D10:404). PROVISIONAL, not in the
+  // kit: the macOS item padding 8 and gap 6 (the iOS gap reused). The tile layouts exist on iOS only; macOS repeats the iOS values.
+  { name: 'menu-item-start', ios: 6, macos: 8, ref: 'D10:227 / macOS PROVISIONAL, not in the kit' },
+  { name: 'menu-item-end', ios: 8, macos: 8, ref: 'D10:227 / macOS PROVISIONAL, not in the kit' },
+  { name: 'menu-item-gap', ios: 6, macos: 6, ref: 'D10:227 / macOS PROVISIONAL (iOS reused)' },
+  { name: 'menu-separator-block', ios: 10, macos: 5, ref: 'D10:229 / D10:403' },
+  { name: 'menu-separator-inline', ios: 8, macos: 0, ref: 'D10:229 / macOS: the line spans the menu content' },
+  { name: 'menu-title-top', ios: 4, macos: 5, ref: 'D10:230 / D10:404' },
+  { name: 'menu-title-bottom', ios: 10, macos: 4, ref: 'D10:230 / D10:404' },
+  { name: 'menu-title-inline', ios: 8, macos: 20, ref: 'D10:230 / D10:404' },
+  { name: 'menu-group-inline', ios: 10, macos: 10, ref: 'D10:231 (iOS only layout)' },
+  { name: 'menu-group-gap', ios: 6, macos: 6, ref: 'D10:231 (iOS only layout)' },
+  { name: 'menu-tile-inline', ios: 4, macos: 4, ref: 'D10:231 (iOS only layout)' },
+  { name: 'menu-tile-block', ios: 6, macos: 6, ref: 'D10:231 (iOS only layout)' },
+  { name: 'menu-tile-gap', ios: 5, macos: 5, ref: 'D10:231 (iOS only layout)' },
   { name: 'field-inline', ios: 10, macos: 8, ref: 'D10:116 / D10:339' },
   // Text input (S08): inline padding of a text field (iOS list row 16, macOS 8) and the gap to the clear / reveal button
   // (PROVISIONAL, not in the kit).
@@ -267,6 +284,9 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'popover', ios: 38, macos: 20, ref: 'D10:217 / D10:406' },
   { name: 'sheet', ios: 38, macos: 16, ref: 'D10:200 / D10:377 sheet (the window radius is D10:359, also 16)' },
   { name: 'alert', ios: 34, macos: 10, ref: 'D10:210 / D10:408' },
+  // Menu item highlight (S10): the open row is r 100 on iOS (D10:232), the hover row r 8 on macOS (D10:401). The tile of the iOS control group is r 20 (D10:231).
+  { name: 'menu-item', ios: 100, macos: 8, ref: 'D10:232 / D10:401' },
+  { name: 'menu-tile', ios: 20, macos: 20, ref: 'D10:231 (iOS only layout)' },
   // Size names for a surface that is not tied to one control (decisions G24a-d, G24a-e; chosen from a picture, not from the kit).
   { name: 'small', ios: 12, macos: 6, ref: 'G24a-e' },
   { name: 'medium', ios: 26, macos: 12, ref: 'G24a-e' },
@@ -320,6 +340,14 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'bar-item-height', ios: 44, macos: 24, ref: 'D10:159 / D10:368' },
   { name: 'row-height', ios: 52, macos: 32, ref: 'D10:242 / D10:386 sidebar row Medium' },
   { name: 'menu-item-height', ios: 40, macos: 24, ref: 'D10:227 / D10:401' },
+  // Menu (S10): iOS width 238 (D10:224). macOS has no fixed width, a menu is as wide as its items: 184 is the narrowest kit item (160) plus the
+  // inline padding 12 twice (D10:400, D10:401). An item with a subtitle is 60 high on iOS (D10:227); the kit has no macOS value, so the
+  // minimum stays the item height and the row grows with its text. The check column (the checkmark of a toggle item) is PROVISIONAL, not
+  // in the kit. The tile height of the iOS control group is D10:231.
+  { name: 'menu-width', ios: 238, macos: 184, ref: 'D10:224 / D10:400, D10:401' },
+  { name: 'menu-item-height-subtitle', ios: 60, macos: 24, ref: 'D10:227 / macOS: not in the kit, the item height' },
+  { name: 'menu-check-width', ios: 20, macos: 16, ref: 'PROVISIONAL, not in the kit' },
+  { name: 'menu-tile-height', ios: 56, macos: 56, ref: 'D10:231 (iOS only layout)' },
   { name: 'field-height', ios: 44, macos: 24, ref: 'D10:116 search capsule / D10:339' },
   // Text input (S08): the text field row is 52 high on iOS (the radius `field` 26 makes it a capsule) and 24 on macOS.
   // The minimum width is the kit's background component (160) and the macOS text field (120). The glyph is the clear and
@@ -470,6 +498,12 @@ export interface PlatformValue {
 /** 11 and 13 text points as lengths that follow the text settings (`text-sizing`, `text-scale`), like the font sizes. */
 const TEXT_11 = 'calc(11 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 const TEXT_13 = 'calc(13 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_12 = 'calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_15 = 'calc(15 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_15_5 = 'calc(15.514 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_17 = 'calc(17 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_18 = 'calc(18 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_20 = 'calc(20 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 
 /**
  * Popover, tooltip and tip metrics (S09), named in full (`--glass-<name>`).
@@ -510,6 +544,28 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
     macos: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 2px rgb(0 0 0 / 0.4)',
     ref: 'iOS not in kit, macOS value / D10:412',
   },
+  // Menu (S10). Shadow: the macOS kit has `0 8px 48px` at 0.25 (light) and 0.45 (dark) (D10:405); the iOS kit has none for the menu, so the
+  // macOS value is reused (the rule where the kit has no iOS value). Text: item 17 / 400 lh 20 on iOS (D10:228), 13 / 510 lh 15.514 on
+  // macOS (D10:402); the section title 13 / 510 lh 15 on iOS (D10:230), 13 / 700 on macOS (D10:402); the shortcut 15 / 510 lh 20 on iOS (D10:228,
+  // a hidden layer); the tile label 12 / 510 lh 18 (D10:231). The macOS shortcut and title line heights, the iOS tile glyph and the macOS
+  // subtitle are not in the kit: they reuse the item values.
+  {
+    name: 'shadow-menu',
+    ios: '0 8px 48px light-dark(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.45))',
+    macos: '0 8px 48px light-dark(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.45))',
+    ref: 'iOS not in kit, macOS value / D10:405',
+  },
+  { name: 'menu-item-font-size', ios: TEXT_17, macos: TEXT_13, ref: 'D10:228 / D10:402' },
+  { name: 'menu-item-line-height', ios: TEXT_20, macos: TEXT_15_5, ref: 'D10:228 / D10:402' },
+  { name: 'menu-item-font-weight', ios: '400', macos: '510', ref: 'D10:228 / D10:402' },
+  { name: 'menu-shortcut-font-size', ios: TEXT_15, macos: TEXT_13, ref: 'D10:228 (hidden layer) / D10:402' },
+  { name: 'menu-shortcut-font-weight', ios: '510', macos: '510', ref: 'D10:228 (hidden layer) / D10:402' },
+  { name: 'menu-title-font-size', ios: TEXT_13, macos: TEXT_13, ref: 'D10:230 / D10:402' },
+  { name: 'menu-title-line-height', ios: TEXT_15, macos: TEXT_15_5, ref: 'D10:230 / D10:402' },
+  { name: 'menu-title-font-weight', ios: '510', macos: '700', ref: 'D10:230 / D10:402' },
+  { name: 'menu-tile-label-font-size', ios: TEXT_12, macos: TEXT_12, ref: 'D10:231 (iOS only layout)' },
+  { name: 'menu-tile-label-line-height', ios: TEXT_18, macos: TEXT_18, ref: 'D10:231 (iOS only layout)' },
+  { name: 'menu-tile-label-font-weight', ios: '510', macos: '510', ref: 'D10:231 (iOS only layout)' },
   { name: 'tip-padding', ios: '16px', macos: '12px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },

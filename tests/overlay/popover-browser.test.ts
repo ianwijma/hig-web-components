@@ -862,6 +862,33 @@ test('placement: start and end flip to the other side at the viewport edge, in b
   expect(got).toEqual(cases.map(({ dir, placement, want }) => `${dir}-${placement}: ${want}`));
 });
 
+// Guards a Firefox bug (anchor-center and position-area misplace a right-to-left top or bottom popover) and the CSS rule that works
+// around it (`@supports (-moz-appearance: none)`, which Firefox may drop): the popover must be on screen and next to its anchor.
+test('placement: a top or bottom popover in right-to-left text is on screen and next to its anchor, also a wide one near the left edge', async () => {
+  const markup = (placement: string, left: number, width: number): string =>
+    `<div dir="rtl"><button id="inv" commandfor="p" command="toggle-popover" style="position:absolute; top:300px; left:${left}px">Open</button>
+     <glass-popover-test id="p" placement="${placement}"><div style="width:${width}px">Content</div></glass-popover-test></div>`;
+  const cases = [
+    { placement: 'bottom', left: 500, width: 120 },
+    { placement: 'top', left: 500, width: 120 },
+    { placement: 'bottom', left: 20, width: 400 },
+    { placement: 'top', left: 20, width: 400 },
+  ] as const;
+  for (const { placement, left, width } of cases) {
+    await mount(markup(placement, left, width));
+    await openByClick();
+    await settled();
+    const box = await gap();
+    const label = `${placement} at ${left} wide ${width}`;
+    const viewport = await page.evaluate(() => document.documentElement.clientWidth);
+    expect({ label, onScreen: box.left >= -0.5 && box.right <= viewport + 0.5 }).toEqual({ label, onScreen: true });
+    // Beside the anchor along the line of the anchor: some horizontal overlap, and touching its block side (within the gap).
+    expect({ label, overlaps: box.left < box.aRight && box.right > box.aLeft }).toEqual({ label, overlaps: true });
+    const distance = placement === 'bottom' ? box.top - box.aBottom : box.aTop - box.bottom;
+    expect({ label, near: distance >= -0.5 && distance < 40 }).toEqual({ label, near: true });
+  }
+});
+
 test('placement: a popover that does not fit below the anchor flips above it', async () => {
   const tall = (top: number): string =>
     `<div style="position:absolute; top:${top}px; left:60px"><button id="inv" commandfor="p" command="toggle-popover">Open</button>

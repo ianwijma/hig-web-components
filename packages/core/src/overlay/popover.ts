@@ -530,6 +530,41 @@ export const popoverStyles = css`
     position-try-fallbacks: flip-block;
     transform-origin: 50% 100%;
   }
+  /* Firefox misplaces a box centred on its anchor ('anchor-center') or placed with 'position-area' when the popover is
+     right-to-left: it lands far off the anchor, even off screen. The same physical inset that the start and end rules use
+     works, so a right-to-left top or bottom popover has its right edge on the right edge of the anchor (the start edge
+     there) in Firefox, not centred. A translate of half the width would centre it, but Firefox then places an anchored
+     child (a submenu) by the box without the translate. The host margin is taken off, as it moves the box inward.
+     flip-block swaps the 'top' inset for 'bottom' like it swaps the position area, and flip-inline swaps 'right' for 'left'
+     (the popover then extends to the right of the anchor, so a wide one near the left edge of the page stays on screen).
+     With an arrow the box is moved on, so the arrow tip is on the anchor centre: the base keeps the arrow at least the
+     popover radius plus half the arrow width from the corner, so that is where it sits at the right edge, and the box
+     reaches that far past the centre. The margin of an arrow popover also holds the arrow height. */
+  @supports (-moz-appearance: none) {
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='bottom']),
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='top']) {
+      position-area: none;
+      inset: auto;
+      justify-self: auto;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      /* glass-allow-value: Firefox needs the physical side here, see above */
+      right: calc(anchor(right) - var(--glass-space-bar-gap));
+    }
+    :host(:state(arrow)[data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='bottom']),
+    :host(:state(arrow)[data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='top']) {
+      /* glass-allow-value: Firefox needs the physical side here, see above */
+      right: calc(
+        anchor(center) - var(--glass-radius-popover) - var(--glass-popover-arrow-width) / 2 - var(--glass-space-bar-gap) -
+          var(--_glass-arrow-height, var(--glass-popover-arrow-height))
+      );
+    }
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='bottom']) {
+      top: anchor(bottom);
+    }
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='top']) {
+      bottom: anchor(top);
+    }
+  }
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='start']),
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='end']) {
     align-self: anchor-center;

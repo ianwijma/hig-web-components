@@ -278,9 +278,9 @@ Columns:
 | ID | Group | Tag | HIG name | Purpose | Glass | Anim | Native | Form | Depends | Plat |
 |---|---|---|---|---|---|---|---|---|---|---|
 | C4-01 | Popovers and help | `glass-popover` | Popovers | Anchored bubble; sheet in compact | yes | enter/exit, morph | `popover` | no | G15, C0-01 | iOS, macOS, visionOS |
-| C4-02 | Menus | `glass-menu` | Menus | Menu with items, sections, submenus | yes | enter/exit, morph (from source), state | `popover` + `role=menu` | no | G15, G12, C0-01 | all |
-| C4-03 | Menus | `glass-menu-item` | Menus (item) | Action, toggle or submenu item | no | press, state | `role=menuitem` | no | C4-02, C0-03, C0-14 | all |
-| C4-04 | Menus | `glass-menu-section` | Menus (group) | Group with optional title, icon row | no | none | `role=group` | no | C4-02 | all |
+| C4-02 | Menus | `glass-menu` | Menus | Menu with items, sections, submenus | yes | enter/exit, morph (from source), state | `popover` + `role=menu` (built in S10: no sheet, no morph engine yet, see decisions S10-b, S10-i) | no | G15, G12, C0-01 | all |
+| C4-03 | Menus | `glass-menu-item` | Menus (item) | Action, toggle or submenu item | no | press, state | `role=menuitem`, `menuitemcheckbox`, `menuitemradio` by `type` (no native element to wrap, Q18; built in S10) | no | C4-02, C0-03, C0-14 | all |
+| C4-04 | Menus | `glass-menu-section` | Menus (group) | Group with optional title, icon row | no | none | `role=group` (built in S10; `small` and `medium` layouts are iOS only, S10-h) | no | C4-02 | all |
 | C4-05 | Menus | `glass-pull-down-button` | Pull-down buttons | Button that opens an action menu | optional | press, enter/exit | `<button commandfor>` + menu | no | C1-01 base, C4-02 | iOS, macOS, visionOS |
 | C4-06 | Menus | `glass-pop-up-button` | Pop-up buttons | Pick one option from a menu | optional | press, enter/exit, state | `<select>` (base-select where supported) | yes | C1-01 base, C4-02, G13 | iOS, macOS, visionOS |
 | C4-07 | Menus | `glass-context-menu` | Context menus | Right-click or long-press menu | yes | enter/exit, press (preview lift) | `contextmenu` event + menu | no | C4-02, G16 | all |
@@ -410,7 +410,7 @@ Variants are separate tags; these rows share code through one base.
 | List base | C3-01, C3-09, C5-11 |
 | Row base | C3-03, C3-18, C5-12 |
 | Disclosure base | C3-11, C3-12, C3-13 |
-| Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`) | C4-01, C4-02, C4-09, C4-10, C4-21 |
+| Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`). Users built so far: C4-01 (S09), C4-02 (S10). | C4-01, C4-02, C4-09, C4-10, C4-21 |
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. |
 | Toolbar base | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Tab item base | C5-08, C5-09 |
