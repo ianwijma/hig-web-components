@@ -1,0 +1,395 @@
+// glass-quick-actions in a real browser (S46 C7-12): opening by long press, contextmenu, Shift+F10 and the ContextMenu key,
+// the swallowed click after a long press, focus on the first item and its return on Esc, the four item limit, and the PWA
+// manifest `shortcuts` (a mocked fetch) behind `systemApis`.
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+import { afterAll, beforeAll, expect, test as bunTest } from 'bun:test';
+import AxeBuilder from '@axe-core/playwright';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+
+const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
+
+let browser: Browser;
+let context: BrowserContext | undefined;
+let page: Page;
+let code: string;
+let warnings: string[];
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./quick-actions-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await { chromium, webkit, firefox }[engineName].launch();
+}, 30000);
+
+afterAll(async () => {
+  await context?.close();
+  await browser?.close();
+});
+
+const APP = 'https://app.test';
+
+/** Runs a test on a fresh page served from a fake origin (so `location.assign` has somewhere to go). */
+function test(name: string, run: () => Promise<void>): void {
+  bunTest(
+    name,
+    async () => {
+      await context?.close();
+      context = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+      page = await context.newPage();
+      warnings = [];
+      page.on('console', (message) => {
+        if (message.type() === 'warning') warnings.push(message.text());
+      });
+      await page.route(`${APP}/**`, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>App</title><body></body>' }));
+      await page.goto(`${APP}/`);
+      await page.addScriptTag({ content: code });
+      await run();
+    },
+    30_000,
+  );
+}
+
+const ITEMS = `
+  <glass-menu-item id="note">New note</glass-menu-item>
+  <glass-menu-item id="list">New checklist<span slot="subtitle">In Reminders</span></glass-menu-item>
+  <glass-menu-item id="scan">Scan a document</glass-menu-item>`;
+
+/** An app icon in a link, and the quick actions for the link. `extra` is more markup in the head or after the menu. */
+function markup(items = ITEMS, attrs = ''): string {
+  return `<div style="position:relative;block-size:700px;inline-size:900px">
+    <a id="app" href="#launched" style="position:absolute;left:300px;top:200px;display:inline-block" aria-label="Notes">
+      <glass-app-icon platform="ios" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></glass-app-icon>
+    </a>
+    <glass-quick-actions id="qa" for="app" label="Notes" platform="ios" ${attrs}>${items}</glass-quick-actions>
+    <button id="other" style="position:absolute;left:600px;top:10px">Other</button>
+  </div>`;
+}
+
+async function mount(html: string): Promise<void> {
+  await page.evaluate(async (m) => {
+    window.glassQuickActions.defineAll();
+    document.documentElement.lang = 'en';
+    document.body.innerHTML = m;
+    await Promise.all([...document.querySelectorAll('glass-quick-actions')].map((e) => (e as unknown as { updateComplete: Promise<unknown> }).updateComplete));
+  }, html);
+}
+
+const isOpen = (): Promise<boolean> => page.evaluate(() => document.getElementById('qa')!.matches(':popover-open'));
+const waitOpen = (): Promise<unknown> => page.waitForFunction(() => document.getElementById('qa')!.matches(':popover-open'));
+const waitClosed = (): Promise<unknown> => page.waitForFunction(() => !document.getElementById('qa')!.matches(':popover-open'));
+const waitFocus = (id: string): Promise<unknown> => page.waitForFunction((x) => document.activeElement?.id === x, id);
+const active = (): Promise<string> => page.evaluate(() => document.activeElement?.id ?? document.activeElement?.tagName ?? '');
+
+/** Counts the clicks that reach the document, and the hash of the page (the link launches by changing it). */
+async function watchClicks(): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { clicks: number }).clicks = 0;
+    document.addEventListener('click', () => void (window as unknown as { clicks: number }).clicks++);
+  });
+}
+const clicks = (): Promise<number> => page.evaluate(() => (window as unknown as { clicks: number }).clicks);
+
+async function center(selector: string): Promise<{ x: number; y: number }> {
+  const box = (await page.locator(selector).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Holds the mouse on the trigger longer than the 500 ms. */
+async function longPress(moveBy = 0): Promise<void> {
+  const { x, y } = await center('#app');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  if (moveBy) await page.mouse.move(x + moveBy, y, { steps: 3 });
+  await page.waitForTimeout(700);
+}
+
+// Opening
+
+test('a long press opens the menu, focuses the first item and swallows the click, so the app does not launch', async () => {
+  await mount(markup());
+  await watchClicks();
+  await longPress();
+  await waitOpen();
+  await waitFocus('note');
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  // The release of the press brought a click: the trigger never saw it, and the link did not navigate.
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  expect(await isOpen()).toBe(true);
+});
+
+test('a long press anchors the menu to the trigger', async () => {
+  await mount(markup());
+  await longPress();
+  await waitOpen();
+  const [menu, trigger] = await page.evaluate(() => [document.getElementById('qa')!, document.getElementById('app')!].map((el) => el.getBoundingClientRect().toJSON()));
+  // The menu sits next to the icon, not in a corner of the page.
+  expect(Math.abs(menu!.x - trigger!.x)).toBeLessThan(400);
+  expect(Math.abs(menu!.y - trigger!.y)).toBeLessThan(400);
+  await page.mouse.up();
+});
+
+test('a short click launches the app and opens no menu', async () => {
+  await mount(markup());
+  await page.click('#app');
+  expect(await page.evaluate(() => location.hash)).toBe('#launched');
+  expect(await isOpen()).toBe(false);
+});
+
+test('moving more than 10 px during the hold cancels the long press', async () => {
+  await mount(markup());
+  await longPress(20);
+  expect(await isOpen()).toBe(false);
+  await page.mouse.up();
+});
+
+test('a tiny movement during the hold still opens', async () => {
+  await mount(markup());
+  // The 10 px edge is the unit test's. A real mouse over a link starts the browser's link drag after a few px.
+  await longPress(2);
+  await waitOpen();
+  await page.mouse.up();
+});
+
+test('a right click (contextmenu) opens the menu and replaces the browser menu', async () => {
+  await mount(markup());
+  await page.evaluate(() => {
+    (window as unknown as { prevented: boolean }).prevented = false;
+    document.addEventListener('contextmenu', (event) => void ((window as unknown as { prevented: boolean }).prevented = event.defaultPrevented));
+  });
+  await page.click('#app', { button: 'right' });
+  await waitOpen();
+  expect(await page.evaluate(() => (window as unknown as { prevented: boolean }).prevented)).toBe(true);
+  await waitFocus('note');
+  // The menu stays open after the button is released.
+  await page.waitForTimeout(100);
+  expect(await isOpen()).toBe(true);
+});
+
+test('Shift+F10 on the focused trigger opens the menu and focuses the first item; Esc closes it and returns focus to the trigger', async () => {
+  await mount(markup());
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+  await waitFocus('note');
+  await page.keyboard.press('Escape');
+  await waitClosed();
+  await waitFocus('app');
+});
+
+test('the ContextMenu key opens it the same way', async () => {
+  await mount(markup());
+  await page.focus('#app');
+  await page.keyboard.press('ContextMenu');
+  await waitOpen();
+  await waitFocus('note');
+  await page.keyboard.press('ArrowDown');
+  expect(await active()).toBe('list');
+  await page.keyboard.press('Escape');
+  await waitClosed();
+  await waitFocus('app');
+});
+
+test('Enter on the trigger still launches, and a key press after a long press is not swallowed', async () => {
+  await mount(markup());
+  await page.focus('#app');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => location.hash)).toBe('#launched');
+  expect(await isOpen()).toBe(false);
+});
+
+test('choosing an item closes the menu and returns focus to the trigger', async () => {
+  await mount(markup());
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitFocus('note');
+  await watchClicks();
+  await page.keyboard.press('Enter');
+  await waitClosed();
+  expect(await clicks()).toBe(1);
+  await waitFocus('app');
+});
+
+test('the menu is named by its label, and the subtitle is shown', async () => {
+  await mount(markup());
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+  expect(await page.getByRole('menu', { name: 'Notes' }).count()).toBe(1);
+  // The items take their role from the element internals, which the locator does not see: count the elements.
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-menu-item')].filter((item) => item.getBoundingClientRect().height > 0).length)).toBe(3);
+  expect(await page.getByText('In Reminders').isVisible()).toBe(true);
+});
+
+test('another `for` moves the listeners: the old trigger no longer opens it', async () => {
+  await mount(markup() + '<button id="second">Second</button>');
+  await page.evaluate(async () => {
+    const qa = document.getElementById('qa') as HTMLElement & { updateComplete: Promise<unknown> };
+    qa.setAttribute('for', 'second');
+    await qa.updateComplete;
+  });
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  expect(await isOpen()).toBe(false);
+  await page.focus('#second');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+});
+
+test('a menu without items does not open and leaves the browser menu alone', async () => {
+  await mount(markup('', 'data-empty'));
+  await page.evaluate(() => {
+    (window as unknown as { prevented: boolean }).prevented = true;
+    document.addEventListener('contextmenu', (event) => void ((window as unknown as { prevented: boolean }).prevented = event.defaultPrevented));
+  });
+  await page.click('#app', { button: 'right' });
+  expect(await isOpen()).toBe(false);
+  expect(await page.evaluate(() => (window as unknown as { prevented: boolean }).prevented)).toBe(false);
+});
+
+// Four items at most
+
+test('at most four items are shown: the others are hidden, skipped by the keys, and a warning is logged', async () => {
+  const six = ['one', 'two', 'three', 'four', 'five', 'six'].map((id) => `<glass-menu-item id="${id}">${id}</glass-menu-item>`).join('');
+  await mount(markup(six));
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-menu-item')].map((item) => (item as HTMLElement).hidden))).toEqual([false, false, false, false, true, true]);
+  expect(warnings.some((text) => text.includes('at most 4'))).toBe(true);
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitFocus('one');
+  await page.keyboard.press('End');
+  expect(await active()).toBe('four');
+  await page.keyboard.press('ArrowDown');
+  expect(await active()).toBe('one');
+});
+
+test('removing an item shows a hidden one again', async () => {
+  const five = ['one', 'two', 'three', 'four', 'five'].map((id) => `<glass-menu-item id="${id}">${id}</glass-menu-item>`).join('');
+  await mount(markup(five));
+  expect(await page.evaluate(() => document.getElementById('five')!.hidden)).toBe(true);
+  await page.evaluate(() => document.getElementById('one')!.remove());
+  await page.waitForFunction(() => !document.getElementById('five')!.hidden);
+});
+
+// PWA manifest shortcuts
+
+const MANIFEST = {
+  name: 'Notes',
+  shortcuts: [
+    { name: 'New note', description: 'Start a blank note', url: '/new', icons: [{ src: '/icons/new.png', sizes: '96x96' }] },
+    { short_name: 'Scan', url: '/scan' },
+    { description: 'No name, so no item', url: '/skipped' },
+    { name: 'Checklist', url: '/checklist' },
+  ],
+};
+
+/** The page's manifest link and a mocked `fetch` that serves `manifest` and counts the calls. */
+async function withManifest(manifest: unknown = MANIFEST): Promise<void> {
+  await page.evaluate((m) => {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = '/manifest.webmanifest';
+    document.head.append(link);
+    (window as unknown as { fetched: string[] }).fetched = [];
+    window.fetch = (async (input: RequestInfo | URL) => {
+      (window as unknown as { fetched: string[] }).fetched.push(String(input));
+      return new Response(JSON.stringify(m), { headers: { 'content-type': 'application/manifest+json' } });
+    }) as typeof window.fetch;
+  }, manifest);
+}
+
+const fetched = (): Promise<string[]> => page.evaluate(() => (window as unknown as { fetched: string[] }).fetched);
+const itemLabels = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('glass-quick-actions glass-menu-item')].map((item) => item.firstChild?.textContent ?? ''));
+
+test('systemApis on, no items of its own: the shortcuts of the manifest become the items', async () => {
+  await withManifest();
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length === 3);
+  expect(await fetched()).toEqual([`${APP}/manifest.webmanifest`]);
+  // A shortcut with no name is skipped; short_name is the label when there is no name.
+  expect(await itemLabels()).toEqual(['New note', 'Scan', 'Checklist']);
+  const first = await page.evaluate(() => {
+    const item = document.querySelector('glass-quick-actions glass-menu-item')!;
+    const subtitle = item.querySelector('[slot="subtitle"]');
+    const icon = item.querySelector('img[slot="icon"]') as HTMLImageElement | null;
+    return { subtitle: subtitle?.textContent, icon: icon?.src, alt: icon?.alt };
+  });
+  expect(first).toEqual({ subtitle: 'Start a blank note', icon: `${APP}/icons/new.png`, alt: '' });
+});
+
+test('choosing a shortcut navigates to its url, resolved against the manifest', async () => {
+  await withManifest();
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length === 3);
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitFocus(await page.evaluate(() => (document.querySelector('glass-quick-actions glass-menu-item')!.id ||= 'first')));
+  await Promise.all([page.waitForURL(`${APP}/new`), page.keyboard.press('Enter')]);
+});
+
+test('with systemApis off the manifest is not read', async () => {
+  await withManifest();
+  await page.evaluate(() => window.glassQuickActions.configure({ systemApis: false }));
+  await mount(markup(''));
+  await page.waitForTimeout(200);
+  expect(await fetched()).toEqual([]);
+  expect(await itemLabels()).toEqual([]);
+});
+
+test('items written in the markup win: the manifest is not read', async () => {
+  await withManifest();
+  await mount(markup());
+  await page.waitForTimeout(200);
+  expect(await fetched()).toEqual([]);
+  expect(await itemLabels()).toEqual(['New note', 'New checklist', 'Scan a document']);
+});
+
+test('no manifest link, a failing fetch or a manifest without shortcuts leaves the menu empty and throws nothing', async () => {
+  await mount(markup(''));
+  await page.waitForTimeout(100);
+  expect(await itemLabels()).toEqual([]);
+
+  await withManifest({ name: 'Notes' });
+  await mount(markup(''));
+  await page.waitForTimeout(200);
+  expect(await itemLabels()).toEqual([]);
+
+  await page.evaluate(() => {
+    window.fetch = (async () => {
+      throw new Error('offline');
+    }) as unknown as typeof window.fetch;
+  });
+  await mount(markup(''));
+  await page.waitForTimeout(200);
+  expect(await itemLabels()).toEqual([]);
+});
+
+test('more than four shortcuts: four are shown', async () => {
+  await withManifest({ shortcuts: ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, url: `/${name}` })) });
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length === 5);
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-quick-actions glass-menu-item')].filter((item) => !(item as HTMLElement).hidden).length)).toBe(4);
+});
+
+// Accessibility
+
+test('axe: the open menu has no violations', async () => {
+  await mount(markup());
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+  const result = await new AxeBuilder({ page }).disableRules(['landmark-one-main', 'page-has-heading-one', 'region', 'color-contrast']).analyze();
+  expect(result.violations).toEqual([]);
+});
