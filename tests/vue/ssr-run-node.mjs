@@ -27,6 +27,11 @@ const result = {
   backdropText: await render(mod.GlassBackdrop, { gradient: JSON.stringify(gradient) }),
   scrollView: await render(mod.GlassScrollView, { edgeEffect: 'hard', edges: 'top leading', scrollbar: 'hidden', 'aria-label': 'Inbox' }, 'Row 1'),
   separator: await render(mod.GlassSeparator, { inset: 'leading', orientation: 'vertical' }),
+  box: await render(mod.GlassBox, { label: 'Account' }, 'Body'),
+  card: await render(mod.GlassCard, { href: '/plans/pro', target: '_blank' }, 'Pro'),
+  disclosureGroup: await render(mod.GlassDisclosureGroup, { label: 'More', open: true, name: 'faq' }, 'Body'),
+  disclosureButton: await render(mod.GlassDisclosureButton, { label: 'Details', open: false }, 'Body'),
+  accordion: await render(mod.GlassAccordion, {}, 'Items'),
   after: globalsOf(),
   // Lit's Node build puts a `customElements` shim on the global when core loads. Setup on the server must not
   // register anything in it, also not the parts an element is made of.

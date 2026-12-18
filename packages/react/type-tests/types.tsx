@@ -5,10 +5,15 @@ import { tablerSettings } from '../../core/src/icons/tabler';
 import {
   GlassBadge,
   GlassButton,
+  GlassBox,
   GlassButtonGroup,
   GlassCheckbox,
   GlassChip,
+  GlassCard,
+  GlassAccordion,
+  GlassDisclosureButton,
   GlassDisclosureChevron,
+  GlassDisclosureGroup,
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassIconButton,
@@ -24,8 +29,13 @@ import {
   GlassSwitch,
   GlassSurface,
   GlassToggleButton,
+  type GlassAccordionElement,
+  type GlassDisclosureButtonElement,
+  type GlassDisclosureGroupElement,
   type GlassButtonElement,
+  type GlassBoxElement,
   type GlassButtonGroupElement,
+  type GlassCardElement,
   type GlassEffectGroupElement,
   type GlassIconButtonElement,
   type GlassLinkElement,
@@ -82,6 +92,39 @@ export const link = (
 
 // @ts-expect-error an underline that does not exist
 export const wrongUnderline = <GlassLink underline="wavy" />;
+
+// S18: the box takes `label`; the card takes the anchor attributes. Their refs are the element classes.
+export const box = (
+  <GlassBox ref={createRef<GlassBoxElement>()} label="Account" aria-label="Account" platform="macos">
+    <span slot="label">Account</span>
+    Content
+  </GlassBox>
+);
+export const card = (
+  <GlassCard ref={createRef<GlassCardElement>()} href="/plans/pro" target="_blank" rel="noopener" onClick={(e) => e.currentTarget.href}>
+    Pro plan
+  </GlassCard>
+);
+
+// S18: the disclosure tags take `open` and `name`; the toggle handler gets a ToggleEvent; the refs are the element classes.
+export const disclosure = (
+  <GlassAccordion ref={createRef<GlassAccordionElement>()}>
+    <GlassDisclosureGroup ref={createRef<GlassDisclosureGroupElement>()} label="More" open name="n" onToggle={(e) => e.newState}>
+      <span slot="label">More</span>
+      Content
+    </GlassDisclosureGroup>
+    <GlassDisclosureButton ref={createRef<GlassDisclosureButtonElement>()} label="Details" onToggle={(e) => e.oldState} />
+  </GlassAccordion>
+);
+
+// @ts-expect-error a disclosure group has no variant
+export const disclosureVariant = <GlassDisclosureGroup variant="glass" />;
+
+// @ts-expect-error a box has no href
+export const boxHref = <GlassBox href="/x" />;
+
+// @ts-expect-error a card has no label
+export const cardLabel = <GlassCard label="x" />;
 
 // @ts-expect-error an icon button look that does not exist
 export const wrongIconButtonVariant = <GlassIconButton variant="blue" label="x" />;

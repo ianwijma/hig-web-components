@@ -7,12 +7,17 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
 import {
+  GlassAccordion,
   GlassBackdrop,
   GlassBadge,
+  GlassBox,
   GlassButton,
   GlassCheckbox,
   GlassChip,
+  GlassCard,
+  GlassDisclosureButton,
   GlassDisclosureChevron,
+  GlassDisclosureGroup,
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassInlineTip,
@@ -171,6 +176,30 @@ test('GlassScrollView and GlassSeparator (S04): the plain tag, its attributes an
   // The defaults print nothing.
   expect(renderToString(createElement(GlassScrollView))).toBe('<glass-scroll-view></glass-scroll-view>');
   expect(renderToString(createElement(GlassSeparator))).toBe('<glass-separator></glass-separator>');
+});
+
+test('S18: GlassBox and GlassCard print their attributes and keep the light children; the defaults print nothing', () => {
+  const box = renderToString(createElement(GlassBox, { label: 'Account', 'aria-label': 'Account' }, createElement('span', { slot: 'label' }, 'Title'), createElement('p', null, 'Body')));
+  expect(attrs(box, 'glass-box')).toEqual({ label: 'Account', 'aria-label': 'Account' });
+  expect(box).toContain('<span slot="label">Title</span><p>Body</p>');
+  const card = renderToString(createElement(GlassCard, { href: '/plans/pro', target: '_blank', rel: 'noopener', onClick: () => {} }, 'Pro'));
+  expect(attrs(card, 'glass-card')).toEqual({ href: '/plans/pro', target: '_blank', rel: 'noopener' });
+  expect(card).not.toContain('onclick');
+  expect(renderToString(createElement(GlassBox))).toBe('<glass-box></glass-box>');
+  expect(renderToString(createElement(GlassCard))).toBe('<glass-card></glass-card>');
+  expect(customElements.get('glass-box')).toBeUndefined();
+});
+
+test('S18: the disclosure tags print open, name and label and keep the light children; the defaults print nothing', () => {
+  const group = renderToString(createElement(GlassDisclosureGroup, { label: 'More', open: true, name: 'n' }, 'Body'));
+  expect(attrs(group, 'glass-disclosure-group')).toEqual({ label: 'More', open: '', name: 'n' });
+  expect(group).toContain('>Body</glass-disclosure-group>');
+  const button = renderToString(createElement(GlassDisclosureButton, { label: 'Details', onToggle: () => {} }, 'Body'));
+  expect(attrs(button, 'glass-disclosure-button')).toEqual({ label: 'Details' });
+  const accordion = renderToString(createElement(GlassAccordion, null, createElement(GlassDisclosureGroup, { label: 'One' })));
+  expect(accordion).toBe('<glass-accordion><glass-disclosure-group label="One"></glass-disclosure-group></glass-accordion>');
+  expect(renderToString(createElement(GlassDisclosureGroup))).toBe('<glass-disclosure-group></glass-disclosure-group>');
+  expect(customElements.get('glass-disclosure-group')).toBeUndefined();
 });
 
 test('S01: GlassEffectGroup prints spacing as an attribute and keeps its children', () => {

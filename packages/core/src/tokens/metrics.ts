@@ -222,6 +222,13 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   // the sheet floats 6 from the sides and the bottom (390 of 402 wide at medium, Q10). macOS uses the same values (Q13).
   { name: 'sheet-grabber-top', ios: 6, macos: 6, ref: 'S11 / kit hig/10 grabber slot' },
   { name: 'sheet-inset', ios: 6, macos: 6, ref: 'S11 Q10 / kit 390 of 402' },
+  // Disclosure (S18-b): the gap between the triangle and the label of a `glass-disclosure-group`, and the gap between
+  // a summary and the content that it reveals. Our own values: the kit has no disclosure group.
+  { name: 'disclosure-gap', ios: 6, macos: 6, ref: 'S18-b, own value' },
+  { name: 'disclosure-content-gap', ios: 8, macos: 6, ref: 'S18-b, own value' },
+  // Box (S18-m): the padding inside a `glass-box` and the gap between its title and the content. Our own values: the kit has no group box.
+  { name: 'box-padding', ios: 12, macos: 12, ref: 'S18-m, own value' },
+  { name: 'box-title-gap', ios: 8, macos: 6, ref: 'S18-m, own value' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -263,6 +270,11 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'focus-ring', ios: 6, macos: 6, ref: 'iOS not in kit, macOS value per G4b-b / D10:341' },
   // Our own value, no kit value (S03-e).
   { name: 'keycap', ios: 6, macos: 4, ref: 'S03-e, own value' },
+  // Disclosure button (S18-d): kit macOS 24x24, radius 6 (D10 section 2.1, node 4346:6468). iOS has no kit value, the same is used.
+  { name: 'disclosure-button', ios: 6, macos: 6, ref: 'S18-d, kit macOS 4346:6468; iOS not in kit' },
+  // Our own values, no kit value (S18-m): the group box and the card.
+  { name: 'box', ios: 12, macos: 6, ref: 'S18-m, own value' },
+  { name: 'card', ios: 20, macos: 12, ref: 'S18-n, own value' },
 ]);
 
 /** A radius derived from an outer radius and the padding inside it (concentric corners). */
@@ -315,6 +327,8 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // `::-webkit-scrollbar` fallback (no kit value).
   { name: 'scroll-edge', ios: 48, macos: 48, ref: 'S04-f' },
   { name: 'scrollbar-thin', ios: 8, macos: 8, ref: 'S04-g, no kit value' },
+  // Disclosure button (S18-d): kit macOS 24x24 (D10 section 2.1, 4346:6468); iOS has no kit value, the same size is used.
+  { name: 'disclosure-button', ios: 24, macos: 24, ref: 'S18-d, kit macOS 4346:6468; iOS not in kit' },
 
   // Switch (G6, decisions G24b-j). Track: iOS 64x28 is the kit (D10:59); iOS small 44x20 and large 80x36 are
   // owner sizes (G24b-j, the kit's macOS Small / XL boxes, D10:302); macOS 44x20 / 54x24 / 64x28 are kit boxes.

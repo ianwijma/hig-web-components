@@ -45,11 +45,11 @@ None.
 
 ## Done when
 
-- [ ] Every component passes the definition of done in [registry A4](../component-registry.md#a4-definition-of-done-g23).
-- [ ] Disclosure animates height and respects Reduce Motion.
-- [ ] Accordion keeps one panel open through `<details name>`.
-- [ ] Card press state works for card links.
-- [ ] Extras are marked "extra" in docs and CEM.
+- [x] Every component passes the definition of done in [registry A4](../component-registry.md#a4-definition-of-done-g23).
+- [x] Disclosure animates height and respects Reduce Motion.
+- [x] Accordion keeps one panel open through `<details name>`.
+- [x] Card press state works for card links.
+- [x] Extras are marked "extra" in docs and CEM.
 
 ## Suggested names
 
