@@ -8,7 +8,9 @@
  *   button without `:focus-visible`, so touch never shows it.
  * - A touch pointer never shows it, and cancels a show that is waiting.
  * - It hides when the pointer leaves both the anchor and the bubble ({@link TOOLTIP_GRACE_MS} of grace, so the pointer
- *   can cross onto the bubble, WCAG 1.4.13 "hoverable"), on blur, on a press of the anchor and on Esc.
+ *   can cross onto the bubble, WCAG 1.4.13 "hoverable"), on blur, on a press of the anchor and on Esc. The gap between
+ *   anchor and bubble counts as hovering however slowly the pointer crosses it. It also hides when the open bubble's
+ *   anchor is removed, hidden or becomes disabled or inert (no `focusout` or `pointerleave` comes then).
  * - There is no timer that hides it on its own (WCAG 1.4.13 "persistent").
  *
  * The controller only decides. The host shows and hides through {@link HoverIntentOptions.show} and
@@ -67,10 +69,15 @@ export class HoverIntentController implements ReactiveController {
   #hideTimer: ReturnType<typeof setTimeout> | undefined;
   #overAnchor = false;
   #overBubble = false;
+  /** The pointer left the anchor or the bubble and is in the gap between them. */
+  #overBridge = false;
   /** Set by a press of the anchor, cleared when the pointer leaves: no new show while the pointer stays. */
   #suppressed = false;
   /** Whether this bubble counted itself in the shared state. */
   #counted = false;
+  /** Watch the open bubble's anchor for removal, hiding and `disabled` (see {@link HoverIntentController.opened}). */
+  #resizeObserver: ResizeObserver | undefined;
+  #mutationObserver: MutationObserver | undefined;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: HoverIntentOptions) {
     this.#host = host;
@@ -107,6 +114,7 @@ export class HoverIntentController implements ReactiveController {
     this.#overAnchor = false;
     this.#suppressed = false;
     this.#listen(anchor);
+    if (this.#counted) this.#watchAnchor();
   }
 
   /** The host tells that the bubble is now open (by any cause). Counts it for the warm state. */
@@ -117,11 +125,50 @@ export class HoverIntentController implements ReactiveController {
     // Only a `manual` bubble needs its own Esc: the browser closes a `hint` popover on Esc, and an early hide here
     // would let the same Esc reach the `auto` popover below it.
     if (this.#host.getAttribute('popover') === 'manual') document.addEventListener('keydown', this.#onKeydown, true);
+    document.addEventListener('pointermove', this.#onPointerMove, { capture: true, passive: true });
+    this.#watchAnchor();
+  }
+
+  /**
+   * While the bubble is open, hides it when the anchor is removed, hidden (no box any more) or becomes disabled or
+   * inert. A removed element fires no `focusout` and no `pointerleave`, so without this the bubble would stay open
+   * (a `manual` one has no light dismiss either). A `ResizeObserver` reports the anchor losing its box, also when
+   * it is removed or an ancestor is hidden; a `MutationObserver` reports `disabled` and `inert`.
+   */
+  #watchAnchor(): void {
+    this.#stopWatching();
+    const anchor = this.#anchor;
+    if (!anchor) return;
+    const hadBox = anchor.getClientRects().length > 0;
+    const wasBlocked = isBlocked(anchor);
+    if (typeof ResizeObserver !== 'undefined' && hadBox) {
+      // The first callback is the initial observation: it only sees the box that was there.
+      this.#resizeObserver = new ResizeObserver(() => {
+        if (!anchor.isConnected || anchor.getClientRects().length === 0) this.#hide();
+      });
+      this.#resizeObserver.observe(anchor);
+    }
+    if (typeof MutationObserver !== 'undefined' && !wasBlocked) {
+      this.#mutationObserver = new MutationObserver(() => {
+        if (isBlocked(anchor)) this.#hide();
+      });
+      this.#mutationObserver.observe(anchor, { attributes: true, attributeFilter: ['disabled', 'inert'] });
+    }
+  }
+
+  #stopWatching(): void {
+    this.#resizeObserver?.disconnect();
+    this.#mutationObserver?.disconnect();
+    this.#resizeObserver = undefined;
+    this.#mutationObserver = undefined;
   }
 
   /** The host tells that the bubble is now closed (by any cause). */
   closed(): void {
     document.removeEventListener('keydown', this.#onKeydown, true);
+    document.removeEventListener('pointermove', this.#onPointerMove, true);
+    this.#overBridge = false;
+    this.#stopWatching();
     this.#clearTimers();
     if (!this.#counted) return;
     this.#counted = false;
@@ -201,7 +248,7 @@ export class HoverIntentController implements ReactiveController {
     this.#suppressed = false;
     clearTimeout(this.#showTimer);
     this.#showTimer = undefined;
-    if (this.#options.isOpen()) this.#hideSoon();
+    this.#leave(event);
   };
 
   readonly #onAnchorDown = (event: PointerEvent): void => {
@@ -220,8 +267,52 @@ export class HoverIntentController implements ReactiveController {
   readonly #onBubbleLeave = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') return;
     this.#overBubble = false;
-    if (this.#options.isOpen() && !this.#overAnchor) this.#hideSoon();
+    if (!this.#overAnchor) this.#leave(event);
   };
+
+  /**
+   * The pointer left the anchor or the bubble. While it is in the safe area between the two (the gap), it still counts
+   * as hovering, however slowly it crosses (WCAG 1.4.13 "hoverable"). Otherwise the bubble hides after the grace time.
+   */
+  #leave(event: PointerEvent): void {
+    if (!this.#options.isOpen()) return;
+    this.#overBridge = this.#inBridge(event.clientX, event.clientY);
+    if (this.#overBridge) {
+      clearTimeout(this.#hideTimer);
+      this.#hideTimer = undefined;
+    } else {
+      this.#hideSoon();
+    }
+  }
+
+  /** While the pointer is in the gap and moves out of it (not onto the anchor or the bubble), the grace time starts. */
+  readonly #onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' || !this.#overBridge) return;
+    if (this.#overAnchor || this.#overBubble) {
+      this.#overBridge = false;
+      return;
+    }
+    if (this.#inBridge(event.clientX, event.clientY)) return;
+    this.#overBridge = false;
+    this.#hideSoon();
+  };
+
+  /** Whether a point is in the strip between the anchor and the bubble (their boxes do not overlap on that axis). */
+  #inBridge(x: number, y: number): boolean {
+    const anchor = this.#anchor?.getBoundingClientRect();
+    if (!anchor) return false;
+    const bubble = this.#host.getBoundingClientRect();
+    const left = Math.min(anchor.left, bubble.left);
+    const right = Math.max(anchor.right, bubble.right);
+    const top = Math.min(anchor.top, bubble.top);
+    const bottom = Math.max(anchor.bottom, bubble.bottom);
+    const between = (a1: number, a2: number, b1: number, b2: number): [number, number] | null =>
+      a2 <= b1 ? [a2, b1] : b2 <= a1 ? [b2, a1] : null;
+    const vertical = between(anchor.top, anchor.bottom, bubble.top, bubble.bottom);
+    if (vertical && x >= left && x <= right && y >= vertical[0] && y <= vertical[1]) return true;
+    const horizontal = between(anchor.left, anchor.right, bubble.left, bubble.right);
+    return !!horizontal && y >= top && y <= bottom && x >= horizontal[0] && x <= horizontal[1];
+  }
 
   readonly #onFocusIn = (event: FocusEvent): void => {
     // The deepest focused element decides (a glass-button focuses its inner button in its shadow root).
@@ -244,6 +335,11 @@ export class HoverIntentController implements ReactiveController {
     // The same Esc must not also close the `auto` popover below the bubble (the browser would, as the bubble is not on its stack).
     event.preventDefault();
   };
+}
+
+/** An anchor that can no longer be used: disabled or inert. */
+function isBlocked(anchor: Element): boolean {
+  return anchor.hasAttribute('disabled') || anchor.hasAttribute('inert');
 }
 
 /** `:focus-visible`, false in an engine that cannot parse it. */

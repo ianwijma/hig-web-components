@@ -271,6 +271,78 @@ test('the pointer can move onto the tooltip without it closing, and leaving it c
   await until(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'));
 });
 
+test('hoverable: a slow pointer can cross the gap between the anchor and the tooltip (WCAG 1.4.13)', async () => {
+  await mount(ONE);
+  await moveTo('glass-button');
+  await until(() => document.querySelector('glass-tooltip')!.matches(':popover-open'));
+  // Let the entry motion end, so the box of the tooltip is final.
+  await until(() => document.querySelector('glass-tooltip')!.getAnimations().length === 0);
+  const anchor = (await page.locator('glass-button').boundingBox())!;
+  const tip = (await page.locator('glass-tooltip').boundingBox())!;
+  const x = anchor.x + anchor.width / 2;
+  const gap = tip.y - (anchor.y + anchor.height);
+  expect(gap).toBeGreaterThan(2);
+  // One pixel per 60 ms: the pointer spends far more than the 100 ms grace time in the gap.
+  for (let y = anchor.y + anchor.height - 1; y <= tip.y + 2; y += 1) {
+    await page.mouse.move(x, y);
+    await wait(60);
+    expect(await isOpen()).toBe(true);
+  }
+  await wait(300);
+  expect(await isOpen()).toBe(true);
+  // Leaving through the side of the gap still hides it.
+  await page.mouse.move(2, tip.y - gap / 2);
+  await until(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'));
+});
+
+/** Runs `run` on a page where the browser has no `popover="hint"` (the Firefox and Safari fallback), or on the normal page. */
+async function inMode(mode: 'hint' | 'manual', markup: string, run: (target: Page) => Promise<void>): Promise<void> {
+  if (mode === 'hint') {
+    await mount(markup);
+    await run(page);
+    return;
+  }
+  const fallback = await browser.newContext();
+  const fallbackPage = await fallback.newPage();
+  try {
+    await fallbackPage.goto('about:blank');
+    await fallbackPage.addScriptTag({
+      content: `const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'popover');
+        Object.defineProperty(HTMLElement.prototype, 'popover', { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v === 'hint' ? 'manual' : v); } });`,
+    });
+    await fallbackPage.addScriptTag({ content: code });
+    await mount(markup, fallbackPage);
+    expect(await fallbackPage.evaluate(() => document.querySelector('glass-tooltip')!.getAttribute('popover'))).toBe('manual');
+    await run(fallbackPage);
+  } finally {
+    await fallback.close();
+  }
+}
+
+for (const mode of ['hint', 'manual'] as const) {
+  for (const [change, by] of [['removed', 'focus'], ['hidden', 'focus'], ['disabled', 'focus'], ['removed', 'hover'], ['hidden', 'hover'], ['disabled', 'hover']] as const) {
+    test(`${mode}: a tooltip that is open closes when its ${by === 'focus' ? 'focused' : 'hovered'} anchor is ${change}`, async () => {
+      await inMode(mode, '<button id="a" type="button">Save</button><glass-tooltip for="a">Save the document</glass-tooltip>', async (target) => {
+        if (by === 'focus') await target.keyboard.press('Tab');
+        else {
+          const box = (await target.locator('#a').boundingBox())!;
+          await target.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        }
+        await target.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+        // The controller starts watching the anchor at the `toggle` event of the opening: a task after `:popover-open` is true.
+        await target.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await target.evaluate((how) => {
+          const a = document.getElementById('a') as HTMLButtonElement;
+          if (how === 'removed') a.remove();
+          else if (how === 'hidden') a.hidden = true;
+          else a.disabled = true;
+        }, change);
+        await target.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+      });
+    });
+  }
+}
+
 test('a disabled glass-button still shows its tooltip (the host takes the pointer)', async () => {
   await mount('<glass-button id="a" type="button" disabled>Save</glass-button><glass-tooltip for="a">Not available</glass-tooltip>');
   await moveTo('glass-button');

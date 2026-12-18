@@ -25,8 +25,9 @@ let idCount = 0;
  *   closed less than 300 ms ago. Keyboard focus shows it at once. A touch never shows it (S09-d): a tap focuses the
  *   anchor without `:focus-visible`, and a touch pointer cancels a show that is waiting. The text still reaches
  *   screen readers, because the tooltip describes its anchor.
- * - **When it hides.** When the pointer leaves the anchor and the tooltip (after 100 ms, so the pointer can move onto
- *   the tooltip and read it), when the anchor loses focus or is pressed, and on Esc. There is no timer that hides it.
+ * - **When it hides.** When the pointer leaves the anchor and the tooltip (after 100 ms, and never while it is in the
+ *   gap between them, so the pointer can move onto the tooltip and read it), when the anchor loses focus or is pressed,
+ *   is removed, hidden or disabled, and on Esc. There is no timer that hides it.
  * - **Own bubble everywhere (S09-f).** The tooltip is `popover="hint"` where the browser has it, else `popover="manual"`,
  *   and never the `title` attribute. It writes its own mode, also over a `popover` attribute in server markup. With
  *   `manual` an Esc closes it through a listener of its own, and the browser may close an `auto` popover that is
