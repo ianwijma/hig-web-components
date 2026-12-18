@@ -143,6 +143,11 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
   /** True while the glass lens is rendered: from the start of the grow until the thumb is back at rest size. */
   #lens = false;
 
+  /** True once `value` was set from code or by the user, and not reset since (the mixin's dirty flag, which is private). */
+  #valueSet = false;
+  /** True between `formResetCallback()` and the update it causes, so that update does not count as a set. */
+  #resetting = false;
+
   constructor() {
     super();
     // Names the wrapped input from `aria-label`, `aria-labelledby` and the `<label>` elements of the host (G2).
@@ -222,6 +227,11 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
+    // The mixin keeps the raw value and clamps on every read. A native range clamps what it stores, so a value cut by a smaller
+    // `max` stays cut when `max` grows again. Only a value that was set (not the default) is stored; the default follows the attribute.
+    if (changed.has('value')) this.#valueSet = !this.#resetting;
+    this.#resetting = false;
+    if (this.#valueSet && this.hasUpdated && (changed.has('min') || changed.has('max') || changed.has('step'))) this.value = this.value;
     // A disabled slider (own attribute or fieldset) lets go of a press in progress.
     if (this.formDisabled) this.#endPress();
   }
@@ -230,6 +240,9 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
     super.updated(changed);
     // Through the CSSOM, which a strict `style-src` CSP allows. The thumb and the fill read it, so they follow `value` 1:1.
     this.renderRoot.querySelector<HTMLElement>('.field')?.style.setProperty('--_fraction', String(this.#fraction()));
+    // Until now the thumb and the fill are hidden: a server render cannot carry the position (no style attribute, CSP), so they
+    // would draw at the minimum and then jump.
+    this.setCustomState('ready', true);
   }
 
   override connectedCallback(): void {
@@ -244,9 +257,21 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
     // The grow ends without a callback that reaches us in time.
     this.setCustomState('pressed', false);
     this.#grown = false;
+    // The lens is gone from the state but not from the DOM: the render that `GlassElement.connectedCallback` requests (through
+    // `configChanged()`) removes it when the slider is put back (tested, so a change there is noticed).
     this.#lens = false;
     const base = this.#base;
     if (base) this.#motion.track({ [GROW]: 0, [FADE]: 0 }, { target: base });
+  }
+
+  override formResetCallback(): void {
+    this.#resetting = true;
+    this.#valueSet = false;
+    super.formResetCallback();
+    // A reset that changes nothing causes no update: do not leave the flag for a later set to meet.
+    void this.updateComplete.then(() => {
+      this.#resetting = false;
+    });
   }
 
   override formDisabledCallback(disabled: boolean): void {
@@ -320,7 +345,10 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
 
   /** Home, End, PageUp, PageDown, ArrowLeft and ArrowRight (S23-c). ArrowUp and ArrowDown are the native ones, which every engine does the same. */
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (!OWN_KEYS.includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!OWN_KEYS.includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    // Shift is not a larger step (no decision asks for one): Shift+arrows move like the plain arrows, so the direction still flips.
+    // Shift with Home, End and the page keys is left to the browser.
+    if (event.shiftKey && !event.key.startsWith('Arrow')) return;
     const control = this.nativeControl as HTMLInputElement | null;
     if (!control || this.formDisabled || control.disabled) return;
     event.preventDefault();

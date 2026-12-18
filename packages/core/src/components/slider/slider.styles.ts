@@ -33,6 +33,11 @@ export const sliderStyles = css`
   :host(:state(disabled)) {
     opacity: var(--glass-opacity-disabled);
   }
+  /* The position is written by script after the first render (a style attribute would break a strict CSP). Until then a
+     server-rendered thumb and fill would sit at the minimum and jump, so they wait (the state is set in updated()). */
+  :host(:not(:state(ready))) :is(.thumb, .fill) {
+    visibility: hidden;
+  }
 
   /* The motion channels are written on .base, and read here, on the element that holds them. */
   .base {

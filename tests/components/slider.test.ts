@@ -266,6 +266,80 @@ test('right to left: the arrow keys flip, Home and End do not', async () => {
   expect(await value()).toBe('0');
 });
 
+test('right to left: Shift with the arrow keys moves like the plain arrows', async () => {
+  await mount('<glass-slider dir="rtl" min="0" max="100" step="10" value="50"></glass-slider>');
+  await page.focus('glass-slider');
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await value()).toBe('60');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await value()).toBe('40');
+});
+
+test('a value cut by a smaller max stays cut when max grows again, like a native range', async () => {
+  await mount('<glass-slider min="0" max="100" value="20"></glass-slider>');
+  const out = await page.evaluate(async () => {
+    const el = document.querySelector('glass-slider') as Sl;
+    el.value = '80';
+    el.setAttribute('max', '50');
+    await el.updateComplete;
+    const cut = el.value;
+    el.setAttribute('max', '100');
+    await el.updateComplete;
+    return { cut, after: el.value, thumbInput: el.shadowRoot!.querySelector('input')!.value };
+  });
+  expect(out).toEqual({ cut: '50', after: '50', thumbInput: '50' });
+  // A value that was never set is the default: it follows the attribute and the range, and a reset still goes back to it.
+  await mount('<form><glass-slider min="0" max="100" value="80"></glass-slider></form>');
+  const dflt = await page.evaluate(async () => {
+    const el = document.querySelector('glass-slider') as Sl;
+    el.setAttribute('max', '50');
+    await el.updateComplete;
+    el.setAttribute('max', '100');
+    await el.updateComplete;
+    const kept = el.value;
+    el.value = '10';
+    el.setAttribute('max', '50');
+    await el.updateComplete;
+    (document.querySelector('form') as HTMLFormElement).reset();
+    await el.updateComplete;
+    el.setAttribute('max', '60');
+    el.setAttribute('max', '100');
+    await el.updateComplete;
+    return { kept, reset: el.value };
+  });
+  expect(dflt).toEqual({ kept: '80', reset: '80' });
+});
+
+test('the thumb and the fill wait for the first update (the position is set by script), then show', async () => {
+  await mount('<glass-slider value="30"></glass-slider>');
+  const out = await page.evaluate(() => {
+    const el = document.querySelector('glass-slider') as Sl;
+    const root = el.shadowRoot!;
+    const visible = () => ['.thumb', '.fill'].map((s) => getComputedStyle(root.querySelector(s)!).visibility);
+    const ready = el.matches(':state(ready)');
+    return { ready, visible: visible() };
+  });
+  expect(out).toEqual({ ready: true, visible: ['visible', 'visible'] });
+});
+
+test('a slider removed while pressed and put back draws no stale lens', async () => {
+  await mount(`<glass-slider ${BASE} value="50"></glass-slider>`);
+  const out = await page.evaluate(async () => {
+    const el = document.querySelector('glass-slider') as Sl;
+    const input = el.shadowRoot!.querySelector('input')!;
+    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerId: 5, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 }));
+    await el.updateComplete;
+    const during = !!el.shadowRoot!.querySelector('glass-surface');
+    const parent = el.parentElement!;
+    el.remove();
+    parent.append(el);
+    await el.updateComplete;
+    return { during, after: !!el.shadowRoot!.querySelector('glass-surface') };
+  });
+  expect(out).toEqual({ during: true, after: false });
+});
+
 test('events are native only: input, change and invalid, never a glass event', async () => {
   await mount('<glass-slider value="10"></glass-slider>');
   await page.evaluate(() => {

@@ -308,7 +308,7 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
     if (!touch && (!this.#step(direction) || this.noAutorepeat)) return;
     // The end of the press, wherever the pointer is then: the button may be disabled by the step (a bound), which hides its events.
     window.addEventListener('pointerup', this.#onPointerUp);
-    window.addEventListener('pointercancel', this.#stopHold);
+    window.addEventListener('pointercancel', this.#onPointerCancel);
     window.addEventListener('blur', this.#stopHold);
     this.#pressId = event.pointerId;
     this.#pressedHalf = event.currentTarget as Element;
@@ -339,6 +339,12 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
     if (half && over === half) this.#step(direction);
   };
 
+  /** Only the pointer that pressed ends the press: a second finger that scrolls or is cancelled leaves it alone. */
+  readonly #onPointerCancel = (event: PointerEvent): void => {
+    if (event.pointerId !== this.#pressId) return;
+    this.#stopHold();
+  };
+
   readonly #stopHold = (): void => {
     if (this.#holdTimer !== undefined) clearTimeout(this.#holdTimer);
     this.#holdTimer = undefined;
@@ -346,7 +352,7 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
     this.#pressId = undefined;
     this.#pressedHalf = undefined;
     window.removeEventListener('pointerup', this.#onPointerUp);
-    window.removeEventListener('pointercancel', this.#stopHold);
+    window.removeEventListener('pointercancel', this.#onPointerCancel);
     window.removeEventListener('blur', this.#stopHold);
   };
 

@@ -648,6 +648,14 @@ test('touch: a press does not step when it lands, so a scroll that starts on the
   expect(await log()).toEqual([]);
 });
 
+test('touch: the pointercancel of a second finger does not end the press of the first', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5" no-autorepeat></glass-stepper>');
+  await touch('pointerdown');
+  await touch('pointercancel', 'increase', { id: 12 });
+  await touch('pointerup');
+  expect(await value()).toBe('6');
+});
+
 test('touch: a tap steps once when the finger lifts, and a hold steps from the first repeat on', async () => {
   await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5"></glass-stepper>');
   await touch('pointerdown');
