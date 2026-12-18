@@ -1435,6 +1435,22 @@ test('L-8d a disclosure row in a plain list is a button: a Tab stop named by its
   }
 });
 
+test('L-8h the action button of a disclosure row shows a focus ring on itself after Tab (outline or box shadow, not on a pseudo-element)', async () => {
+  await mount('<glass-list aria-label="Settings"><glass-list-row id="d" accessory="disclosure">Wi-Fi</glass-list-row></glass-list>');
+  await page.keyboard.press('Tab');
+  const ring = await page.evaluate(() => {
+    const button = document.querySelector('#d')!.shadowRoot!.activeElement!;
+    const style = getComputedStyle(button);
+    return {
+      tag: button.localName,
+      outline: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+      shadow: style.boxShadow !== 'none',
+    };
+  });
+  expect(ring.tag).toBe('button');
+  expect(ring.outline || ring.shadow).toBe(true);
+});
+
 test('L-8g a disclosure row: the button holds leading and content only; a switch in trailing is outside it and its click is not the row click; the whole row still activates', async () => {
   await mount(
     '<glass-list aria-label="Settings"><glass-list-row id="d" accessory="disclosure"><span slot="leading" id="lead">i</span>Wi-Fi<span slot="subtitle">Home</span>' +

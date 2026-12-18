@@ -122,11 +122,8 @@ export const listRowStyles = css`
   .tail ::slotted(*) {
     pointer-events: auto;
   }
-  /* The ring is drawn on the cover, so it surrounds the whole row, inside it: paint containment clips it outside. */
+  /* The ring is drawn on the button itself, like every other control (a ring on ::after is not seen as the ring of the focused element). It sits inside: paint containment clips it outside. */
   .action:focus-visible {
-    outline: none;
-  }
-  .action:focus-visible::after {
     outline: auto;
     outline-offset: calc(var(--glass-width-focus-ring) * -1);
   }
@@ -267,7 +264,7 @@ export const listRowStyles = css`
     outline: none;
   }
   :host(:state(focus-ring-apple):focus-visible) .row,
-  :host(:state(focus-ring-apple)) .action:focus-visible::after {
+  :host(:state(focus-ring-apple)) .action:focus-visible {
     outline: none;
     box-shadow:
       0 0 0 var(--glass-width-focus-ring) color-mix(in srgb, var(--glass-color-accent) 50%, transparent),
@@ -275,7 +272,7 @@ export const listRowStyles = css`
   }
   @media (forced-colors: active) {
     :host(:state(focus-ring-apple):focus-visible) .row,
-    :host(:state(focus-ring-apple)) .action:focus-visible::after {
+    :host(:state(focus-ring-apple)) .action:focus-visible {
       outline: var(--glass-width-focus-ring) solid Highlight;
       box-shadow: none;
     }
