@@ -1,6 +1,6 @@
 # S07 spec: Toggles
 
-Task: [S07](../tasks/S07-toggles.md). Registry rows C1-05, C1-07, C1-08, C1-09, C1-10, bases B5 (Button base, Toggle input base). Items marked **Q1** to **Q8** (section 8) are open and wait for the owner. Nothing that depends on them is built until they are answered.
+Task: [S07](../tasks/S07-toggles.md). Registry rows C1-05, C1-07, C1-08, C1-09, C1-10, bases B5 (Button base, Toggle input base). Items marked **Q1** to **Q8** were answered as decisions S07-a to S07-h (section 8). Further choices follow rule P19 and get rows S07-i onward.
 
 ## 1. Goal
 
@@ -48,24 +48,33 @@ Same as [S03 spec section 2](S03-text-and-images.md#2-shared-rules-all-four): fi
 
 - `GlassChip extends GlassButtonBase` sharing the toggle hook from section 3. Inner `<button aria-pressed>` when `selectable`, plain otherwise.
 - `selectable`: like the toggle button (form value, reset, restore, `input`, `change`).
-- `removable`: a trailing remove button (Tabler `x`, own accessible name from a localised string or `remove-label`), Delete / Backspace on the chip also removes. Event and who removes it from the DOM: **Q5**. Exit motion `exit`; Reduce Motion fade. Focus moves to the next chip, else the previous, else stays with the app.
+- `removable`: a trailing remove button (Tabler `x`, own accessible name from a localised string or `remove-label`), Delete / Backspace on the chip also removes. Fires `glass-remove` only; the app removes the chip and moves focus (S07-e).
 - Leading icon slot `icon`. Look: **Q7**. Glass optional (registry): **Q8**.
 
-## 8. Open questions (owner)
+## 8. Decisions (answers to Q1 to Q8)
 
-| ID | Question | Options (suggested first) |
+| Q | Decision | Row |
 |---|---|---|
-| Q1 | Checkbox and radio look on iOS (Apple has no iOS checkbox or radio) | a) macOS look, iOS sizes; b) round iOS selection circle (Mail/Reminders) for both, dot for radio; c) only macOS look, no iOS size set |
-| Q2 | Do checkbox and radio carry their own label text? (switch does not, G24b-m) | a) default slot is the label, trailing, clicking it toggles (macOS checkbox has a title); b) no label, app uses `<label>` like the switch |
-| Q3 | Who submits a radio group's value | a) radios submit (native); group only passes `name`, `disabled`, `required` to its radios and exposes `value`; b) group is form-associated and submits, radios inside a group do not |
-| Q4 | Toggle button look when on | a) Apple's button-style toggle: on = `bordered-tinted` look (accent tint, accent label), off = the set `variant`; b) on = `bordered-prominent` (accent fill, white label); c) on = the set variant plus an accent ring |
-| Q5 | Chip removal (no native event fits, P6) | a) cancelable `glass-remove` event on the chip (CEM-justified); if not prevented the chip plays its exit and removes itself; b) `glass-remove` only, the app removes the chip; c) no event, the remove button is a native `commandfor` invoker the app wires |
-| Q6 | Toggle button state name | a) `pressed` (ARIA name); b) `checked` (same as checkbox and switch) |
-| Q7 | Chip look | a) capsule, gray fill, selected = accent fill with white label; b) selected = accent tint with accent label; c) bordered outline, selected = filled |
-| Q8 | Chip on glass | a) no glass by default, `variant="glass"` opt-in like the button; b) always glass |
+| Q1 | iOS uses the macOS look (rounded-square checkbox, radio dot) at iOS sizes | S07-a |
+| Q2 | Checkbox and radio carry their own label: default slot, trailing, clicking it toggles | S07-g |
+| Q3 | Radios submit (native). The group passes `name`, `disabled`, `required` to its radios and exposes `value` (get and set) | S07-d |
+| Q4 | Toggle button on = `bordered-tinted` look (accent tint, accent label); off = the set `variant` | S07-h |
+| Q5 | Remove button (and Delete / Backspace) only fires `glass-remove` (bubbles, composed, not cancelable, CEM reason: no native event fits). The app removes the chip; the chip never removes itself. No exit motion owned by the chip | S07-e |
+| Q6 | State name `pressed`: `pressed` attribute = default (`defaultPressed`), `pressed` property = current, `:state(pressed-on)` or similar must not clash with the base's `pressed` press state (pick a clear state name, e.g. `on`, and document it) | S07-f |
+| Q7 | Chip: gray capsule; selected = accent fill, white label | S07-b |
+| Q8 | Chip flat by default; `variant="glass"` opt-in, like the button | S07-c |
+
+Consequences for sections 3 to 7: the chip's focus after removal is the app's job (document it); the chip has no `exit` motion entry. Labels (S07-g): `<label part="label"><slot></slot></label>` trailing; the wrapped input is named by the slotted text plus any outer `<label>`/`aria-label`.
 
 ## 9. Verify
 
 - Per component: `bun run` the single browser test file for it, then at the end one full run: unit, typecheck, `lint:conventions`, build (CEM + wrappers regenerate with no diff), a11y, visual (`test:visual:docker`), output to scratchpad.
 - Done-when items of the task each have a test: form submit and reset per control, checkbox mixed, radio group arrow roving (LTR and RTL), chip select and remove.
-- Tracker: S07 `"status":"progress"` now, `"review"` is set by the owner with the PR.
+- Tracker: S07 `"status":"done"` (owner's instruction).
+
+## 10. Work plan
+
+1. Groundwork (own commit): `GlassButtonBase` toggle hook (shared by toggle button and chip: pressed model, `aria-pressed`, form value/reset/restore, `input` + `change`), `GlassToggleInputBase` input `type` option (`radio`) and a label slot helper, new `SIZES` / colour tokens for checkbox, radio, chip (`bun run tokens`), any `a11y`/`interaction` helper needed. Existing switch and button tests must still pass.
+2. Components A: `glass-toggle-button`, `glass-chip`.
+3. Components B: `glass-checkbox`, `glass-radio`, `glass-radio-group`.
+4. Final: CEM, wrappers, react type-tests, react-ssr test, a11y list, axe support, conventions/decisions rows, visual baselines, full run, screenshots.
