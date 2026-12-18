@@ -60,12 +60,11 @@ export const buttonBaseStyles = [
       [part='base']::before {
         content: '';
         position: absolute;
-        inset-inline: 0;
-        inset-block: 0;
-        margin: auto;
-        /* A container that must not let the hit areas overlap (the button group) sets these to 100% on its shared axis. */
-        inline-size: var(--glass-button-hit-inline, max(100%, var(--glass-size-hit-target)));
-        block-size: var(--glass-button-hit-block, max(100%, var(--glass-size-hit-target)));
+        /* Negative insets grow the box evenly on both sides, to the hit target when the button is smaller (a centred box
+           with auto margins would only grow towards the end). A container that must not let the hit areas overlap (the
+           button group) sets these to 0px on its shared axis. */
+        inset-inline: var(--glass-button-hit-inset-inline, min(0px, calc((100% - var(--glass-size-hit-target)) / 2)));
+        inset-block: var(--glass-button-hit-inset-block, min(0px, calc((100% - var(--glass-size-hit-target)) / 2)));
       }
     }
     [part='base']:disabled {
