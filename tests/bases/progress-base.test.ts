@@ -163,6 +163,26 @@ test('value that is not a number is indeterminate: null, NaN, empty and text', a
   }
 });
 
+test('value of Infinity is full and -Infinity is empty, from the attribute and from code (NaN stays indeterminate)', async () => {
+  await mount('<glass-progress-test label="Upload" value="0.5" max="8"></glass-progress-test>');
+  await onEl((el) => el.setAttribute('value', '1e400'));
+  expect(await inner()).toMatchObject({ value: '8', max: '8' });
+  expect(await onEl((el) => el.matches(':state(indeterminate)'))).toBe(false);
+  await onEl((el) => el.setAttribute('value', '-1e400'));
+  expect(await inner()).toMatchObject({ value: '0', max: '8' });
+  await onEl((el) => (el.value = Infinity));
+  expect((await inner()).value).toBe('8');
+  await onEl((el) => (el.value = -Infinity));
+  expect((await inner()).value).toBe('0');
+  await onEl((el) => (el.value = NaN));
+  expect((await inner()).value).toBeNull();
+  await onEl((el) => el.setAttribute('value', 'Infinity'));
+  expect((await inner()).value).toBe('8');
+  // A max of Infinity is still not a usable max: 1.
+  await onEl((el) => el.setAttribute('max', '1e400'));
+  expect((await inner()).max).toBe('1');
+});
+
 test('removing value or max never throws: back to indeterminate and to max 1', async () => {
   await mount('<glass-progress-test label="Upload" value="3" max="8"></glass-progress-test>');
   await onEl((el) => el.removeAttribute('value'));

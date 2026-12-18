@@ -161,6 +161,16 @@ test('the ring has an accent arc with round ends, as long as the fraction, on a 
   expect((await ring()).arcOpacity).toBe(0);
 });
 
+test('value of Infinity is full and -Infinity is empty, not indeterminate (same base as the bar)', async () => {
+  await mount('<glass-progress-circle label="Upload" value="0.5" max="4"></glass-progress-circle>');
+  await onEl((el) => el.setAttribute('value', '1e400'));
+  expect(await inner()).toMatchObject({ value: '4', max: '4' });
+  expect(await onEl((el) => el.matches(':state(indeterminate)'))).toBe(false);
+  await onEl((el) => el.setAttribute('value', '-1e400'));
+  expect((await inner()).value).toBe('0');
+  expect(await onEl((el) => el.matches(':state(indeterminate)'))).toBe(false);
+});
+
 test('the arc starts at 12 o clock and runs clockwise: the first point is straight above the middle', async () => {
   await mount('<glass-progress-circle label="Download" motion="none" value="0.25" control-size="large" platform="macos"></glass-progress-circle>');
   const points = await onEl((el) => {

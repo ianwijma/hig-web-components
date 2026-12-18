@@ -25,7 +25,7 @@ Known review findings to check on every component: forced-colours states must lo
 
 - Capsule track + accent fill from inline-start (RTL: from the right, via logical props).
 - Thickness (P19, Apple kit): iOS 4 px; macOS `control-size` small 6 / medium 10 (default medium). iOS has one size; `control-size` is ignored there (document). Track `#787878` at 20 % (kit), fill = accent. Increase Contrast: stronger track. Forced colours: track border `CanvasText`, fill `Highlight`.
-- Indeterminate (S41-a, S41-b): an accent segment slides across the track in a loop (inline direction, RTL mirrored), same on iOS and macOS. Motion `loop`. Reduce Motion (Q12): segment stands still full width and pulses opacity. `motion="none"`: stands still.
+- Indeterminate (S41-a, S41-b): an accent segment slides across the track in a loop (inline direction, RTL mirrored), same on iOS and macOS. Motion `loop`. Reduce Motion (Q12): segment stands still, centred and 40 % wide (S41-x, as in forced colours S41-t), and pulses opacity. `motion="none"` and `motion-loop="none"`: stands still the same way.
 - Width: fills its inline size (block element, `min-inline-size` token).
 
 ## 5. `glass-progress-circle` (C6-02)

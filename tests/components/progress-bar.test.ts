@@ -162,6 +162,9 @@ test('the fill is as wide as the fraction of the track', async () => {
 test('a value change animates and jumps with motion="none"', async () => {
   await mount('<glass-progress-bar label="Upload" value="0" style="inline-size: 200px"></glass-progress-bar>');
   await onEl((el) => (el.value = 1));
+  // Right after the change the fill is still on its way: an animation runs on .base and the fill is not yet full.
+  expect(await onEl((el) => el.shadowRoot!.querySelector('.base')!.getAnimations().length)).toBeGreaterThan(0);
+  expect((await boxes()).fill.width).toBeLessThan(199);
   await page.waitForFunction(
     () => document.querySelector('glass-progress-bar')!.shadowRoot!.querySelector('.fill')!.getBoundingClientRect().width > 199,
   );
@@ -238,8 +241,8 @@ test('Reduce Motion: no slide, the segment spans the track and its opacity pulse
   await mount('<glass-progress-bar label="Loading" style="inline-size: 200px"></glass-progress-bar>');
   expect(await animations()).toEqual({ sweep: 0, segment: 1 });
   const { track, segment } = await boxes();
-  expect(segment.left).toBeCloseTo(track.left, 0);
-  expect(segment.width).toBeCloseTo(track.width, 0);
+  expect(segment.left).toBeCloseTo(track.left + 60, 0);
+  expect(segment.width).toBeCloseTo(80, 0);
   expect(await onEl((el) => el.matches(':state(indeterminate-still)'))).toBe(true);
   // The opacity is a real pulse: it differs a half cycle apart.
   const opacityAt = (time: number) =>
@@ -264,10 +267,23 @@ test('motion="none": the segment stands still over the track, nothing runs', asy
   await mount('<glass-progress-bar label="Loading" motion="none" style="inline-size: 200px"></glass-progress-bar>');
   expect(await animations()).toEqual({ sweep: 0, segment: 0 });
   const { track, segment } = await boxes();
-  expect(segment.width).toBeCloseTo(track.width, 0);
+  expect(segment.width).toBeCloseTo(track.width * 0.4, 0);
   expect(await onEl((el) => parseFloat(getComputedStyle(el.shadowRoot!.querySelector('.segment')!).opacity))).toBe(1);
   await settle();
-  expect((await boxes()).segment.left).toBeCloseTo(track.left, 0);
+  expect((await boxes()).segment.left).toBeCloseTo(track.left + track.width * 0.3, 0);
+});
+
+test('a still indeterminate bar differs from a full determinate bar (S41-x)', async () => {
+  for (const attribute of ['motion="none"', 'motion-loop="none"']) {
+    await mount(`<glass-progress-bar label="Loading" ${attribute} style="inline-size: 200px"></glass-progress-bar>`);
+    const still = await boxes();
+    await mount(`<glass-progress-bar label="Done" value="1" motion="none" style="inline-size: 200px"></glass-progress-bar>`);
+    const full = await boxes();
+    expect(full.fill.width).toBeCloseTo(200, 0);
+    expect(still.segment.width).toBeCloseTo(80, 0);
+    expect(still.segment.width).toBeLessThan(full.fill.width - 100);
+    expect(still.segment.left - still.track.left).toBeCloseTo(60, 0);
+  }
 });
 
 test('motion-loop="none" stands still while the rest keeps its motion', async () => {

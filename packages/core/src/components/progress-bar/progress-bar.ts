@@ -16,8 +16,8 @@ const SWEEP = '--glass-progress-sweep';
  * animates, and jumps under Reduce Motion or `motion="none"`.
  *
  * Indeterminate (no `value`): an accent segment slides across the track in a loop, the same on iOS and macOS (S41-a, S41-b). In
- * right-to-left text it moves the other way. Under Reduce Motion the segment stands still over the whole track and its opacity
- * pulses (Q12). With `motion="none"` (or `motion-loop="none"`) it stands still.
+ * right-to-left text it moves the other way. Under Reduce Motion the segment stands still, centred and 40 % wide (S41-x), and its
+ * opacity pulses (Q12). With `motion="none"` (or `motion-loop="none"`) it stands still the same way.
  *
  * Thickness: iOS 4 px, one size, so `control-size` is ignored there. macOS: small 6 px, medium 10 px (default), large the medium
  * value. The bar fills the inline size of its container.

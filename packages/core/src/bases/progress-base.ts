@@ -19,6 +19,16 @@ function finiteOrNull(input: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+/** Like {@link finiteOrNull}, but keeps +Infinity and -Infinity (the value clamp turns them into `max` and 0). NaN is `null`. */
+function numberOrNull(input: unknown): number | null {
+  const number = finiteOrNull(input);
+  if (number !== null) return number;
+  if (input === null || input === undefined || typeof input === 'boolean') return null;
+  if (typeof input === 'string' && input.trim() === '') return null;
+  const raw = Number(input);
+  return Number.isNaN(raw) ? null : raw;
+}
+
 /**
  * Base class of the progress components (B5): the bar and the circle. It is abstract and has no tag.
  *
@@ -28,7 +38,7 @@ function finiteOrNull(input: unknown): number | null {
  *
  * - `value` and `max` (default 1, as native). No `value` (absent, `null`, empty or not a number) is indeterminate, as
  *   native: the inner `<progress>` has no `value` attribute, so it has no `aria-valuenow`. A value is clamped to 0 to `max`.
- *   A `max` that is not a number above zero is 1.
+ *   `Infinity` (for example `value="1e400"`) is `max` and `-Infinity` is 0. A `max` that is not a number above zero is 1.
  * - Name: the host `aria-labelledby`, `aria-label` and a `<label>` come first (G2), then the `label` attribute. With no name at
  *   all a development build warns (as the spinner, G24b-r); the progress bar is still exposed.
  * - `value-text` becomes `aria-valuetext`.
@@ -68,7 +78,7 @@ export abstract class GlassProgressBase extends GlassElement {
   #fraction: number | undefined;
 
   /** Current value, 0 to `max`. `null`, `undefined`, an empty string or anything that is not a number: indeterminate. */
-  @property({ attribute: 'value', converter: { fromAttribute: finiteOrNull } })
+  @property({ attribute: 'value', converter: { fromAttribute: numberOrNull } })
   accessor value: number | null | undefined;
 
   /** Largest value. Default 1. Anything that is not a number above zero is 1. */
@@ -97,7 +107,7 @@ export abstract class GlassProgressBase extends GlassElement {
 
   /** The value in use, clamped to 0 to the largest value, or `null` while indeterminate. */
   protected get resolvedValue(): number | null {
-    const value = finiteOrNull(this.value);
+    const value = numberOrNull(this.value);
     return value === null ? null : Math.min(this.resolvedMax, Math.max(0, value));
   }
 

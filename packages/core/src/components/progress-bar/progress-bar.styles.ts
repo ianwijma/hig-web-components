@@ -64,11 +64,11 @@ export const progressBarStyles = css`
   :host(:state(indeterminate)) .segment {
     display: block;
   }
-  /* Reduce Motion, motion="none" or motion-loop="none": the segment stands still and spans the whole track. Under Reduce Motion
-     it pulses its opacity (the loop). */
+  /* Reduce Motion, motion="none" or motion-loop="none": the segment stands still, centred and 40% wide (S41-x), so it does not look
+     like a finished bar. Under Reduce Motion it pulses its opacity (the loop). */
   :host(:state(indeterminate-still)) .segment {
-    inset-inline-start: 0;
-    inline-size: 100%;
+    inset-inline-start: 30%;
+    inline-size: 40%;
   }
 
   /* The native progress carries the semantics and is not drawn. */
@@ -92,8 +92,7 @@ export const progressBarStyles = css`
     box-shadow: inset 0 0 0 var(--_strong) var(--glass-color-label-secondary);
   }
 
-  /* Forced colours: the track has a CanvasText border, the fill is Highlight. A still indeterminate segment is a centred part of the
-     track, so it does not look like a full bar. */
+  /* Forced colours: the track has a CanvasText border, the fill is Highlight. */
   @media (forced-colors: active) {
     .track,
     .fill,
@@ -108,10 +107,6 @@ export const progressBarStyles = css`
     .fill,
     .segment {
       background: Highlight;
-    }
-    :host(:state(indeterminate-still)) .segment {
-      inset-inline-start: 30%;
-      inline-size: 40%;
     }
   }
 `;
