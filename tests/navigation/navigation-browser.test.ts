@@ -561,6 +561,55 @@ test('fallback path: the event bubbles up to the document', async () => {
   expect(seen).toEqual(['glass-push']);
 });
 
+test('events: false, fallback path: push and pop report through onNavigate and fire no glass-push or glass-pop', async () => {
+  await page.evaluate(() => {
+    window.glassNavEventsOff = true;
+  });
+  await mount('', { api: false });
+  const before = (await snapshot()).historyLength;
+  await push('a');
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop());
+  const now = await snapshot();
+  expect(now.usesApi).toBe(false);
+  expect(now.fired).toEqual([]);
+  expect(now.changes.map((c) => `${c.direction}:${c.to}`)).toEqual(['push:a', 'pop:root']);
+  expect(now.historyLength).toBe(before + 1); // the history is still written
+});
+
+test('history: false: push and pop change the stack alone, Navigation API path', async () => {
+  await mount();
+  const before = (await snapshot()).historyLength;
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.push({ key: 'quiet', url: '/quiet' }, { history: false }));
+  let now = await snapshot();
+  expect(now.keys).toEqual(['root', 'quiet']);
+  expect(now.path).toBe('/');
+  expect(now.historyLength).toBe(before);
+  expect(now.changes.at(-1)).toMatchObject({ direction: 'push', to: 'quiet', trigger: 'api' });
+
+  // Popped alone too, even without the option.
+  expect(await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop())).toBe(true);
+  now = await snapshot();
+  expect(now.keys).toEqual(['root']);
+  expect(now.path).toBe('/');
+  expect(now.historyLength).toBe(before);
+  expect(now.changes.at(-1)).toMatchObject({ direction: 'pop', to: 'root', trigger: 'api' });
+});
+
+test('history: false: push and pop write no history entry, fallback path', async () => {
+  await mount('', { api: false });
+  const before = (await snapshot()).historyLength;
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.push({ key: 'quiet', url: '/quiet' }, { history: false }));
+  let now = await snapshot();
+  expect(now.keys).toEqual(['root', 'quiet']);
+  expect(now.path).toBe('/');
+  expect(now.historyLength).toBe(before);
+  await page.evaluate(() => (document.getElementById('el') as GlassNavTest).nav.pop({ history: false }));
+  now = await snapshot();
+  expect(now.keys).toEqual(['root']);
+  expect(now.path).toBe('/');
+  expect(now.historyLength).toBe(before);
+});
+
 test('concurrent push and pop run one after the other', async () => {
   await mount();
   await page.evaluate(async () => {

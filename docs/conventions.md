@@ -430,6 +430,7 @@ Record the result in the PR.
 - Native first (D: P6, P17). The Navigation API `navigate` event is used where `navigation` exists. `glass-push` and `glass-pop` are dispatched only without the Navigation API, with `@fires` and a `custom-events.json` entry (section 6).
 - Back swipe starts only inside the leading edge and honours the `gestures` setting (P11). Keyboard back is `Alt+ArrowLeft` and `Meta+[`, and is not gated by `gestures` (P11).
 - Transition is `slide` for full motion, `fade` for reduced and `none` for none, from the `motion-enter` / `motion` setting (Q12). Reduced motion keeps the drag following the finger.
+- A host that declares no event of its own passes `events: false` (no `glass-push` or `glass-pop` even without the Navigation API). `push(entry, { history: false })` and `pop({ history: false })` change the stack without a history entry, and an entry pushed that way is popped alone (S36).
 - During a view transition `<html>` carries `data-glass-nav="<direction>-<transition>"` (for example `push-slide`) so app CSS can style `::view-transition-*`. Components ship no such CSS.
 
 ## 21. Scrolling and drag and drop (G16b)
