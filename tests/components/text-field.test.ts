@@ -116,6 +116,73 @@ test('required and empty is invalid, the host fires invalid, and the field then 
   expect(result).toEqual({ valid: false, invalid: 1, before: false, after: true, missing: true, aria: 'true' });
 });
 
+test('setCustomValidity shows the invalid look and aria-invalid at once once the field was touched, and clearing it removes them', async () => {
+  await mount('<glass-text-field value="Ada" aria-label="Name"></glass-text-field>');
+  await input().focus();
+  await input().blur();
+  const result = await page.evaluate(() => {
+    const field = document.querySelector('glass-text-field') as Field & { setCustomValidity(m: string): void };
+    const inner = field.shadowRoot!.querySelector('input')!;
+    const read = () => ({ invalid: field.matches(':state(invalid)'), aria: inner.getAttribute('aria-invalid') });
+    const before = read();
+    field.setCustomValidity('Name taken');
+    const set = read();
+    field.setCustomValidity('');
+    return { before, set, cleared: read() };
+  });
+  expect(result).toEqual({ before: { invalid: false, aria: null }, set: { invalid: true, aria: 'true' }, cleared: { invalid: false, aria: null } });
+});
+
+test('setCustomValidity before the user touched the field shows nothing; reportValidity then shows it', async () => {
+  await mount('<glass-text-field value="Ada" aria-label="Name"></glass-text-field>');
+  const result = await page.evaluate(() => {
+    const field = document.querySelector('glass-text-field') as Field & { setCustomValidity(m: string): void; reportValidity(): boolean };
+    const inner = field.shadowRoot!.querySelector('input')!;
+    field.setCustomValidity('Name taken');
+    const untouched = field.matches(':state(invalid)');
+    const reported = field.reportValidity();
+    return { untouched, reported, invalid: field.matches(':state(invalid)'), aria: inner.getAttribute('aria-invalid') };
+  });
+  expect(result).toEqual({ untouched: false, reported: false, invalid: true, aria: 'true' });
+});
+
+test('at text scale 2.5 the line stays inside the fill, on iOS and macOS', async () => {
+  await mount('<glass-text-field id="i" platform="ios" value="Ada" aria-label="A"></glass-text-field><glass-text-field id="m" platform="macos" value="Ada" aria-label="B"></glass-text-field>');
+  const measure = (selector: string) =>
+    page.evaluate((s) => {
+      const root = document.querySelector(s)!.shadowRoot!;
+      const field = root.querySelector('.field')!.getBoundingClientRect();
+      const control = root.querySelector('input')!;
+      const box = control.getBoundingClientRect();
+      return { height: field.height, top: box.top - field.top, bottom: field.bottom - box.bottom };
+    }, selector);
+  const normal = { i: await measure('#i'), m: await measure('#m') };
+  await page.evaluate(() => window.glassTextField.configure({ textScale: 2.5 }));
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for (const id of ['i', 'm'] as const) {
+    const large = await measure(`#${id}`);
+    expect(large.height).toBeGreaterThan(normal[id].height);
+    expect(large.top).toBeGreaterThanOrEqual(-0.5);
+    expect(large.bottom).toBeGreaterThanOrEqual(-0.5);
+  }
+});
+
+test('removing the type attribute falls back to text without a warning', async () => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+  await mount('<glass-text-field type="email" aria-label="A"></glass-text-field>');
+  const type = await page.evaluate(async () => {
+    const field = document.querySelector('glass-text-field') as Field;
+    field.removeAttribute('type');
+    await field.updateComplete;
+    return field.shadowRoot!.querySelector('input')!.type;
+  });
+  expect(type).toBe('text');
+  expect(warnings.filter((w) => w.includes('Invalid type'))).toEqual([]);
+});
+
 test('email type: a bad value is a typeMismatch, a good one is valid; an unknown type is text', async () => {
   await mount('<glass-text-field id="a" type="email" value="nope" aria-label="Email"></glass-text-field><glass-text-field id="b" type="number" aria-label="B"></glass-text-field>');
   const result = await page.evaluate(() => {

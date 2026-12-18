@@ -90,7 +90,8 @@ export class GlassTextField extends GlassTextInputBase {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    if (changed.has('type') && !TYPES.includes(this.type)) {
+    // `removeAttribute('type')` sets `null`: that is "no type", the default, not a wrong one.
+    if (changed.has('type') && (this.type as string | null) !== null && !TYPES.includes(this.type)) {
       devWarn(`Invalid type "${this.type}" on <glass-text-field>. It is used as "text". Use text, email, url or tel (number and password have their own tags).`);
     }
   }

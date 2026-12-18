@@ -315,6 +315,11 @@ export abstract class GlassTextInputBase extends FormAssociatedMixin(GlassElemen
     this.#composing = false;
   };
 
+  /** `setCustomValidity()` changes validity outside an update: show or clear the invalid look at once. */
+  protected override validityChanged(): void {
+    this.#syncInvalid();
+  }
+
   readonly #onInvalid = (): void => {
     this.#interacted = true;
     this.#syncInvalid();

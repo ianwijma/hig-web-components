@@ -46,7 +46,7 @@ export const textInputStyles = css`
     gap: var(--glass-space-text-field-gap);
     box-sizing: border-box;
     inline-size: 100%;
-    block-size: var(--_field-height, var(--glass-size-text-field-height));
+    min-block-size: var(--_field-height, var(--glass-size-text-field-height));
     padding-inline: var(--glass-space-text-field-inline);
     border-radius: var(--_field-radius, var(--glass-radius-field));
     background: var(--_fill);
