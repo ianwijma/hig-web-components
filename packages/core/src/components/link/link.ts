@@ -21,7 +21,12 @@ interface ParentWatch {
 }
 
 /** One observer per parent for all the links in it (a list of links does not make a list of observers). */
-const parentWatches = new WeakMap<Node, ParentWatch>();
+let watches: WeakMap<Node, ParentWatch> | undefined;
+
+/** Created on first use, not at import. */
+function parentWatchesMap(): WeakMap<Node, ParentWatch> {
+  return (watches ??= new WeakMap());
+}
 
 /**
  * Calls `check` when a direct child of `parent` is added or removed, or the text of a direct text child changes.
@@ -29,6 +34,7 @@ const parentWatches = new WeakMap<Node, ParentWatch>();
  * Returns the function that stops watching.
  */
 function watchParentText(parent: Node, check: () => void): () => void {
+  const parentWatches = parentWatchesMap();
   let watch = parentWatches.get(parent);
   if (!watch) {
     const checks = new Set<() => void>();
