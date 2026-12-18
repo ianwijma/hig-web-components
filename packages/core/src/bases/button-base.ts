@@ -63,8 +63,9 @@ export const buttonBaseStyles = [
         inset-inline: 0;
         inset-block: 0;
         margin: auto;
-        inline-size: max(100%, var(--glass-size-hit-target));
-        block-size: max(100%, var(--glass-size-hit-target));
+        /* A container that must not let the hit areas overlap (the button group) sets these to 100% on its shared axis. */
+        inline-size: var(--glass-button-hit-inline, max(100%, var(--glass-size-hit-target)));
+        block-size: var(--glass-button-hit-block, max(100%, var(--glass-size-hit-target)));
       }
     }
     [part='base']:disabled {
