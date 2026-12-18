@@ -40,6 +40,8 @@ export interface FixtureState {
   listEmits: string[][];
   /** v-model of the radio group of the Model fixture. */
   size: string;
+  /** v-model of the checkbox of the Model fixture, which has a text field in its label. */
+  agree: boolean;
   /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
   gradient: unknown;
 }
@@ -71,6 +73,7 @@ export const fresh = (): FixtureState => ({
   list: [],
   listEmits: [],
   size: 'a',
+  agree: true,
   gradient: undefined,
 });
 

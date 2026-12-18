@@ -149,6 +149,14 @@ test('a radio group has v-model on its value: a click on a radio updates it, and
   expect(await h.page.evaluate(() => (document.querySelector('#rg') as HTMLElement & { value: string }).value)).toBe('b');
 });
 
+test('typing in a text field inside a checkbox wrapper does not touch its model', async () => {
+  await h.mount('Model');
+  await h.page.locator('#nested').fill('hello');
+  await h.settle();
+  expect((await h.state()).agree).toBe(true);
+  expect(await h.page.evaluate(() => (document.querySelector('#cb') as HTMLElement & { checked: boolean }).checked)).toBe(true);
+});
+
 test('B8: the v-model state is in the form data on submit', async () => {
   await h.mount('Model');
   // Set by the app: the wrapper writes the element property, which is what the form reads.

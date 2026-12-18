@@ -61,6 +61,21 @@ const switchLike = comp({
   },
 });
 
+describe('a group that only exposes a value', () => {
+  test('gains no controlled value in React: `value` stays a plain prop', async () => {
+    const group = comp({
+      tag: 'x-group',
+      className: 'XGroup',
+      properties: [prop('value', { type: t('string') })],
+      events: [{ name: 'change', kind: 'native', type: t('Event'), detail: null, bubbles: null, description: 'Changed.', inheritedFrom: null }],
+      form: { associated: false, value: { property: 'value', defaultProperty: '', attribute: '', type: t('string'), kind: 'value' }, firesInput: false, firesChange: true, firesInvalid: false },
+    });
+    const out = await gen(group);
+    expect(out).toContain("value: null,");
+    expect(out).not.toContain("event: 'change'");
+  });
+});
+
 describe('generated file', () => {
   test('starts with the "use client" directive, then the header, has the pure annotation and no code at module level but declarations and createWrapper calls', async () => {
     const out = await gen(comp());

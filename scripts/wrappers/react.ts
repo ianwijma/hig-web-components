@@ -119,10 +119,11 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
 
   // The event after which a controlled value is enforced. `input` is fired by the browser itself, so its enforcement
   // is deferred (see runtime.ts); `change` is not.
-  const valueEvent = c.form?.value ? (c.form.value.kind === 'checked' ? 'change' : c.form.firesInput ? 'input' : 'change') : null;
-  const value = c.form?.value
-    ? `{ property: ${quote(c.form.value.property)}, event: ${quote(valueEvent!)}, deferred: ${valueEvent === 'input'} }`
-    : 'null';
+  // Only a form control has a controlled value. A group that merely exposes a `value` (a radio group) gains the typed events only:
+  // its `value` stays a plain prop, as before.
+  const control = c.form?.associated ? c.form.value : null;
+  const valueEvent = control ? (control.kind === 'checked' ? 'change' : c.form!.firesInput ? 'input' : 'change') : null;
+  const value = control ? `{ property: ${quote(control.property)}, event: ${quote(valueEvent!)}, deferred: ${valueEvent === 'input'} }` : 'null';
   const block = (entries: string[]): string => (entries.length ? `{\n${entries.join('\n')}\n  }` : '{}');
 
   const ownUnion = own.length ? `, ${own.map(quote).join(' | ')}` : '';
