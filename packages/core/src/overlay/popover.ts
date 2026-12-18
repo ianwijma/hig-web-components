@@ -530,6 +530,28 @@ export const popoverStyles = css`
     position-try-fallbacks: flip-block;
     transform-origin: 50% 100%;
   }
+  /* Firefox misplaces a box centred on its anchor ('anchor-center') or placed with 'position-area' when the popover is
+     right-to-left: it lands far off the anchor, even off screen. The same physical inset that the start and end rules use
+     works, so a right-to-left top or bottom popover has its right edge on the right edge of the anchor (the start edge
+     there) in Firefox, not centred. A translate of half the width would centre it, but Firefox then places an anchored
+     child (a submenu) by the box without the translate. The host margin is taken off, as it moves the box inward.
+     flip-block swaps the 'top' inset for 'bottom' like it swaps the position area. */
+  @supports (-moz-appearance: none) {
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='bottom']),
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='top']) {
+      position-area: none;
+      inset: auto;
+      justify-self: auto;
+      /* glass-allow-value: Firefox needs the physical side here, see above */
+      right: calc(anchor(right) - var(--glass-space-bar-gap));
+    }
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='bottom']) {
+      top: anchor(bottom);
+    }
+    :host([data-glass-presentation='popover']:dir(rtl)[data-glass-anchored][data-glass-placement='top']) {
+      bottom: anchor(top);
+    }
+  }
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='start']),
   :host([data-glass-presentation='popover'][data-glass-anchored][data-glass-placement='end']) {
     align-self: anchor-center;
