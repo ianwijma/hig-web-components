@@ -66,6 +66,7 @@ function hasSiblingText(link: Node): boolean {
  * @attr {string} type - Media type of the target. Native.
  * @attr {string} referrerpolicy - Referrer policy of the request. Native.
  * @attr {string} ping - Addresses to notify when the link is followed. Native.
+ * @attr {string} aria-current - Marks the link as the current item (`page`, `step`, ...). Passed to the inner anchor.
  * @attr {'auto' | 'none' | 'hover' | 'always'} underline - When the text is underlined. Default `auto`: underlined in running text, plain when the link stands alone.
  * @attr {string} accent - Accent colour (setting).
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
