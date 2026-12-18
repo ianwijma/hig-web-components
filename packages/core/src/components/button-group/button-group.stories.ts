@@ -94,7 +94,8 @@ function decorate(root: HTMLElement): HTMLElement {
 
 type Render = (args: unknown, context: unknown) => HTMLElement;
 
-const states = statesStory(stories);
+// No shared `content`: the template would set it after the row's own `innerHTML` and replace the row's buttons.
+const states = statesStory({ ...stories, content: undefined });
 
 /** Glass looks that merge into one shape, a pressed and a disabled member, looks that do not merge, icon buttons, vertical and RTL. */
 export const States: StoryObj = {
