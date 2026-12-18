@@ -718,17 +718,29 @@ test('drag: a fast flick down over a short distance closes the sheet', async () 
   if (engineName === 'firefox') return;
   await mount(basic({ inner: '<p style="margin:0;block-size:400px">Tall content</p>' }));
   await openByClick();
-  const grabber = await box('#p .grabber');
-  const x = grabber.left + grabber.width / 2;
-  const y = grabber.top + grabber.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y + 12, { steps: 2 });
-  await page.mouse.move(x, y + 26, { steps: 2 });
-  // Short of the distance that closes on its own (a fraction of the sheet height), so only the speed can close it.
+  // Pointer events made in the page, one every 8 ms of the page's own clock (as in sheet.test.ts), so the release speed does not
+  // depend on how busy the machine or the protocol is.
   const height = await page.evaluate(() => document.getElementById('p')!.getBoundingClientRect().height);
+  // Short of the distance that closes on its own (a fraction of the sheet height), so only the speed can close it.
   expect(26).toBeLessThan(height * 0.4);
-  await page.mouse.up();
+  await page.evaluate(() => {
+    const grabber = document.getElementById('p')!.shadowRoot!.querySelector('.grabber') as HTMLElement;
+    const r = grabber.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const fire = (type: string, py: number): void => {
+      grabber.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, composed: true, cancelable: true, pointerId: 77, isPrimary: true, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: py }),
+      );
+    };
+    fire('pointerdown', y);
+    for (let step = 1; step <= 4; step++) {
+      const end = performance.now() + 8;
+      while (performance.now() < end);
+      fire('pointermove', y + (26 * step) / 4);
+    }
+    fire('pointerup', y + 26);
+  });
   await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
 }, SHEET);
 

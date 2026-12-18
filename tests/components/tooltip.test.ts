@@ -420,6 +420,8 @@ async function escapeClosesOneAtATime(target: Page): Promise<void> {
   const open = (id: string) => target.evaluate((i) => (i === 'tip' ? document.querySelector('glass-tooltip') : document.getElementById(i))!.matches(':popover-open'), id);
   await target.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
   expect(await open('p')).toBe(true);
+  // A manual tooltip listens for Esc from the `toggle` event of its opening on: a task after `:popover-open` is true.
+  await target.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await target.keyboard.press('Escape');
   await target.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
   // Give a wrongly closing second effect of the same key a few frames to show up.

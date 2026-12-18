@@ -316,8 +316,15 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     const root = this.getRootNode() as Document | ShadowRoot | Element;
     const target = this.commandFor && 'getElementById' in root ? root.getElementById(this.commandFor) : null;
     // Native browsers ignore an unresolved target; clearing keeps a removed or renamed one from staying wired.
+    // A button that never had an invoker is left alone: an empty `command` attribute on a `type=submit` button makes Chromium warn.
+    if (!target && !this.#invoked) return;
+    this.#invoked = target !== null;
     setInvoker(button, target, target ? this.command : '');
+    if (!target) button.removeAttribute('command');
   }
+
+  /** True while the inner button points at a `commandfor` target. */
+  #invoked = false;
 
   /**
    * Wraps `content` in the inner `<button part="base">`. The subclass calls it from `render()`.

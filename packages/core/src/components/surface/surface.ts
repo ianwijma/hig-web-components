@@ -499,8 +499,11 @@ export class GlassSurface extends GlassElement {
     // resize the observer has not run yet, and the rounded size is the newer one for that frame.
     const fresh = (observed: number | undefined, rounded: number): number =>
       observed !== undefined && Math.abs(observed - rounded) < 1 ? observed : rounded;
-    const width = size ? Math.round(size.w) : fresh(this.#boxSize?.width, this.offsetWidth);
-    const height = size ? Math.round(size.h) : fresh(this.#boxSize?.height, this.offsetHeight);
+    // Only a surface with a tail (a popover) takes the fractional box: its outline has to meet the arrow without a seam. Every
+    // other surface keeps the rounded box, so their pictures do not move by a pixel.
+    const box = this.tail ? this.#boxSize : null;
+    const width = size ? Math.round(size.w) : fresh(box?.width, this.offsetWidth);
+    const height = size ? Math.round(size.h) : fresh(box?.height, this.offsetHeight);
     const half = Math.min(width, height) / 2;
     if (this.#radiusName !== null && this.#radiusStale) {
       // The token as the host resolves it now (platform, CSS override). Read again only after a change that can move it, not every frame.
