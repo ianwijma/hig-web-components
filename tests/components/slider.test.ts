@@ -791,20 +791,44 @@ grabsThumb('a press beside the middle of the native thumb grabs it and does not 
   expect(pressed).toBeCloseTo(50, 0);
 });
 
-test('a slider taken out while pressed and put back draws no stale lens', async () => {
-  await mount(`<glass-slider ${BASE}></glass-slider>`);
-  const lens = await page.evaluate(async () => {
-    const el = document.querySelector('glass-slider') as Sl;
-    const input = el.shadowRoot!.querySelector('input')!;
-    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerId: 3, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1 }));
-    await el.updateComplete;
-    const during = !!el.shadowRoot!.querySelector('glass-surface');
-    el.remove();
-    document.body.append(el);
-    await el.updateComplete;
-    return { during, after: !!el.shadowRoot!.querySelector('glass-surface') };
-  });
-  expect(lens).toEqual({ during: true, after: false });
+test('a large value (epoch milliseconds) steps the right way: the arrow keys and the page keys never round it down', async () => {
+  await mount('<glass-slider min="1700000000000" max="1800000000000" step="1" value="1734567890123"></glass-slider>');
+  await page.focus('glass-slider');
+  await page.keyboard.press('ArrowRight');
+  expect(await value()).toBe('1734567890124');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  expect(await value()).toBe('1734567890122');
+  await page.keyboard.press('PageUp');
+  expect(await value()).toBe('1744567890122');
+});
+
+test('a fractional step still drops the float noise (0.1 + 0.2 is 0.3)', async () => {
+  await mount('<glass-slider min="0" max="1" step="0.1" value="0.2"></glass-slider>');
+  await page.focus('glass-slider');
+  await page.keyboard.press('ArrowRight');
+  expect(await value()).toBe('0.3');
+});
+
+test('min, max and step with white space around the number are invalid, like a native range', async () => {
+  await mount('<glass-slider min=" 50" max="100" step=" any " value="75"></glass-slider>');
+  await page.focus('glass-slider');
+  // min " 50" is 0 and step " any " is 1: ArrowRight moves one, Home goes to 0.
+  await page.keyboard.press('ArrowRight');
+  expect(await value()).toBe('76');
+  await page.keyboard.press('Home');
+  expect(await value()).toBe('0');
+});
+
+test('forced colours: the lens is not mounted while pressed', async () => {
+  await mount(`<glass-slider ${BASE} value="50"></glass-slider>`);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.mouse.move(await thumbCentre(), 60);
+  await page.mouse.down();
+  await page.waitForFunction(() => document.querySelector('glass-slider')!.shadowRoot!.querySelector('.thumb')!.getBoundingClientRect().width === 58);
+  const lens = await page.evaluate(() => !!document.querySelector('glass-slider')!.shadowRoot!.querySelector('glass-surface'));
+  await page.mouse.up();
+  expect(lens).toBe(false);
 });
 
 test('the min and max symbols are slots, take the gap, and flip in right to left', async () => {

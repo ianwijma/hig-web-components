@@ -604,16 +604,37 @@ test('forced colours: the capsule has a border and the glass is not drawn', asyn
 });
 
 /** Fires a touch pointer event on a half of the first stepper (the browser does this for a finger; the test has no touch screen). */
-function touch(type: 'pointerdown' | 'pointerup' | 'pointercancel', which: 'increase' | 'decrease' = 'increase') {
+function touch(
+  type: 'pointerdown' | 'pointerup' | 'pointercancel',
+  which: 'increase' | 'decrease' = 'increase',
+  options: { id?: number; at?: 'half' | 'away' } = {},
+) {
   return page.evaluate(
-    ([t, w]) => {
+    ([t, w, id, at]) => {
       const half = document.querySelector('glass-stepper')!.shadowRoot!.querySelector(`.${w}`)!;
-      const init = { bubbles: true, composed: true, pointerId: 11, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0 };
+      const rect = half.getBoundingClientRect();
+      // A lift is over the half, or far away from the stepper.
+      const [clientX, clientY] = at === 'away' ? [rect.left - 200, rect.top - 200] : [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      const init = { bubbles: true, composed: true, pointerId: id, pointerType: 'touch', isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, clientX, clientY };
       (t === 'pointerdown' ? half : window).dispatchEvent(new PointerEvent(t!, init));
     },
-    [type, which] as const,
+    [type, which, options.id ?? 11, options.at ?? 'half'] as const,
   );
 }
+
+test('touch: a lift away from the half does not step, and the lift of another finger does not end the press', async () => {
+  await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5" no-autorepeat></glass-stepper>');
+  // Slid off the half (implicit capture sends no pointerleave) and lifted elsewhere: no step.
+  await touch('pointerdown');
+  await touch('pointerup', 'increase', { at: 'away' });
+  expect(await value()).toBe('5');
+  // Another finger lifts first: the press goes on, and its own lift over the half steps once.
+  await touch('pointerdown');
+  await touch('pointerup', 'increase', { id: 12 });
+  expect(await value()).toBe('5');
+  await touch('pointerup');
+  expect(await value()).toBe('6');
+});
 
 test('touch: a press does not step when it lands, so a scroll that starts on the stepper (pointercancel) changes nothing', async () => {
   await mount('<glass-stepper aria-label="Qty" platform="ios" min="0" max="100" value="5"></glass-stepper>');
@@ -685,6 +706,15 @@ test('the hit areas are the hit target (28 with a mouse), centred on each half, 
   await page.mouse.click(dec.x + dec.width + 3, dec.y + dec.height / 2);
   expect(await value()).toBe('10');
   await page.mouse.click(inc.x - 6, inc.y + inc.height / 2);
+  expect(await value()).toBe('10');
+  // The halves are 12 high: each grows outward to the minimum hit target (20), the top half up and the bottom half down.
+  expect(inc.height).toBe(12);
+  await page.mouse.click(inc.x + inc.width / 2, inc.y - 7);
+  expect(await value()).toBe('11');
+  await page.mouse.click(dec.x + dec.width / 2, dec.y + dec.height + 7);
+  expect(await value()).toBe('10');
+  await page.mouse.click(inc.x + inc.width / 2, inc.y - 10);
+  await page.mouse.click(dec.x + dec.width / 2, dec.y + dec.height + 10);
   expect(await value()).toBe('10');
   // The shared edge, one pixel on each side of the join.
   const join = dec.y;

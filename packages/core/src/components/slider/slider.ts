@@ -2,7 +2,6 @@ import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { ref } from 'lit/directives/ref.js';
-import { styleMap } from 'lit/directives/style-map.js';
 import { GlassLabelController } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { GlassElement } from '../../glass-element';
@@ -26,10 +25,16 @@ let probe: HTMLInputElement | undefined;
 const VALID_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 function parseValid(text: string | null | undefined): number | undefined {
-  const text_ = text?.trim() ?? '';
-  if (!VALID_NUMBER.test(text_)) return undefined;
-  const number = Number(text_);
+  // No trim: Blink and Gecko reject a number with white space around it, so thumb and native input agree.
+  if (text == null || !VALID_NUMBER.test(text)) return undefined;
+  const number = Number(text);
   return Number.isFinite(number) ? number : undefined;
+}
+
+/** How many decimals a number is written with (`0.25` is 2, `1e-7` is 7, `1734567890123` is 0). */
+function decimalsOf(number: number): number {
+  const [mantissa = '', exponent = '0'] = String(number).split('e');
+  return Math.min(100, Math.max(0, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent)));
 }
 
 /**
@@ -40,7 +45,7 @@ function readRange(min: string | null | undefined, max: string | null | undefine
   const low = parseValid(min) ?? 0;
   const high = Math.max(low, parseValid(max) ?? 100);
   const parsed = parseValid(step);
-  const size = step?.trim().toLowerCase() === 'any' ? ('any' as const) : parsed !== undefined && parsed > 0 ? parsed : 1;
+  const size = step?.toLowerCase() === 'any' ? ('any' as const) : parsed !== undefined && parsed > 0 ? parsed : 1;
   return { min: low, max: high, step: size };
 }
 
@@ -186,14 +191,15 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
   }
 
   protected override render(): TemplateResult {
-    // `styleMap` sets the property through the CSSOM, which a strict `style-src` CSP allows (a `style` attribute it blocks).
+    // The position is not written here: a `style` attribute (also from `styleMap`, on its first render) is blocked by a strict
+    // `style-src-attr` CSP. `updated()` sets the custom property through the CSSOM.
     return html`<span class="base" part="base">
       <slot name="leading"></slot>
-      <span class="field" style=${styleMap({ '--_fraction': String(this.#fraction()) })}>
+      <span class="field">
         <span class="track" part="track"><span class="fill" part="fill"></span></span>
         <span class="thumb" part="thumb"
           ><span class="knob"></span
-          >${this.#lens
+          >${this.#lens && !this.#preferences.value.forcedColors
             ? html`<glass-surface class="lens" part="surface" radius="capsule" .under=${this.#track} ${ref(this.#optOutLens)}></glass-surface>`
             : nothing}</span
         >
@@ -220,11 +226,15 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
     if (this.formDisabled) this.#endPress();
   }
 
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    // Through the CSSOM, which a strict `style-src` CSP allows. The thumb and the fill read it, so they follow `value` 1:1.
+    this.renderRoot.querySelector<HTMLElement>('.field')?.style.setProperty('--_fraction', String(this.#fraction()));
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     this.addEventListener('pointerdown', this.#onPointerDown);
-    // `disconnectedCallback` dropped the lens; draw again, so a slider put back in the page does not keep a stale shadow tree.
-    this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
@@ -333,8 +343,10 @@ export class GlassSlider extends FormAssociatedMixin(GlassElement) {
       ArrowLeft: current - toward,
     }[event.key]!;
     const before = control.value;
-    // `toPrecision` drops the float noise of a fractional step (0.1 + 0.2).
-    control.value = String(Number(Math.min(max, Math.max(min, next)).toPrecision(12)));
+    // Round to the decimals of the step, the minimum and the value: that drops the float noise of a fractional step (0.1 + 0.2)
+    // and leaves a large value (epoch milliseconds) alone. With step `any` the noise is cut at 12 decimals.
+    const decimals = Math.min(20, step ? Math.max(decimalsOf(step), decimalsOf(min), decimalsOf(current)) : 12);
+    control.value = String(Number(Math.min(max, Math.max(min, next)).toFixed(decimals)));
     if (control.value === before) return;
     // The same two native events a drag fires. The mixin reads the value at the first one.
     control.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));

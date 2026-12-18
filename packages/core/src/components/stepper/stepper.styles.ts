@@ -10,6 +10,7 @@ export const stepperStyles = css`
   :host {
     /* The hit target as the stepper sees it. The buttons inside set the token again on their own host, so the halves read this copy. */
     --_hit-target: var(--glass-size-hit-target);
+    --_hit-target-min: var(--glass-size-hit-target-min);
     display: inline-block;
     flex: none;
     vertical-align: middle;
@@ -93,7 +94,8 @@ export const stepperStyles = css`
   }
   /* The hit area (S13-l: the hit target, 44 on touch and 28 with a mouse, centred on the half), as the buttons do it. It must not
      reach into the other half, so on the axis the halves share it is the half itself; on the other axis it grows evenly. iOS
-     shares the inline axis (46 wide, so already over 44 on touch), macOS the block axis (12 high: the halves cannot be taller). */
+     shares the inline axis (46 wide, so already over 44 on touch), macOS the block axis: the halves are 12 high, so each grows
+     outward (the top half up, the bottom half down) to the minimum hit target (S23-i), and the shared edge stays the border. */
   .half::part(base)::before {
     content: '';
     position: absolute;
@@ -102,7 +104,12 @@ export const stepperStyles = css`
   }
   :host(:state(platform-macos)) .half::part(base)::before {
     inset-inline: calc((min(100%, var(--_hit-target)) - var(--_hit-target)) / 2);
-    inset-block: 0;
+  }
+  :host(:state(platform-macos)) .half:first-of-type::part(base)::before {
+    inset-block: min(0%, calc(100% - var(--_hit-target-min))) 0;
+  }
+  :host(:state(platform-macos)) .half:last-of-type::part(base)::before {
+    inset-block: 0 min(0%, calc(100% - var(--_hit-target-min)));
   }
   /* The glyph size of the platform. */
   .half::part(icon) {

@@ -189,6 +189,9 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
   #holdTimer: ReturnType<typeof setTimeout> | undefined;
   /** The direction of a touch press that has not stepped yet (it steps on lift or at the first repeat), or `undefined`. */
   #touchStep: 1 | -1 | undefined;
+  /** The pointer of the press in progress, and the half it pressed. */
+  #pressId: number | undefined;
+  #pressedHalf: Element | undefined;
   /** What `formDisabled` was when the template last rendered. */
   #renderedDisabled = false;
 
@@ -296,7 +299,7 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
   /**
    * A mouse or pen press steps at once and starts the repeat. A touch press waits: it steps when the finger lifts, or at the
    * first repeat when held, so a scroll that starts on the stepper (the browser then sends `pointercancel`) changes nothing,
-   * like a native button or a UIStepper in a scroll view. The primary button only.
+   * like a native button (S23-j: our own choice; UIStepper steps on touch-down and only a scroll view delays it). The primary button only.
    */
   #onPointerDown(event: PointerEvent, direction: 1 | -1): void {
     if (event.button !== 0 || !event.isPrimary || this.formDisabled) return;
@@ -307,6 +310,8 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
     window.addEventListener('pointerup', this.#onPointerUp);
     window.addEventListener('pointercancel', this.#stopHold);
     window.addEventListener('blur', this.#stopHold);
+    this.#pressId = event.pointerId;
+    this.#pressedHalf = event.currentTarget as Element;
     if (touch) this.#touchStep = direction;
     if (touch && this.noAutorepeat) return;
     this.#holdTimer = setTimeout(() => this.#repeat(direction), REPEAT_DELAY_MS);
@@ -319,17 +324,27 @@ export class GlassStepper extends FormAssociatedMixin(GlassElement) {
     this.#holdTimer = setTimeout(() => this.#repeat(direction), REPEAT_INTERVAL_MS);
   }
 
-  /** The finger lifted before the first repeat: a touch press steps now. */
-  readonly #onPointerUp = (): void => {
+  /**
+   * The finger lifted before the first repeat: a touch press steps now, but only when that same finger lifts over the half it
+   * pressed. Touch has implicit pointer capture, so a slide off the half sends no `pointerleave`; the lift point decides. The
+   * lift of another finger changes nothing.
+   */
+  readonly #onPointerUp = (event: PointerEvent): void => {
+    if (event.pointerId !== this.#pressId) return;
     const direction = this.#touchStep;
+    const half = this.#pressedHalf;
     this.#stopHold();
-    if (direction) this.#step(direction);
+    if (!direction) return;
+    const over = (this.renderRoot as ShadowRoot).elementFromPoint(event.clientX, event.clientY);
+    if (half && over === half) this.#step(direction);
   };
 
   readonly #stopHold = (): void => {
     if (this.#holdTimer !== undefined) clearTimeout(this.#holdTimer);
     this.#holdTimer = undefined;
     this.#touchStep = undefined;
+    this.#pressId = undefined;
+    this.#pressedHalf = undefined;
     window.removeEventListener('pointerup', this.#onPointerUp);
     window.removeEventListener('pointercancel', this.#stopHold);
     window.removeEventListener('blur', this.#stopHold);
