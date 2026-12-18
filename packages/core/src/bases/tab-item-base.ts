@@ -201,8 +201,9 @@ export abstract class GlassTabItemBase extends GlassElement {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    // Both can change in one update (`href` and `selected` set together): the mode must be looked at either way.
+    if (changed.has('href') || changed.has('disabled') || changed.has('value')) this.#owner?.tabChanged(this);
     if (changed.has('selected')) this.#owner?.tabSelectedChanged(this);
-    else if (changed.has('href') || changed.has('disabled') || changed.has('value')) this.#owner?.tabChanged(this);
   }
 
   /** The icon and its badge. */
