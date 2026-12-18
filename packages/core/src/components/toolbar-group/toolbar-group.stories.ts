@@ -32,7 +32,7 @@ export const Default: StoryObj = {
   },
 };
 
-/** The group in a bar on both platforms, a disabled member, vertical, and right-to-left. */
+/** The group in a bar, a disabled member, vertical, and right-to-left. */
 export const States: StoryObj = {
   render: () => {
     const disabled = el('glass-toolbar-group', { label: 'Text style' });
@@ -40,12 +40,20 @@ export const States: StoryObj = {
     const vertical = styleGroup({ orientation: 'vertical' });
     return grid([
       { name: 'ios', element: bar('glass-toolbar', { attributes: { platform: 'ios' }, centre: [styleGroup()] }) },
-      { name: 'macos', element: bar('glass-toolbar', { attributes: { platform: 'macos' }, centre: [styleGroup()] }) },
       { name: 'ios disabled member', element: bar('glass-toolbar', { attributes: { platform: 'ios' }, centre: [disabled] }) },
       { name: 'ios RTL', element: bar('glass-toolbar', { attributes: { platform: 'ios', dir: 'rtl' }, centre: [styleGroup()] }) },
       { name: 'vertical, outside a bar', element: vertical },
     ]);
   },
+};
+
+/** The group in a bar on each platform: the sizes follow the platform. */
+export const Sizes: StoryObj = {
+  render: () =>
+    grid([
+      { name: 'ios', element: bar('glass-toolbar', { attributes: { platform: 'ios' }, centre: [styleGroup()] }) },
+      { name: 'macos', element: bar('glass-toolbar', { attributes: { platform: 'macos' }, centre: [styleGroup()] }) },
+    ]),
 };
 
 /** One group per glass level. */

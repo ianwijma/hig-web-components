@@ -103,6 +103,18 @@ export const Sizes: StoryObj = {
     ]),
 };
 
+/**
+ * The active window with every item enabled, and with a disabled item. The inactive window is global (it is the focus of the whole page),
+ * so it cannot share a grid with these: see `Inactive` and `InactiveDim`.
+ */
+export const States: StoryObj = {
+  render: () =>
+    grid([
+      windowCell('active', windowBar({ attributes: { platform: 'macos' } })),
+      windowCell('disabled item', windowBar({ attributes: { platform: 'macos' }, trailing: [iconButton('Share', tablerShare, { disabled: true }, 'trailing')] })),
+    ]),
+};
+
 /** The window lost its focus: the title is tertiary and the items lose their tint. */
 export const Inactive: StoryObj = {
   render: () => {
