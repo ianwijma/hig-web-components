@@ -121,6 +121,7 @@ export { GlassSplitView } from './components/split-view/split-view';
 export { GlassSegmentedBase } from './bases/segmented-base';
 export { segmentedBaseStyles } from './bases/segmented-base.styles';
 export { GlassSegment } from './components/segment/segment';
+export { GlassSegmentedControl } from './components/segmented-control/segmented-control';
 export { webglRenderer } from './glass/renderer-webgl';
 export { registerRenderer } from './glass/registry';
 export { setGlassBackdrop, getGlassBackdrop } from './glass/backdrop';

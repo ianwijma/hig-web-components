@@ -33,6 +33,8 @@ import {
   GlassRadioGroup,
   GlassRefreshControl,
   GlassScrollView,
+  GlassSegment,
+  GlassSegmentedControl,
   GlassSeparator,
   GlassSheet,
   GlassSkeleton,
@@ -232,6 +234,25 @@ test('S07: the toggle components print their defaults as attributes and no funct
   expect(attrs(group.slice(group.indexOf('>') + 1), 'glass-radio')).toEqual({ value: 'a', checked: '' });
   expect(group).toContain('>A</glass-radio></glass-radio-group>');
   expect(customElements.get('glass-chip')).toBeUndefined();
+});
+
+test('GlassSegmentedControl and GlassSegment (S24): the attributes, the slotted segments; handlers are dropped', () => {
+  const html = renderToString(
+    createElement(
+      GlassSegmentedControl,
+      { name: 'view', defaultValue: 'week', required: true, controlSize: 'large', 'aria-label': 'View', onChange: () => {} },
+      createElement(GlassSegment, { value: 'day' }, 'Day'),
+      createElement(GlassSegment, { value: 'week', disabled: true }, 'Week'),
+      createElement(GlassSegment, { label: 'Grid' }, 'G'),
+    ),
+  );
+  expect(attrs(html, 'glass-segmented-control')).toEqual({ name: 'view', value: 'week', required: '', 'control-size': 'large', 'aria-label': 'View' });
+  const inner = html.slice(html.indexOf('>') + 1);
+  expect(attrs(inner, 'glass-segment')).toEqual({ value: 'day' });
+  expect(inner).toContain('<glass-segment value="week" disabled="">Week</glass-segment>');
+  expect(inner).toContain('<glass-segment label="Grid">G</glass-segment>');
+  expect(html.endsWith('</glass-segment></glass-segmented-control>')).toBe(true);
+  expect(html).not.toContain('onchange');
 });
 
 test('GlassList, GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
