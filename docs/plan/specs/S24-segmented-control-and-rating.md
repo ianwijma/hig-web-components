@@ -68,7 +68,7 @@ Both hosts are `FormAssociatedMixin(GlassElement)` elements that render ALL thei
 1. Groundwork: tokens for both components in `tokens/metrics.ts` / `tokens/colors.ts`, then `bun run tokens` (never hand-edit `*.generated.ts`); `bases/segmented-base.ts`; `components/segment/`; exports.
 2. `glass-segmented-control` (after 1).
 3. `glass-rating` (after 1, parallel with 2).
-4. Final: conventions section 35, registry rows C2-03 / C2-17 / B5, tracker `"status":"done"`, visual baselines (`test:visual:update`, docker) for the new stories and the regenerated size and spacing token stories, full CI-equivalent run (`tokens:check`, `lint:conventions`, `manifest:check`, `typecheck`, `test:unit`, `test:browser`, `build`, `test:visual:docker`).
+4. Final: conventions section 39, registry rows C2-03 / C2-17 / B5, tracker `"status":"done"`, visual baselines (`test:visual:update`, docker) for the new stories and the regenerated size and spacing token stories, full CI-equivalent run (`tokens:check`, `lint:conventions`, `manifest:check`, `typecheck`, `test:unit`, `test:browser`, `build`, `test:visual:docker`).
 
 ## 5. Self-check before each commit
 
