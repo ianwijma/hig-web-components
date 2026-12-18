@@ -58,11 +58,22 @@ export class GlassSpinner extends GlassElement {
   readonly #preferences = new GlassPreferencesController(this);
 
   /** True while the loop is set up for the current motion mode (`none`: static ramp, else running). */
-  #started: 'still' | 'running' | undefined;
+  #started: 'still' | 'running' | 'ticks' | undefined;
 
   /** Accessible name. With it the spinner is a progress bar without a value; without it, hidden from assistive technology. */
   @property()
   accessor label = '';
+
+  /**
+   * Internal channel for a parent (the refresh control, S41-m): shows the spokes filled in while it is not spinning, like
+   * UIRefreshControl while it is pulled. `0` to `8`, in clockwise order from the top: spoke `i` has opacity
+   * `clamp(ticks - i, 0, 1)`, so `3.5` shows three full spokes and a half one. While it is a number the loop is stopped
+   * and the spokes follow it; `null` (the default) is the normal spinner and starts the loop again. Not an attribute and
+   * not public API.
+   * @internal
+   */
+  @property({ attribute: false })
+  accessor ticks: number | null = null;
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
@@ -100,6 +111,15 @@ export class GlassSpinner extends GlassElement {
 
   /** Starts the loop, or the static ramp. Runs again only when the mode changes between `none` and the rest. */
   #syncLoop(): void {
+    const filled = this.ticks;
+    if (typeof filled === 'number' && Number.isFinite(filled)) {
+      // A parent fills the spokes in (internal `ticks`): no loop, the opacity follows the number.
+      this.#started = 'ticks';
+      this.renderRoot.querySelectorAll<HTMLElement>('.tick').forEach((tick, index) => {
+        this.#motion.track({ opacity: Math.min(1, Math.max(0, filled - index)) }, { target: tick });
+      });
+      return;
+    }
     const next = this.#motion.modeFor('loop') === 'none' ? 'still' : 'running';
     if (next === this.#started) return;
     this.#started = next;
