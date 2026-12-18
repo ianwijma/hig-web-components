@@ -274,6 +274,31 @@ test('a disabled or read-only combo box never opens, and its chevron is disabled
   expect(await chevron().isDisabled()).toBe(true);
 });
 
+test('a disabled chevron looks disabled: dimmed in a read-only field, grey (GrayText) in forced colours', async () => {
+  await mount('readonly value="Apple"');
+  const opacity = await page.evaluate(() => getComputedStyle(document.querySelector('glass-combo-box')!.shadowRoot!.querySelector('.chevron')!).opacity);
+  expect(Number(opacity)).toBeLessThan(1);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('disabled value="Apple"');
+  const colors = await page.evaluate(() => {
+    const button = document.querySelector('glass-combo-box')!.shadowRoot!.querySelector('.chevron') as HTMLElement;
+    const probe = Object.assign(document.createElement('span'), { style: 'color: GrayText' });
+    document.body.append(probe);
+    return { chevron: getComputedStyle(button).color, gray: getComputedStyle(probe).color };
+  });
+  expect(colors.chevron).toBe(colors.gray);
+});
+
+test('an app that prevents the default of Escape keeps the text', async () => {
+  await mount('value="Apple"');
+  await page.evaluate(() => {
+    document.querySelector('glass-combo-box')!.addEventListener('keydown', (e) => e.preventDefault(), { capture: true });
+  });
+  await input().focus();
+  await input().press('Escape');
+  expect((await state()).inner).toBe('Apple');
+});
+
 test('removing placeholder, filter and toggle-label does not crash', async () => {
   await mount('placeholder="Fruit" filter="none"');
   const errors: string[] = [];

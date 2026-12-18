@@ -366,6 +366,58 @@ test('the glass-remove of a disabled field does not take the token out', async (
   expect((await where()).tokens).toEqual(['Swift', 'Design', 'Icons']);
 });
 
+test('a disabled or read-only field: the remove button and the keys do not reach the app and the chip stays', async () => {
+  await mount(
+    `<glass-search-field id="a" aria-label="A" disabled>${TOKENS}</glass-search-field><glass-search-field id="b" aria-label="B" readonly>${TOKENS}</glass-search-field>`,
+  );
+  const result = await page.evaluate(() => {
+    let heard = 0;
+    document.addEventListener('glass-remove', () => heard++);
+    for (const id of ['a', 'b']) {
+      const chip = document.querySelector(`#${id} glass-chip`) as HTMLElement;
+      (chip.shadowRoot!.querySelector('button.remove') as HTMLButtonElement).click();
+      chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, composed: true }));
+    }
+    return { heard, counts: ['a', 'b'].map((id) => document.querySelectorAll(`#${id} glass-chip`).length) };
+  });
+  expect(result).toEqual({ heard: 0, counts: [3, 3] });
+});
+
+test('an app that prevents the default of Escape keeps the text; of Backspace keeps the focus in the input', async () => {
+  await mount(`<glass-search-field aria-label="Search" value="liquid" clear-label="Clear">${TOKENS}</glass-search-field>`);
+  await page.evaluate(() => {
+    document.querySelector('glass-search-field')!.addEventListener(
+      'keydown',
+      (e) => {
+        if ((e as KeyboardEvent).key === 'Escape' || (e as KeyboardEvent).key === 'Backspace') e.preventDefault();
+      },
+      { capture: true },
+    );
+  });
+  await input().focus();
+  await page.keyboard.press('Escape');
+  expect((await where()).value).toBe('liquid');
+  await page.evaluate(() => (document.querySelector('glass-search-field') as Field).shadowRoot!.querySelector('input')!.setSelectionRange(0, 0));
+  await page.keyboard.press('Backspace');
+  expect((await where()).focusInToken).toBe(false);
+});
+
+test('removing the value attribute empties the field: no clear button, no has-value, an empty form entry', async () => {
+  await mount('<form><glass-search-field name="q" aria-label="Search" value="x" clear-label="Clear"></glass-search-field></form>');
+  const result = await page.evaluate(async () => {
+    const field = document.querySelector('glass-search-field') as Field;
+    field.removeAttribute('value');
+    await field.updateComplete;
+    return {
+      value: field.value,
+      data: new FormData(field.closest('form')!).get('q'),
+      hasValue: (field as unknown as { matches(s: string): boolean }).matches(':state(has-value)'),
+      clearHidden: field.shadowRoot!.querySelector<HTMLElement>('button.clear')!.hidden,
+    };
+  });
+  expect(result).toEqual({ value: '', data: '', hasValue: false, clearHidden: true });
+});
+
 test('the box keeps its height with tokens (it grows with the chips, never shrinks them)', async () => {
   await mount(`<glass-search-field aria-label="Search" platform="macos">${TOKENS}</glass-search-field>`);
   const sizes = await page.evaluate(() => {

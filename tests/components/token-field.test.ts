@@ -453,6 +453,94 @@ test('forced colours: an invalid field has a dashed border, a disabled one a gre
   expect(result).toEqual({ before: 'solid', invalid: 'dashed', offColor: true });
 });
 
+test('removing the value attribute gives no tokens and no form entries (it does not throw)', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount('name="tags" value="Swift, Design"', OPTIONS, (inner) => `<form>${inner}</form>`);
+  const result = await page.evaluate(async () => {
+    const host = document.querySelector('glass-token-field') as Field;
+    host.removeAttribute('value');
+    await host.updateComplete;
+    return { tokens: host.tokens, value: host.value, chips: host.shadowRoot!.querySelectorAll('glass-chip').length };
+  });
+  expect(result).toEqual({ tokens: [], value: '', chips: 0 });
+  expect(await formEntries()).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a click on a label and the focus() of the host put the focus in the input, not on the first token', async () => {
+  await mount('value="Swift, Design"', OPTIONS, (inner) => `<label for="t" id="lbl">Tags label</label>${inner}`);
+  await page.evaluate(() => document.querySelector('glass-token-field')!.setAttribute('id', 't'));
+  await page.locator('#lbl').click();
+  expect((await state()).focus).toBe('input');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.evaluate(() => {
+    const host = document.querySelector('glass-token-field') as HTMLElement;
+    // `delegatesFocus` path: focus the host through its shadow root.
+    HTMLElement.prototype.focus.call(host);
+  });
+  expect((await state()).focus).toBe('input');
+});
+
+test('tokens that hold a comma keep it: set by property, added by a suggestion, and after a read of value', async () => {
+  await mount('name="tags"', '<option>Doe, Jane</option>', (inner) => `<form>${inner}</form>`);
+  const first = await page.evaluate(async () => {
+    const host = document.querySelector('glass-token-field') as Field;
+    host.tokens = ['a,b', 'c'];
+    await host.updateComplete;
+    return { tokens: host.tokens, chips: host.shadowRoot!.querySelectorAll('glass-chip').length };
+  });
+  expect(first).toEqual({ tokens: ['a,b', 'c'], chips: 2 });
+  expect(await formEntries()).toEqual([['tags', 'a,b'], ['tags', 'c']]);
+  await input().focus();
+  await input().press('ArrowDown');
+  await input().press('Enter');
+  expect((await state()).tokens).toEqual(['a,b', 'c', 'Doe, Jane']);
+  // A value set from outside is comma text again.
+  const after = await page.evaluate(async () => {
+    const host = document.querySelector('glass-token-field') as Field;
+    host.value = 'a,b';
+    await host.updateComplete;
+    return host.tokens;
+  });
+  expect(after).toEqual(['a', 'b']);
+});
+
+test('the input has aria-invalid while the field is invalid, also after setCustomValidity', async () => {
+  await mount('required');
+  const read = () => page.evaluate(() => document.querySelector('glass-token-field')!.shadowRoot!.querySelector('input')!.getAttribute('aria-invalid'));
+  expect(await read()).toBeNull();
+  await input().focus();
+  await input().blur();
+  expect(await read()).toBe('true');
+  await page.evaluate(async () => {
+    const host = document.querySelector('glass-token-field') as Field;
+    host.tokens = ['x'];
+    await host.updateComplete;
+  });
+  expect(await read()).toBeNull();
+  await page.evaluate(() => (document.querySelector('glass-token-field') as Field).setCustomValidity('No'));
+  expect(await read()).toBe('true');
+  await page.evaluate(() => (document.querySelector('glass-token-field') as Field).setCustomValidity(''));
+  expect(await read()).toBeNull();
+});
+
+test('an app that prevents the default of a key stops Enter making a token; a disabled or read-only field never removes a token', async () => {
+  await mount('', OPTIONS, (inner) => `${inner}<glass-token-field id="ro" aria-label="Ro" readonly value="Swift"></glass-token-field>`);
+  await page.evaluate(() => {
+    document.querySelector('glass-token-field')!.addEventListener('keydown', (e) => e.preventDefault(), { capture: true });
+  });
+  await input().first().fill('abc');
+  await input().first().press('Enter');
+  expect((await state()).tokens).toEqual([]);
+  const left = await page.evaluate(() => {
+    const ro = document.querySelector('#ro') as Field;
+    ro.shadowRoot!.querySelector('glass-chip')!.dispatchEvent(new CustomEvent('glass-remove', { bubbles: true, composed: true }));
+    return ro.tokens;
+  });
+  expect(left).toEqual(['Swift']);
+});
+
 test('axe finds nothing on a token field: empty, with tokens, list open, disabled', async () => {
   await mount('value="Swift, Design" placeholder="Add a tag"', OPTIONS, (inner) => `<main><h1>Token field</h1>${inner}<glass-token-field aria-label="Off" disabled value="Swift"></glass-token-field><glass-token-field aria-label="Empty" placeholder="Add"></glass-token-field></main>`);
   await page.evaluate(() => {

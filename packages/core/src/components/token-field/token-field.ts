@@ -1,4 +1,4 @@
-import { html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
+import { html, type CSSResultGroup, type PropertyDeclaration, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { setAria } from '../../a11y/aria';
@@ -18,8 +18,8 @@ import { tokenFieldStyles } from './token-field.styles';
 export type GlassTokenFieldFilter = GlassSuggestionFilter;
 
 /** The tokens of a comma separated list: trimmed, without empty ones. */
-function parseTokens(value: string): string[] {
-  return value
+function parseTokens(value: string | null | undefined): string[] {
+  return (value ?? '')
     .split(',')
     .map((token) => token.trim())
     .filter((token) => token !== '');
@@ -121,6 +121,8 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   accessor removeLabel = '';
 
   #parsed: { value: string; list: string[] } | null = null;
+  #settingTokens = false;
+  #focusingChip = false;
   #custom = '';
   #interacted = false;
   #composing = false;
@@ -157,8 +159,21 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   set tokens(list: string[]) {
     const clean = (list ?? []).map((token) => String(token).trim()).filter((token) => token !== '');
     const value = clean.join(',');
+    // The list is the truth; `value` is only its comma joined text. The list is kept as it is (a token may hold a comma),
+    // and is only parsed again when something else sets `value` (see `requestUpdate`) or the form resets.
+    this.#settingTokens = true;
+    try {
+      this.value = value;
+    } finally {
+      this.#settingTokens = false;
+    }
     this.#parsed = { value, list: clean };
-    this.value = value;
+  }
+
+  /** A `value` set from outside is comma text: drop the kept list so the next read parses it. */
+  override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
+    if (name === 'value' && !this.#settingTokens) this.#parsed = null;
+    super.requestUpdate(name, oldValue, options);
   }
 
   /** Puts the focus in the text input. */
@@ -197,6 +212,8 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
 
   override formResetCallback(): void {
     this.#interacted = false;
+    // The default is comma text: parse it, even when it equals the text of the tokens that were there.
+    this.#parsed = null;
     super.formResetCallback();
     const input = this.#input;
     if (input) input.value = '';
@@ -243,6 +260,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
       class="field"
       part="field"
       @click=${this.#onFieldClick}
+      @focusin=${this.#onFocusIn}
       @keydown=${this.#onKeyDown}
       @glass-remove=${this.#onRemove}
     >
@@ -352,7 +370,37 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   };
 
   #syncInvalid(): void {
-    this.setCustomState('invalid', this.#interacted && this.willValidate && !this.internals.validity.valid);
+    const invalid = this.#interacted && this.willValidate && !this.internals.validity.valid;
+    this.setCustomState('invalid', invalid);
+    // Like the text field (S08): the input tells assistive technology that the value is not valid.
+    const input = this.#input;
+    if (!input) return;
+    if (invalid) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  }
+
+  /**
+   * The chips come before the input and have `tabindex="-1"`, so `delegatesFocus` (a click on a `<label for>`, `focus()` of
+   * an ancestor) would pick the first chip. Focus that comes from outside the field goes to the input instead. Focus that
+   * moves from inside (the arrow keys) is left alone.
+   */
+  readonly #onFocusIn = (event: FocusEvent): void => {
+    const target = event.target as Node | null;
+    const chips = this.#chips;
+    if (!target || !chips.includes(target as HTMLElement)) return;
+    const from = event.relatedTarget as Node | null;
+    if (this.#focusingChip || (from && (this.renderRoot as ParentNode).contains(from))) return;
+    this.#input?.focus();
+  };
+
+  /** Our own move to a token (the keys): the focus handler leaves it alone. */
+  #focusChip(chip: HTMLElement): void {
+    this.#focusingChip = true;
+    try {
+      chip.focus();
+    } finally {
+      this.#focusingChip = false;
+    }
   }
 
   /** A click on the empty part of the box puts the focus in the input. */
@@ -387,7 +435,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
       ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && navigationAction(event, 'horizontal', resolveDirection(this)) === 'previous');
     if (!back) return;
     event.preventDefault();
-    chips[chips.length - 1]!.focus();
+    this.#focusChip(chips[chips.length - 1]!);
   }
 
   #onTokenKey(event: KeyboardEvent, chip: HTMLElement): void {
@@ -397,8 +445,8 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
     const chips = this.#chips;
     const index = chips.indexOf(chip);
     event.preventDefault();
-    if (action === 'previous') chips[Math.max(0, index - 1)]!.focus();
-    else if (index < chips.length - 1) chips[index + 1]!.focus();
+    if (action === 'previous') this.#focusChip(chips[Math.max(0, index - 1)]!);
+    else if (index < chips.length - 1) this.#focusChip(chips[index + 1]!);
     else {
       const input = this.#input;
       input?.focus();
@@ -420,7 +468,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
     if (!hadFocus) return;
     void this.updateComplete.then(() => {
       const previous = this.#chips[index - 1];
-      if (previous) previous.focus();
+      if (previous) this.#focusChip(previous);
       else {
         const input = this.#input;
         input?.focus();

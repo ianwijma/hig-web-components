@@ -67,6 +67,8 @@ export class GlassSearchField extends GlassTextInputBase {
     super();
     this.addEventListener('keydown', this.#onKeyDown);
     this.addEventListener('glass-remove', this.#onRemove);
+    // Capture: a disabled or read-only field stops the request before the app (or the chip's own listeners) hears it.
+    this.addEventListener('glass-remove', this.#blockRemove, { capture: true });
   }
 
   protected override get defaultAutocomplete(): string {
@@ -161,7 +163,8 @@ export class GlassSearchField extends GlassTextInputBase {
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (isComposing(event)) return;
+    // An app that handled the key (preventDefault) stops the built-in clear and token focus.
+    if (event.defaultPrevented || isComposing(event)) return;
     const path = event.composedPath();
     const control = this.nativeControl;
     if (control && path[0] === control) this.#onInputKey(event, control as HTMLInputElement);
@@ -209,6 +212,13 @@ export class GlassSearchField extends GlassTextInputBase {
     control?.focus();
     control?.setSelectionRange(0, 0);
   }
+
+  /** Tokens cannot be removed while the field is disabled or read-only: the request goes no further, so the app never sees it. */
+  readonly #blockRemove = (event: Event): void => {
+    if (!this.formDisabled && !this.readOnly) return;
+    if (!this.#tokens.some((token) => event.composedPath().includes(token))) return;
+    event.stopPropagation();
+  };
 
   /** A token asked to be removed (its button, or Delete or Backspace on it): the field takes it out. The chip event is not cancelable. */
   readonly #onRemove = (event: Event): void => {
