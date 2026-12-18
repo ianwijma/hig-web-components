@@ -102,16 +102,27 @@ export class GlassRadioGroup extends GlassElement {
     this.addEventListener('keydown', this.#onKeyDown);
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    // Radios not defined yet are plain elements: they take what the group passes once they are upgraded.
-    if (!customElements.get(GlassRadio.tagName)) {
-      void customElements.whenDefined(GlassRadio.tagName).then(() => {
-        if (!this.isConnected) return;
-        this.#pass();
-        if (this.#pending !== null) this.value = this.#pending;
-        this.radioChanged();
-      });
+  /**
+   * @internal Called by a radio when it connects to this group (it was added, moved here, or upgraded after the group), so it takes
+   * what the group passes. A radio that is not defined yet is a plain element: it is adopted once it is upgraded and connects.
+   */
+  adopt(): void {
+    this.#pass();
+  }
+
+  /** @internal Called by a radio that leaves this group (removed, or moved to another one): it gets back what the group passed. */
+  release(radio: GlassRadio): void {
+    if (this.#names.has(radio)) {
+      if (radio.name === this.#names.get(radio)) radio.name = '';
+      this.#names.delete(radio);
+    }
+    if (this.#disabled.has(radio)) {
+      radio.disabled = false;
+      this.#disabled.delete(radio);
+    }
+    if (this.#required.has(radio)) {
+      radio.required = false;
+      this.#required.delete(radio);
     }
   }
 

@@ -440,6 +440,42 @@ test('a radio defined after its group still gets the name, disabled and required
   expect(result).toEqual([1, 2, 3].map(() => ({ name: 's', disabled: true, required: true })));
 });
 
+test('a radio moved to another group gives back what the old group passed and takes what the new one passes', async () => {
+  await mount(
+    `<glass-radio-group id="a" name="a" disabled required><glass-radio id="r" value="r">R</glass-radio></glass-radio-group><glass-radio-group id="b" name="b"></glass-radio-group>`,
+  );
+  const result = await page.evaluate(async () => {
+    const r = document.getElementById('r') as Radio;
+    const read = () => ({ name: r.name, disabled: r.disabled, required: r.required });
+    document.getElementById('b')!.append(r);
+    await r.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve));
+    const moved = read();
+    document.body.append(r);
+    await new Promise((resolve) => setTimeout(resolve));
+    return { moved, out: read() };
+  });
+  expect(result).toEqual({ moved: { name: 'b', disabled: false, required: false }, out: { name: '', disabled: false, required: false } });
+});
+
+test('a group detached before its radios are defined and attached again still passes its props to them', async () => {
+  const result = await page.evaluate(async () => {
+    const w = window as unknown as { glassRadioGroup: { defineGroup(): void; defineRadio(): void } };
+    w.glassRadioGroup.defineGroup();
+    document.body.innerHTML = '<glass-radio-group id="g" name="s" disabled><glass-radio value="a">A</glass-radio></glass-radio-group>';
+    const group = document.getElementById('g') as Group;
+    await group.updateComplete;
+    group.remove();
+    w.glassRadioGroup.defineRadio();
+    await customElements.whenDefined('glass-radio');
+    document.body.append(group);
+    await new Promise((resolve) => setTimeout(resolve));
+    const radio = group.querySelector('glass-radio') as Radio;
+    return { name: radio.name, disabled: radio.disabled };
+  });
+  expect(result).toEqual({ name: 's', disabled: true });
+});
+
 test('a radio added to the group later gets the name, and submits', async () => {
   await mount(`<form><glass-radio-group id="g" name="s">${RADIOS}</glass-radio-group></form>`);
   await page.evaluate(async () => {

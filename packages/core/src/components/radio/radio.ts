@@ -79,6 +79,9 @@ export class GlassRadio extends GlassToggleInputBase {
   /** The radios of the group the last time it was computed, so a radio that left it can be brought up to date. */
   #known: GlassRadio[] = [];
 
+  /** The `glass-radio-group` this radio was connected in, so it can hand back what that group passed when it leaves. */
+  #lastGroup: GlassRadioGroup | null = null;
+
   /** The disabled state the group last saw. */
   #wasDisabled = false;
 
@@ -115,6 +118,9 @@ export class GlassRadio extends GlassToggleInputBase {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    // The group it sits in (now) gives it its name, disabled and required; the old one took its own back when it left.
+    this.#lastGroup = this.#group;
+    this.#lastGroup?.adopt?.();
     // A radio that comes in checked takes the check from the others of its group (native: the last one wins).
     if (this.checked) for (const peer of this.#peers()) if (peer !== this) peer.uncheckQuietly();
     this.#syncGroup();
@@ -123,6 +129,8 @@ export class GlassRadio extends GlassToggleInputBase {
   override disconnectedCallback(): void {
     const left = this.#known.filter((radio) => radio !== this);
     super.disconnectedCallback();
+    this.#lastGroup?.release?.(this);
+    this.#lastGroup = null;
     this.#known = [];
     this.#manageTab(false, false);
     for (const radio of left) if (radio.isConnected) GlassRadio.#sync(radio.#peers());
