@@ -289,6 +289,15 @@ export class GlassEffectGroup extends GlassElement {
   /** Marks this element as a group for the surfaces that look for one. */
   readonly [GROUP_MARK] = true;
 
+  /**
+   * Whether the merged shapes sit on whole device pixels. Off by default: a shape is drawn where its members are measured. A bar whose
+   * items are centred (a toolbar) lands on half pixels, where the shape is drawn one pixel off between runs, so it turns this on.
+   * @internal
+   */
+  protected get snapShapes(): boolean {
+    return false;
+  }
+
   readonly #entries = new Map<GroupMember, Entry>();
   /** Members that were released since the last frame. A member that joins again in the same task did not leave. */
   readonly #limbo = new Map<GroupMember, Entry>();
@@ -986,7 +995,8 @@ export class GlassEffectGroup extends GlassElement {
       refs.push(member);
     }
 
-    const clusters = clusterItems(items, frame.spacing).map((cluster) => snapCluster(cluster, window.devicePixelRatio));
+    const snap = this.snapShapes;
+    const clusters = clusterItems(items, frame.spacing).map((cluster) => (snap ? snapCluster(cluster, window.devicePixelRatio) : cluster));
     const changed = this.#reconcile(
       clusters,
       clusters.map((cluster) => cluster.items.map((index) => refs[index])),
