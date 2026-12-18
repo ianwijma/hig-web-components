@@ -229,6 +229,7 @@ export type {
   NavigationDirection,
   NavigationEntry,
   NavigationStackOptions,
+  NavigationStepOptions,
   NavigationTransition,
 } from './navigation/navigation-stack';
 export { SelectionModel } from './navigation/selection';
