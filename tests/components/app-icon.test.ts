@@ -207,6 +207,73 @@ test('an unknown size warns and draws medium', async () => {
   expect(await hostWidth()).toBe(60);
 });
 
+test('removing size, appearance and label attributes throws nothing and warns nothing', async () => {
+  await mount(`<glass-app-icon platform="ios" size="large" appearance="dark" label="Notes" ${IMAGES}></glass-app-icon>`);
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-app-icon') as Updatable;
+    for (const name of ['size', 'appearance', 'label', 'src', 'dark-src', 'tinted-src', 'alt']) el.removeAttribute(name);
+    await el.updateComplete;
+  });
+  expect(await hostWidth()).toBe(60);
+  expect(await has('[part="label"]')).toBe(false);
+  expect(warnings.filter((text) => !text.startsWith('Lit is in dev mode'))).toEqual([]);
+});
+
+test('an icon without an image does not fade again on every update', async () => {
+  await mount('<glass-app-icon platform="ios" label="Notes"></glass-app-icon>');
+  const animations = await page.evaluate(async () => {
+    const el = document.querySelector('glass-app-icon') as Updatable & { label: string };
+    el.label = 'Notes 2';
+    await el.updateComplete;
+    return el.shadowRoot!.querySelector('[part="image"]')!.getAnimations().length;
+  });
+  expect(animations).toBe(0);
+});
+
+test('properties set before define() are kept', async () => {
+  await page.evaluate(async () => {
+    const el = document.createElement('glass-app-icon') as Updatable & { size: string; label: string };
+    el.size = 'large';
+    el.label = 'Early';
+    el.setAttribute('platform', 'ios');
+    document.body.append(el);
+    window.glassAppIcon.defineAll();
+    await el.updateComplete;
+  });
+  expect(await hostWidth()).toBe(76);
+  expect(await inner('[part="label"]', (el) => el.textContent)).toBe('Early');
+});
+
+test('on touch an icon that is a trigger itself has a hit area of 44 centred on it', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 600, height: 600 } });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount(`<glass-app-icon platform="ios" size="small" role="button" tabindex="0" ${IMAGES}></glass-app-icon>`);
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-app-icon')!.shadowRoot!;
+    const rect = root.querySelector('[part="tile"]')!.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hits = (dx: number, dy: number) => (root.elementFromPoint(cx + dx, cy + dy) as HTMLElement | null)?.closest('[part="base"]') !== null;
+    return { coarse: matchMedia('(pointer: coarse)').matches, side: rect.width, left: hits(-21, 0), right: hits(21, 0), up: hits(0, -21), down: hits(0, 21), farLeft: hits(-23, 0), farRight: hits(23, 0) };
+  });
+  if (engineName !== 'firefox') expect(result.coarse).toBe(true);
+  if (!result.coarse) return;
+  expect(result).toMatchObject({ side: 40, left: true, right: true, up: true, down: true, farLeft: false, farRight: false });
+});
+
+test('forced colours: the appearances differ by the edge of the tile', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const styles: string[] = [];
+  for (const appearance of ['default', 'dark', 'clear', 'tinted']) {
+    await mount(`<glass-app-icon platform="ios" appearance="${appearance}" ${IMAGES}></glass-app-icon>`);
+    styles.push(`${await tileStyle('border-top-style')} ${await tileStyle('border-top-width')}`);
+  }
+  expect(new Set(styles).size).toBe(4);
+});
+
 // Press
 
 test('an icon inside a link scales while it is pressed with a pointer', async () => {

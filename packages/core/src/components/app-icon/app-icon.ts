@@ -180,10 +180,11 @@ export class GlassAppIcon extends GlassElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    if (changed.has('size') && !(APP_ICON_SIZES as readonly string[]).includes(this.size)) {
+    // A removed attribute sets the property to `null`: that is the default, not a wrong value.
+    if (changed.has('size') && this.size && !(APP_ICON_SIZES as readonly string[]).includes(this.size)) {
       devWarn(`<glass-app-icon> size "${this.size}" is not one of ${APP_ICON_SIZES.join(', ')}. medium is used.`);
     }
-    if (changed.has('appearance') && !(APP_ICON_APPEARANCES as readonly string[]).includes(this.appearance)) {
+    if (changed.has('appearance') && this.appearance && !(APP_ICON_APPEARANCES as readonly string[]).includes(this.appearance)) {
       devWarn(`<glass-app-icon> appearance "${this.appearance}" is not one of ${APP_ICON_APPEARANCES.join(', ')}. auto is used.`);
     }
     const shown = this.shownAppearance;
@@ -198,12 +199,14 @@ export class GlassAppIcon extends GlassElement {
       const radius = parseFloat(getComputedStyle(tile).borderStartStartRadius);
       if (Number.isFinite(radius) && radius !== this.#radius) {
         this.#radius = radius;
-        this.requestUpdate();
+        // Straight to the surface: no second update (the template gives the same value from now on).
+        const surface = this.renderRoot.querySelector<GlassSurface>('[part="surface"]');
+        if (surface) surface.radius = radius;
       }
     }
     // A changed image fades in; the first image does not.
     const src = this.shownSrc;
-    if (this.#shown !== undefined && src !== this.#shown) {
+    if (this.#shown !== undefined && (src ?? '') !== this.#shown) {
       const image = this.renderRoot.querySelector<HTMLElement>('[part="image"]');
       if (image) void this.#motion.run('state', { opacity: 1 }, { target: image, from: { opacity: 0 } });
     }

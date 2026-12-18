@@ -25,7 +25,19 @@ export const appIconStyles = css`
   :host([size='large']) {
     --_glass-app-icon-size: var(--glass-app-icon-size, var(--glass-size-app-icon-large));
   }
+  /* An icon that is a trigger itself (own role or tab stop) has a touch target of at least the hit target, centred on it. An icon in a link or a
+     button leaves that to the link or the button. */
+  @media (pointer: coarse) {
+    :host([role]) [part='base']::before,
+    :host([tabindex]) [part='base']::before {
+      content: '';
+      position: absolute;
+      inset-inline: min(0px, calc((100% - var(--glass-size-hit-target)) / 2));
+      inset-block: min(0px, calc((100% - var(--glass-size-hit-target)) / 2));
+    }
+  }
   [part='base'] {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -118,6 +130,17 @@ export const appIconStyles = css`
     [part='tile'] [part='image'] {
       mix-blend-mode: normal;
       filter: none;
+    }
+    /* The glass and the tint are gone, so the looks differ by the edge of the tile. */
+    [part='tile'][data-appearance='dark'] {
+      border-width: calc(2 * var(--glass-width-separator));
+    }
+    [part='tile'][data-appearance='clear'] {
+      border-style: dashed;
+    }
+    [part='tile'][data-appearance='tinted'] {
+      border-style: dotted;
+      border-width: calc(2 * var(--glass-width-separator));
     }
     [part='label'] {
       color: CanvasText;
