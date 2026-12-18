@@ -60,14 +60,17 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // uses CSS, so the snapshot would repeat the CSS one.
 // The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` of flat bands in
 // each cell: their placements story runs with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
-const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip)--/;
+const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--/;
 // A popover or tip story picture is 4 to 6 times the size of a surface one (the arrow, the big shadow and the glass of every
 // popover), so the svg and WebGL pictures are taken only of the story that draws the arrow on every side; every other popover
 // story repeats what that shows. The css pictures of all stories stay. (The `renderers` story shows css and svg cells side
 // by side and has no toolbar variants: its cells ask for their renderer themselves.)
-const POPOVER_STORIES = /^components-popover(-tip)?--/;
-const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--placements$/;
+// The menu (S10) is on the popover base and has the same picture cost, so its stories follow the same rule: css pictures of all of them,
+// svg and WebGL pictures of the `sections` story (a section title, separators, a destructive row) in both platforms.
+const MENU_STORIES = /^components-menu(-item|-section)?--/;
+const POPOVER_STORIES = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
+const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
@@ -78,7 +81,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
       // TODO(S09-known-1, docs/open-questions.md): the iOS WebGL ghost outline beside the side arrows of the iOS popover shape
       // (stories `components-popover--placements` and `components-popover-tip--placements`). Fix it in the glass renderer, then
       // remove this skip and add the iOS WebGL baselines.
-      if (renderer === 'webgl' && platform === 'ios' && POPOVER_STORIES.test(story.id)) continue;
+      if (renderer === 'webgl' && platform === 'ios' && POPOVER_STORIES.test(story.id) && !MENU_STORIES.test(story.id)) continue;
       for (const scheme of SCHEMES) {
         test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {
           test.skip(renderer !== 'css' && browserName !== 'chromium', `The ${renderer} renderer snapshots run in Chromium only`);
@@ -88,7 +91,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
             if (POPOVER_WEBGL_STORIES.test(story.id)) {
               // Every surface inside an open popover or tip that follows the toolbar (or asks for WebGL itself), all drawn by WebGL.
               await page.waitForFunction(() => {
-                const surfaces = [...document.querySelectorAll('glass-popover, glass-popover-tip')]
+                const surfaces = [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu')]
                   .filter((popover) => popover.matches(':popover-open') && [null, 'webgl'].includes(popover.getAttribute('renderer')))
                   .map((popover) => popover.shadowRoot?.querySelector('glass-surface'));
                 return surfaces.length > 0 && surfaces.every((surface) => surface?.shadowRoot?.querySelector('.layer canvas'));
@@ -122,7 +125,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               () =>
                 new Promise<void>((resolve) => {
                   const read = () =>
-                    [...document.querySelectorAll('glass-popover, glass-popover-tip')]
+                    [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu')]
                       .map((popover) => {
                         const surface = popover.shadowRoot?.querySelector('glass-surface');
                         const layer = surface?.shadowRoot?.querySelector<HTMLElement>('.layer');
