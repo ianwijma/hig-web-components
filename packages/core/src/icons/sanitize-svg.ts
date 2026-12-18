@@ -185,7 +185,7 @@ export function sanitizeSvgElement(root: Element): Element | undefined {
 export function parseSvgString(markup: unknown): SVGSVGElement | undefined {
   if (typeof markup !== 'string' || markup.trim() === '') return undefined;
   const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml');
-  let root = parsed.documentElement;
+  let root: Element | null = parsed.documentElement;
   if (!root || parsed.getElementsByTagName('parsererror').length > 0) {
     devWarn('The svg of <glass-svg-icon> is not well-formed SVG markup. The slotted svg is used.');
     return undefined;
