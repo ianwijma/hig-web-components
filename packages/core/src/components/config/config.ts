@@ -46,6 +46,8 @@ import { CONTROL_SIZES, GlassElement, TOUCH_QUERY } from '../../glass-element';
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
  * @attr {'auto' | 'apple' | 'pc'} key-style - How `glass-kbd` shows keys: Apple glyphs, PC words, or `auto` (follow the device).
  * @attr {boolean} gestures - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
+ * @attr {number} long-press-duration - Hold time of a long press in ms (default 500, Apple's `minimumPressDuration`).
+ * @attr {number} long-press-movement - How far the pointer may move during a long press in px (default 10, Apple's `allowableMovement`).
  */
 export class GlassConfig extends GlassElement {
   static tagName = 'glass-config';

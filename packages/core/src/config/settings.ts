@@ -1,4 +1,5 @@
 import type { GlassControlSize, GlassPlatformSetting } from '../glass-element';
+import { LONG_PRESS_DELAY_MS, LONG_PRESS_MOVE_TOLERANCE_PX } from '../interaction/long-press';
 import { flatTreeParent } from './tree';
 
 // Placeholders. Each one is a one-line change when the open question is decided.
@@ -162,6 +163,10 @@ export interface GlassSettings {
   share: 'web-share' | 'apple';
   /** Sheet drag, back swipe, swipe actions, pull to refresh. */
   gestures: boolean;
+  /** Time a pointer is held before it is a long press, in ms (Apple `minimumPressDuration`, 0.5 s). Greater than 0. */
+  longPressDuration: number;
+  /** How far the pointer may move during a long press, in px (Apple `allowableMovement`, 10 pt). 0 or more. */
+  longPressMovement: number;
   /** Use real browser features for system experiences next to the look-alike. */
   systemApis: boolean;
   /** Dim controls when the window loses focus (macOS). */
@@ -207,6 +212,16 @@ function parseNumber(raw: unknown): number | undefined {
 function parseTextScale(raw: unknown): number | undefined {
   const n = parseNumber(raw);
   return n !== undefined && Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function parsePositive(raw: unknown): number | undefined {
+  const n = parseNumber(raw);
+  return n !== undefined && Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function parseNonNegative(raw: unknown): number | undefined {
+  const n = parseNumber(raw);
+  return n !== undefined && Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
 function parseCount(raw: unknown): number | undefined {
@@ -485,6 +500,20 @@ export const SETTINGS = Object.freeze({
     attribute: 'gestures',
     default: true,
     parse: parseBoolean,
+  },
+  longPressDuration: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'long-press-duration',
+    default: LONG_PRESS_DELAY_MS,
+    parse: parsePositive,
+  },
+  longPressMovement: {
+    scope: 'three-levels',
+    channel: 'behaviour',
+    attribute: 'long-press-movement',
+    default: LONG_PRESS_MOVE_TOLERANCE_PX,
+    parse: parseNonNegative,
   },
   systemApis: {
     scope: 'global',

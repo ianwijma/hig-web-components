@@ -2,7 +2,8 @@
  * Long press: tells a host that a pointer was held on a target (S46, C7-12). A small reusable helper, so the quick
  * actions, the dock (S52) and the context menus decide a long press the same way.
  *
- * The rules, in one place (the numbers are PROVISIONAL, S46-i):
+ * The rules, in one place (the defaults are Apple's `UILongPressGestureRecognizer` values, S46-i; a host reads them from the
+ * `longPressDuration` and `longPressMovement` settings):
  * - A primary pointer (mouse main button, a finger, a pen) held for {@link LONG_PRESS_DELAY_MS} without moving more than
  *   {@link LONG_PRESS_MOVE_TOLERANCE_PX} calls `onLongPress` once.
  * - Releasing, a cancelled pointer, moving too far or a second pointer ends the wait.
@@ -12,10 +13,10 @@
  * - It has no events of its own and no timer outside a press. Nothing runs at load (D: Q24).
  */
 
-/** Time a pointer is held before it counts as a long press (PROVISIONAL, S46-i). */
+/** Time a pointer is held before it counts as a long press: Apple's `minimumPressDuration`, 0.5 s (S46-i). */
 export const LONG_PRESS_DELAY_MS = 500;
 
-/** How far the pointer may move during the hold, in px (PROVISIONAL, S46-i). */
+/** How far the pointer may move during the hold, in px: Apple's `allowableMovement`, 10 pt (S46-i). */
 export const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
 
 /** Options of {@link attachLongPress}. */
@@ -24,10 +25,10 @@ export interface LongPressOptions {
   onLongPress: (event: PointerEvent) => void;
   /** True while long press is off (a disabled host). Checked when the pointer goes down. */
   disabled?: () => boolean;
-  /** Hold time in ms. Default {@link LONG_PRESS_DELAY_MS}. */
-  delay?: number;
-  /** Movement tolerance in px. Default {@link LONG_PRESS_MOVE_TOLERANCE_PX}. */
-  tolerance?: number;
+  /** Hold time in ms, or a function that returns it (read when each press starts). Default {@link LONG_PRESS_DELAY_MS}. */
+  delay?: number | (() => number);
+  /** Movement tolerance in px, or a function that returns it (read when each press starts). Default {@link LONG_PRESS_MOVE_TOLERANCE_PX}. */
+  tolerance?: number | (() => number);
 }
 
 /**
@@ -35,8 +36,9 @@ export interface LongPressOptions {
  * `target` is usually the trigger element; a host calls this when it connects and the returned function when it disconnects.
  */
 export function attachLongPress(target: EventTarget, options: LongPressOptions): () => void {
-  const delay = options.delay ?? LONG_PRESS_DELAY_MS;
-  const tolerance = options.tolerance ?? LONG_PRESS_MOVE_TOLERANCE_PX;
+  const read = (value: number | (() => number) | undefined, fallback: number): number =>
+    (typeof value === 'function' ? value() : value) ?? fallback;
+  let tolerance = LONG_PRESS_MOVE_TOLERANCE_PX;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pointerId = -1;
   let startX = 0;
@@ -62,11 +64,12 @@ export function attachLongPress(target: EventTarget, options: LongPressOptions):
     pointerId = event.pointerId;
     startX = event.clientX;
     startY = event.clientY;
+    tolerance = read(options.tolerance, LONG_PRESS_MOVE_TOLERANCE_PX);
     timer = setTimeout(() => {
       cancel();
       swallow = true;
       options.onLongPress(event);
-    }, delay);
+    }, read(options.delay, LONG_PRESS_DELAY_MS));
   };
 
   const onPointerMove = (raw: Event): void => {

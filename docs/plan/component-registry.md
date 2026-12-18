@@ -102,6 +102,8 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | `editMenu` | `browser` native selection menu / `apple` custom | Global only | `browser` | browser default |
 | `share` | `web-share` (OS sheet) / `apple` (library sheet) | Three levels | `web-share` | browser default |
 | `gestures` | Sheet drag, back swipe, swipe actions, pull to refresh | Three levels | on, with keyboard alternatives | D: P11 |
+| `longPressDuration` (attribute `long-press-duration`) | Hold time of a long press, in ms (a number above 0) | Three levels | 500 (Apple `minimumPressDuration`) | D: S46-i |
+| `longPressMovement` (attribute `long-press-movement`) | How far the pointer may move during a long press, in px (0 or more) | Three levels | 10 (Apple `allowableMovement`) | D: S46-i |
 | `systemApis` | Use real browser features for system experiences (Web Notifications, PWA shortcuts) next to the look-alike | Global only | on where available | D: P10 |
 | `windowInactiveDim` | Dim controls when window loses focus (macOS) | Global only | off | browser default |
 | `haptics` | `navigator.vibrate` on Chromium Android | Global only | off | browser default |

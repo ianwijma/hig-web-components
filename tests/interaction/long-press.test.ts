@@ -18,9 +18,31 @@ function setup(options: { disabled?: boolean } = {}) {
   return { target, detach, fired: () => fired };
 }
 
-test('the defaults are 500 ms and 10 px (PROVISIONAL, S46-i)', () => {
+test('the defaults are 500 ms and 10 px, as Apple UILongPressGestureRecognizer (S46-i)', () => {
   expect(LONG_PRESS_DELAY_MS).toBe(500);
   expect(LONG_PRESS_MOVE_TOLERANCE_PX).toBe(10);
+});
+
+test('delay and tolerance can be functions, read when each press starts', async () => {
+  const target = new EventTarget();
+  let delay = 20;
+  let tolerance = 10;
+  let fired = 0;
+  attachLongPress(target, { delay: () => delay, tolerance: () => tolerance, onLongPress: () => void fired++ });
+
+  tolerance = 2;
+  target.dispatchEvent(pointer('pointerdown'));
+  target.dispatchEvent(pointer('pointermove', { clientX: 16, clientY: 10 }));
+  await wait(60);
+  expect(fired).toBe(0); // moved 6 px, more than 2
+
+  delay = 150;
+  tolerance = 10;
+  target.dispatchEvent(pointer('pointerdown'));
+  await wait(60);
+  expect(fired).toBe(0); // still holding
+  await wait(150);
+  expect(fired).toBe(1);
 });
 
 test('a press held for the delay fires once, and not before', async () => {

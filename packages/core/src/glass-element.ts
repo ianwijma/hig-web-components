@@ -120,6 +120,8 @@ export const TOUCH_QUERY = '(pointer: coarse)';
  * @attr {'web-share' | 'apple'} share - OS share sheet or the library sheet.
  * @attr {'auto' | 'apple' | 'pc'} key-style - How `glass-kbd` shows keys: Apple glyphs, PC words, or `auto` (follow the device).
  * @attr {boolean} [gestures=true] - Sheet drag, back swipe, swipe actions, pull to refresh. `on` or `off`.
+ * @attr {number} [long-press-duration=500] - Hold time of a long press in ms (Apple's `minimumPressDuration`).
+ * @attr {number} [long-press-movement=10] - How far the pointer may move during a long press in px (Apple's `allowableMovement`).
  */
 export abstract class GlassElement extends LitElement {
   static override shadowRootOptions: ShadowRootInit = {
