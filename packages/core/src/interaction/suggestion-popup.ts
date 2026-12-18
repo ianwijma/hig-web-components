@@ -1,4 +1,4 @@
-import { css, html, type TemplateResult } from 'lit';
+import { css, html, type PropertyValues, type TemplateResult } from 'lit';
 import { define } from '../define';
 import { GlassSurface } from '../components/surface/surface';
 import { GlassElement } from '../glass-element';
@@ -42,6 +42,12 @@ export class GlassSuggestionPopup extends GlassElement {
         /* At least as wide as the field it opens under. */
         min-inline-size: anchor-size(width);
       }
+      /* The first style of the element is a visible, unstyled box that then becomes a closed popover: without this rule
+         that change would run as a closing transition (a scale and a slide, even under Reduce Motion). The popup is ready
+         one frame after its first render. */
+      :host(:not([data-glass-ready])) {
+        transition: none;
+      }
       :host([data-glass-presentation='popover'][data-glass-anchored]) {
         border-radius: var(--glass-radius-menu);
       }
@@ -54,15 +60,34 @@ export class GlassSuggestionPopup extends GlassElement {
   /** The popover layer. Not named `popover`: that is the native IDL attribute of every element. */
   readonly layer = new PopoverController(this, { mode: 'manual', placement: 'bottom' });
 
+  #readyFrame = 0;
+
   override connectedCallback(): void {
     super.connectedCallback();
     // Runs after the controller's own `beforetoggle` listener (its `hostConnected` ran in `super`), so it has the last word.
     this.addEventListener('beforetoggle', this.#keepPopover);
+    if (this.hasUpdated) this.#scheduleReady();
   }
 
   override disconnectedCallback(): void {
     this.removeEventListener('beforetoggle', this.#keepPopover);
+    if (this.#readyFrame !== 0) cancelAnimationFrame(this.#readyFrame);
+    this.#readyFrame = 0;
     super.disconnectedCallback();
+  }
+
+  protected override firstUpdated(changed: PropertyValues): void {
+    super.firstUpdated(changed);
+    this.#scheduleReady();
+  }
+
+  /** Transitions are allowed one frame after the first render (see the styles). */
+  #scheduleReady(): void {
+    if (this.hasAttribute('data-glass-ready') || this.#readyFrame !== 0) return;
+    this.#readyFrame = requestAnimationFrame(() => {
+      this.#readyFrame = 0;
+      this.setAttribute('data-glass-ready', '');
+    });
   }
 
   readonly #keepPopover = (): void => {

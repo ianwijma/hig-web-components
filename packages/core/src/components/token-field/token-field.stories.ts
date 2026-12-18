@@ -84,7 +84,21 @@ function contrastStory(): StoryObj {
   };
 }
 
-export const Default = defaultStory(stories);
+/** Default on the page background: the chips are translucent, so axe needs an opaque colour behind them to measure the label. */
+function defaultOnBackground(): StoryObj {
+  const plain = defaultStory(stories);
+  return {
+    ...plain,
+    render: (args, context) => {
+      const root = document.createElement('div');
+      root.setAttribute('style', 'padding: var(--glass-space-content); background: var(--glass-color-background);');
+      root.append((plain.render as unknown as (a: unknown, c: unknown) => HTMLElement)(args, context));
+      return root;
+    },
+  };
+}
+
+export const Default = defaultOnBackground();
 export const States = statesWithHeld();
 export const Sizes = sizesStory(stories);
 export const AccessibilityIncreaseContrast = contrastStory();
