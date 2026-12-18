@@ -197,9 +197,60 @@ test('let go past the threshold: refreshing, the content rests at the indicator,
   expect(await page.evaluate(() => (window as unknown as Win).rc().matches(':state(refreshing)'))).toBe(true);
   const event = await page.evaluate(() => {
     const e = (window as unknown as Win).lastEvent;
-    return { type: e.type, bubbles: e.bubbles, composed: e.composed, cancelable: e.cancelable, waitUntil: typeof e.waitUntil, name: e.constructor.name };
+    return { type: e.type, bubbles: e.bubbles, composed: e.composed, cancelable: e.cancelable, waitUntil: typeof e.waitUntil, name: e.constructor.name, custom: e instanceof CustomEvent };
   });
-  expect(event).toEqual({ type: 'glass-refresh', bubbles: true, composed: true, cancelable: false, waitUntil: 'function', name: 'GlassRefreshEvent' });
+  expect(event).toEqual({ type: 'glass-refresh', bubbles: true, composed: true, cancelable: false, waitUntil: 'function', name: 'GlassRefreshEvent', custom: true });
+});
+
+test('while refreshing the whole content stays reachable and the focus ring is not clipped', async () => {
+  await mount('refreshing');
+  await settledAt(64);
+  const measure = () =>
+    page.evaluate(() => {
+      const host = (window as unknown as Win).rc();
+      const view = document.querySelector('#sv') as HTMLElement;
+      view.scrollTop = view.scrollHeight;
+      const style = getComputedStyle(host);
+      return {
+        viewBottom: Math.round(view.getBoundingClientRect().bottom),
+        hostBottom: Math.round(host.getBoundingClientRect().bottom),
+        overflow: style.overflow,
+        clipPath: style.clipPath,
+      };
+    });
+  const refreshingNow = await measure();
+  // The scroll view (200 px high) rests below the indicator and ends inside the host: its last pixels can be scrolled to.
+  expect(refreshingNow.viewBottom).toBeLessThanOrEqual(refreshingNow.hostBottom);
+  expect(refreshingNow.overflow).toBe('visible');
+  // The clip leaves room around the host for a focus ring drawn outside the scroller.
+  expect(refreshingNow.clipPath).toMatch(/inset\(-\d/);
+  await page.evaluate(async () => {
+    const rc = (window as unknown as Win).rc();
+    rc.refreshing = false;
+    await rc.updateComplete;
+  });
+  await settledAt(0);
+  const rest = await measure();
+  expect(rest.viewBottom).toBeLessThanOrEqual(rest.hostBottom);
+});
+
+test('the threshold is read once per gesture, not on every pointer move', async () => {
+  await mount();
+  await page.evaluate(() => {
+    const w = window as unknown as Win & { reads: number };
+    w.reads = 0;
+    const original = window.getComputedStyle.bind(window);
+    window.getComputedStyle = ((element: Element, pseudo?: string | null) => {
+      if (element === w.rc()) w.reads++;
+      return original(element, pseudo);
+    }) as typeof window.getComputedStyle;
+  });
+  await down('touch');
+  for (let step = 1; step <= 10; step++) await move('touch', step * 3);
+  const reads = await page.evaluate(() => (window as unknown as { reads: number }).reads);
+  await up('touch', 30);
+  // One read to start the gesture; the ten moves read nothing of the host.
+  expect(reads).toBeLessThan(5);
 });
 
 test('the indicator is hidden from assistive technology', async () => {
@@ -495,7 +546,7 @@ test('turned off in the middle of a pull: the content goes back', async () => {
   expect(errors).toEqual([]);
 });
 
-test('touch-action: pan-x pan-up at the top, pan-x pan-y scrolled, overscroll contained, all restored on removal', async () => {
+test('touch-action: pan-x pan-down at the top, pan-x pan-y scrolled, overscroll contained, all restored on removal', async () => {
   await mount('', SCROLLER.replace('style="', 'style="touch-action: pan-y; overscroll-behavior-y: auto; '));
   await page.evaluate(() => ((window as unknown as Win).view = document.querySelector('#sv')));
   const read = () =>
@@ -503,18 +554,18 @@ test('touch-action: pan-x pan-up at the top, pan-x pan-y scrolled, overscroll co
       const view = (window as unknown as Win).view as HTMLElement;
       return [view.style.touchAction, view.style.overscrollBehaviorY];
     });
-  expect(await read()).toEqual(['pan-x pan-up', 'contain']);
+  expect(await read()).toEqual(['pan-x pan-down', 'contain']);
   await page.evaluate(() => ((document.querySelector('#sv') as HTMLElement).scrollTop = 50));
   await page.waitForFunction(() => (document.querySelector('#sv') as HTMLElement).style.touchAction === 'pan-x pan-y');
   await page.evaluate(() => ((document.querySelector('#sv') as HTMLElement).scrollTop = 0));
-  await page.waitForFunction(() => (document.querySelector('#sv') as HTMLElement).style.touchAction === 'pan-x pan-up');
+  await page.waitForFunction(() => (document.querySelector('#sv') as HTMLElement).style.touchAction === 'pan-x pan-down');
   await page.evaluate(() => (window as unknown as Win).rc().remove());
   expect(await read()).toEqual(['pan-y', 'auto']);
 });
 
 test('the first slotted element is the scroller when there is no scroll view', async () => {
   await mount('', '<div id="plain" style="overflow: auto; block-size: 100px"><div style="block-size: 400px">x</div></div>');
-  expect(await page.evaluate(() => (document.querySelector('#plain') as HTMLElement).style.touchAction)).toBe('pan-x pan-up');
+  expect(await page.evaluate(() => (document.querySelector('#plain') as HTMLElement).style.touchAction)).toBe('pan-x pan-down');
 });
 
 /** Records the listeners added to and removed from the document, the control and its scroller, to see that none stay. */
@@ -594,6 +645,53 @@ test('removed while a waitUntil promise is pending: no error, nothing happens wh
   expect(await events()).toBe(1);
 });
 
+test('moved in the DOM while a waitUntil promise is pending: the refresh still ends when it settles', async () => {
+  await mount();
+  await page.evaluate(() => {
+    const w = window as unknown as Win;
+    w.onRefresh = (event) => event.waitUntil(new Promise((resolve) => (w.finish = resolve)));
+  });
+  await pull('touch', 90);
+  await settledAt(64);
+  // Moved: out and back in at once.
+  await page.evaluate(() => {
+    const rc = (window as unknown as Win).rc();
+    const parent = rc.parentElement!;
+    rc.remove();
+    parent.append(rc);
+  });
+  await page.evaluate(async () => (window as unknown as Win).rc().updateComplete);
+  expect(await refreshing()).toBe(true);
+  await page.evaluate(() => (window as unknown as { finish(): void }).finish());
+  await page.waitForFunction(() => !(window as unknown as Win).rc().refreshing);
+  await settledAt(0);
+  expect(errors).toEqual([]);
+  expect(await events()).toBe(1);
+});
+
+test('a promise that settles while the control is out of the document ends the refresh when it is back', async () => {
+  await mount();
+  await page.evaluate(() => {
+    const w = window as unknown as Win;
+    w.onRefresh = (event) => event.waitUntil(new Promise((resolve) => (w.finish = resolve)));
+  });
+  await pull('touch', 90);
+  await settledAt(64);
+  await page.evaluate(async () => {
+    const w = window as unknown as Win & { parked: HTMLElement; home: HTMLElement };
+    w.parked = w.rc();
+    w.home = w.parked.parentElement!;
+    w.parked.remove();
+    (w as unknown as { finish(): void }).finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    w.home.append(w.parked);
+    await (w.parked as Rc).updateComplete;
+  });
+  expect(await refreshing()).toBe(false);
+  await settledAt(0);
+  expect(errors).toEqual([]);
+});
+
 test('a control that is removed and added again places its content from refreshing', async () => {
   await mount('refreshing');
   await page.evaluate(async () => {
@@ -609,35 +707,24 @@ test('a control that is removed and added again places its content from refreshi
   await up('touch', 40);
 });
 
-test('Reduce Motion: the drag still follows the pointer, the release settles without overshoot', async () => {
+test('Reduce Motion: the drag still follows the pointer, the release jumps', async () => {
   await context.close();
   await fresh({ reducedMotion: 'reduce' });
   await mount();
   await pull('touch', 30, { hold: true });
   expect(await top()).toBe(30);
-  // Records the lowest position while the content settles: a bounce would go below 0.
-  await page.evaluate(() => {
-    const w = window as unknown as Win & { lowest: number };
-    w.lowest = Infinity;
-    const watch = () => {
-      w.lowest = Math.min(w.lowest, w.contentTop());
-      requestAnimationFrame(watch);
-    };
-    requestAnimationFrame(watch);
-  });
+  // The release jumps back at once (no spring): the content is at 0 right after the pointer went up.
   await up('touch', 30);
-  await settledAt(0);
-  await frames();
-  expect(await page.evaluate(() => (window as unknown as { lowest: number }).lowest)).toBeGreaterThanOrEqual(0);
+  expect(await top()).toBe(0);
   await pull('touch', 90);
-  await settledAt(64);
+  expect(await top()).toBe(64);
   expect(await refreshing()).toBe(true);
   await page.evaluate(async () => {
     const rc = (window as unknown as Win).rc();
     rc.refreshing = false;
     await rc.updateComplete;
   });
-  await settledAt(0);
+  expect(await top()).toBe(0);
 });
 
 test('motion="none": the same jumps', async () => {

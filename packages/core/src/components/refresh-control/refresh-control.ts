@@ -18,7 +18,7 @@ const SPOKES = 8;
 const FALLBACK_THRESHOLD = 64;
 
 /** The `touch-action` of the scroller: at its top a downward pull is ours, elsewhere it scrolls as usual. */
-const TOUCH_AT_TOP = 'pan-x pan-up';
+const TOUCH_AT_TOP = 'pan-x pan-down';
 const TOUCH_SCROLLED = 'pan-x pan-y';
 
 /** What a mouse press must not start a pull from: a field the user types or selects in. */
@@ -31,12 +31,12 @@ const CLOSE = Symbol('close');
  * The event of `glass-refresh`: the user asked for fresh data. The app loads it and tells the control when it is done,
  * either by passing the work to {@link GlassRefreshEvent.waitUntil} or by setting `refreshing` to `false` itself.
  */
-export class GlassRefreshEvent extends Event {
+export class GlassRefreshEvent extends CustomEvent<null> {
   #promises: Promise<unknown>[] = [];
   #open = true;
 
   constructor() {
-    super('glass-refresh', { bubbles: true, composed: true, cancelable: false });
+    super('glass-refresh', { bubbles: true, composed: true, cancelable: false, detail: null });
   }
 
   /**
@@ -82,7 +82,7 @@ export class GlassRefreshEvent extends Event {
  * rejected one ends the refresh as well. Setting `refreshing` to `true` from code shows the spinner and fires no event.
  * While refreshing the host is `aria-busy`; the indicator is hidden from assistive technology.
  *
- * Touch: at the top the scroller gets `touch-action: pan-x pan-up` (otherwise `pan-x pan-y`) and `overscroll-behavior-y:
+ * Touch: at the top the scroller gets `touch-action: pan-x pan-down` (otherwise `pan-x pan-y`) and `overscroll-behavior-y:
  * contain` while the control is attached, so the browser leaves a downward pull to the control and scrolling works as
  * usual. The old values come back when the control is removed or its gestures are off. A press that
  * starts inside a nested scroller that is scrolled down scrolls that scroller.
@@ -96,7 +96,11 @@ export class GlassRefreshEvent extends Event {
  * that sets `refreshing` and loads the data.
  *
  * `disabled` and `gestures="off"` turn the pull off; `refreshing` set from code still shows the spinner. Under Reduce
- * Motion the drag still follows the pointer and the release settles without overshoot (`none` jumps).
+ * Motion and with `motion="none"` the drag still follows the pointer and the release jumps (no animation).
+ *
+ * While refreshing the control reserves room at its bottom for the indicator (one threshold), so all of the content stays
+ * reachable. If the control is moved in the DOM (removed and added again) while a `waitUntil` promise is pending, the
+ * refresh still ends when the promise settles.
  *
  * @example
  * // const control = document.querySelector('glass-refresh-control');
@@ -115,12 +119,12 @@ export class GlassRefreshEvent extends Event {
  * @cssstate platform-ios - The resolved platform is iOS.
  * @cssstate platform-macos - The resolved platform is macOS.
  *
- * @fires glass-refresh - No native event says "the user asked for fresh data": `scroll` and `scrollend` report a position, and there is no `pull` event. Fires once when the user lets go past the threshold, as a {@link GlassRefreshEvent} with `waitUntil(promise)`. It bubbles, is composed and cannot be cancelled. Setting `refreshing` from code fires nothing.
+ * @fires {GlassRefreshEvent} glass-refresh - No native event says "the user asked for fresh data": `scroll` and `scrollend` report a position, and there is no `pull` event. Fires once when the user lets go past the threshold, as a {@link GlassRefreshEvent} with `waitUntil(promise)`. It bubbles, is composed and cannot be cancelled. Setting `refreshing` from code fires nothing.
  *
  * @attr {boolean} refreshing - The control is refreshing: the spinner shows and the content rests at it. Set it to `false` when the data is loaded.
  * @attr {boolean} disabled - Turns the pull off. A `refreshing` set from code still shows.
  * @attr {boolean} gestures - `off` turns the pull off (setting).
- * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting). `reduced`: the release settles without overshoot. `none`: the content jumps back. The drag still follows the pointer.
+ * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting). `reduced` and `none`: the content jumps back (no animation). The drag still follows the pointer.
  * @attr {string} motion-drag - Motion override of the spring back and of the move to rest (setting).
  * @attr {string} motion-enter - Motion override of the indicator fading in (setting).
  * @attr {string} motion-exit - Motion override of the indicator fading out (setting).
@@ -136,7 +140,7 @@ export class GlassRefreshControl extends GlassElement {
   static override styles = [refreshControlStyles];
 
   /**
-   * `drag` moves the content: the spring back and the move to rest (a release: Reduce Motion removes the overshoot, `none` jumps). `enter` and
+   * `drag` moves the content: the spring back and the move to rest (a release: Reduce Motion and `none` jump). `enter` and
    * `exit` fade the indicator. The spinner loop (`loop`) belongs to the inner `glass-spinner`, which reads the same `motion` settings.
    */
   static motion: MotionMap = {
@@ -184,8 +188,12 @@ export class GlassRefreshControl extends GlassElement {
   #overscrollOriginal = '';
   /** Where the content is, or is heading for, in px. `undefined` until it was placed. */
   #targetY: number | undefined;
-  /** Identifies the user's refresh whose `waitUntil` promises may still end it. Cleared when `refreshing` ends and on disconnect. */
+  /** Identifies the user's refresh whose `waitUntil` promises may still end it. Cleared when `refreshing` ends. */
   #active: object | undefined;
+  /** The refresh whose promises settled while the control was out of the document: it ends when the control is back. */
+  #settledAway: object | undefined;
+  /** The threshold read once per gesture (not on every pointer move). */
+  #gestureThreshold = FALLBACK_THRESHOLD;
 
   /** The pull works: gestures on, not disabled, not refreshing. */
   get #pullAllowed(): boolean {
@@ -220,6 +228,12 @@ export class GlassRefreshControl extends GlassElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.#stopConfig = onConfigChange(this.#onConfig);
+    // The promises settled while the control was moved or removed: the refresh ends now that it is back.
+    if (this.#settledAway !== undefined && this.#settledAway === this.#active) {
+      this.#active = undefined;
+      this.refreshing = false;
+    }
+    this.#settledAway = undefined;
     // A reconnected control places its content again from `refreshing`.
     if (this.hasUpdated) {
       this.#targetY = undefined;
@@ -231,10 +245,10 @@ export class GlassRefreshControl extends GlassElement {
     super.disconnectedCallback();
     this.#stopConfig?.();
     this.#stopConfig = undefined;
-    // The tracker ended without a callback that reaches us: forget the pull. Promises of `waitUntil` become no-ops.
+    // The tracker ended without a callback that reaches us: forget the pull. A pending `waitUntil` keeps its refresh: a control
+    // that is only moved in the DOM still ends it; one that stays out does nothing when the promise settles.
     this.#pulling = false;
     this.setCustomState('pulling', false);
-    this.#active = undefined;
     this.#releaseScroller();
   }
 
@@ -354,6 +368,7 @@ export class GlassRefreshControl extends GlassElement {
     }
     this.#pulling = true;
     this.setCustomState('pulling', true);
+    this.#gestureThreshold = this.#threshold;
     const spinner = this.#spinner;
     if (spinner) spinner.ticks = 0;
   }
@@ -364,7 +379,7 @@ export class GlassRefreshControl extends GlassElement {
     const pull = this.#pullElement;
     const indicator = this.#indicator;
     if (!pull || !indicator) return;
-    const threshold = this.#threshold;
+    const threshold = this.#gestureThreshold;
     // 1:1 with the pointer, also under Reduce Motion.
     const y = Math.max(0, state.dy);
     this.#targetY = y;
@@ -380,7 +395,7 @@ export class GlassRefreshControl extends GlassElement {
     if (!this.#pulling) return;
     this.#pulling = false;
     this.setCustomState('pulling', false);
-    const passed = state.dy >= this.#threshold;
+    const passed = state.dy >= this.#gestureThreshold;
     if (!passed || this.disabled || this.refreshing) {
       this.#settle(this.refreshing ? this.#threshold : 0);
       return;
@@ -395,8 +410,13 @@ export class GlassRefreshControl extends GlassElement {
     if (promises.length > 0) {
       // `allSettled` never rejects: a rejected promise ends the refresh like a fulfilled one.
       void Promise.allSettled(promises).then(() => {
-        // Removed since, or `refreshing` was cleared by the app (or started again): nothing to do.
-        if (this.#active !== token || !this.isConnected) return;
+        // `refreshing` was cleared by the app (or started again): nothing to do.
+        if (this.#active !== token) return;
+        // Out of the document right now (maybe only moved): note it, `connectedCallback` ends the refresh if it comes back.
+        if (!this.isConnected) {
+          this.#settledAway = token;
+          return;
+        }
         this.#active = undefined;
         this.refreshing = false;
       });
@@ -452,7 +472,12 @@ export class GlassRefreshControl extends GlassElement {
     }
     // The indicator is there at rest and gone at the top.
     void this.#motion.run(y > 0 ? 'enter' : 'exit', { opacity: y > 0 ? 1 : 0 }, { target: indicator });
-    // The controller applies Reduce Motion: a release has no overshoot, `none` jumps.
+    // Reduce Motion and `none`: the content jumps (the drag followed the pointer, the release does not animate).
+    if (this.#motion.modeFor('drag') !== 'full') {
+      this.#motion.track({ y }, { target: pull });
+      this.#idle();
+      return;
+    }
     void this.#motion.release({ y }, undefined, { target: pull }).then((finished) => {
       if (finished && this.#targetY === y) this.#idle();
     });

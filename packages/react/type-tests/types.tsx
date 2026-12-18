@@ -84,7 +84,7 @@ export const fine = (
     <GlassSkeleton loading shape="text" lines={3}>
       Content
     </GlassSkeleton>
-    <GlassRefreshControl refreshing={false} disabled={false} onGlassRefresh={(e) => e.detail}>
+    <GlassRefreshControl refreshing={false} disabled={false} onGlassRefresh={(e) => e.waitUntil(Promise.resolve())}>
       <GlassScrollView />
     </GlassRefreshControl>
   </>

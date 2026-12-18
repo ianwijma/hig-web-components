@@ -176,6 +176,15 @@ test('standalone circle: round, the token size by default, the host width when s
   expect(ios.shape!.radius).toBe('50%');
 });
 
+test('circle wrapper: the token width only while loading, the content keeps its own width after', async () => {
+  await mount('<glass-skeleton shape="circle" loading platform="ios"><div style="inline-size: 200px; block-size: 20px"></div></glass-skeleton>');
+  const width = () => page.evaluate(() => document.querySelector('glass-skeleton')!.getBoundingClientRect().width);
+  expect(await width()).toBe(40);
+  await page.evaluate(() => document.querySelector('glass-skeleton')!.removeAttribute('loading'));
+  await settle();
+  expect(await width()).toBeGreaterThan(40);
+});
+
 test('every shape exposes its parts and hides the bars from assistive technology', async () => {
   await mount('<glass-skeleton lines="2"></glass-skeleton><glass-skeleton shape="rect"></glass-skeleton>');
   const parts = await page.evaluate(() =>

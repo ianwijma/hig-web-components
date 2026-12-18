@@ -89,7 +89,7 @@ export const States = statesStory(stories);
 /** Every platform and control size, refreshing so the indicator shows. */
 export const Sizes: StoryObj = sizesStory({ ...stories, args: { refreshing: true } });
 
-/** Reduce Motion: the release has no overshoot, the drag still follows the pointer. */
+/** Reduce Motion: the release jumps (no animation), the drag still follows the pointer. */
 export const AccessibilityReduceMotion: StoryObj = {
   render: (args, context) => {
     register();

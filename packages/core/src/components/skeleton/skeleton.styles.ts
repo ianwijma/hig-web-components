@@ -20,8 +20,9 @@ export const skeletonStyles = css`
   :host(:state(more-contrast)) {
     --_glass-skeleton-fill: var(--glass-color-fill-tertiary);
   }
-  /* A circle is as wide as its token; the app sets a width on the host to change it. The height follows. */
-  :host(:state(shape-circle)) {
+  /* A circle is as wide as its token while the placeholder shows; the app sets a width on the host to change it. The height
+     follows. Once the content has loaded the host is a plain block again, so the content keeps its own width. */
+  :host(:state(shape-circle):state(placeholder)) {
     display: inline-block;
     inline-size: var(--glass-size-skeleton-circle);
     vertical-align: middle;
