@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { define } from '../../define';
 import { defaultStory, type ComponentStories } from '../../../../../stories/template';
+import { GlassButton } from '../button/button';
 import { GlassInspector } from '../inspector/inspector';
 import { GlassSplitPane } from '../split-pane/split-pane';
 import { GlassSplitView } from './split-view';
@@ -13,6 +14,7 @@ const meta: Meta = {
 export default meta;
 
 function register(): void {
+  define(GlassButton);
   define(GlassSplitView);
   define(GlassSplitPane);
   define(GlassInspector);
@@ -102,7 +104,7 @@ export const WithInspector: StoryObj = {
   tags: ['focusable'],
   render: () => {
     const detail = inspector({ open: true });
-    const toggle = el('button', { type: 'button' }, 'Toggle inspector');
+    const toggle = el('glass-button', { variant: 'bordered' }, 'Toggle inspector');
     toggle.addEventListener('click', () => {
       detail.toggleAttribute('open');
     });
@@ -137,13 +139,17 @@ export const RightToLeft: StoryObj = {
 /** States: a fixed pane (no divider), a pane at its minimum and maximum width, and a closed inspector. */
 export const States: StoryObj = {
   tags: ['focusable'],
-  render: () =>
-    grid([
-      { name: 'fixed first pane (no divider)', element: view({}, [pane('sidebar', 'Sidebar', { fixed: true }), pane('detail', 'Detail')]) },
-      { name: 'first pane at its minimum (200)', element: view({}, [pane('sidebar', 'Sidebar', { width: '200' }), pane('detail', 'Detail')]) },
-      { name: 'first pane at its maximum (480)', element: view({}, [pane('sidebar', 'Sidebar', { width: '480' }), pane('detail', 'Detail')]) },
-      { name: 'inspector closed', element: view({}, [pane('sidebar', 'Sidebar'), pane('detail', 'Detail'), inspector()]) },
-    ]),
+  // The views are low, so the whole story fits in the window: a full page picture of a taller page makes Chromium lay the page
+  // out again for the capture, and the text is then drawn with slightly different anti-aliasing from one run to the next.
+  render: () => {
+    const low = { style: VIEW.replace('180px', '100px') };
+    return grid([
+      { name: 'fixed first pane (no divider)', element: view(low, [pane('sidebar', 'Sidebar', { fixed: true }), pane('detail', 'Detail')]) },
+      { name: 'first pane at its minimum (200)', element: view(low, [pane('sidebar', 'Sidebar', { width: '200' }), pane('detail', 'Detail')]) },
+      { name: 'first pane at its maximum (480)', element: view(low, [pane('sidebar', 'Sidebar', { width: '480' }), pane('detail', 'Detail')]) },
+      { name: 'inspector closed', element: view(low, [pane('sidebar', 'Sidebar'), pane('detail', 'Detail'), inspector()]) },
+    ]);
+  },
 };
 
 /** The metrics of each platform: iOS and macOS, with two columns and an open inspector. */
