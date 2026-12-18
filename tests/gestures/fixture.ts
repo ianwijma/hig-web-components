@@ -113,9 +113,13 @@ export class GlassRichTest extends GlassElement {
   /** `start`, `end`, `cancel` and `click` in the order they happened. */
   events: string[] = [];
 
+  /** What `shouldBegin` answers when the slop is passed. */
+  allowBegin = true;
+
   readonly drag = new DragTracker(this, {
     axis: 'x',
     target: () => this.renderRoot?.querySelector<HTMLElement>(this.second ? '.second' : '.first'),
+    shouldBegin: () => this.allowBegin,
     onStart: () => this.events.push('start'),
     onMove: (state) => this.motion.track({ x: state.dx }, { target: this.#pad() }),
     onEnd: () => {

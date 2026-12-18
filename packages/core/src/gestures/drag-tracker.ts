@@ -72,6 +72,12 @@ export interface DragTrackerOptions {
    * click guard, so a nested slider or a text selection in the target keeps working. Default: every press is tracked.
    */
   shouldStart?(event: PointerEvent): boolean;
+  /**
+   * Asked once the slop is passed, when the direction is known. Return false and the press is dropped like a move
+   * across the axis: no capture, no selection guard, no callbacks, so a text selection in that direction keeps
+   * working. Default: every press past the slop starts a drag.
+   */
+  shouldBegin?(state: DragState): boolean;
   /** The drag started (slop passed). Followed by `onMove` for the same position. */
   onStart?(state: DragState): void;
   /** The pointer moved. */
@@ -362,6 +368,7 @@ export class DragTracker implements ReactiveController {
       if (started && this.#options.lockAxis) this.#axis = adx >= ady ? 'x' : 'y';
     }
     if (!started) return;
+    if (this.#options.shouldBegin && !this.#options.shouldBegin(this.#state(event))) return this.#reset();
     this.#pending = false;
     this.#dragging = true;
     this.#guardSelection(true);

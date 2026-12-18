@@ -785,6 +785,37 @@ test('a drag leaves no text selection behind, a tap on a link still clicks', asy
   expect(await page.evaluate(() => location.hash)).toBe('#x');
 });
 
+test('shouldBegin false: no start, no capture, the selection and user-select are left alone; true is a normal drag', async () => {
+  await mount(RICH);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<p id="outside">Selected text</p>');
+    (document.getElementById('el') as unknown as { allowBegin: boolean }).allowBegin = false;
+  });
+  const p = await richPoint('.first p');
+  await page.mouse.move(p.left, p.y);
+  await page.mouse.down();
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.getElementById('outside')!));
+  await page.mouse.move(p.left + 80, p.y, { steps: 10 });
+  const state = await page.evaluate(() => {
+    const el = document.getElementById('el') as unknown as Rich;
+    const first = el.renderRoot.querySelector<HTMLElement>('.first')!;
+    return { selection: getSelection()!.toString(), userSelect: first.style.userSelect, captured: first.hasPointerCapture(1) };
+  });
+  expect(await richEvents()).toEqual([]);
+  expect(state).toEqual({ selection: 'Selected text', userSelect: '', captured: false });
+  await page.mouse.up();
+  await settle2();
+  expect(await richEvents()).toEqual([]);
+
+  // Asking true again is a normal drag.
+  await page.evaluate(() => ((document.getElementById('el') as unknown as { allowBegin: boolean }).allowBegin = true));
+  await page.mouse.move(p.left, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.left + 80, p.y, { steps: 10 });
+  await page.mouse.up();
+  expect(await richEvents()).toEqual(['start', 'end']);
+});
+
 /** Waits for the click guard of a finished drag to be gone. */
 async function settle2(): Promise<void> {
   await page.waitForTimeout(30);
