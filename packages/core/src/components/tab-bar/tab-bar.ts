@@ -511,7 +511,17 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     if (this.scrollTargetId) {
       const root = this.getRootNode() as Document | ShadowRoot;
       const found = root.getElementById?.(this.scrollTargetId);
-      if (found) return found;
+      if (found) {
+        // A framework may replace the scroller under the same id: the bar would listen to the detached element and stop
+        // minimising. One MutationObserver on the root (child list only) does a single `isConnected` check per batch of
+        // changes, and looks the id up again only when the element is gone. The cost is one boolean per DOM change.
+        const watch = new MutationObserver(() => {
+          if (!found.isConnected) this.#observeScroll();
+        });
+        watch.observe(root, { childList: true, subtree: true });
+        cleanups.push(() => watch.disconnect());
+        return found;
+      }
       if (document.readyState === 'loading') {
         const again = (): void => this.#observeScroll();
         document.addEventListener('DOMContentLoaded', again, { once: true });
@@ -562,6 +572,10 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     for (const gone of this.#accessories) if (!current.has(gone)) gone._setInline?.(false);
     this.#accessories = current;
     for (const accessory of current) accessory._setInline?.(this.minimised);
+    // The roving controller syncs in `hostUpdated`, which runs before `updated()` pushes this state. Without a sync here the
+    // active tab (in manual mode it may not be the selected one) stays `tabindex=0` while it is hidden: focus is lost and
+    // Tab skips the bar. The sync moves the active tab (and the focus it had) onto a tab that is still shown.
+    this.#roving.sync();
   }
 
   /** Moves the progress to the new state with the `scroll` animation (or at once when it is not shown yet). */

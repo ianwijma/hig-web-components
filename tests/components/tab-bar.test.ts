@@ -557,6 +557,20 @@ test('T-17b a minimised bar: Enter and Space on the compact tab restore it and s
     expect(await minimised()).toBe(true);
     expect(await selection()).toEqual([false, true, false]);
     expect(await focused()).toBe('b');
+    // The compact guard leaves the navigation keys alone: the bar does not take them (no preventDefault), from the compact
+    // tab or from a hidden one. Roving already skips hidden tabs, so a move would land on the same tab: the guard shows
+    // only in whether the key counts as handled.
+    const notTaken = await page.evaluate(() => {
+      const items = document.querySelectorAll('glass-tab-bar-item');
+      return ([[1, 'ArrowRight'], [1, 'ArrowLeft'], [1, 'Home'], [1, 'End'], [0, 'ArrowRight'], [2, 'ArrowLeft']] as const).map(([index, key]) =>
+        items[index]!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true })),
+      );
+    });
+    expect(notTaken).toEqual([true, true, true, true, true, true]);
+    await settled();
+    expect(await minimised()).toBe(true);
+    expect(await selection()).toEqual([false, true, false]);
+    expect(await events()).toEqual([]);
     await page.keyboard.press(key);
     await untilMinimised(false);
     expect(await events()).toEqual([]);
@@ -610,6 +624,15 @@ test('T-17d setting minimise back to never restores a bar that the scroll made c
   await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimise = 'never'));
   await settled();
   expect(await minimised()).toBe(false);
+  // The scroll mode is on, the app sets `minimised` from code (no scroll): setting the mode off restores it too.
+  await mount(BAR('minimise="scroll-down"'));
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+  await settled();
+  expect(await minimised()).toBe(true);
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimise = 'never'));
+  await settled();
+  expect(await minimised()).toBe(false);
+  // Mode was never off: an app-set minimised stays when it sets `never` again.
   await mount(BAR('minimised'));
   await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimise = 'never'));
   await settled();
@@ -671,6 +694,34 @@ test('T-17f scroll-target: changing the attribute looks the element up again; an
   await page.waitForTimeout(100);
   expect(await minimised()).toBe(false);
   await scrollTo(100, 'late');
+  await untilMinimised(true);
+});
+
+test('T-17j manual activation: a bar that minimises while the focus is on an unselected tab stays reachable by keyboard (the visible tab takes the tabindex and the focus)', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(BAR('activation="manual"', ITEMS(['', 'selected', ''])));
+  await item(1).focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe('c');
+  expect(await selection()).toEqual([false, true, false]);
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+  await settled();
+  expect(await tabindexes()).toEqual(['-1', '0', '-1']);
+  expect(await focused()).toBe('b');
+  // Enter on the compact tab restores the bar.
+  await page.keyboard.press('Enter');
+  await untilMinimised(false);
+});
+
+test('T-17k scroll-target: a scroller replaced under the same id (a framework re-render) is looked up again and keeps minimising the bar', async () => {
+  await page.evaluate(() => window.glassTabs.configure({ motion: 'none' }));
+  await mount(SCROLLER + BAR('minimise="scroll-down" scroll-target="scroller"'));
+  // The same id, a new element: what a framework does when it renders the scroller again. Nothing else touches the bar.
+  await page.evaluate(() => {
+    document.getElementById('scroller')!.outerHTML = '<div id="scroller" style="block-size: 200px; overflow: auto"><div style="block-size: 2000px"></div></div>';
+  });
+  await settled();
+  await scrollTo(120);
   await untilMinimised(true);
 });
 
