@@ -60,7 +60,13 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // uses CSS, so the snapshot would repeat the CSS one.
 // The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` of flat bands in
 // each cell: their placements story runs with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
-const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--/;
+// The toolbars (S32) have an `overflow-open` story: the overflow menu of each bar is open in its picture, so it follows the overlay wait too.
+const TOOLBAR_OPEN_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
+const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
+// The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
+// the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
+const TOOLBAR_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar|toolbar-group)--/;
+const TOOLBAR_SVG_STORIES = /^components-(toolbar|bottom-toolbar)--sizes$|^components-window-toolbar--styles$|^components-toolbar-group--states$/;
 // A popover or tip story picture is 4 to 6 times the size of a surface one (the arrow, the big shadow and the glass of every
 // popover), so the svg and WebGL pictures are taken only of the story that draws the arrow on every side; every other popover
 // story repeats what that shows. The css pictures of all stories stay. (The `renderers` story shows css and svg cells side
@@ -75,6 +81,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
     if (renderer === 'svg' && POPOVER_STORIES.test(story.id) && !POPOVER_WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'svg' && TOOLBAR_STORIES.test(story.id) && !TOOLBAR_SVG_STORIES.test(story.id)) continue;
     for (const platform of PLATFORMS) {
       // The iOS pill draws a faint ghost outline beside its side arrows with WebGL (a renderer defect, to be fixed on its own) and
       // that picture is not stable from run to run: the popover WebGL pictures are taken of the macOS shape only.
@@ -108,6 +115,33 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               });
             }
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          }
+          if (TOOLBAR_STORIES.test(story.id)) {
+            // The glass items of a bar merge and morph through the effect group and fade in: take the picture once every animation, also in
+            // shadow roots, has ended and twenty frames have passed (the group redraws its merged shapes a frame later).
+            await page.waitForFunction(() => {
+              const running = (animation: Animation) => animation.pending || animation.playState === 'running';
+              const scan = (root: Document | ShadowRoot): boolean => {
+                if (root.getAnimations().some(running)) return false;
+                return [...root.querySelectorAll('*')].every((element) => !element.shadowRoot || scan(element.shadowRoot));
+              };
+              return scan(document);
+            });
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) => {
+                  let frames = 0;
+                  const step = (): void => (++frames >= 20 ? resolve() : void requestAnimationFrame(step));
+                  requestAnimationFrame(step);
+                }),
+            );
+          }
+          if (TOOLBAR_OPEN_STORIES.test(story.id)) {
+            // The overflow menus open once the bars have laid out their overflow: wait until every bar that overflows has its menu open.
+            await page.waitForFunction(() => {
+              const bars = [...document.querySelectorAll('glass-toolbar, glass-bottom-toolbar, glass-window-toolbar')];
+              return bars.length > 0 && bars.every((bar) => bar.shadowRoot?.querySelector('.menu')?.matches(':popover-open'));
+            });
           }
           if (OVERLAY_STORIES.test(story.id)) {
             // A popover fades and scales in when it opens: take the picture once every animation, also in shadow roots, has ended.

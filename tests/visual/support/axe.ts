@@ -171,6 +171,22 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'aria-allowed-role',
     selector: { fromShadowDom: ['glass-sidebar glass-disclosure-group', ':is(summary[role="treeitem"], details[role="none"])'] },
   },
+  // The title of a section in the overflow menu of a toolbar keeps Apple's secondary label grey, 3.43:1 on white in light mode (S32-r, the
+  // same choice as S10-m, whose entry cannot reach a menu inside the shadow root of a bar). Only the title of a section (a path from the bar
+  // through the menu to the section's shadow root), light mode only; the items of the menu are still checked.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: { fromShadowDom: ['glass-toolbar, glass-bottom-toolbar, glass-window-toolbar', 'glass-menu-section', '.title'] },
+  },
+  // The title of a window toolbar in an inactive window takes the tertiary label colour, as macOS does (S32-e); that is about 1.7:1 on white
+  // in light mode (S32-s). Only a plain text title (the same test as `secondaryText`: no link, button, glass control, role, tab stop or colour
+  // of its own) of a bar whose window is inactive, light mode only. An active window, the items and everything else in the bar are still checked.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: secondaryText('glass-window-toolbar:state(window-inactive)', ['title']),
+  },
 ];
 
 /** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */
