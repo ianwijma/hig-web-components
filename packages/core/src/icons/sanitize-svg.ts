@@ -145,18 +145,40 @@ function keepAttribute(attribute: Attr): boolean {
   return isSafeValue(attribute.name, value);
 }
 
-/** Cleans the children and attributes of one element in place. */
-function cleanElement(element: Element): void {
+/**
+ * The most `<use>` elements one icon keeps; the rest are removed. No real icon reaches it. Together with the rule that a
+ * `<use>` never sits inside an element with an `id`, a chain of `<use>` that references `<use>` cannot grow into a "use
+ * bomb" (each level doubling the work), so the drawing stays cheap.
+ */
+export const SVG_MAX_USE_ELEMENTS = 32;
+
+interface CleanState {
+  uses: number;
+}
+
+/**
+ * Cleans the children and attributes of one element in place. `referenceable` is true inside an element with an `id`
+ * (something a `<use>` can point at): a `<use>` there is removed.
+ */
+function cleanElement(element: Element, state: CleanState, referenceable: boolean, isRoot: boolean): void {
   for (const attribute of [...element.attributes]) {
     if (!keepAttribute(attribute)) element.removeAttributeNode(attribute);
   }
+  const inside = referenceable || (!isRoot && element.hasAttribute('id'));
   for (const child of [...element.childNodes]) {
     if (
       child.nodeType === 1 &&
       (child as Element).namespaceURI === SVG_NS &&
       SVG_ALLOWED_ELEMENTS.includes((child as Element).localName)
     ) {
-      cleanElement(child as Element);
+      if ((child as Element).localName === 'use') {
+        if (inside || state.uses >= SVG_MAX_USE_ELEMENTS) {
+          child.remove();
+          continue;
+        }
+        state.uses += 1;
+      }
+      cleanElement(child as Element, state, inside, false);
     } else {
       // Text, comments, processing instructions, other namespaces and every element not on the list, with its children.
       child.remove();
@@ -172,33 +194,50 @@ function cleanElement(element: Element): void {
  */
 export function sanitizeSvgElement(root: Element): Element | undefined {
   if (root.namespaceURI !== SVG_NS || root.localName !== 'svg') return undefined;
-  cleanElement(root);
+  cleanElement(root, { uses: 0 }, false, true);
   return root;
 }
+
+/** A plain positive length: `24`, `24.5` or `24px`. */
+const PLAIN_LENGTH = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i;
+
+/** Gives a drawing without `viewBox` one from its numeric `width` and `height`, so it scales with the box. */
+function addViewBox(svg: Element): void {
+  if (svg.hasAttribute('viewBox')) return;
+  const width = PLAIN_LENGTH.exec(svg.getAttribute('width') ?? '')?.[1];
+  const height = PLAIN_LENGTH.exec(svg.getAttribute('height') ?? '')?.[1];
+  if (width && height && Number(width) > 0 && Number(height) > 0) svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+}
+
+/** The root start tag has an `xmlns` attribute (a prefixed `xmlns:x` does not count). */
+const ROOT_HAS_XMLNS = /^\s*(?:<[?!][^>]*>\s*)*<svg\b[^>]*?\sxmlns\s*=/i;
 
 /**
  * Parses SVG markup as `image/svg+xml`, cleans it with {@link sanitizeSvgElement} and returns an `<svg>` element imported
  * into the current document, or `undefined` for anything that is not a single well-formed `<svg>` (also `null`, a number
- * or an empty string). It never uses `innerHTML`, so nothing runs while it works. A root `<svg>` without `xmlns` is parsed
- * again as `text/html` (an inert document), where the HTML parser puts it in the SVG namespace, and cleaned the same way.
+ * or an empty string). It never uses `innerHTML`, so nothing runs while it works. A root `<svg>` without `xmlns` is
+ * forgiven: when the strict XML parse gives no SVG root (the markup has no namespace, or is not well-formed XML, for
+ * example an undeclared `xlink:` prefix or an unclosed `<path>`), it is parsed as `text/html` (an inert document), where
+ * the HTML parser puts it in the SVG namespace, and cleaned the same way. A root with `xmlns` must be well-formed XML.
+ * A drawing without `viewBox` gets one from a plain numeric `width` and `height`.
  */
 export function parseSvgString(markup: unknown): SVGSVGElement | undefined {
   if (typeof markup !== 'string' || markup.trim() === '') return undefined;
   const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml');
-  let root: Element | null = parsed.documentElement;
-  if (!root || parsed.getElementsByTagName('parsererror').length > 0) {
+  const xmlRoot = parsed.documentElement;
+  const xml = xmlRoot && parsed.getElementsByTagName('parsererror').length === 0 ? xmlRoot : undefined;
+  let root: Element | null | undefined = xml;
+  const forgiven = xml ? xml.localName === 'svg' && xml.namespaceURI === null : !ROOT_HAS_XMLNS.test(markup);
+  if (forgiven) root = new DOMParser().parseFromString(markup, 'text/html').body?.firstElementChild;
+  if (!root) {
     devWarn('The svg of <glass-svg-icon> is not well-formed SVG markup. The slotted svg is used.');
     return undefined;
-  }
-  if (root.localName === 'svg' && root.namespaceURI === null) {
-    const html = new DOMParser().parseFromString(markup, 'text/html');
-    const first = html.body?.firstElementChild;
-    if (first) root = first;
   }
   const clean = sanitizeSvgElement(root);
   if (!clean) {
     devWarn('The svg of <glass-svg-icon> must have an <svg> root in the SVG namespace. The slotted svg is used.');
     return undefined;
   }
+  addViewBox(clean);
   return document.importNode(clean, true) as SVGSVGElement;
 }
