@@ -67,8 +67,9 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * row with the reverse.
  *
  * A row with `accessory="disclosure"` in a list without selection drills in, so it is an action (S13-h): its content sits in
- * a native `<button part="action">`, a Tab stop named by the text of the row; Enter and Space click it, and the click
- * reaches the host once. Only rows that can be used (options, and these) show the press highlight; a static row has no
+ * a native `<button part="action">` (around the leading part, the title and the subtitle), a Tab stop named by that text;
+ * Enter and Space click it, and the click reaches the host once. A pointer anywhere on the row activates it, but a control in
+ * the trailing slot or the accessory slot sits beside the button, not inside it, and its click is its own. Only rows that can be used (options, and these) show the press highlight; a static row has no
  * press look and no Tab stop. In a selectable list the option itself is the action.
  *
  * `value` is what the row contributes to the form data and to the `value` of the list. Without it the text of the title
@@ -81,7 +82,7 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * @csspart subtitle - The wrapper of the subtitle slot.
  * @csspart trailing - The wrapper of the trailing slot.
  * @csspart accessory - The wrapper of the accessory (the built-in one or the slotted one).
- * @csspart action - The native button that wraps a row with `accessory="disclosure"` in a list without selection (the row drills in).
+ * @csspart action - The native button around the leading part and the content of a row with `accessory="disclosure"` in a list without selection (the row drills in).
  *
  * @slot leading - An icon, an image or an avatar before the title. In right-to-left text it sits on the right.
  * @slot - The title of the row.
@@ -95,6 +96,7 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * @cssstate selectable - The row is an option of a selectable list.
  * @cssstate revealing - The row is entering or exiting.
  * @cssstate separator-hidden - The line under the row is hidden (the next row is selected on macOS).
+ * @cssstate last-visible - The row is the last one without the `hidden` attribute in its list or section: no line under it.
  * @cssstate focus-ring-apple - The Apple focus ring is on (the `focusRing` setting).
  * @cssstate platform-ios - The resolved platform is iOS.
  * @cssstate platform-macos - The resolved platform is macOS.
@@ -184,6 +186,11 @@ export abstract class GlassRowBase extends GlassElement {
   /** @internal Called by the owner: hides the line under the row (macOS: it would sit under the highlight of the next row). */
   _setSeparatorHidden(hidden: boolean): void {
     this.setCustomState('separator-hidden', hidden);
+  }
+
+  /** @internal Called by the owner: marks the last row that is not `hidden` in its list or section (it has no line under it). */
+  _setLastVisible(last: boolean): void {
+    this.setCustomState('last-visible', last);
   }
 
   /** Removes the row with the exit animation: it fades and closes its height first (Reduce Motion: only a fade). */
@@ -276,12 +283,13 @@ export abstract class GlassRowBase extends GlassElement {
         ? html`<glass-tabler-icon class="mark" text-style="body" .icon=${tablerCheck}></glass-tabler-icon>`
         : nothing;
     // No white space between the tags: the rows are many, and every text node would be one more node to lay out.
-    const content = html`<div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div>`;
-    // An action row wraps its content in one native button: a Tab stop named by the text of the row, and Enter and Space
-    // click it. The click reaches the host (native, composed), once.
+    // An action row has one native button around the leading part and the content: a Tab stop named by the text of the row,
+    // and Enter and Space click it. The click reaches the host (native, composed), once. The trailing part and the accessory
+    // sit beside the button, so a control in them (a switch) is not inside a button. The styles stretch the button over the
+    // whole row, so a pointer anywhere on the row (but on such a control) activates it.
     if (this.#actionable) {
-      return html`<button class="row action" part="row action" type="button" ?disabled=${this.disabled}>${content}</button>`;
+      return html`<div class="row" part="row"><button class="action" part="action" type="button" ?disabled=${this.disabled}><div class="leading" part="leading"><slot name="leading"></slot></div><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div></button><div class="tail"><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
     }
-    return html`<div class="row" part="row">${content}</div>`;
+    return html`<div class="row" part="row"><div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
   }
 }

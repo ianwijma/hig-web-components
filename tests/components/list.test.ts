@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
+import { axeViolations } from '../visual/support/axe';
 
 const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 
@@ -682,6 +683,40 @@ test('L-8e detail button in a list without selection: present, native click, no 
   expect(detailWarnings()).toEqual([]);
 });
 
+for (const platform of ['ios', 'macos'] as const) {
+  test(`L-8h ${platform}: the detail button has a centred hit area of at least the hit-target size; the glyph does not move`, async () => {
+    await mount(`<glass-list aria-label="Detail" platform="${platform}"><glass-list-row value="a" accessory="detail">A</glass-list-row></glass-list>`);
+    const measure = () =>
+      page.evaluate(() => {
+        const button = document.querySelector('glass-list-row')!.shadowRoot!.querySelector('button.detail') as HTMLElement;
+        const box = button.getBoundingClientRect();
+        const hit = getComputedStyle(button, '::before');
+        const icon = button.querySelector('glass-tabler-icon')!.getBoundingClientRect();
+        // The hit area is the ::before, positioned on the button: its offsets are the insets, so it is centred when they match.
+        const insetInline = parseFloat(hit.insetInlineStart);
+        const insetBlock = parseFloat(hit.insetBlockStart);
+        const token = parseFloat(getComputedStyle(document.querySelector('glass-list-row')!).getPropertyValue('--glass-size-hit-target'));
+        return {
+          width: parseFloat(hit.width),
+          height: parseFloat(hit.height),
+          token,
+          centredInline: Math.abs(insetInline - (box.width - parseFloat(hit.width)) / 2) < 0.6,
+          centredBlock: Math.abs(insetBlock - (box.height - parseFloat(hit.height)) / 2) < 0.6,
+          icon: [Math.round(icon.x * 10) / 10, Math.round(icon.y * 10) / 10],
+          buttonSize: [box.width, box.height],
+        };
+      });
+    const result = await measure();
+    // The token follows the pointer: 28 with a mouse, 44 on touch. Both axes reach it, even where the glyph is smaller.
+    expect(result.token).toBeGreaterThanOrEqual(28);
+    expect(result.width).toBeGreaterThanOrEqual(result.token);
+    expect(result.height).toBeGreaterThanOrEqual(result.token);
+    expect(result.buttonSize[0]).toBeLessThan(result.token);
+    expect(result.centredInline).toBe(true);
+    expect(result.centredBlock).toBe(true);
+  });
+}
+
 test('L-8f switching selection at runtime adds or removes the detail button', async () => {
   await mount('<glass-list aria-label="Detail"><glass-list-row value="a" accessory="detail">A</glass-list-row><glass-list-row value="b" accessory="detail">B</glass-list-row></glass-list>');
   expect(await detailButtons()).toBe(2);
@@ -726,7 +761,8 @@ test('L-9 RTL: the leading part is on the right, the chevron turns the other way
       leadingEdge: Math.round(host.right - box('.leading').right),
       chevronOnLeft: chevron.getBoundingClientRect().x < box('.content').x,
       transform: getComputedStyle(chevron).transform,
-      lineStart: Math.round(host.right - box('.main').right),
+      // An action row (this one) carries the line under its content and its tail; other rows under `.main`. Both start at the title.
+      lineStart: Math.round(host.right - box('.main, .action .content').right),
     };
   });
   expect(m.leadingOnRight).toBe(true);
@@ -845,6 +881,30 @@ test('L-11b macOS: no line under the selected row or the row above it', async ()
   expect(after).toEqual(['1px', '0px', '0px']);
 });
 
+test('L-11f the last visible row of a list or a section has no line under it: hiding the last row moves that to the one above, showing it puts it back', async () => {
+  await mount(FRUIT('platform="ios"') + SECTIONED('platform="ios"'));
+  const lines = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('glass-list-row')].map((r) => (r.hasAttribute('hidden') ? 'hidden' : getComputedStyle(r.shadowRoot!.querySelector('.main')!).borderBlockEndWidth)),
+    );
+  // List: a b c; sections: Apple Banana | Almond.
+  expect(await lines()).toEqual(['1px', '1px', '0px', '1px', '0px', '0px']);
+  await page.evaluate(() => {
+    const rows = document.querySelectorAll('glass-list-row');
+    rows[2]!.toggleAttribute('hidden', true);
+    rows[4]!.toggleAttribute('hidden', true);
+  });
+  await settled();
+  expect(await lines()).toEqual(['1px', '0px', 'hidden', '0px', 'hidden', '0px']);
+  await page.evaluate(() => {
+    const rows = document.querySelectorAll('glass-list-row');
+    rows[2]!.toggleAttribute('hidden', false);
+    rows[4]!.toggleAttribute('hidden', false);
+  });
+  await settled();
+  expect(await lines()).toEqual(['1px', '1px', '0px', '1px', '0px', '0px']);
+});
+
 test('L-11c iOS: the selected row shows a trailing accent checkmark that is not there before', async () => {
   await mount(FRUIT('platform="ios" selection="single"'));
   const marks = () => page.evaluate(() => [...document.querySelectorAll('glass-list-row')].map((r) => r.shadowRoot!.querySelectorAll('.mark').length));
@@ -917,6 +977,43 @@ test('L-12 5000 rows: select, ArrowDown x50 and End stay under a second', async 
   expect(await selectedValues()).toEqual(['r4999']);
   // Chromium: under a second (about half of it here). WebKit runs the same pass about three times slower on the CI machines.
   expect(elapsed).toBeLessThan(engineName === 'chromium' ? 1000 : 4000);
+}, 120000);
+
+test('L-12c 5000 rows, multiple: Control or Command with A selects all and again clears, in linear time', async () => {
+  await page.evaluate(async () => {
+    window.glassList.defineAll();
+    const list = document.createElement('glass-list');
+    list.setAttribute('selection', 'multiple');
+    list.setAttribute('aria-label', 'Long');
+    const rows: string[] = [];
+    for (let index = 0; index < 5000; index++) rows.push(`<glass-list-row value="r${index}">Row ${index}</glass-list-row>`);
+    list.innerHTML = rows.join('');
+    document.body.append(list);
+    await (list as ListEl).updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await page.keyboard.press('Tab');
+  const result = await page.evaluate(async () => {
+    const list = document.querySelector('glass-list') as ListEl;
+    const selectAll = () =>
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, metaKey: true, bubbles: true, composed: true, cancelable: true }));
+    // Half of the rows selected first, so the union has real work.
+    list.selectedValues = Array.from({ length: 2500 }, (_, index) => `r${index * 2}`);
+    const start = performance.now();
+    selectAll();
+    const afterFirst = performance.now() - start;
+    const all = list.selectedValues.length;
+    const second = performance.now();
+    selectAll();
+    return { afterFirst, afterSecond: performance.now() - second, all, none: list.selectedValues.length };
+  });
+  expect(result.all).toBe(5000);
+  expect(result.none).toBe(0);
+  // Chromium: about 35 to 50 ms here (the attribute writes dominate); a regression to nested loops over 5000 rows adds to that.
+  // WebKit runs the same pass several times slower on the CI machines (about 600 ms here).
+  const budget = engineName === 'chromium' ? 300 : 2500;
+  expect(result.afterFirst).toBeLessThan(budget);
+  expect(result.afterSecond).toBeLessThan(budget);
 }, 120000);
 
 test('L-12b rows skip layout while off screen (content-visibility: auto) and the list is found again only when the children change', async () => {
@@ -1034,6 +1131,52 @@ for (const selection of ['single', 'multiple'] as const) {
   });
 }
 
+for (const selection of ['single', 'multiple'] as const) {
+  // The list is connected, but has not rendered yet (same task): the value waits for its rows, whether they come before or after it.
+  for (const order of ['rows-before', 'rows-after', 'upgrade'] as const) {
+    for (const how of ['value', 'selectedValues'] as const) {
+      test(`L-16e ${selection}: ${how} set after connect and before the first render (${order}) selects the rows and is not overwritten`, async () => {
+        await page.evaluate(
+          ({ mode, order, how, markup }) => {
+            const set = (list: ListEl) => {
+              if (how === 'value') list.value = 'b';
+              else list.selectedValues = mode === 'multiple' ? ['b', 'c'] : ['b'];
+            };
+            if (order === 'upgrade') {
+              document.body.innerHTML = markup;
+              window.glassList.defineAll();
+              set(document.querySelector('glass-list') as ListEl);
+              return;
+            }
+            window.glassList.defineAll();
+            const list = document.createElement('glass-list') as ListEl;
+            list.setAttribute('selection', mode);
+            const rows = ['a', 'b', 'c'].map((v) => {
+              const el = document.createElement('glass-list-row');
+              el.setAttribute('value', v);
+              el.textContent = v;
+              return el;
+            });
+            if (order === 'rows-before') list.append(...rows);
+            document.body.append(list);
+            set(list);
+            if (order === 'rows-after') list.append(...rows);
+          },
+          { mode: selection, order, how, markup: FRUIT(`selection="${selection}"`) },
+        );
+        await settled();
+        const multi = selection === 'multiple' && how === 'selectedValues';
+        expect(await valueState()).toEqual(
+          multi ? { value: 'b', selected: ['b', 'c'], aria: [false, true, true] } : { value: 'b', selected: ['b'], aria: [false, true, false] },
+        );
+        expect(await page.evaluate(() => [...document.querySelectorAll('glass-list-row')].map((r) => r.hasAttribute('selected')))).toEqual(
+          multi ? [false, true, true] : [false, true, false],
+        );
+      });
+    }
+  }
+}
+
 test('L-16d a value that matches no row once the rows are known selects nothing', async () => {
   await mount(FRUIT('selection="single" value="zzz"'));
   expect(await valueState()).toEqual({ value: '', selected: [], aria: [false, false, false] });
@@ -1133,6 +1276,58 @@ test('L-17 a click on a button, input, link, select, editable text or glass cont
   expect(await selectedValues()).toEqual(['h']);
 });
 
+test('L-17b a click or key in an ARIA widget, a label with an input, a summary or editable text in a row does not select it', async () => {
+  const roles = ['button', 'link', 'checkbox', 'switch', 'radio', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'tab', 'slider', 'spinbutton', 'textbox', 'combobox', 'searchbox'];
+  await mount(
+    '<glass-list selection="single" aria-label="Controls">' +
+      roles.map((role, index) => `<glass-list-row value="r${index}">R${index}<div slot="trailing" role="${role}" tabindex="0" id="role-${role}">x</div></glass-list-row>`).join('') +
+      '<glass-list-row value="lab">L<label slot="trailing" id="lab">Name <input id="lab-input" /></label></glass-list-row>' +
+      '<glass-list-row value="sum">S<details slot="trailing"><summary id="sum">More</summary>text</details></glass-list-row>' +
+      '<glass-list-row value="ce">C<div slot="trailing" contenteditable="plaintext-only" id="ce">edit</div></glass-list-row>' +
+      '<glass-list-row value="plain">P<span slot="trailing" id="plain">plain</span></glass-list-row>' +
+      '</glass-list>',
+  );
+  for (const id of [...roles.map((role) => `role-${role}`), 'lab', 'lab-input', 'sum', 'ce']) {
+    await page.locator(`#${id}`).click();
+    expect({ id, selected: await selectedValues() }).toEqual({ id, selected: [] });
+  }
+  // Keys from them do not select either.
+  for (const id of ['role-button', 'sum']) {
+    await page.locator(`#${id}`).focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    expect({ id, selected: await selectedValues() }).toEqual({ id, selected: [] });
+  }
+  await page.locator('#plain').click();
+  expect(await selectedValues()).toEqual(['plain']);
+});
+
+test('L-17c nested lists: a click on a row of the inner list selects only that row, and the outer list ignores it', async () => {
+  await mount(
+    '<glass-list selection="single" id="outer" aria-label="Outer">' +
+      '<glass-list-row value="a">A<glass-list slot="trailing" selection="single" id="inner" aria-label="Inner"><glass-list-row value="x" id="x">X</glass-list-row><glass-list-row value="y" id="y">Y</glass-list-row></glass-list></glass-list-row>' +
+      '<glass-list-row value="b" id="b">B</glass-list-row>' +
+      '</glass-list>',
+  );
+  const state = () =>
+    page.evaluate(() => ({
+      outer: (document.querySelector('#outer') as ListEl).selectedValues,
+      inner: (document.querySelector('#inner') as ListEl).selectedValues,
+    }));
+  await page.locator('#y').click();
+  expect(await state()).toEqual({ outer: [], inner: ['y'] });
+  // A key inside the inner list moves only the inner selection.
+  await page.keyboard.press('ArrowUp');
+  expect(await state()).toEqual({ outer: [], inner: ['x'] });
+  // The outer list still works for its own rows.
+  await page.locator('#b').click();
+  expect(await state()).toEqual({ outer: ['b'], inner: ['x'] });
+  // The padding of the outer row around the inner list still selects the outer row.
+  await page.locator('#outer > glass-list-row').first().click({ position: { x: 4, y: 4 } });
+  expect((await state()).outer).toEqual(['a']);
+});
+
 // L-8d: S13-h.
 test('L-8d a disclosure row in a plain list is a button: a Tab stop named by its text, Enter and Space click it once; a static row is neither', async () => {
   await mount(
@@ -1172,6 +1367,58 @@ test('L-8d a disclosure row in a plain list is a button: a Tab stop named by its
   }
 });
 
+test('L-8g a disclosure row: the button holds leading and content only; a switch in trailing is outside it and its click is not the row click; the whole row still activates', async () => {
+  await mount(
+    '<glass-list aria-label="Settings"><glass-list-row id="d" accessory="disclosure"><span slot="leading" id="lead">i</span>Wi-Fi<span slot="subtitle">Home</span>' +
+      '<input slot="trailing" type="checkbox" role="switch" id="sw" aria-label="Wi-Fi" /></glass-list-row>' +
+      '<glass-list-row id="t" accessory="disclosure">Plain<span slot="trailing" id="detail">Off</span></glass-list-row></glass-list>',
+  );
+  const tree = await page.evaluate(() => {
+    const root = document.querySelector('#d')!.shadowRoot!;
+    const button = root.querySelector('button[part~="action"]')!;
+    const slots = (name: string) => button.querySelector(`slot${name}`) !== null;
+    return {
+      buttons: root.querySelectorAll('button').length,
+      leading: slots('[name="leading"]'),
+      title: slots(':not([name])'),
+      subtitle: slots('[name="subtitle"]'),
+      trailing: slots('[name="trailing"]'),
+      accessory: slots('[name="accessory"]'),
+      trailingInRow: root.querySelector('.row slot[name="trailing"]') !== null,
+    };
+  });
+  expect(tree).toEqual({ buttons: 1, leading: true, title: true, subtitle: true, trailing: false, accessory: false, trailingInRow: true });
+  // The row click is a click that passes through the row's native button. A click in the switch is its own.
+  await page.evaluate(() => {
+    const clicks: string[] = [];
+    (window as unknown as { clicks: string[] }).clicks = clicks;
+    for (const el of document.querySelectorAll('glass-list-row')) {
+      el.addEventListener('click', (e) => {
+        const viaButton = e.composedPath().some((node) => node instanceof HTMLButtonElement);
+        clicks.push(`${el.id}:${viaButton ? 'row' : (e.target as Element).id}`);
+      });
+    }
+  });
+  const clicks = () => page.evaluate(() => (window as unknown as { clicks: string[] }).clicks.splice(0));
+  await page.locator('#sw').click();
+  expect(await clicks()).toEqual(['d:sw']);
+  expect(await page.evaluate(() => (document.querySelector('#sw') as HTMLInputElement).checked)).toBe(true);
+  // The leading part, the title, the space before the switch and the edge after it (the whole row) activate the button.
+  // The cover is above the content, so these are real pointer clicks at a position, not element clicks.
+  const lead = (await page.locator('#lead').boundingBox())!;
+  await page.mouse.click(lead.x + lead.width / 2, lead.y + lead.height / 2);
+  expect(await clicks()).toEqual(['d:row']);
+  const box = (await page.locator('#d').boundingBox())!;
+  await page.mouse.click(box.x + 80, box.y + box.height / 2);
+  expect(await clicks()).toEqual(['d:row']);
+  await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+  expect(await clicks()).toEqual(['d:row']);
+  // A plain text detail in trailing is part of the row: a click on it activates the row.
+  const detail = (await page.locator('#detail').boundingBox())!;
+  await page.mouse.click(detail.x + detail.width / 2, detail.y + detail.height / 2);
+  expect(await clicks()).toEqual(['t:row']);
+});
+
 test('L-8e inside a listbox a disclosure row has no button: the option is the action', async () => {
   await mount('<glass-list selection="single" aria-label="Pick"><glass-list-row accessory="disclosure">A</glass-list-row></glass-list>');
   expect(await page.evaluate(() => document.querySelector('glass-list-row')!.shadowRoot!.querySelector('button'))).toBeNull();
@@ -1197,6 +1444,52 @@ test('L-14 axe: plain, grouped and selectable lists are clean', async () => {
   const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
 });
+
+// L-14b: the contrast exception of S13-i is narrow: plain secondary text, in light mode only.
+const CONTRAST_PAGE = (extra = '', rowStyle = '') =>
+  '<div id="storybook-root"><main><h1>Lists</h1><glass-list platform="ios" variant="plain" aria-label="Contrast"><glass-list-section>' +
+  '<span slot="header">Header</span>' +
+  `<glass-list-row style="${rowStyle}">Title<span slot="subtitle">Subtitle</span><span slot="trailing">Detail</span>${extra}</glass-list-row>` +
+  '<span slot="footer">Footer</span></glass-list-section></glass-list></main></div>';
+const contrast = async (exceptions?: Parameters<typeof axeViolations>[1]) =>
+  // The page heading is the page's own text (its colour is the engine's default, which not every engine adapts to dark).
+  (await axeViolations(page, exceptions)).filter((found) => found.startsWith('color-contrast') && !found.endsWith(': h1'));
+
+async function contrastPage(markup: string, scheme: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme: scheme });
+  await mount(markup);
+  await page.evaluate(() => {
+    document.documentElement.lang = 'en';
+    document.title = 'list contrast';
+    document.documentElement.style.colorScheme = 'light dark';
+  });
+  await settled();
+}
+
+test('L-14b light: plain secondary text is excepted, and is found without the exception', async () => {
+  await contrastPage(CONTRAST_PAGE(), 'light');
+  expect(await contrast()).toEqual([]);
+  expect((await contrast([])).length).toBeGreaterThan(0);
+}, 60_000);
+
+test('L-14c light: a low contrast link, button or coloured text in the trailing slot is still reported', async () => {
+  for (const extra of [
+    '<a slot="trailing" href="#x" style="color: #ccc">Link</a>',
+    '<button slot="trailing" style="color: #ccc; background: none; border: 0">Button</button>',
+    '<span slot="trailing" style="color: #ccc">Pale</span>',
+    '<span slot="trailing"><a href="#x" style="color: #ccc">Inner link</a></span>',
+  ]) {
+    await contrastPage(CONTRAST_PAGE(extra), 'light');
+    expect({ extra, found: (await contrast()).length > 0 }).toEqual({ extra, found: true });
+  }
+}, 120_000);
+
+test('L-14d dark: the exception is off, so text below 4.5 is reported (the real grey passes at 5.93)', async () => {
+  await contrastPage(CONTRAST_PAGE(), 'dark');
+  expect(await contrast()).toEqual([]);
+  await contrastPage(CONTRAST_PAGE('', '--glass-color-label-secondary: #333'), 'dark');
+  expect((await contrast()).length).toBeGreaterThan(0);
+}, 60_000);
 
 test('L-15 importing the modules defines nothing and adds nothing to the page', async () => {
   const state = await page.evaluate(() => ({

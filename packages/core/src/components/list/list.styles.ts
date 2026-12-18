@@ -93,9 +93,4 @@ export const listStyles = css`
   :host(:state(grouped):state(reduced-transparency)) {
     --_glass-list-box-border: var(--glass-width-separator);
   }
-  /* The last row of the list has no line under it (a section does the same for its own rows). */
-  ::slotted(glass-list-row:last-of-type) {
-    --_glass-row-sep-main: 0;
-    --_glass-row-sep-row: 0;
-  }
 `;

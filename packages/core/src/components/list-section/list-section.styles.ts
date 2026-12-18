@@ -47,11 +47,7 @@ export const listSectionStyles = css`
     line-height: var(--glass-font-footnote-line-height);
     letter-spacing: var(--glass-font-footnote-tracking);
   }
-  /* The last row of the section has no line under it. */
-  ::slotted(glass-list-row:last-of-type) {
-    --_glass-row-sep-main: 0;
-    --_glass-row-sep-row: 0;
-  }
+  /* The last visible row of the section has no line under it: the list marks it (the row state \`last-visible\`). */
   .rows {
     box-sizing: border-box;
     overflow: hidden;

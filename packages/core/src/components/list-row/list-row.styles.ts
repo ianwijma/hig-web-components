@@ -54,14 +54,25 @@ export const listRowStyles = css`
     background-color: transparent;
     transition: background-color var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
   }
-  /* An action row (disclosure in a list without selection, S13-h): the box is a native button, reset to look like the box. */
+  /*
+   * An action row (disclosure in a list without selection, S13-h): a native button holds the leading part and the content,
+   * and the tail (trailing, accessory) sits beside it, so a control in the tail is not inside a button. The button looks
+   * like part of the row (the content carries the line, like .main), and its ::after covers the whole row, so a pointer
+   * anywhere on the row activates it. The tail is above that cover and lets the pointer through, except for controls.
+   */
+  .row:has(> .action) {
+    position: relative;
+  }
   .action {
-    inline-size: 100%;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: stretch;
+    align-self: stretch;
+    min-inline-size: 0;
     margin: 0;
-    padding-block: 0;
-    padding-inline-end: 0;
-    border-block-start: 0;
-    border-inline: 0;
+    padding: 0;
+    border: 0;
+    background: none;
     color: inherit;
     font: inherit;
     letter-spacing: inherit;
@@ -70,15 +81,50 @@ export const listRowStyles = css`
     appearance: none;
     -webkit-appearance: none;
   }
+  .action::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .action .leading {
+    align-self: center;
+  }
+  .action .content {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    box-sizing: border-box;
+    padding-block: var(--glass-space-row-block);
+    border-block-end: var(--_glass-row-sep-main, var(--glass-width-separator)) solid var(--_glass-list-separator-color, var(--glass-color-separator));
+  }
   .action:disabled {
     cursor: not-allowed;
   }
-  /* The browser ring is drawn inside the row: paint containment clips it outside. */
-  .action:focus-visible {
-    outline-offset: calc(var(--glass-width-focus-ring) * -1);
+  .tail {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    align-items: center;
+    align-self: stretch;
+    box-sizing: border-box;
+    padding-block: var(--glass-space-row-block);
+    padding-inline-end: var(--glass-space-row-inline);
+    border-block-end: var(--_glass-row-sep-main, var(--glass-width-separator)) solid var(--_glass-list-separator-color, var(--glass-color-separator));
+    pointer-events: none;
   }
-  :host(:state(focus-ring-apple)) .action:focus-visible {
+  /* Controls in the tail take the pointer themselves. A custom control that is none of these gets a tabindex or a role. */
+  .tail ::slotted(:is(a, button, input, select, textarea, summary, label, [role], [tabindex], [contenteditable], glass-button, glass-icon-button, glass-link, glass-switch, glass-list)) {
+    pointer-events: auto;
+  }
+  /* The ring is drawn on the cover, so it surrounds the whole row, inside it: paint containment clips it outside. */
+  .action:focus-visible {
     outline: none;
+  }
+  .action:focus-visible::after {
+    outline: auto;
+    outline-offset: calc(var(--glass-width-focus-ring) * -1);
   }
   .leading {
     display: flex;
@@ -155,6 +201,7 @@ export const listRowStyles = css`
     }
   }
   .detail {
+    position: relative;
     display: inline-flex;
     padding: 0;
     border: 0;
@@ -167,6 +214,14 @@ export const listRowStyles = css`
   }
   .detail:disabled {
     cursor: not-allowed;
+  }
+  /* A larger hit area, centred on both axes, like the buttons (button-base): the glyph keeps its place. Negative insets grow
+     the box evenly on both sides to the hit target (44 on touch, 28 with a mouse) when the glyph is smaller. */
+  .detail::before {
+    content: '';
+    position: absolute;
+    inset-inline: calc((min(100%, var(--glass-size-hit-target)) - var(--glass-size-hit-target)) / 2);
+    inset-block: calc((min(100%, var(--glass-size-hit-target)) - var(--glass-size-hit-target)) / 2);
   }
   /* Press (S13): the row is lit while the pointer is down. */
   :host(:state(pressed)) .row {
@@ -186,7 +241,8 @@ export const listRowStyles = css`
   }
   /* The line is not drawn under the selection highlight (macOS), and not under the row above it. */
   :host(:state(selected):state(platform-macos)),
-  :host(:state(separator-hidden)) {
+  :host(:state(separator-hidden)),
+  :host(:state(last-visible)) {
     --_glass-row-sep-main: 0;
     --_glass-row-sep-row: 0;
   }
@@ -207,14 +263,15 @@ export const listRowStyles = css`
     outline: none;
   }
   :host(:state(focus-ring-apple):focus-visible) .row,
-  :host(:state(focus-ring-apple)) .action:focus-visible {
+  :host(:state(focus-ring-apple)) .action:focus-visible::after {
+    outline: none;
     box-shadow:
       0 0 0 var(--glass-width-focus-ring) color-mix(in srgb, var(--glass-color-accent) 50%, transparent),
       inset 0 0 0 var(--glass-width-focus-ring-inner) color-mix(in srgb, var(--glass-color-accent) 50%, transparent);
   }
   @media (forced-colors: active) {
     :host(:state(focus-ring-apple):focus-visible) .row,
-    :host(:state(focus-ring-apple)) .action:focus-visible {
+    :host(:state(focus-ring-apple)) .action:focus-visible::after {
       outline: var(--glass-width-focus-ring) solid Highlight;
       box-shadow: none;
     }

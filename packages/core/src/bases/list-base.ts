@@ -5,7 +5,7 @@ import { devWarn } from '../config/dev';
 import { GlassElement, type GlassPlatform } from '../glass-element';
 import { ListboxController } from '../interaction/listbox';
 import { FormAssociatedMixin, type GlassFormValue } from '../mixins/form-associated';
-import { GlassRowBase, registerRowOwner, type GlassRowOwner } from './row-base';
+import { findRowOwner, GlassRowBase, registerRowOwner, type GlassRowOwner } from './row-base';
 
 /** The list style. `automatic` is `inset-grouped` on iOS and `plain` on macOS (S13). */
 export type GlassListVariant = 'automatic' | 'plain' | 'grouped' | 'inset-grouped';
@@ -21,34 +21,40 @@ const REQUIRED_MESSAGE = 'Please select an item in the list.';
 /** The attribute the listbox controller keeps on every option. */
 const SELECTED_ATTRIBUTE = 'aria-selected';
 
-/** Roles of a glass control that can be used on its own, so a click on it is not a click on the row. */
+/** Roles of a control that can be used on its own, so a click on it is not a click on the row. */
 const CONTROL_ROLES: readonly string[] = [
   'button', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'textbox', 'searchbox', 'combobox', 'link',
-  'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab',
+  'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option',
 ];
 
-/** True for an interactive control: a native one, editable text, or a glass element with a control role. */
+/** Native elements a user can operate: a click or key on them is theirs. A `label` forwards its click to its control. */
+const NATIVE_CONTROLS = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"])';
+
+/** True for an interactive control: a native one, editable text, an element with a control role, or a glass control. */
 function isControl(element: Element): boolean {
-  if (
-    element instanceof HTMLButtonElement ||
-    element instanceof HTMLInputElement ||
-    element instanceof HTMLSelectElement ||
-    element instanceof HTMLTextAreaElement
-  ) {
-    return true;
-  }
-  if (element instanceof HTMLAnchorElement) return element.hasAttribute('href');
+  if (element.matches(NATIVE_CONTROLS)) return true;
   if (element instanceof HTMLElement && element.isContentEditable) return true;
-  if (!element.localName.startsWith('glass-')) return false;
   // The role of a glass element is set on its `ElementInternals`, unless the author gave one.
-  const role = element.getAttribute('role') ?? (element as unknown as { internals?: ElementInternals }).internals?.role;
+  const given = element.getAttribute('role');
+  if (given !== null) return CONTROL_ROLES.includes(given.trim().split(/\s+/)[0] ?? '');
+  if (!element.localName.startsWith('glass-')) return false;
+  const role = (element as unknown as { internals?: ElementInternals }).internals?.role;
   return role != null && CONTROL_ROLES.includes(role);
 }
 
-/** True when the click came from a control between the target and the row (the row itself and what is outside it do not count). */
-function clickedControl(event: Event): boolean {
+/**
+ * True when the event came from something that is not the row of `list` itself: a control between the target and the row,
+ * or a nested list (its rows and controls belong to it). The row and what is outside it do not count.
+ */
+function fromInsideRow(event: Event, list: Element): boolean {
   for (const node of event.composedPath()) {
-    if (node instanceof GlassRowBase) return false;
+    if (node === list) return false;
+    if (node instanceof GlassRowBase) {
+      // A row of a nested list is not ours: keep walking, the nested list ends the walk.
+      if (findRowOwner(node) === list) return false;
+      continue;
+    }
+    if (node instanceof GlassListBase) return true;
     if (node instanceof Element && isControl(node)) return true;
   }
   return false;
@@ -131,6 +137,8 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
    * applied once rows are known, including rows added later in the same task, and until then `value` is left as it is.
    */
   #pendingValue: string | null = null;
+  /** `selectedValues` set from code that waits for its rows, the same way. It wins over `#pendingValue`. */
+  #pendingValues: string[] | null = null;
   /** The value that was applied from `#pendingValue`: a form reset goes back to it, when no row says `selected`. */
   #initialValue: string | null = null;
   #customMessage = '';
@@ -145,7 +153,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     isDisabled: (item) => (item as GlassRowBase).disabled || this.formDisabled,
     onSelectionChange: () => this.#selectionChanged(),
     // A control inside the row (the detail button, or one in the trailing or accessory slot) is not a selection click.
-    ignoreClick: (event) => clickedControl(event),
+    ignoreClick: (event) => fromInsideRow(event, this),
   });
 
   constructor() {
@@ -188,7 +196,20 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
   }
 
   set selectedValues(values: readonly string[]) {
+    // No rows to select yet (not connected, not found yet, no selection yet): the values wait for them, like `value`.
+    if (values.length > 0 && this.#mustWait()) {
+      this.#pendingValues = [...values];
+      this.#pendingValue = null;
+      this.#queueRefresh();
+      return;
+    }
+    this.#pendingValues = null;
     this.#selectValues(values);
+  }
+
+  /** True while a requested selection cannot be applied: the list is not connected, has no selection yet, or has no rows yet. */
+  #mustWait(): boolean {
+    return !this.isConnected || this.selection === 'none' || this.#currentRows().length === 0;
   }
 
   /** The rows of this list, in order. Rows of a nested list are not included. */
@@ -245,6 +266,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     // A value set from code before the rows were known is the initial selection too.
     if (defaults.length === 0 && this.#initialValue !== null) defaults = rows.filter((row) => row.itemValue === this.#initialValue);
     this.#pendingValue = null;
+    this.#pendingValues = null;
     this.#listbox.select(defaults);
   }
 
@@ -283,22 +305,25 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
    */
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     super.requestUpdate(name, oldValue, options);
-    // Not before the first render: the private fields do not exist yet.
-    if (!this.hasUpdated) return;
+    // Not while the base classes construct: the private fields do not exist yet (a brand check does not throw). From then
+    // on a `value` counts at any time, also before the first render.
+    if (!(#pendingValues in this)) return;
     if (name === 'value' && !this.#applying) this.#valueSetFromCode();
-    else if (name === 'disabled' || name === 'required') this.#applyValidity();
+    else if ((name === 'disabled' || name === 'required') && this.hasUpdated) this.#applyValidity();
   }
 
   /** `value` was set from code: a request to select that row, or to wait for it when there are no rows yet. */
   #valueSetFromCode(): void {
     const wanted = this.value === '' ? [] : [this.value];
     // Rows not known yet (or no selection yet): keep the value until they are, and select it then.
-    if (wanted.length > 0 && (this.selection === 'none' || this.#currentRows().length === 0)) {
+    if (wanted.length > 0 && this.#mustWait()) {
       this.#pendingValue = this.value;
+      this.#pendingValues = null;
       this.#queueRefresh();
       return;
     }
     this.#pendingValue = null;
+    this.#pendingValues = null;
     // The value of a multiple list is its first selected value: setting it back keeps the whole selection.
     if (this.selection === 'multiple' && wanted.length === 1 && this.selectedValues[0] === wanted[0]) return;
     this.#selectValues(wanted);
@@ -306,13 +331,14 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
 
   override connectedCallback(): void {
     super.connectedCallback();
-    this.#observer.observe(this, { childList: true, subtree: true });
+    // `hidden` of a row changes which row is the last visible one.
+    this.#observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     this.#dirty = true;
     // A `value` attribute (or a property set before the upgrade) waits for its row.
     if (this.#pendingValue === null && !this.#settled && this.value !== '') this.#pendingValue = this.value;
     // Not final: rows in the same task may still be added (or upgraded), and the value waits for them.
     this.#refresh(false);
-    if (this.#pendingValue !== null) this.#queueRefresh();
+    if (this.#pendingValue !== null || this.#pendingValues !== null) this.#queueRefresh();
   }
 
   override disconnectedCallback(): void {
@@ -408,6 +434,15 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
    * wins over a `value` attribute, like in a form reset.
    */
   #applyPending(rows: GlassRowBase[], final: boolean): void {
+    const list = this.#pendingValues;
+    if (list !== null && this.selection !== 'none' && rows.length > 0) {
+      const wanted = new Set(list);
+      const match = rows.filter((row) => wanted.has(row.itemValue));
+      if (match.length === 0 && !final) return;
+      this.#pendingValues = null;
+      if (match.length > 0) this.#listbox.select(match);
+      return;
+    }
     const pending = this.#pendingValue;
     if (pending === null || this.selection === 'none' || rows.length === 0) return;
     const match = rows.filter((row) => row.itemValue === pending);
@@ -442,7 +477,22 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
       this.#listbox.sync();
     }
     if (rows.length > 0 && !this.#settled) this.#settled = true;
+    this.#updateLastVisible(rows);
     this.#afterSelectionChange();
+  }
+
+  /**
+   * Marks the last row without the `hidden` attribute of every list or section (no line under it). A hidden last row would
+   * otherwise leave the line under the row above it. Runs once per batch of changes (child list or `hidden`).
+   */
+  #updateLastVisible(rows: readonly GlassRowBase[]): void {
+    const done = new Set<Element | null>();
+    for (let index = rows.length - 1; index >= 0; index--) {
+      const row = rows[index]!;
+      const last = !row.hasAttribute('hidden') && !done.has(row.parentElement);
+      if (last) done.add(row.parentElement);
+      row._setLastVisible(last);
+    }
   }
 
   /** A single list keeps the last row that says `selected`, like `SelectionModel`. */
@@ -484,6 +534,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
   #selectionChanged(): void {
     // A choice (or `select()`) replaces a value that was still waiting for its row.
     this.#pendingValue = null;
+    this.#pendingValues = null;
     for (const row of this.#rows) {
       const on = this.#isSelected(row);
       if (row.selected !== on) row.selected = on;
@@ -496,7 +547,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     const first = this.#rows.find((row) => this.#isSelected(row));
     const value = first?.itemValue ?? '';
     // While a value waits for its row, `value` keeps it.
-    if (this.selection !== 'none' && this.#pendingValue === null && value !== this.value) {
+    if (this.selection !== 'none' && this.#pendingValue === null && this.#pendingValues === null && value !== this.value) {
       this.#applying = true;
       try {
         this.value = value;

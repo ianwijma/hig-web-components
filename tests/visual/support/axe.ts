@@ -6,6 +6,21 @@ export interface AxeException {
   readonly rule: string;
   /** A CSS selector, or a path into shadow roots (`fromShadowDom`: the host selector first, then a selector inside its shadow root). */
   readonly selector: string | { readonly fromShadowDom: readonly string[] };
+  /** Only in this colour scheme of the page (`light-dark()` of the root says which). Without it: in both. */
+  readonly scheme?: 'light' | 'dark';
+}
+
+/** Text-level elements: what a list slot may hold for the secondary text exception (not a link, button, control or glass element). */
+const TEXT_ELEMENTS = 'span, div, p, small, em, strong, b, i, time, data, code, abbr';
+
+/**
+ * The secondary text of a list: a plain text element in the subtitle or trailing slot of a row, or the header or footer slot
+ * of a section, with plain text elements only inside it, no role or tab stop, and no colour of its own (`style` with a colour):
+ * the text is coloured by the list's secondary label colour. A link, a button, a glass control or a coloured span is not it.
+ */
+function secondaryText(owner: string, slots: readonly string[]): string {
+  const plain = slots.map((slot) => `${owner} > :is(${TEXT_ELEMENTS})[slot="${slot}"]`).join(', ');
+  return `:is(${plain}):not([role], [tabindex], [contenteditable], [style*="color"], :has(:not(${TEXT_ELEMENTS}), [role], [tabindex], [style*="color"]))`;
 }
 
 /**
@@ -67,11 +82,12 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     selector: { fromShadowDom: ['glass-link:state(pressed)', 'a'] },
   },
   // Secondary label text of lists (row subtitle and trailing detail, section header and footer) keeps Apple's grey, lowest
-  // measured 3.28:1 in light mode (S13-i). Only those four slots (the text is slotted light DOM), in every mode:
-  // the secondary label colour stays about 3.4:1 under Increase Contrast too.
+  // measured 3.28:1 in light mode (S13-i); dark mode passes (5.93), so only light mode. Only plain text in those four slots
+  // (slotted light DOM, coloured by the list): a link, a button, a glass control or text with its own colour is still checked.
   {
     rule: 'color-contrast',
-    selector: 'glass-list-row > :is([slot="subtitle"], [slot="trailing"]), glass-list-section > :is([slot="header"], [slot="footer"])',
+    scheme: 'light',
+    selector: `${secondaryText('glass-list-row', ['subtitle', 'trailing'])}, ${secondaryText('glass-list-section', ['header', 'footer'])}`,
   },
   // The selected row of a focused macOS list: white title on the accent fill, lowest measured 3.23:1 in dark mode (S13-i,
   // like the filled buttons above). Only the title of a selected macOS row (a path into its shadow root).
@@ -81,16 +97,32 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
   },
 ];
 
+/** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */
+export async function pageScheme(page: Page): Promise<'light' | 'dark'> {
+  return page.evaluate(() => {
+    const parent = document.querySelector('#storybook-root') ?? document.documentElement;
+    const probe = document.createElement('span');
+    probe.style.color = 'light-dark(rgb(0, 0, 0), rgb(255, 255, 255))';
+    parent.append(probe);
+    const dark = getComputedStyle(probe).color === 'rgb(255, 255, 255)';
+    probe.remove();
+    return dark ? 'dark' : 'light';
+  });
+}
+
 /**
  * Axe violations inside `#storybook-root`, as `<rule>: <target>` strings. Empty means clean.
  * Each excepted rule is run as its own pass: all rules but those over everything, then that one rule
  * with the elements of all its exceptions excluded (two entries for one rule must not flag each other's elements).
  */
 export async function axeViolations(page: Page, exceptions: readonly AxeException[] = AXE_EXCEPTIONS): Promise<string[]> {
+  // An exception with a `scheme` counts only while the page is in that colour scheme.
+  const scheme = exceptions.some((exception) => exception.scheme) ? await pageScheme(page) : 'light';
+  const active = exceptions.filter((exception) => exception.scheme === undefined || exception.scheme === scheme);
   const passes = [new AxeBuilder({ page }).include('#storybook-root').disableRules(exceptions.map((exception) => exception.rule))];
   for (const rule of new Set(exceptions.map((exception) => exception.rule))) {
     const pass = new AxeBuilder({ page }).include('#storybook-root').withRules([rule]);
-    for (const exception of exceptions) if (exception.rule === rule) pass.exclude(typeof exception.selector === 'string' ? exception.selector : ({ fromShadowDom: [...exception.selector.fromShadowDom] } as unknown as string));
+    for (const exception of active) if (exception.rule === rule) pass.exclude(typeof exception.selector === 'string' ? exception.selector : ({ fromShadowDom: [...exception.selector.fromShadowDom] } as unknown as string));
     passes.push(pass);
   }
   const found: string[] = [];
