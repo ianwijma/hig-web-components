@@ -186,6 +186,17 @@ test('each radio submits its own value while checked, one entry for the group (S
   expect(on).toEqual([['n', 'on']]);
 });
 
+test('removing the value attribute of a checked radio sends "on", as a native one does', async () => {
+  await mount('<form><glass-radio name="n" value="x" checked></glass-radio></form>');
+  const after = await page.evaluate(async () => {
+    const el = document.querySelector('glass-radio') as Radio;
+    el.removeAttribute('value');
+    await el.updateComplete;
+    return [...new FormData(document.querySelector('form')!).entries()];
+  });
+  expect(after).toEqual([['n', 'on']]);
+});
+
 test('form submit sends the checked radio in a plain form', async () => {
   await mount(`<form action="http://form.test/submit" method="get">${THREE.replace('id="b"', 'id="b" checked')}</form>`);
   await page.route('http://form.test/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }));

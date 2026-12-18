@@ -183,6 +183,13 @@ export const textInputStyles = css`
   .accessory:focus-visible {
     outline: auto;
   }
+  /* A disabled accessory (the combo box chevron of a read-only field): dimmed, no pointer. A disabled host is dimmed as a whole. */
+  .accessory:disabled {
+    cursor: default;
+  }
+  :host(:not(:state(disabled))) .accessory:disabled {
+    opacity: var(--glass-opacity-disabled);
+  }
   :host(:state(focus-ring-apple)) .accessory:focus-visible {
     outline: none;
     box-shadow:
@@ -219,8 +226,18 @@ export const textInputStyles = css`
     .accessory {
       color: ButtonText;
     }
+    .accessory:disabled {
+      color: GrayText;
+    }
     :host(:state(disabled)) .field {
       border-color: GrayText;
+      color: GrayText;
+    }
+    /* Invalid: the red ring has no system colour, so the border turns dashed (colour alone must not carry it). */
+    :host(:state(invalid)) .field {
+      box-shadow: none;
+      border-style: dashed;
+      border-color: LinkText;
     }
   }
 `;

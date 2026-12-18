@@ -51,6 +51,11 @@ export { GlassNumberField } from './components/number-field/number-field';
 export type { GlassNumberFieldFormat } from './components/number-field/number-field';
 export { GlassSecureField } from './components/secure-field/secure-field';
 export type { GlassSecureFieldRevealButton } from './components/secure-field/secure-field';
+export { GlassSearchField } from './components/search-field/search-field';
+export { GlassComboBox } from './components/combo-box/combo-box';
+export type { GlassComboBoxFilter } from './components/combo-box/combo-box';
+export { GlassTokenField } from './components/token-field/token-field';
+export type { GlassTokenFieldFilter } from './components/token-field/token-field';
 export { GlassTextView } from './components/text-view/text-view';
 export type { GlassTextViewWrap } from './components/text-view/text-view';
 export { GlassImage } from './components/image/image';
@@ -268,6 +273,12 @@ export { ListboxController } from './interaction/listbox';
 export type { ListboxControllerOptions } from './interaction/listbox';
 export { Typeahead, TYPEAHEAD_TIMEOUT_MS } from './interaction/typeahead';
 export type { TypeaheadOptions } from './interaction/typeahead';
+export { SuggestionListController, suggestionListStyles } from './interaction/suggestion-list';
+export type {
+  GlassSuggestion,
+  GlassSuggestionFilter,
+  SuggestionListControllerOptions,
+} from './interaction/suggestion-list';
 export { CommandController, setInvoker } from './interaction/invoker';
 export type { CommandControllerOptions, GlassCustomCommand } from './interaction/invoker';
 export { HoverIntentController } from './interaction/hover-intent';

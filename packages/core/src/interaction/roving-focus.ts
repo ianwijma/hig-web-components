@@ -10,7 +10,8 @@
  * MutationObserver (child list, `aria-disabled`, `disabled`, `hidden`, `inert`). A change of `style` or a class
  * that hides an item is not observed: call `sync()` after it. Moves still work then, because they check every
  * item at the time of the key. When the focused item is removed or becomes unusable, focus goes to the nearest
- * usable item. Roving tabindex only: there is no `aria-activedescendant` mode.
+ * usable item. Roving tabindex only. A list whose focus stays on a text input (an editable combo box) uses
+ * `SuggestionListController` (`suggestion-list.ts`), which sets `aria-activedescendant` instead.
  *
  * Nothing here runs at load (D: Q24): listeners are added when the host connects.
  */

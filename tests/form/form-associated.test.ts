@@ -554,3 +554,14 @@ test('required set in the same task as checkValidity is seen, before and after t
   });
   expect(result).toEqual({ beforeRender: false, cleared: true, afterRender: false, reported: false, loose: false, form: false });
 });
+
+test('removing the value attribute makes the value the empty text, not null, and the form entry stays an empty string', async () => {
+  await mount('<form><glass-test-field name="n" value="x"></glass-test-field></form>');
+  const result = await page.evaluate(async () => {
+    const el = document.querySelector<TestField>('glass-test-field')!;
+    el.removeAttribute('value');
+    await el.updateComplete;
+    return { value: el.value, data: new FormData(el.closest('form')!).get('n') };
+  });
+  expect(result).toEqual({ value: '', data: '' });
+});

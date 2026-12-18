@@ -570,3 +570,15 @@ test('validity is current in the task: required then checkValidity', async () =>
   });
   expect(result).toEqual({ before: false, afterOn: true, sameTask: false });
 });
+
+test('removing the value attribute of a checked checkbox sends "on", as a native one does', async () => {
+  await mount('<form><glass-checkbox name="a" value="x" checked></glass-checkbox></form>');
+  expect(await formData()).toEqual([['a', 'x']]);
+  const after = await page.evaluate(async () => {
+    const el = document.querySelector('glass-checkbox') as Cb;
+    el.removeAttribute('value');
+    await el.updateComplete;
+    return [...new FormData(document.querySelector('form')!).entries()];
+  });
+  expect(after).toEqual([['a', 'on']]);
+});

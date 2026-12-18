@@ -233,7 +233,7 @@ Columns:
 | C2-01 | Value | `glass-slider` | Sliders | Pick a value on a track | yes (thumb on drag) | press, drag, state | `<input type=range>` | yes | G13, G16, C0-01 | iOS, macOS, watchOS, visionOS |
 | C2-02 | Value | `glass-stepper` | Steppers | Increment and decrement a value | optional | press, state | `<input type=number>` + buttons | yes | C1-01, G13 | iOS, macOS, visionOS |
 | C2-03 | Value | `glass-segmented-control` | Segmented controls | Pick one of 2 to 7 segments | yes | press, state, drag, morph | radio inputs | yes | G12, G13, G16, C0-01 | all |
-| C2-04 | Search and text | `glass-search-field` | Search fields | Search input with cancel and tokens | optional (yes in bars) | state, enter/exit, morph (expand) | `<input type=search>` | yes | C1-11 base, C0-01 | all |
+| C2-04 | Search and text | `glass-search-field` | Search fields | Search input with clear button and tokens (no Cancel text button, S25-e) | optional (yes in bars) | state, enter/exit, morph (expand) | `<input type=search>` | yes | C1-11 base, C0-01 | all |
 | C2-05 | Pickers | `glass-picker` | Pickers (wheel) | Scrolling value wheels | optional | drag, scroll, state | custom (no native wheel) | yes | G13, G16, G12 | iOS, watchOS, visionOS |
 | C2-06 | Pickers | `glass-date-picker` | Pickers (date, compact) | Date field that opens a calendar | optional (popup) | enter/exit, state | `<input type=date>` | yes | C2-08, C4-01, G19, G13 | iOS, macOS, visionOS |
 | C2-07 | Pickers | `glass-time-picker` | Pickers (time, compact) | Time field with popup | optional (popup) | enter/exit, state | `<input type=time>` | yes | C2-09, C4-01, G19, G13 | iOS, macOS, visionOS |
@@ -243,8 +243,8 @@ Columns:
 | C2-11 | Pickers | `glass-clock-picker` | Pickers (macOS graphical time) | Analogue clock to pick a time | no | drag, state | custom | yes | G16, G13, G19 | macOS |
 | C2-12 | Colour and image | `glass-color-well` | Color wells | Swatch that opens a colour picker | no | press, enter/exit | `<input type=color>` | yes | G13, C4-01, C2-13 | iOS, macOS, visionOS |
 | C2-13 | Colour and image | `glass-color-picker` | Color wells (picker panel) | Grid, spectrum and sliders panel | optional | drag, state | custom (native has no panel API) | yes | C2-01, C2-03, G13 | iOS, macOS, visionOS |
-| C2-14 | Search and text | `glass-combo-box` | Combo boxes | Text field plus suggestion list | optional (list) | enter/exit, state | `<input>` + custom listbox | yes | C1-11 base, G15, G12 | macOS |
-| C2-15 | Search and text | `glass-token-field` | Token fields | Text turned into removable tokens | no | enter/exit, state | custom (no native token input) | yes | C2-14, C1-10, G13 | macOS |
+| C2-14 | Search and text | `glass-combo-box` | Combo boxes | Text field plus suggestion list | optional (list) | enter/exit, state | `<input>` + custom listbox (internal suggestion popup, no manifest entry) | yes | C1-11 base, G15, G12 | macOS |
+| C2-15 | Search and text | `glass-token-field` | Token fields | Text turned into removable tokens | no | enter/exit, state | custom (no native token input) | yes | suggestion list of C2-14 (S25-d), C1-10, G13 | macOS |
 | C2-16 | Search and text | `glass-digit-entry` | Digit entry views | Fixed digit code or PIN entry | no | state, enter/exit | `<input autocomplete=one-time-code>` | yes | G13, G12 | tvOS (all on web) |
 | C2-17 | Value | `glass-rating` | Rating indicators | Star rating, edit or `readonly` | no | press, state | radio inputs | yes | C0-03, G13 | macOS |
 | C2-18 | Colour and image | `glass-image-well` | Image wells | Drop or pick an image | no | state (drop target), enter/exit | `<input type=file>` | yes | G13, G16 | macOS |

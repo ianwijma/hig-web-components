@@ -141,7 +141,7 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
 
   /** `value` while on, nothing while off. */
   protected override formValue(): GlassFormValue {
-    return this.checked ? String(this.value ?? DEFAULT_VALUE) : null;
+    return this.checked ? String(this.value || DEFAULT_VALUE) : null;
   }
 
   protected override formState(): GlassFormValue {
