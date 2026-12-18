@@ -15,12 +15,18 @@ export const toggleButtonStyles = css`
       background: Highlight;
       border-color: Highlight;
     }
-    :host(:state(on):state(disabled)) [part='base'] {
-      color: GrayText;
+    /* The focus ring is a Highlight outline with no offset: on a Highlight fill it would vanish. */
+    :host(:state(on)) [part='base']:focus-visible {
+      outline-color: ButtonText;
+      outline-offset: var(--glass-width-focus-ring);
     }
+    /* Disabled and on: a GrayText fill with a ButtonFace label (inverted), so it still differs from disabled and off. */
     :host(:state(on):state(disabled)) .fill {
-      background: ButtonFace;
+      background: GrayText;
       border-color: GrayText;
+    }
+    :host(:state(on):state(disabled)) [part='base'] {
+      color: ButtonFace;
     }
   }
 `;

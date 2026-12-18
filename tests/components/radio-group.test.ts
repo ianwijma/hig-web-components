@@ -495,6 +495,29 @@ test('a group value set before the radios are defined is applied once they are',
   expect(result).toEqual({ value: 'b', checked: [false, true] });
 });
 
+test('a pending group value that matches no radio is dropped by a later choice: a radio added after does not override it', async () => {
+  const result = await page.evaluate(async () => {
+    const w = window as unknown as { glassRadioGroup: { defineGroup(): void; defineRadio(): void } };
+    w.glassRadioGroup.defineGroup();
+    document.body.innerHTML = '<glass-radio-group id="g" name="s"><glass-radio value="a">A</glass-radio><glass-radio id="b" value="b">B</glass-radio></glass-radio-group>';
+    const group = document.getElementById('g') as Group;
+    await group.updateComplete;
+    group.value = 'x';
+    w.glassRadioGroup.defineRadio();
+    await customElements.whenDefined('glass-radio');
+    await new Promise((resolve) => setTimeout(resolve));
+    document.getElementById('b')!.shadowRoot!.querySelector('input')!.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    const late = document.createElement('glass-radio') as Radio;
+    late.value = 'x';
+    group.append(late);
+    await late.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve));
+    return group.value;
+  });
+  expect(result).toBe('b');
+});
+
 test('a group detached before its radios are defined and attached again still passes its props to them', async () => {
   const result = await page.evaluate(async () => {
     const w = window as unknown as { glassRadioGroup: { defineGroup(): void; defineRadio(): void } };

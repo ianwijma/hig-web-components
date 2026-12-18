@@ -402,6 +402,25 @@ test('forced colours: system colours when off and on', async () => {
   expect(await style('color', 'button', 0)).not.toBe(await style('color', 'button', 1));
 });
 
+test('forced colours: a focused on toggle button has a ring that differs from its fill, and disabled on differs from disabled off', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('<glass-toggle-button pressed>A</glass-toggle-button><glass-toggle-button disabled>B</glass-toggle-button><glass-toggle-button disabled pressed>C</glass-toggle-button>');
+  await page.keyboard.press('Tab');
+  const ring = await page.evaluate(() => {
+    const base = document.querySelector('glass-toggle-button')!.shadowRoot!.querySelector('button')!;
+    const fill = getComputedStyle(base.parentElement!.querySelector('.fill')!).backgroundColor;
+    const cs = getComputedStyle(base);
+    return { focused: base.matches(':focus-visible'), color: cs.outlineColor, offset: cs.outlineOffset, width: cs.outlineWidth, fill };
+  });
+  expect(ring.focused).toBe(true);
+  expect(ring.color).not.toBe(ring.fill);
+  expect(parseFloat(ring.offset)).toBeGreaterThan(0);
+  expect(parseFloat(ring.width)).toBeGreaterThan(0);
+  // Disabled: on and off stay different.
+  expect(await style('background-color', '.fill', 1)).not.toBe(await style('background-color', '.fill', 2));
+  expect(await style('color', 'button', 1)).not.toBe(await style('color', 'button', 2));
+});
+
 test('RTL: the icon leads on the right', async () => {
   await mount('<glass-toggle-button dir="rtl" pressed><glass-tabler-icon slot="icon"></glass-tabler-icon>Bold</glass-toggle-button>');
   const positions = await page.evaluate(() => {

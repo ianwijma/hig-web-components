@@ -175,6 +175,8 @@ export class GlassRadio extends GlassToggleInputBase {
     // Checking a radio unchecks the others of its group, by script or by the user (same as native radios).
     if (checked) for (const peer of this.#peers()) if (peer !== this) peer.uncheckQuietly();
     this.#moveTo(checked ? 1 : 0, true);
+    // A later choice, by the user or by script, ends a `value` the group was still waiting to apply.
+    if (this.#target !== undefined) this.#group?.selectionChanged?.();
   }
 
   protected override pressChanged(pressed: boolean): void {

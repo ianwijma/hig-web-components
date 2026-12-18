@@ -112,6 +112,11 @@ export class GlassRadioGroup extends GlassElement {
     if (this.#pending !== null && this.#radios().some((radio) => radio.value === this.#pending)) this.value = this.#pending;
   }
 
+  /** @internal Called by a radio whose `checked` changed after its first render: a `value` still waiting for its radio is dropped. */
+  selectionChanged(): void {
+    this.#pending = null;
+  }
+
   /** @internal Called by a radio that leaves this group (removed, or moved to another one): it gets back what the group passed. */
   release(radio: GlassRadio): void {
     // The roving focus of this group left `tabindex="-1"` on the input: outside the group the radio is a Tab stop again.
