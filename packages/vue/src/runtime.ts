@@ -50,6 +50,9 @@ export interface WrapperSpec {
   attributes: Record<string, string>;
   /** Prop names rendered as properties (objects, arrays, functions, fields without an attribute). */
   properties: string[];
+  /** Attributes printed when the app gave none (`popover`): the browser hides a popover from the first paint, so its
+   *  content is not a flash of text before the element is upgraded. The app's own value wins. */
+  serverAttributes?: Record<string, string>;
   /** Element property bound to v-model. */
   model?: { field: string; /** A component that is not form-associated (a radio group): events of its descendants count too. */ group?: true };
   /** Slot names the element has. '' is the default slot. */
@@ -222,6 +225,7 @@ export function defineWrapper<P = unknown, E = {}, S extends SlotsType = SlotsTy
           const serialised = serialiseAttribute(p[prop], spec.props[prop]?.falseIsOff === true);
           if (serialised !== undefined) out[`^${attribute}`] = serialised;
         }
+        for (const [attribute, text] of Object.entries(spec.serverAttributes ?? {})) if (!(`^${attribute}` in out)) out[`^${attribute}`] = text;
         for (const prop of spec.properties) if (p[prop] !== undefined) out[`.${prop}`] = p[prop];
         if (model) {
           const wanted = p[MODEL_PROP];

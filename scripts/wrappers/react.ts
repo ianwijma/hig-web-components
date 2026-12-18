@@ -3,7 +3,7 @@
 // Pure: no I/O, and no hand-written per-component data. The rules (what is a property, an attribute or an
 // event, how a clash with a property name is solved) are documented in runtime.ts and tested in
 // tests/wrappers/react-generator.test.ts.
-import type { ComponentModel, GeneratedFile, TypeRef, WrapperGenerator, WrapperModel } from './model';
+import { serverAttributes, type ComponentModel, type GeneratedFile, type TypeRef, type WrapperGenerator, type WrapperModel } from './model';
 
 const OUT = 'packages/react/src/components.ts';
 const RESERVED = new Set(['ref', 'key', 'children']);
@@ -138,7 +138,7 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
   out += doc(description + slotDoc);
   out += `export const ${c.className} = /* @__PURE__ */ createWrapper<${element}, ${propsName}>({\n`;
   out += `  tag: ${quote(c.tag)},\n  element: ${klass},\n  displayName: ${quote(c.className)},\n`;
-  out += `  properties: ${block(propertyMap)},\n  attributes: ${block(attributeMap)},\n  offWhenFalse: [${offList.join(', ')}],\n  events: ${block(eventMap)},\n`;
+  out += `  properties: ${block(propertyMap)},\n  attributes: ${block(attributeMap)},\n  offWhenFalse: [${offList.join(', ')}],\n  serverAttributes: ${block(Object.entries(serverAttributes(c)).map(([name, value]) => `    ${quote(name)}: ${quote(value)},`))},\n  events: ${block(eventMap)},\n`;
   out += `  value: ${value},\n});\n`;
   return out;
 }

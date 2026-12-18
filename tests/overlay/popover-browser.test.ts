@@ -991,3 +991,88 @@ test('motion: one toggle in a frame keeps its transition, a second one before th
   expect(result.exit > 0).toBe(result.plainExit > 0);
   if (ENGINE_NAME === 'chromium') expect(result.exit).toBeGreaterThan(0);
 });
+
+test('a host drawn before its upgrade becomes a closed popover without any motion (no closing motion on load)', async () => {
+  const animations = await page.evaluate(async () => {
+    // In the page before the element is defined, without a popover attribute: drawn as plain inline content.
+    document.body.innerHTML = '<glass-popover-test id="z">Never opened</glass-popover-test>';
+    const z = document.getElementById('z')!;
+    getComputedStyle(z).display;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.glassPopover.define();
+    const seen: string[] = [];
+    for (let frame = 0; frame < 4; frame++) {
+      seen.push(...z.getAnimations().map((animation) => (animation as CSSTransition).transitionProperty));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return { seen, open: z.matches(':popover-open'), instant: z.hasAttribute('data-glass-instant') };
+  });
+  expect(animations).toEqual({ seen: [], open: false, instant: false });
+});
+
+// S09 options: placement function, no sheet, hint mode
+
+test('options: a placement function is read at open, also when it changed in the same task', async () => {
+  await mount('<glass-popover-options id="o">x</glass-popover-options>');
+  const result = await page.evaluate(() => {
+    const o = document.getElementById('o') as HTMLElement & { place: string };
+    const before = o.getAttribute('data-glass-placement');
+    o.place = 'top';
+    o.showPopover(); // same task as the change: nothing rendered in between
+    return { before, open: o.getAttribute('data-glass-placement') };
+  });
+  expect(result).toEqual({ before: 'bottom', open: 'top' });
+});
+
+test('options: sheet false keeps the popover presentation in a narrow window, the default is a sheet', async () => {
+  await page.setViewportSize({ width: 400, height: 700 });
+  await mount('<glass-popover-options id="o">x</glass-popover-options><glass-popover-plain id="q" popover="auto">y</glass-popover-plain>');
+  const result = await page.evaluate(() => {
+    const o = document.getElementById('o') as HTMLElement;
+    const q = document.getElementById('q') as HTMLElement;
+    o.showPopover();
+    const withoutSheet = o.getAttribute('data-glass-presentation');
+    o.hidePopover();
+    q.showPopover();
+    return { withoutSheet, withSheet: q.getAttribute('data-glass-presentation') };
+  });
+  expect(result).toEqual({ withoutSheet: 'popover', withSheet: 'sheet' });
+});
+
+test('options: the hint mode is written where the browser has it, forceMode beats the author, else the author wins', async () => {
+  await mount('<glass-popover-options id="o" popover>x</glass-popover-options><glass-popover-plain id="q" popover>y</glass-popover-plain>');
+  const result = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.popover = 'hint';
+    return {
+      supported: probe.popover === 'hint',
+      forced: document.getElementById('o')!.getAttribute('popover'),
+      authored: document.getElementById('q')!.getAttribute('popover'),
+    };
+  });
+  expect(result.forced).toBe(result.supported ? 'hint' : 'manual');
+  expect(result.authored).toBe('');
+});
+
+test('options: where the browser has no hint mode the host gets manual', async () => {
+  await page.evaluate(() => {
+    // A browser without `hint` reads an unknown value back as `manual`.
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'popover')!;
+    Object.defineProperty(HTMLElement.prototype, 'popover', {
+      configurable: true,
+      get() {
+        const value = own.get!.call(this);
+        return value === 'hint' ? 'manual' : value;
+      },
+      set(value) {
+        own.set!.call(this, value);
+      },
+    });
+  });
+  await mount('<glass-popover-options id="o">x</glass-popover-options><glass-popover-plain id="q">y</glass-popover-plain>');
+  const result = await page.evaluate(() => ({
+    forced: document.getElementById('o')!.getAttribute('popover'),
+    plain: document.getElementById('q')!.getAttribute('popover'),
+  }));
+  expect(result).toEqual({ forced: 'manual', plain: 'manual' });
+});

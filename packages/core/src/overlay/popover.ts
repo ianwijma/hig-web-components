@@ -19,8 +19,11 @@ import { css } from 'lit';
 import { resolveSetting } from '../config/resolve';
 import { SIZE_CLASS_BREAKPOINT_HORIZONTAL, SIZE_CLASS_PROPERTY_HORIZONTAL } from '../layout/size-class';
 
-/** The `popover` mode. `auto` has light dismiss and Esc, `manual` has neither. */
-export type GlassPopoverMode = 'auto' | 'manual';
+/**
+ * The `popover` mode. `auto` has light dismiss and Esc, `manual` has neither. `hint` (a tooltip) has light dismiss and
+ * Esc and does not close an open `auto` popover; where the browser has no `hint` the host gets `manual` instead.
+ */
+export type GlassPopoverMode = 'auto' | 'manual' | 'hint';
 
 /**
  * Side of the anchor where the popover opens. `start` and `end` are inline sides, so they follow the writing
@@ -33,10 +36,17 @@ export type GlassPopoverPresentation = 'popover' | 'sheet';
 
 /** Options of {@link PopoverController}. */
 export interface PopoverControllerOptions {
-  /** Popover mode, set on the host when it connects and has no `popover` attribute of its own. Default `auto`. */
+  /** Popover mode, set on the host when it connects and has no `popover` attribute of its own. Default `auto`. `hint` becomes `manual` where the browser does not support it. */
   mode?: GlassPopoverMode;
-  /** Side of the anchor. Default `bottom`. Written to `data-glass-placement` on the host. */
-  placement?: GlassPopoverPlacement;
+  /** Write the mode even when the host has a `popover` attribute of its own (server markup that wrote a plain `popover`). Default false. */
+  forceMode?: boolean;
+  /**
+   * Side of the anchor. Default `bottom`. Written to `data-glass-placement` on the host when it connects and on every
+   * `beforetoggle`, so a function sees a value that was set in the same task as `showPopover()`.
+   */
+  placement?: GlassPopoverPlacement | (() => GlassPopoverPlacement);
+  /** False: the presentation is always `popover`, never a sheet (a tooltip or a tip). Default true. */
+  sheet?: boolean;
   /** Explicit anchor. Wins over the anchor given to `show()` or `setAnchor()` and over the invoker. */
   anchor?: () => Element | null;
 }
@@ -97,12 +107,20 @@ export class PopoverController implements ReactiveController {
   #once: Element | null = null;
   /** Button of the last `command` event. Used once. */
   #invoker: Element | null = null;
+  /** `options.source` of the `showPopover()` or `togglePopover()` call that is running, for a browser without `ToggleEvent.source`. */
+  #callSource: Element | null = null;
+  /** Our wrappers of `showPopover` and `togglePopover` on the host, to take off only those. */
+  readonly #wrappers = new Map<string, { wrapper: unknown; own: unknown }>();
+  /** Keeps a forced mode when something else writes the `popover` attribute (a framework patching its prop on hydration). */
+  #modeObserver: MutationObserver | undefined;
   /** The `command` event that set `#invoker`. Its `defaultPrevented` tells at open time whether it was cancelled. */
   #command: Event | null = null;
   /** Anchor that carries the name now. */
   #active: Element | null = null;
   /** `requestAnimationFrame` id while a toggle in this frame is not rendered yet, else 0. */
   #frame = 0;
+  /** `requestAnimationFrame` id until the first frame after connecting is rendered, else 0. */
+  #settle = 0;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: PopoverControllerOptions = {}) {
     this.#host = host;
@@ -113,11 +131,80 @@ export class PopoverController implements ReactiveController {
   /** Lit lifecycle: sets the `popover` attribute and the placement, and starts listening on the host. */
   hostConnected(): void {
     const host = this.#host;
-    if (!host.hasAttribute('popover')) host.setAttribute('popover', this.#options.mode ?? 'auto');
-    host.setAttribute(PLACEMENT_ATTRIBUTE, this.#options.placement ?? 'bottom');
+    // No transition until a frame with the popover attribute and the styles is rendered. A host that was drawn before
+    // (connected before its upgrade, or before it had `popover`) would otherwise play the closing motion of a popover
+    // that never opened: its content fades and shrinks out of view on load (display allow-discrete keeps it drawn).
+    host.setAttribute(INSTANT_ATTRIBUTE, '');
+    if (this.#settle !== 0) cancelAnimationFrame(this.#settle);
+    // Two frames: the attribute must still be there when the first frame is styled (after its animation frame callbacks).
+    this.#settle = requestAnimationFrame(() => {
+      this.#settle = requestAnimationFrame(() => {
+        this.#settle = 0;
+        if (this.#frame === 0) host.removeAttribute(INSTANT_ATTRIBUTE);
+      });
+    });
+    if (this.#options.forceMode || !host.hasAttribute('popover')) host.setAttribute('popover', resolveMode(this.#options.mode ?? 'auto'));
+    this.updatePlacement();
     host.addEventListener('command', this.#onCommand);
     host.addEventListener('beforetoggle', this.#onBeforeToggle);
     host.addEventListener('toggle', this.#onToggle);
+    this.#captureSource('showPopover');
+    this.#captureSource('togglePopover');
+    this.#keepMode();
+  }
+
+  /**
+   * With `forceMode` the mode is the element's own: where the browser has no `hint`, `manual`. A framework that
+   * hydrated server markup (`popover="hint"`) writes its prop back after the upgrade, which would undo it (and
+   * `opened()` of the hover intent would not find `manual`): write the resolved mode again when the attribute changes.
+   */
+  #keepMode(): void {
+    this.#modeObserver?.disconnect();
+    this.#modeObserver = undefined;
+    if (!this.#options.forceMode || typeof MutationObserver === 'undefined') return;
+    const mode = resolveMode(this.#options.mode ?? 'auto');
+    // Only the fallback needs it: where `hint` works, an app (a story that wants several tooltips open at once) may write another mode.
+    if (mode === (this.#options.mode ?? 'auto')) return;
+    const host = this.#host;
+    this.#modeObserver = new MutationObserver(() => {
+      if (host.getAttribute('popover') !== mode) host.setAttribute('popover', mode);
+    });
+    this.#modeObserver.observe(host, { attributes: true, attributeFilter: ['popover'] });
+  }
+
+  /**
+   * Wraps `showPopover()` or `togglePopover()` of the host (an own property, taken off again on disconnect) to note
+   * `options.source` while the call runs. `ToggleEvent.source` is missing in Chrome 135 to 139 and Safari 26.2 to
+   * 26.4 (browser floor, D: Q21), so a script call `popover.showPopover({ source: control })` would find no anchor
+   * from the event there. The event wins when it has a `source`.
+   */
+  #captureSource(name: 'showPopover' | 'togglePopover'): void {
+    const host = this.#host as unknown as Record<string, (options?: { source?: HTMLElement }) => unknown>;
+    // Looked up through the prototype chain at connect time, so a subclass override (the tooltip) is what is wrapped.
+    const original = host[name]!;
+    const wrapper = (options?: { source?: HTMLElement }) => {
+      const outer = this.#callSource;
+      this.#callSource = options?.source ?? null;
+      try {
+        return original.call(host, options);
+      } finally {
+        this.#callSource = outer;
+      }
+    };
+    // An own `showPopover` the app set before we connected is what we wrapped: put it back on release.
+    this.#wrappers.set(name, { wrapper, own: Object.prototype.hasOwnProperty.call(host, name) ? original : undefined });
+    host[name] = wrapper;
+  }
+
+  /** Takes the wrapper off again, unless the app put an own `showPopover` or `togglePopover` (an override, a spy) on the host since. */
+  #releaseSource(name: 'showPopover' | 'togglePopover'): void {
+    const host = this.#host as unknown as Record<string, unknown>;
+    const ours = this.#wrappers.get(name);
+    if (ours && host[name] === ours.wrapper) {
+      if (ours.own) host[name] = ours.own;
+      else delete host[name];
+    }
+    this.#wrappers.delete(name);
   }
 
   /** Lit lifecycle: removes the listeners and takes the anchor name off the anchor. */
@@ -126,12 +213,25 @@ export class PopoverController implements ReactiveController {
     host.removeEventListener('command', this.#onCommand);
     host.removeEventListener('beforetoggle', this.#onBeforeToggle);
     host.removeEventListener('toggle', this.#onToggle);
+    this.#releaseSource('showPopover');
+    this.#releaseSource('togglePopover');
+    this.#modeObserver?.disconnect();
+    this.#modeObserver = undefined;
+    this.#callSource = null;
     this.#release();
     this.#once = null;
     this.#invoker = null;
     if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
     this.#frame = 0;
+    if (this.#settle !== 0) cancelAnimationFrame(this.#settle);
+    this.#settle = 0;
     host.removeAttribute(INSTANT_ATTRIBUTE);
+  }
+
+  /** Writes the placement option to `data-glass-placement` on the host. The base calls it when `placement` changes. */
+  updatePlacement(): void {
+    const placement = this.#options.placement;
+    this.#host.setAttribute(PLACEMENT_ATTRIBUTE, (typeof placement === 'function' ? placement() : placement) ?? 'bottom');
   }
 
   /** Whether the popover is open (`:popover-open`). */
@@ -151,6 +251,7 @@ export class PopoverController implements ReactiveController {
    * `compact`. Read from the window and the computed style, so it is right while the popover is closed too.
    */
   get presentation(): GlassPopoverPresentation {
+    if (this.#options.sheet === false) return 'popover';
     if (resolveSetting(this.#host, 'sheetBy') === 'window') {
       return window.innerWidth < SIZE_CLASS_BREAKPOINT_HORIZONTAL ? 'sheet' : 'popover';
     }
@@ -218,10 +319,12 @@ export class PopoverController implements ReactiveController {
     const toggle = event as ToggleEventLike;
     this.#instantIfUnpainted();
     if (toggle.newState !== 'open') return;
+    // Read again: `el.placement = 'top'; el.showPopover()` in one task has not rendered the new value yet.
+    this.updatePlacement();
     // The `command` event is over by now, so `defaultPrevented` is final, whatever the order of the listeners was.
     // A cancelled one did not ask for this open (a direct `showPopover()` call follows it): its button is stale.
     if (this.#command?.defaultPrevented) this.#invoker = null;
-    this.#invoker = toggle.source ?? this.#invoker;
+    this.#invoker = toggle.source ?? this.#callSource ?? this.#invoker;
     const anchor = this.#resolve();
     // Both are for this open only: a cancelled open (another `beforetoggle` listener) must not leave them behind.
     this.#once = null;
@@ -248,13 +351,20 @@ export class PopoverController implements ReactiveController {
    * Do not remove this while the crash repro in tests/overlay/popover-browser.test.ts still crashes without it.
    */
   #instantIfUnpainted(): void {
+    // A real toggle ends the load-time quiet period: the first toggle keeps its motion (the closing motion on load is
+    // about a popover that never toggled).
+    if (this.#settle !== 0) {
+      cancelAnimationFrame(this.#settle);
+      this.#settle = 0;
+      if (this.#frame === 0) this.#host.removeAttribute(INSTANT_ATTRIBUTE);
+    }
     if (this.#frame !== 0) {
       this.#host.setAttribute(INSTANT_ATTRIBUTE, '');
       return;
     }
     this.#frame = requestAnimationFrame(() => {
       this.#frame = 0;
-      this.#host.removeAttribute(INSTANT_ATTRIBUTE);
+      if (this.#settle === 0) this.#host.removeAttribute(INSTANT_ATTRIBUTE);
     });
   }
 
@@ -306,6 +416,20 @@ export class PopoverController implements ReactiveController {
   }
 }
 
+/** Whether the browser knows `popover="hint"`. Probed once, on first use (D: Q24). */
+let hintSupported: boolean | undefined;
+
+/** The mode to write: `hint` where the browser has it, else `manual`. The other modes are unchanged. */
+function resolveMode(mode: GlassPopoverMode): GlassPopoverMode {
+  if (mode !== 'hint') return mode;
+  if (hintSupported === undefined) {
+    const probe = document.createElement('div');
+    probe.popover = 'hint';
+    hintSupported = probe.popover === 'hint';
+  }
+  return hintSupported ? 'hint' : 'manual';
+}
+
 /** Names that {@link PopoverController} copied from a stylesheet into the inline `anchor-name` of an anchor. */
 let copiedNamesMap: WeakMap<Element, Set<string>> | undefined;
 
@@ -354,7 +478,8 @@ function isPopoverName(name: string): boolean {
  *   easing tokens. Reduce Motion (D: Q12) removes the movement and keeps the fade. `motion="none"` has no
  *   transition. The controller writes the resolved `motion` setting (G3: component, area, global) to
  *   `data-glass-motion` on each open; `auto` follows `prefers-reduced-motion`. A second toggle before
- *   the next frame has no transition (`data-glass-instant`, a Chromium crash workaround, see the controller).
+ *   the next frame has no transition (`data-glass-instant`, a Chromium crash workaround, see the controller), and
+ *   neither has the first rendered frame after connecting (a closed popover never plays a closing motion on load).
  *
  * The layer has no surface of its own: the material belongs to the component that uses it.
  */

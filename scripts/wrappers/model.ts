@@ -82,6 +82,21 @@ export interface WrapperModel {
   problems: ModelProblem[];
 }
 
+/**
+ * The attributes a wrapper prints in server markup when the app gave none: `popover` with the default the element
+ * documents (`@attr [popover=auto]`). A popover without the attribute is plain visible content until the element is
+ * upgraded (a flash of its text); with it the browser hides it from the first paint. A literal default only.
+ */
+export function serverAttributes(c: ComponentModel): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const a of c.attributeOnly) {
+    const literal = /^'([^'\\\n]*)'$|^"([^"\\\n]*)"$|^([\w-]+)$/.exec((a.default ?? '').trim());
+    const value = literal?.[1] ?? literal?.[2] ?? literal?.[3];
+    if (a.name === 'popover' && value) out[a.name] = value;
+  }
+  return out;
+}
+
 /** What a framework generator returns. `path` is repo-relative, POSIX. */
 export interface GeneratedFile {
   path: string;

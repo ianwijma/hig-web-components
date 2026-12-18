@@ -246,6 +246,16 @@ function localeFor(element: Element): string {
   return parseLocale(document.documentElement.lang) ?? navigator.language;
 }
 
+/**
+ * The default glass level of an element: the static `defaultGlassLevel` of its class when it has a valid one (a popover
+ * is `thick`, D: S09-h), else the global default. Step 4 of `resolveSetting`, so an own value, an area and `configure()`
+ * all win over it.
+ */
+function glassLevelFor(element: Element): GlassLevel {
+  const level = (element.constructor as { defaultGlassLevel?: unknown }).defaultGlassLevel;
+  return parseEnum(level, GLASS_LEVELS) ?? DEFAULT_GLASS_LEVEL;
+}
+
 // The CSS property names are G3's carrier contract. G4 may rename them here, in one place.
 // The built-in default maps to `initial` (guaranteed-invalid), so the consumer's
 // `var(--x, <default>)` fallback applies. G4 owns the fallback values.
@@ -270,6 +280,7 @@ export const SETTINGS = Object.freeze({
     attribute: 'glass-level',
     default: DEFAULT_GLASS_LEVEL,
     parse: (raw) => parseEnum(raw, GLASS_LEVELS),
+    defaultFor: glassLevelFor,
   },
   platform: {
     scope: 'three-levels',

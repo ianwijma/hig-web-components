@@ -90,6 +90,46 @@ test('renderer: default, global, area, component, nested areas', async () => {
   expect(result).toEqual({ default: 'css', global: 'svg', areaWinsOverGlobal: 'webgl', componentWinsOverArea: 'auto' });
 });
 
+test('glass level: a class default (static defaultGlassLevel) sits below own, area and global values', async () => {
+  await mount(
+    `<glass-config id="area"><glass-config-thick-element id="thick"></glass-config-thick-element></glass-config>
+     <glass-config-test-element id="plain"></glass-config-test-element>
+     <glass-config-bad-level-element id="bad"></glass-config-bad-level-element>`,
+  );
+  const result = await page.evaluate(() => {
+    const thick = document.getElementById('thick') as TestElement;
+    const plain = document.getElementById('plain') as TestElement;
+    const bad = document.getElementById('bad') as TestElement;
+    const area = document.getElementById('area')!;
+    const level = (el: TestElement) => el.resolve('glassLevel');
+    const out: Record<string, unknown> = {
+      classDefault: level(thick),
+      plainStaysRegular: level(plain),
+      invalidClassDefault: level(bad),
+    };
+    window.glassTest.configure({ glassLevel: 'thin' });
+    out.globalWins = level(thick);
+    window.glassTest.resetConfig();
+    area.setAttribute('glass-level', 'clear');
+    out.areaWins = level(thick);
+    thick.setAttribute('glass-level', 'frosted');
+    out.ownWins = level(thick);
+    thick.removeAttribute('glass-level');
+    area.removeAttribute('glass-level');
+    out.backToClassDefault = level(thick);
+    return out;
+  });
+  expect(result).toEqual({
+    classDefault: 'thick',
+    plainStaysRegular: 'regular',
+    invalidClassDefault: 'regular',
+    globalWins: 'thin',
+    areaWins: 'clear',
+    ownWins: 'frosted',
+    backToClassDefault: 'thick',
+  });
+});
+
 test('per-key motion settings: default auto, global, area, component, invalid value skipped', async () => {
   await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
   const result = await page.evaluate(() => {

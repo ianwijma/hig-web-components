@@ -14,6 +14,7 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | # | Question | Status |
 |---|---|---|
 | Q6 | Owner thinks WebGL seeing the live page on iPhone may be solvable by other means. Not researched. | later |
+| S09-known-1 | Known limit (S09): with the WebGL renderer, the iOS popover shape (the pill with the 56 x 13 arrow) draws a faint ghost outline beside its side arrows (`start` and `end`) in the `components-popover--placements` and `components-popover-tip--placements` stories, and the picture changes from run to run. A renderer defect, to be fixed on its own. Until then `tests/visual/stories.spec.ts` takes no iOS WebGL picture of the popover stories (the macOS shape is checked, and the iOS CSS and SVG pictures are). | open, fix in the glass renderer |
 
 ## To be confirmed
 

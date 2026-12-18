@@ -19,7 +19,8 @@ import { supportsHtmlInCanvas, uploadLayer } from './html-in-canvas';
 import { markBroken } from './registry';
 import { getInView, observeInView } from './in-view';
 import { backdropUsable, overTargetBox, setWebglModeProbe, sourceKindOf, type SourceKind } from './webgl-eligibility';
-import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams } from './renderer';
+import type { GlassRenderer, GlassSurfaceHandle, GlassSurfaceParams, GlassSurfaceTail } from './renderer';
+import { TAIL_BLEND, TAIL_FLARE, TAIL_SIDES, TAIL_STEPS, TAIL_TIP } from './surface-tail';
 import { createDimAndGlow, cssRenderer, readRefraction } from './renderer-css';
 import { MAX_SHAPE_RECTS } from './renderer';
 import { getShapeSupport } from './shape-support';
@@ -72,6 +73,7 @@ uniform float u_k;
 uniform int u_bridgeCount;
 uniform vec4 u_bridges[${MAX_SHAPE_RECTS * 2}];
 uniform vec4 u_bridgeRadii[${MAX_SHAPE_RECTS / 2}];
+uniform vec4 u_tail;
 out vec4 o;
 
 // How much of the "under" element covers a viewport point (0 without one: its alpha is 0 then).
@@ -94,8 +96,46 @@ float smin(float a, float b, float k) {
   return min(a, b) - h * h * k * 0.25;
 }
 
+// The tail (the arrow of a popover): the twin of \`surfaceDistance\` in surface-tail.ts. Keep the two in step.
+// u_tail is (side, offset, width, height) with the side as 0 top, 1 right, 2 bottom, 3 left; a height of 0 is no tail.
+float sdTail(vec2 p) {
+  vec2 s = u_size;
+  vec2 b = p + s * 0.5;
+  int side = int(u_tail.x + 0.5);
+  vec2 cu = side == 2 ? b : side == 0 ? vec2(b.x, s.y - b.y) : side == 1 ? vec2(b.y, b.x) : vec2(b.y, s.x - b.x);
+  bool horizontal = side == 0 || side == 2;
+  float len = horizontal ? s.x : s.y;
+  float total = horizontal ? s.y : s.x;
+  float th = clamp(u_tail.w, 0.0, total);
+  float depth = total - th;
+  float r = clamp(u_radius, 0.0, min(len, depth) * 0.5);
+  float hw = clamp(u_tail.z * 0.5, 0.0, max(0.0, len * 0.5 - r));
+  float c = clamp(u_tail.y, r + hw, len - r - hw);
+  vec2 q = abs(cu - vec2(len, depth) * 0.5) - vec2(len, depth) * 0.5 + r;
+  float body = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+  if (th <= 0.0 || hw <= 0.0) return body;
+  vec2 t = vec2(abs(cu.x - c), cu.y - depth);
+  vec2 prev = vec2(hw, 0.0);
+  float nearest = 1e9;
+  bool inside = false;
+  for (int i = 1; i <= ${TAIL_STEPS}; i++) {
+    float k = float(i) / ${TAIL_STEPS}.0;
+    float m = 1.0 - k;
+    vec2 pt = vec2(m * m * m * hw + 3.0 * m * m * k * hw * ${TAIL_FLARE} + 3.0 * m * k * k * hw * ${TAIL_TIP}, (3.0 * m * k * k + k * k * k) * th);
+    vec2 seg = pt - prev;
+    float along = clamp(dot(t - prev, seg) / dot(seg, seg), 0.0, 1.0);
+    nearest = min(nearest, length(t - prev - seg * along));
+    if (t.y >= prev.y && t.y < pt.y && prev.x + (t.y - prev.y) / (pt.y - prev.y) * seg.x > t.x) inside = true;
+    prev = pt;
+  }
+  float tail = inside ? -nearest : nearest;
+  float mixing = max(${TAIL_BLEND}.0 - abs(body - tail), 0.0) / ${TAIL_BLEND}.0;
+  return min(body, tail) - mixing * mixing * ${TAIL_BLEND}.0 * 0.25;
+}
+
 // p is centred on the surface. The union is evaluated in surface px from the top-left, as shape.ts does.
 float sd(vec2 p) {
+  if (u_tail.w > 0.0) return sdTail(p);
   if (u_count > 0) {
     vec2 l = p + u_size * 0.5;
     float d = 1e9;
@@ -183,6 +223,7 @@ const UNIFORMS = [
   'u_bridgeCount',
   'u_bridges',
   'u_bridgeRadii',
+  'u_tail',
 ] as const;
 
 /** The shape uniforms, filled per surface (one buffer: surfaces are drawn one after the other). Created on first use. */
@@ -459,6 +500,12 @@ function overTarget(current: World, rec: Rec): boolean {
 /** Whether the rect is inside the real viewport (the observer's margin not counted). */
 function inViewport(rect: DOMRectReadOnly): boolean {
   return rect.right > 0 && rect.left < globalThis.innerWidth && rect.bottom > 0 && rect.top < globalThis.innerHeight;
+}
+
+/** Two tails are the same when they draw the same (`undefined` and `null` are no tail). */
+function sameTail(a: GlassSurfaceTail | null | undefined, b: GlassSurfaceTail | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.side === b.side && a.offset === b.offset && a.width === b.width && a.height === b.height;
 }
 
 function applyParams(rec: Rec): void {
@@ -783,6 +830,10 @@ function draw(shared: SharedGl, resources: Resources, rec: Rec, tex: Tex, target
   gl.uniform4f(u.u_under, colour[0]!, colour[1]!, colour[2]!, colour[3]!);
   gl.uniform4f(u.u_underBox, under?.box.x ?? 0, under?.box.y ?? 0, under?.box.width ?? 0, under?.box.height ?? 0);
   gl.uniform1f(u.u_underRadius, under?.radius ?? 0);
+  const tail = params.tail;
+  // Height 0 is no tail: the shader then runs the same rounded box as before.
+  if (tail) gl.uniform4f(u.u_tail, TAIL_SIDES.indexOf(tail.side), tail.offset, tail.width, tail.height);
+  else gl.uniform4f(u.u_tail, 0, 0, 0, 0);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1029,7 +1080,8 @@ export const webglRenderer: GlassRenderer = {
       old.height !== rect.height ||
       oldParams.radius !== params.radius ||
       oldParams.dpr !== params.dpr ||
-      (oldParams.shape?.key ?? null) !== ((getShapeSupport() ? params.shape : null)?.key ?? null)
+      (oldParams.shape?.key ?? null) !== ((getShapeSupport() ? params.shape : null)?.key ?? null) ||
+      !sameTail(oldParams.tail, params.tail)
     ) {
       rec.dirty = true;
     }

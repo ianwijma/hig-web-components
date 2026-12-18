@@ -192,6 +192,13 @@ describe('vue generator (real model)', () => {
     expect(call(source, 'GlassButton')).toContain("slots: ['', 'icon']");
     expect(call(source, 'GlassButton')).not.toContain('model:');
   });
+  test('S09: the popover, tooltip and popover tip print `popover` in server markup (no flash of text), the inline tip does not', () => {
+    expect(call(source, 'GlassPopover')).toContain("serverAttributes: { popover: 'auto' },");
+    expect(call(source, 'GlassPopoverTip')).toContain("serverAttributes: { popover: 'auto' },");
+    expect(call(source, 'GlassTooltip')).toContain("serverAttributes: { popover: 'hint' },");
+    expect(call(source, 'GlassInlineTip')).not.toContain('serverAttributes');
+    expect(source.match(/serverAttributes:/g)?.length).toBe(3);
+  });
   test('every element has a wrapper and an element re-export', () => {
     const wrappers = source.match(/\/\* @__PURE__ \*\/ defineWrapper\(/g) ?? [];
     const imports = source.match(/^import \{ \w+ as \w+Element \} from /gm) ?? [];

@@ -14,7 +14,7 @@ Build the popover base and popover, the tooltip, and the popover and inline tips
 | C4-11 | `glass-inline-tip` | Offering help (inline tip) | Tip shown in the content flow |
 
 - Creates the Popover base (B5), also used by S10 and S31 (C4-02, C4-21).
-- Native: `popover` (popover, popover-tip), `popover=hint` with `title` fallback (tooltip), `<aside>` (inline tip).
+- Native: `popover` (popover, popover-tip), `popover=hint`, `popover=manual` fallback (own bubble, no `title`) (tooltip), `<aside>` (inline tip).
 - Built on G15a. Native events only: `beforetoggle`, `toggle`. Not form-associated.
 
 ## Out of scope

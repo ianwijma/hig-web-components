@@ -34,6 +34,7 @@ import type {
   GlassRendererSetting,
   GlassSurfaceHandle,
   GlassSurfaceParams,
+  GlassSurfaceTail,
 } from '../../glass/renderer';
 import { RADIUS_NAMES, type GlassRadiusName } from '../../tokens/radius';
 import { surfaceStyles } from './surface.styles';
@@ -130,6 +131,16 @@ export class GlassSurface extends GlassElement {
   @property({ attribute: false })
   accessor under: Element | null = null;
 
+  /**
+   * The tail (arrow) of the surface, or `null` (the default) for a plain rounded box. A property only: it is an object.
+   * `side` is the physical edge of the surface box the tail sticks out of; `offset` is the px from the left (`top`, `bottom`)
+   * or the top (`left`, `right`) edge to the centre of the tail; `width` and `height` are the size of the tail. The box includes
+   * the tail strip, so the body is the box minus `height` on `side`; the content is not moved, the host decides its padding.
+   * All three renderers draw it. Without a tail the surface renders exactly as before.
+   */
+  @property({ attribute: false })
+  accessor tail: GlassSurfaceTail | null = null;
+
   #layer: HTMLElement | undefined;
   #handle: GlassSurfaceHandle | undefined;
   #current: GlassRenderer | null = null;
@@ -145,6 +156,8 @@ export class GlassSurface extends GlassElement {
   #tint: string | null = null;
   #unsubscribeRenderers: (() => void) | undefined;
   #resizeObserver: ResizeObserver | undefined;
+  /** The border box in CSS px as the resize observer last saw it: fractional, unlike `offsetWidth` and `offsetHeight`. */
+  #boxSize: { width: number; height: number } | null = null;
   #schemeQuery: MediaQueryList | undefined;
   /** Reduce Transparency and Increase Contrast. Cached, kept current by the controller, and a change updates the surface. */
   readonly #preferences = new GlassPreferencesController(this);
@@ -274,7 +287,15 @@ export class GlassSurface extends GlassElement {
     this.#unsubscribeRenderers = onRendererChange(() => this.#sync());
     // Created per connection, never at module load. A frame is asked for only when something changed.
     if (typeof ResizeObserver !== 'undefined') {
-      this.#resizeObserver = new ResizeObserver(() => this.#requestFrame());
+      this.#resizeObserver = new ResizeObserver((entries) => {
+        const box = entries.at(-1)?.borderBoxSize?.[0];
+        if (box) {
+          // The observer gives logical sizes: a vertical writing mode swaps them.
+          const vertical = !getComputedStyle(this).writingMode.startsWith('horizontal');
+          this.#boxSize = vertical ? { width: box.blockSize, height: box.inlineSize } : { width: box.inlineSize, height: box.blockSize };
+        }
+        this.#requestFrame();
+      });
       this.#resizeObserver.observe(this);
     }
     this.#schemeQuery = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
@@ -294,6 +315,7 @@ export class GlassSurface extends GlassElement {
     cancelFrame(this.#client);
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = undefined;
+    this.#boxSize = null;
     this.#schemeQuery?.removeEventListener('change', this.#onSchemeChange);
     this.#schemeQuery = undefined;
     this.#unsubscribeRenderers?.();
@@ -309,9 +331,10 @@ export class GlassSurface extends GlassElement {
 
   protected override configChanged(): void {
     super.configChanged();
-    // The platform can change here, and with it a named radius.
+    // The platform can change here, and with it a named radius and the shadow token (the tail draws its own shadow from it).
     this.#radiusStale = true;
     this.#refreshShapeTokens();
+    this.#dirty = true;
     this.#sync();
     this.#requestFrame();
   }
@@ -321,6 +344,7 @@ export class GlassSurface extends GlassElement {
     // The colour scheme attribute is a CSS setting: it does not go through `configChanged`. A `platform` attribute moves a named radius.
     this.#radiusStale = true;
     this.#refreshShapeTokens();
+    this.#dirty = true;
     this.#requestFrame();
   }
 
@@ -470,8 +494,16 @@ export class GlassSurface extends GlassElement {
   #measure(size?: { w: number; h: number }): { width: number; height: number; radius: number; dark: boolean; level: GlassLevel } {
     // The layout box is not scaled by transforms (press scale, scaled ancestors); the rect is. A box that is about to be written is
     // taken from the group (it measured it): the style still holds the old one.
-    const width = size ? Math.round(size.w) : this.offsetWidth;
-    const height = size ? Math.round(size.h) : this.offsetHeight;
+    // `offsetWidth` and `offsetHeight` are rounded (and the rounding depends on the position), so a box of 113.5px could get an
+    // outline of 114px and a seam along its edge. The observer's fractional size is used while it agrees with them; right after a
+    // resize the observer has not run yet, and the rounded size is the newer one for that frame.
+    const fresh = (observed: number | undefined, rounded: number): number =>
+      observed !== undefined && Math.abs(observed - rounded) < 1 ? observed : rounded;
+    // Only a surface with a tail (a popover) takes the fractional box: its outline has to meet the arrow without a seam. Every
+    // other surface keeps the rounded box, so their pictures do not move by a pixel.
+    const box = this.tail ? this.#boxSize : null;
+    const width = size ? Math.round(size.w) : fresh(box?.width, this.offsetWidth);
+    const height = size ? Math.round(size.h) : fresh(box?.height, this.offsetHeight);
     const half = Math.min(width, height) / 2;
     if (this.#radiusName !== null && this.#radiusStale) {
       // The token as the host resolves it now (platform, CSS override). Read again only after a change that can move it, not every frame.
@@ -514,6 +546,7 @@ export class GlassSurface extends GlassElement {
     // Cached by the controller: reading preferences calls `matchMedia`, and a call per frame stalls Firefox.
     const { reducedTransparency, moreContrast } = this.#preferences.value;
     const press = this.pressed ? (this.pressOrigin ?? { x: rect.width / 2, y: rect.height / 2 }) : null;
+    const tail = this.tail;
     const params: GlassSurfaceParams = {
       width,
       height,
@@ -527,9 +560,11 @@ export class GlassSurface extends GlassElement {
       moreContrast,
       shape: this.#shape,
       member: this.#grouped,
+      // A surface without a tail passes no `tail` key, and its key is unchanged.
+      ...(tail ? { tail } : {}),
     };
     if (this.#group) this.#notifyGroup(radius, level, dark);
-    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}`;
+    const key = `${Math.round(rect.x * 10)}|${Math.round(rect.y * 10)}|${Math.round(rect.width * 10)}|${Math.round(rect.height * 10)}|${width}|${height}|${radius}|${params.tint}|${dark}|${dpr}|${level}|${reducedTransparency}|${moreContrast}|${press ? `${press.x},${press.y}` : ''}${tail ? `|${tail.side},${tail.offset},${tail.width},${tail.height}` : ''}`;
     if (key !== this.#lastKey || this.#dirty || renderer.everyFrame) {
       this.#lastKey = key;
       this.#dirty = false;

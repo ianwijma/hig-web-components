@@ -5,6 +5,7 @@ import { GlassLabelController } from '../a11y/label';
 import { GlassElement } from '../glass-element';
 import { FocusRingController, focusRingStyles } from '../interaction/focus-ring';
 import { HoverController } from '../interaction/hover';
+import { setInvoker } from '../interaction/invoker';
 import { PressController, type PressOrigin } from '../interaction/press';
 import { FormOwnerMixin } from '../mixins/form-associated';
 import { MotionController } from '../motion/motion-controller';
@@ -110,6 +111,8 @@ export const buttonBaseStyles = [
  * @attr {string} value - Value sent with the form when this button starts a submit.
  * @attr {boolean} disabled - Disables the button.
  * @attr {boolean} loading - The button is busy: it keeps focus, ignores clicks and shows a spinner.
+ * @attr {string} commandfor - Id of the element to invoke, found in the button's own tree. Works like the native attribute.
+ * @attr {string} command - What to ask the target, for example `toggle-popover`. The native `command` event's `source` is this host.
  * @attr {string} form - Id of the form the button belongs to, when it is not inside it. Native behaviour of a form-associated element.
  */
 export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
@@ -180,6 +183,19 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
   /** The button is busy: it keeps focus, is `aria-busy` and ignores clicks (G24b-f). */
   @property({ type: Boolean, reflect: true })
   accessor loading = false;
+
+  /**
+   * Id of the element this button invokes, like the native `commandfor`. It is looked up in the button's own tree
+   * (the root node of the host), the same scope rule as the native attribute, and passed to the inner button
+   * as a property, so it also works across the shadow boundary. With a `commandfor` the inner button is a
+   * `type="button"` (a submit button never invokes), so such a button does not submit a form.
+   */
+  @property({ attribute: 'commandfor' })
+  accessor commandFor = '';
+
+  /** What the button asks its target to do, like the native `command`, for example `toggle-popover` or `--open`. */
+  @property()
+  accessor command = '';
 
   /** The inner `<button>`, or `null` before the first render. */
   protected get nativeButton(): HTMLButtonElement | null {
@@ -271,6 +287,7 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     this.#syncToggleForm();
     // After the controllers (they listen on the same target), so the press swallow runs first.
     this.addEventListener('click', this.#onClickCapture, true);
+    this.#resolveInvoker();
   }
 
   override disconnectedCallback(): void {
@@ -289,7 +306,25 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     super.updated(changed);
     // `value`, `togglable` or the default may have changed.
     this.#syncToggleForm();
+    this.#resolveInvoker();
   }
+
+  /** Points the inner button at the element `commandfor` names, or clears it. Cheap, so it can run at any time. */
+  #resolveInvoker(): void {
+    const button = this.nativeButton;
+    if (!button) return;
+    const root = this.getRootNode() as Document | ShadowRoot | Element;
+    const target = this.commandFor && 'getElementById' in root ? root.getElementById(this.commandFor) : null;
+    // Native browsers ignore an unresolved target; clearing keeps a removed or renamed one from staying wired.
+    // A button that never had an invoker is left alone: an empty `command` attribute on a `type=submit` button makes Chromium warn.
+    if (!target && !this.#invoked) return;
+    this.#invoked = target !== null;
+    setInvoker(button, target, target ? this.command : '');
+    if (!target) button.removeAttribute('command');
+  }
+
+  /** True while the inner button points at a `commandfor` target. */
+  #invoked = false;
 
   /**
    * Wraps `content` in the inner `<button part="base">`. The subclass calls it from `render()`.
@@ -306,7 +341,7 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     return html`<form novalidate @submit=${this.#onInnerSubmit} @reset=${this.#onInnerReset}>
       <button
         part="base"
-        type=${toggles || (this.type !== 'reset' && this.type !== 'button') ? 'submit' : this.type}
+        type=${toggles || (!this.commandFor && this.type !== 'reset' && this.type !== 'button') ? 'submit' : this.commandFor ? 'button' : this.type}
         ?disabled=${this.formDisabled}
         aria-pressed=${toggles ? String(this.toggleOn) : nothing}
         aria-busy=${this.loading ? 'true' : nothing}
@@ -325,6 +360,8 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
       event.stopImmediatePropagation();
       return;
     }
+    // The target may have been added after the last update: look again before the browser activates the button.
+    if (this.commandFor) this.#resolveInvoker();
     if (event.composedPath()[0] !== this) return;
     event.stopImmediatePropagation();
     this.nativeButton?.click();
