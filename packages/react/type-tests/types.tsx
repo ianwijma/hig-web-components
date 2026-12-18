@@ -26,6 +26,7 @@ import {
   GlassProgressCircle,
   GlassRadio,
   GlassRadioGroup,
+  GlassRating,
   GlassRefreshControl,
   GlassScrollView,
   GlassSegment,
@@ -50,6 +51,7 @@ import {
   type GlassInspectorElement,
   type GlassLinkElement,
   type GlassListElement,
+  type GlassRatingElement,
   type GlassScrollViewElement,
   type GlassSegmentedControlElement,
   type GlassSeparatorElement,
@@ -193,6 +195,28 @@ export const wrongSegmentedValue = <GlassSegmentedControl value={3} />;
 
 // @ts-expect-error a segment is disabled by a boolean
 export const wrongSegmentDisabled = <GlassSegment disabled="yes" />;
+
+// S24: the rating takes a number of stars, a default value, read-only and clear; its ref is the element class.
+export const rating = (
+  <GlassRating
+    name="score"
+    max={7}
+    defaultValue="3"
+    readOnly
+    clear="never"
+    required
+    aria-label="Rating"
+    onChange={(e) => e.currentTarget.value}
+    onInput={() => {}}
+    ref={(el: GlassRatingElement | null) => void el?.checkValidity()}
+  />
+);
+
+// @ts-expect-error the number of stars is a number
+export const wrongRatingMax = <GlassRating max="five" />;
+
+// @ts-expect-error clear is `auto` or `never`
+export const wrongRatingClear = <GlassRating clear="always" />;
 
 // @ts-expect-error a badge look that does not exist
 export const wrongBadgeVariant = <GlassBadge variant="blue" />;

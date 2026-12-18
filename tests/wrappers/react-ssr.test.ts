@@ -31,6 +31,7 @@ import {
   GlassProgressCircle,
   GlassRadio,
   GlassRadioGroup,
+  GlassRating,
   GlassRefreshControl,
   GlassScrollView,
   GlassSegment,
@@ -253,6 +254,17 @@ test('GlassSegmentedControl and GlassSegment (S24): the attributes, the slotted 
   expect(inner).toContain('<glass-segment label="Grid">G</glass-segment>');
   expect(html.endsWith('</glass-segment></glass-segmented-control>')).toBe(true);
   expect(html).not.toContain('onchange');
+});
+
+test('GlassRating (S24): the attributes as the wrapper names them, no handler, no children', () => {
+  const html = renderToString(
+    createElement(GlassRating, { name: 'score', max: 7, defaultValue: '3', readOnly: true, clear: 'never', required: true, 'aria-label': 'Rating', onChange: () => {} }),
+  );
+  expect(attrs(html, 'glass-rating')).toEqual({ name: 'score', max: '7', value: '3', readonly: '', clear: 'never', required: '', 'aria-label': 'Rating' });
+  expect(html.endsWith('></glass-rating>')).toBe(true);
+  expect(html).not.toContain('onchange');
+  expect(renderToString(createElement(GlassRating))).toBe('<glass-rating></glass-rating>');
+  expect(customElements.get('glass-rating')).toBeUndefined();
 });
 
 test('GlassList, GlassListSection and GlassListRow (S13): the plain tags, their attributes, the slotted children; arrays and handlers are dropped', () => {
