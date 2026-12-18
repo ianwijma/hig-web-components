@@ -127,13 +127,16 @@ export class ListboxController implements ReactiveController {
   }
 
   #write(selected: HTMLElement[]): void {
-    for (const item of this.#options.items()) item.setAttribute('aria-selected', String(selected.includes(item)));
+    // A set lookup: a list of thousands of options is one pass, not rows times selected.
+    const on = new Set(selected);
+    for (const item of this.#options.items()) item.setAttribute('aria-selected', String(on.has(item)));
   }
 
   /** Applies a selection that came from the user and tells the host when it really changed. */
   #commit(next: HTMLElement[]): void {
     const before = this.selected;
-    const same = before.length === next.length && before.every((item) => next.includes(item));
+    const wanted = new Set(next);
+    const same = before.length === next.length && before.every((item) => wanted.has(item));
     if (same) return;
     this.#write(next);
     this.#options.onSelectionChange?.(this.selected);
@@ -144,6 +147,12 @@ export class ListboxController implements ReactiveController {
   #toggle(item: HTMLElement): HTMLElement[] {
     const current = this.selected;
     return current.includes(item) ? current.filter((i) => i !== item) : [...current, item];
+  }
+
+  /** The options of `items` that are not in `remove`, in one pass. */
+  #without(items: readonly HTMLElement[], remove: readonly HTMLElement[]): HTMLElement[] {
+    const out = new Set(remove);
+    return items.filter((item) => !out.has(item));
   }
 
   /** The enabled options between two options, both included. */
@@ -157,7 +166,8 @@ export class ListboxController implements ReactiveController {
   }
 
   #union(a: HTMLElement[], b: HTMLElement[]): HTMLElement[] {
-    return this.#options.items().filter((item) => a.includes(item) || b.includes(item));
+    const wanted = new Set([...a, ...b]);
+    return this.#options.items().filter((item) => wanted.has(item));
   }
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
@@ -172,7 +182,7 @@ export class ListboxController implements ReactiveController {
       event.preventDefault();
       const enabled = this.roving.enabledItems;
       const all = enabled.length > 0 && enabled.every((item) => this.isSelected(item));
-      this.#commit(all ? this.selected.filter((item) => !enabled.includes(item)) : this.#union(this.selected, enabled));
+      this.#commit(all ? this.#without(this.selected, enabled) : this.#union(this.selected, enabled));
       return;
     }
 
