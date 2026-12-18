@@ -28,3 +28,4 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
 
 The S07 Toggles questions were answered on 2026-12-18 and moved to decisions.md (S07-a to S07-h).
+The S41 Progress questions were answered on 2026-12-18 and moved to decisions.md (S41-a to S41-i).

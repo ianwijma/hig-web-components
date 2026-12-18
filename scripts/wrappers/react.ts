@@ -106,9 +106,12 @@ function generateComponent(c: ComponentModel, imports: Imports, declared: Set<st
     own.push(name);
     eventMap.push(`    ${name}: ${quote(e.name)},`);
     if (e.detail) addTypeImports(imports, e.detail);
+    // An event class of its own (`@fires {GlassRefreshEvent} name`) types the handler with that class: its extra members need no cast.
+    const ownClass = !e.detail && e.type.text !== 'CustomEvent' && e.type.text !== 'Event' && !e.type.text.startsWith('CustomEvent<');
+    if (ownClass) addTypeImports(imports, e.type);
     props.push({
       name,
-      type: `(event: CustomEvent${e.detail ? `<${e.detail.text}>` : ''}) => void`,
+      type: `(event: ${ownClass ? e.type.text : `CustomEvent${e.detail ? `<${e.detail.text}>` : ''}`}) => void`,
       description: e.description || `Fires on the \`${e.name}\` event.`,
     });
   }

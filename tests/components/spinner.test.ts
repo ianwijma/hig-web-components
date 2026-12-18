@@ -398,6 +398,24 @@ test('the ticks are exposed as parts: base and eight ticks', async () => {
   expect(parts).toEqual({ base: 1, tick: 8 });
 });
 
+test('the internal ticks channel fills the spokes in and stops the loop; null starts it again', async () => {
+  await mount('<glass-spinner label="x"></glass-spinner>');
+  expect(await animationCount()).toBe(8);
+  await page.evaluate(async () => {
+    const spinner = document.querySelector('glass-spinner') as HTMLElement & { ticks: number | null; updateComplete: Promise<unknown> };
+    spinner.ticks = 3.5;
+    await spinner.updateComplete;
+  });
+  expect(await animationCount()).toBe(0);
+  expect(await opacities()).toEqual([1, 1, 1, 0.5, 0, 0, 0, 0]);
+  await page.evaluate(async () => {
+    const spinner = document.querySelector('glass-spinner') as HTMLElement & { ticks: number | null; updateComplete: Promise<unknown> };
+    spinner.ticks = null;
+    await spinner.updateComplete;
+  });
+  expect(await animationCount()).toBe(8);
+});
+
 test('axe is clean with a label', async () => {
   await mount('<main><h1>Test page</h1><glass-spinner label="Loading messages"></glass-spinner></main>');
   await page.evaluate(() => {

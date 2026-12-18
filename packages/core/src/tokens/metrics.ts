@@ -394,6 +394,28 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'spinner-medium', ios: 20, macos: 24, ref: 'D10:129 / G24b-q' },
   { name: 'spinner-large', ios: 35, macos: 32, ref: 'D10:129 / D10:352' },
 
+  // Progress (S41). The progress circle has no size tokens of its own: its box is the spinner box (`--glass-size-spinner`,
+  // S41 spec section 5, same sizes, same control size alias).
+  // Bar thickness: iOS 4 (one size, kit "Progress bar"); macOS small 6 and medium 10 (kit). The kit has no large bar, so large
+  // is the medium value (PROVISIONAL). `control-size` is ignored on iOS, so all three iOS rows are 4.
+  { name: 'progress-bar-thickness-small', ios: 4, macos: 6, ref: 'P19, Apple kit progress bar' },
+  { name: 'progress-bar-thickness-medium', ios: 4, macos: 10, ref: 'P19, Apple kit progress bar' },
+  { name: 'progress-bar-thickness-large', ios: 4, macos: 10, ref: 'PROVISIONAL, the medium value, no kit large bar' },
+  // Ring stroke of the determinate circle (S41-k): our own, PROVISIONAL, about size / 8 with a minimum of 2
+  // (iOS 14 / 20 / 35 -> 2 / 2.5 / 4, macOS 16 / 24 / 32 -> 2 / 3 / 4).
+  { name: 'progress-ring-stroke-small', ios: 2, macos: 2, ref: 'S41-k, PROVISIONAL about size / 8, min 2' },
+  { name: 'progress-ring-stroke-medium', ios: 2.5, macos: 3, ref: 'S41-k, PROVISIONAL about size / 8, min 2' },
+  { name: 'progress-ring-stroke-large', ios: 4, macos: 4, ref: 'S41-k, PROVISIONAL about size / 8, min 2' },
+  // Pull distance that starts a refresh (S41-n): our own, PROVISIONAL. UIRefreshControl has no public number.
+  { name: 'refresh-threshold', ios: 64, macos: 64, ref: 'S41-n, PROVISIONAL, no Apple number' },
+  // Skeleton (S41-q, S41-r). Text bar: PROVISIONAL, about 2/3 of the body line box (iOS 22, macOS 16), so lines show a gap;
+  // it follows the text settings. The line box is the body line height, `--glass-font-body-line-height`. The bar radius is
+  // half the bar height, rounded. The default circle (and rect) size is PROVISIONAL, near the medium avatar. The fill is
+  // `--glass-color-fill-secondary` (Apple secondary system fill, S41-v).
+  { name: 'skeleton-text-height', ios: 14, macos: 10, scales: true, ref: 'S41 spec 7, PROVISIONAL, about 2/3 of the body line height' },
+  { name: 'skeleton-text-radius', ios: 7, macos: 5, scales: true, ref: 'S41 spec 7, PROVISIONAL, half the bar height' },
+  { name: 'skeleton-circle', ios: 40, macos: 32, ref: 'S41 spec 7, PROVISIONAL, near avatar-medium' },
+
   // Badge (S05-c). The kit has one badge, 24 high with 16 text and 7 side padding; the other heights are the
   // owner's sizes (S05-c). Text, padding and dot are PROVISIONAL (the kit ratio, rounded); the dot is half the height.
   // The badge has its own `size` attribute, so these are not control aliases.
@@ -589,6 +611,8 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-switch-knob-pressed-width',
   'size-switch-knob-pressed-height',
   'size-spinner',
+  'size-progress-bar-thickness',
+  'size-progress-ring-stroke',
   'font-button-label-size',
   'font-button-label-line-height',
   'font-button-label-weight',

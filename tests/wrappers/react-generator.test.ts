@@ -201,6 +201,12 @@ describe('events', () => {
     expect(out).toContain('  onGlassPlain?: (event: CustomEvent) => void;');
     expect(out).toContain("import type { XDetail, XEl as XElElement } from '@x/core';");
   });
+  test('a custom event with an event class of its own is typed with that class, which is imported', async () => {
+    const own = { ...event('glass-refresh', 'custom', null), type: t('XRefreshEvent', ['XRefreshEvent']) };
+    const out = await gen(comp({ events: [own] }));
+    expect(out).toContain('  onGlassRefresh?: (event: XRefreshEvent) => void;');
+    expect(out).toContain("import type { XEl as XElElement, XRefreshEvent } from '@x/core';");
+  });
   test('native events are React props already and are not generated', async () => {
     const out = await gen(comp({ events: [event('input', 'native', null), event('change', 'native', null)] }));
     expect(out).toContain('  events: {},');

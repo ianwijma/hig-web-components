@@ -61,6 +61,9 @@ export const FILL_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'fill-secondary', light: [120, 120, 128, 0.16], dark: [120, 120, 128, 0.32] },
   { name: 'fill-tertiary', light: [118, 118, 128, 0.12], dark: [118, 118, 128, 0.24] },
   { name: 'fill-quaternary', light: [116, 116, 128, 0.08], dark: [118, 118, 128, 0.18] },
+  // The track of the progress bar and the ring (S41): kit #787878 at 20% (light). Dark and Increase Contrast are our own
+  // PROVISIONAL choices: the system fill hue at 36% in dark, and a stronger track (36% / 50%) with Increase Contrast.
+  { name: 'progress-track', light: [120, 120, 120, 0.2], dark: [120, 120, 128, 0.36], lightContrast: [120, 120, 120, 0.36], darkContrast: [120, 120, 128, 0.5] },
   // The separator line (S04-a..h, owner Q1): the kit values; there is no opaque variant.
   { name: 'separator', light: [0, 0, 0, 0.12], dark: [255, 255, 255, 0.17] },
 ]);
