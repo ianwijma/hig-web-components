@@ -126,11 +126,14 @@ test('small and medium layouts: tiles in a row on iOS, a list on macOS', async (
   const read = () =>
     page().evaluate(async () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
+      // The open motion scales the menu while it runs (a slow machine is still in it after 100 ms): measure the final box.
+      const menu = document.getElementById('m') as HTMLElement;
+      while (menu.getAnimations({ subtree: true }).some((animation) => animation.playState === 'running')) await new Promise((resolve) => setTimeout(resolve, 50));
       const [a, b, c] = ['a', 'b', 'c'].map((id) => document.getElementById(id)!.getBoundingClientRect());
       const section = document.getElementById('g') as HTMLElement;
       const label = document.getElementById('a')!.shadowRoot!.querySelector('.content') as HTMLElement;
       return {
-        sameRow: a!.top === b!.top && b!.top === c!.top,
+        sameRow: Math.abs(a!.top - b!.top) < 0.5 && Math.abs(b!.top - c!.top) < 0.5,
         stacked: a!.top < b!.top && b!.top < c!.top,
         small: section.matches(':state(tile-small)'),
         medium: section.matches(':state(tile-medium)'),
