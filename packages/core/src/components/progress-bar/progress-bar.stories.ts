@@ -29,7 +29,7 @@ const stories: ComponentStories = {
     { name: 'RTL 40 %', attributes: { label: 'Upload', value: '0.4', dir: 'rtl', style: WIDE } },
     { name: 'RTL indeterminate', attributes: { label: 'Loading', dir: 'rtl', style: WIDE } },
     { name: 'indeterminate, motion none', attributes: { label: 'Loading', motion: 'none', style: WIDE } },
-    { name: 'accent green', attributes: { label: 'Upload', value: '0.6', accent: 'green', style: WIDE } },
+    { name: 'accent green', attributes: { label: 'Upload', value: '0.6', style: WIDE, accent: 'green' } },
   ],
 };
 

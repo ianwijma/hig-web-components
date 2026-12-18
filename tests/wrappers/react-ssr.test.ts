@@ -26,11 +26,15 @@ import {
   GlassListSection,
   GlassPopover,
   GlassPopoverTip,
+  GlassProgressBar,
+  GlassProgressCircle,
   GlassRadio,
   GlassRadioGroup,
+  GlassRefreshControl,
   GlassScrollView,
   GlassSeparator,
   GlassSheet,
+  GlassSkeleton,
   GlassSpinner,
   GlassSurface,
   GlassSwitch,
@@ -276,6 +280,19 @@ test('S09: the popover, tooltip and popover tip print the `popover` attribute, s
   expect(attrs(renderToString(createElement(GlassPopover, { popover: 'manual' })), 'glass-popover').popover).toBe('manual');
   // An inline tip is content in the page flow: no `popover`, so it stays visible.
   expect('popover' in attrs(renderToString(createElement(GlassInlineTip, null, 'Visible')), 'glass-inline-tip')).toBe(false);
+});
+
+test('S41: the progress components print their props as attributes and no function', () => {
+  const bar = renderToString(createElement(GlassProgressBar, { value: 0.5, max: 2, label: 'Upload', valueText: 'half', controlSize: 'small' }));
+  expect(attrs(bar, 'glass-progress-bar')).toEqual({ value: '0.5', max: '2', label: 'Upload', 'value-text': 'half', 'control-size': 'small' });
+  const circle = renderToString(createElement(GlassProgressCircle, { label: 'Loading', controlSize: 'large' }));
+  expect(attrs(circle, 'glass-progress-circle')).toEqual({ label: 'Loading', 'control-size': 'large' });
+  const skeleton = renderToString(createElement(GlassSkeleton, { loading: true, shape: 'rect', lines: 3 }, 'Text'));
+  expect(attrs(skeleton, 'glass-skeleton')).toEqual({ loading: '', shape: 'rect', lines: '3' });
+  expect(skeleton).toContain('>Text</glass-skeleton>');
+  const refresh = renderToString(createElement(GlassRefreshControl, { refreshing: true, disabled: true, onGlassRefresh: () => {} }, createElement(GlassScrollView)));
+  expect(attrs(refresh, 'glass-refresh-control')).toEqual({ refreshing: '', disabled: '' });
+  expect(customElements.get('glass-refresh-control')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {

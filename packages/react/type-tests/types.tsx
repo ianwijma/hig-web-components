@@ -21,10 +21,14 @@ import {
   GlassList,
   GlassListRow,
   GlassListSection,
+  GlassProgressBar,
+  GlassProgressCircle,
   GlassRadio,
   GlassRadioGroup,
+  GlassRefreshControl,
   GlassScrollView,
   GlassSeparator,
+  GlassSkeleton,
   GlassSpinner,
   GlassSwitch,
   GlassSurface,
@@ -75,6 +79,14 @@ export const fine = (
         A
       </GlassRadio>
     </GlassRadioGroup>
+    <GlassProgressBar value={0.5} max={1} label="Upload" valueText="50 percent" controlSize="small" />
+    <GlassProgressCircle label="Loading" controlSize="large" />
+    <GlassSkeleton loading shape="text" lines={3}>
+      Content
+    </GlassSkeleton>
+    <GlassRefreshControl refreshing={false} disabled={false} onGlassRefresh={(e) => e.detail}>
+      <GlassScrollView />
+    </GlassRefreshControl>
   </>
 );
 
@@ -134,6 +146,15 @@ export const wrongIcon = <GlassIconButton icon="settings" label="x" />;
 
 // @ts-expect-error `pressed` is a boolean
 export const wrongPressed = <GlassToggleButton pressed="yes" />;
+
+// @ts-expect-error `value` is a number
+export const wrongProgressValue = <GlassProgressBar value="half" />;
+
+// @ts-expect-error a skeleton shape that does not exist
+export const wrongSkeletonShape = <GlassSkeleton shape="triangle" />;
+
+// @ts-expect-error the spinner ticks are internal, not a prop
+export const internalTicks = <GlassSpinner ticks={3} />;
 
 // @ts-expect-error a radio group has no `checked`
 export const wrongGroupChecked = <GlassRadioGroup checked />;

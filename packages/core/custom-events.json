@@ -7,6 +7,11 @@
       "reason": "No native event reports that a user asked to remove an item (the remove button or Delete and Backspace). The chip never removes itself (S07-e)."
     },
     {
+      "name": "glass-refresh",
+      "tag": "glass-refresh-control",
+      "reason": "No native event says that the user asked for fresh data: scroll and scrollend report a position, and there is no pull event. It carries waitUntil(promise) so the control knows when the refresh ends (S41-h)."
+    },
+    {
       "name": "glass-push",
       "class": "NavigationStack",
       "file": "src/navigation/navigation-stack.ts",
