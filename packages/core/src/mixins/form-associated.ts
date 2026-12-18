@@ -130,12 +130,16 @@ export declare abstract class GlassFormAssociated extends GlassFormOwner {
    * `checked` of a checkbox. Default: nothing.
    */
   protected readNativeControl(control: GlassNativeControl): void;
+  /** Hook: turns a raw value (property, attribute or user input) into the value to use. Default: unchanged. A number control overrides it. */
+  protected sanitizeValue(raw: string): string;
   /** The value sent with the form. Default: `value`. A toggle control overrides it. */
   protected formValue(): GlassFormValue;
   /** The value the browser restores later. Default: `value`. */
   protected formState(): GlassFormValue;
   /** Sends form value and validity now, without waiting for the next update. Call it after changing the native control or the state `formValue()` reads. */
   protected syncFormState(): void;
+  /** Hook: the validity changed outside an update (`setCustomValidity()`). A control that shows validity re-reads it here. Default: nothing. */
+  protected validityChanged(): void;
 }
 
 /** The mixin result: the base class plus the form-associated surface. */
@@ -185,7 +189,12 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
 
     /** Current value. The default value until it is set or the user types. */
     get value(): string {
-      return this.#dirty ? this.#value : this.defaultValue;
+      return this.sanitizeValue(this.#dirty ? this.#value : this.defaultValue);
+    }
+
+    /** Hook: turns a raw value (property, attribute or user input) into the value to use. Default: unchanged. A number control overrides it. */
+    protected sanitizeValue(raw: string): string {
+      return raw;
     }
 
     set value(next: string) {
@@ -279,7 +288,11 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
       this.#customMessage = message;
       this.#renderedControl()?.setCustomValidity(message);
       this.#syncValidity();
+      this.validityChanged();
     }
+
+    /** Hook: the validity changed outside an update (`setCustomValidity()`). A control that shows validity re-reads it here. Default: nothing. */
+    protected validityChanged(): void {}
 
     /** Called by the browser on `form.reset()`. */
     formResetCallback(): void {
@@ -379,7 +392,9 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
      */
     #syncValueNow(): void {
       const control = this.#renderedControl();
-      if (control && control.value !== this.value) control.value = this.value;
+      // A control with a bad input (a number field with "1e") reports `value` as '' while it still shows the text, so
+      // equal values do not mean equal display: set, reset and clear must always clear that text.
+      if (control && (control.value !== this.value || control.validity.badInput)) control.value = this.value;
       this.#syncForm();
     }
 

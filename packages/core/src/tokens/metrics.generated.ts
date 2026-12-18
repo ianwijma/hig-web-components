@@ -19,6 +19,7 @@ export const metricTokenStyles = css`
   --glass-size-spinner-tick-length-ratio: 0.33335;
   --glass-opacity-disabled: 0.5;
   --glass-opacity-pressed: 0.5;
+  --glass-font-field-weight: 510;
   --glass-size-sheet-detent-medium: 0.5252;
   --glass-space-sheet-large-top: max(var(--glass-space-safe-area-top, 0px), 10px);
   --glass-radius-sheet-grabber: var(--glass-radius-capsule);
@@ -109,6 +110,8 @@ export const metricTokenStyles = css`
   --glass-space-menu-inline: 16px;
   --glass-space-menu-block: 10px;
   --glass-space-field-inline: 10px;
+  --glass-space-text-field-inline: 16px;
+  --glass-space-text-field-gap: 8px;
   --glass-space-control-inline-small: 10px;
   --glass-space-control-inline-medium: 14px;
   --glass-space-control-inline-large: 20px;
@@ -143,6 +146,9 @@ export const metricTokenStyles = css`
   --glass-size-row-height: 52px;
   --glass-size-menu-item-height: 40px;
   --glass-size-field-height: 44px;
+  --glass-size-text-field-height: 52px;
+  --glass-size-text-field-min-width: 160px;
+  --glass-size-text-field-glyph: 20px;
   --glass-size-alert-width: 300px;
   --glass-size-scroll-edge: 48px;
   --glass-size-scrollbar-thin: 8px;
@@ -310,6 +316,8 @@ export const metricTokenStyles = css`
   --glass-space-menu-inline: 12px;
   --glass-space-menu-block: 5px;
   --glass-space-field-inline: 8px;
+  --glass-space-text-field-inline: 8px;
+  --glass-space-text-field-gap: 4px;
   --glass-space-control-inline-small: 16px;
   --glass-space-control-inline-medium: 16px;
   --glass-space-control-inline-large: 16px;
@@ -344,6 +352,9 @@ export const metricTokenStyles = css`
   --glass-size-row-height: 32px;
   --glass-size-menu-item-height: 24px;
   --glass-size-field-height: 24px;
+  --glass-size-text-field-height: 24px;
+  --glass-size-text-field-min-width: 120px;
+  --glass-size-text-field-glyph: 16px;
   --glass-size-alert-width: 260px;
   --glass-size-scroll-edge: 48px;
   --glass-size-scrollbar-thin: 8px;

@@ -95,6 +95,8 @@ export async function holdFocus(element: HTMLElement): Promise<void> {
     if (event.shiftKey) document.body.append(marker);
     else document.body.prepend(marker);
     marker.focus({ preventScroll: true });
+    // Firefox starts from the selection of a text control it just left, so it is moved to the marker too.
+    document.getSelection()?.setPosition(marker, 0);
     marker.remove();
   };
   document.addEventListener('keydown', release, true);

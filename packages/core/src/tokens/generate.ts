@@ -13,6 +13,7 @@ import {
   LABEL_COLORS,
   OVERLAY_COLORS,
   SELECTION_COLORS,
+  FIELD_COLORS,
   SOLID_COLORS,
   type ColorToken,
   type ColorTuple,
@@ -24,6 +25,7 @@ import {
   CONTROL_SIZE_STEPS,
   DEFAULT_CONTROL_SIZE_STEP,
   DERIVED_RADII,
+  FIELD_WEIGHTS,
   FONT_FAMILIES,
   HIT_TARGETS,
   ICON_SCALES,
@@ -57,6 +59,7 @@ const TOKENS: readonly ColorToken[] = [
   ...BACKGROUND_COLORS,
   ...OVERLAY_COLORS,
   ...SELECTION_COLORS,
+  ...FIELD_COLORS,
   ...TEXT_COLORS,
   ...SOLID_COLORS,
   ...AVATAR_COLORS,
@@ -232,6 +235,7 @@ function sharedDeclarations(): string[] {
     ...ICON_SCALES.map((s) => `--glass-icon-scale-${s.name}: ${s.value};`),
     ...SPINNER_TICK_RATIOS.map((n) => `--glass-${n.name}: ${n.value};`),
     ...OPACITIES.map((n) => `--glass-${n.name}: ${n.value};`),
+    ...FIELD_WEIGHTS.map((n) => `--glass-${n.name}: ${n.value};`),
     ...SHEET_VALUES.map((n) => `${n.name}: ${n.value};`),
   ];
 }
