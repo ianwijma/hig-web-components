@@ -439,7 +439,7 @@ test('forced colours: an invalid field has a dashed border, a disabled one a gre
   await page.emulateMedia({ forcedColors: 'active' });
   await mount('required', OPTIONS, (inner) => `<form>${inner}<glass-token-field aria-label="Off" disabled value="Swift"></glass-token-field></form>`);
   const result = await page.evaluate(async () => {
-    const [field, off] = [...document.querySelectorAll('glass-token-field')] as Field[];
+    const [field, off] = [...document.querySelectorAll('glass-token-field')] as [Field, Field];
     const box = (host: Field) => host.shadowRoot!.querySelector('.field')!;
     const before = getComputedStyle(box(field)).borderTopStyle;
     field.checkValidity();
@@ -447,7 +447,7 @@ test('forced colours: an invalid field has a dashed border, a disabled one a gre
     return {
       before,
       invalid: getComputedStyle(box(field)).borderTopStyle,
-      offColor: getComputedStyle(box(off!)).color !== getComputedStyle(box(field)).color,
+      offColor: getComputedStyle(box(off)).color !== getComputedStyle(box(field)).color,
     };
   });
   expect(result).toEqual({ before: 'solid', invalid: 'dashed', offColor: true });
