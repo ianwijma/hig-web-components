@@ -163,10 +163,9 @@ export const buttonLookStyles = css`
   :host(:state(more-contrast):state(variant-borderless)) .fill {
     border-color: transparent;
   }
-  /* A glass button in a button group (S06): the group draws one outline around the merged shape, so the button keeps no border of its own. The group sets the property on its buttons. */
-  :host(:state(more-contrast):state(variant-glass)) .fill,
-  :host(:state(more-contrast):state(variant-glass-prominent)) .fill {
-    border-color: var(--glass-button-group-border, var(--glass-color-label));
+  /* A glass button whose glass a group draws (glass-effect-group, glass-button-group): the group draws one outline around the merged shape, so the button keeps no border of its own. */
+  :host(:state(more-contrast)) .surface:state(grouped) ~ .fill {
+    border-color: transparent;
   }
 
   /* Forced colours: system colours, a border on every look but borderless. */

@@ -58,6 +58,7 @@ export type GlassSurfaceRadius = GlassSurfaceRadiusName | number | `${number}`;
  * @slot - The content that sits on the glass.
  * @csspart layer - The element the renderer draws the glass into. Behind the content.
  * @csspart content - The wrapper of the slotted content.
+ * @cssstate grouped - The surface is a member of a `glass-effect-group`: the group draws its glass and outline.
  */
 export class GlassSurface extends GlassElement {
   static tagName = 'glass-surface';
@@ -251,6 +252,7 @@ export class GlassSurface extends GlassElement {
   #setGrouped(grouped: boolean): void {
     if (grouped === this.#grouped) return;
     this.#grouped = grouped;
+    this.setCustomState('grouped', grouped);
     // A normal live renderer switch: detach and attach, nothing else is touched.
     this.#sync();
     this.#dirty = true;

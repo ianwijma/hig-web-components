@@ -192,6 +192,18 @@ test('adoption: a direct surface, a surface in a button, an outer surface are me
   expect(await shapes('g')).toHaveLength(3);
 });
 
+test('Increase Contrast: a glass button whose glass the group draws has no border of its own (S06), and one outside a group keeps it', async () => {
+  await mount(`${row(2, 8)}<glass-button id="alone" variant="glass">Alone</glass-button>`);
+  await page.evaluate(() => window.glassGroup.configure({ contrast: 'more' }));
+  await until(() => document.getElementById('b0')!.matches(':state(more-contrast)'));
+  await settle();
+  const border = (id: string) =>
+    page.evaluate((target) => getComputedStyle(document.getElementById(target)!.shadowRoot!.querySelector('.fill')!).borderTopColor, id);
+  expect(await border('b0')).toBe('rgba(0, 0, 0, 0)');
+  expect(await border('b1')).toBe('rgba(0, 0, 0, 0)');
+  expect(await border('alone')).not.toBe('rgba(0, 0, 0, 0)');
+});
+
 test('late define: surfaces that connected before the group was defined are adopted', async () => {
   await mount(row(3, 8), { define: 'members' });
   expect(await memberLook('b0')).toMatchObject({ member: false });

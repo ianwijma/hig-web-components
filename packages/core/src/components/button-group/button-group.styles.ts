@@ -18,10 +18,6 @@ export const buttonGroupStyles = css`
   :host([orientation='vertical']) {
     flex-direction: column;
   }
-  /* Under Increase Contrast the group draws one outline around the merged shape: the glass buttons in it draw no border of their own (the buttons that do not merge keep theirs). */
-  ::slotted(*) {
-    --glass-button-group-border: transparent;
-  }
   :host([hidden]) {
     display: none;
   }
