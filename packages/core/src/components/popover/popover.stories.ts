@@ -276,10 +276,10 @@ function glassLevelsStory(): StoryObj {
   };
 }
 
-/** The three glass renderers. The arrow is drawn by each of them. */
+/** The CSS and the SVG glass renderer, side by side. The arrow is drawn by each of them. (WebGL: the Placements story with the toolbar renderer `webgl`; a cell that asks for WebGL beside two others makes the picture change from run to run.) */
 function renderersStory(): StoryObj {
   return {
-    render: () => page(['css', 'svg', 'webgl'].map((renderer) => cell({ label: renderer, attributes: { renderer } }))),
+    render: () => page(['css', 'svg'].map((renderer) => cell({ label: renderer, attributes: { renderer } })), 2),
   };
 }
 

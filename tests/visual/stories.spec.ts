@@ -59,14 +59,15 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // run in Chromium only and only for the stories that declare a backdrop (`glass-backdrop`): without one a surface
 // uses CSS, so the snapshot would repeat the CSS one.
 // The popover and the popover tip (S09) draw their glass in their own shadow root, over a `glass-backdrop` of flat bands in
-// each cell: their placements and renderers stories run with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
+// each cell: their placements story runs with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
 const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip)--/;
 // A popover or tip story picture is 4 to 6 times the size of a surface one (the arrow, the big shadow and the glass of every
-// popover), so the svg and WebGL pictures are taken only of the two stories that draw the arrow on every side and with
-// each renderer; every other popover story repeats what those show. The css pictures of all stories stay.
+// popover), so the svg and WebGL pictures are taken only of the story that draws the arrow on every side; every other popover
+// story repeats what that shows. The css pictures of all stories stay. (The `renderers` story shows css and svg cells side
+// by side and has no toolbar variants: its cells ask for their renderer themselves.)
 const POPOVER_STORIES = /^components-popover(-tip)?--/;
-const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--(placements|renderers)$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--(placements|renderers)$/;
+const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-popover(-tip)?--placements$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
@@ -97,20 +98,6 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
                 return drawn(document);
               });
             }
-            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-          }
-          if (renderer !== 'webgl' && /^components-popover(-tip)?--renderers$/.test(story.id)) {
-            // The story has a cell that asks for WebGL itself: let it draw before the snapshot. An engine without WebGL keeps the CSS drawing.
-            await page
-              .waitForFunction(
-                () =>
-                  [...document.querySelectorAll('glass-popover[renderer="webgl"], glass-popover-tip[renderer="webgl"]')].every((popover) =>
-                    popover.shadowRoot?.querySelector('glass-surface')?.shadowRoot?.querySelector('.layer canvas'),
-                  ),
-                undefined,
-                { timeout: 5000 },
-              )
-              .catch(() => undefined);
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           }
           if (OVERLAY_STORIES.test(story.id)) {

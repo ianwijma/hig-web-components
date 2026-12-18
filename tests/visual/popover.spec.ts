@@ -134,12 +134,12 @@ test('default: the popover is thick and closed, the button opens it', async ({ p
   expect((await facts(page))[0]).toMatchObject({ open: true, side: 'top' });
 });
 
-test('renderers: css, svg and webgl each keep the arrow', async ({ page }) => {
+test('renderers: css and svg each keep the arrow', async ({ page }) => {
   await openStory(page, 'components-popover--renderers', base);
-  await ready(page, 3);
+  await ready(page, 2);
   const all = await facts(page);
-  expect(all.map((entry) => entry.renderer)).toEqual(['css', 'svg', 'webgl']);
-  expect(all.map((entry) => entry.side)).toEqual(['top', 'top', 'top']);
+  expect(all.map((entry) => entry.renderer)).toEqual(['css', 'svg']);
+  expect(all.map((entry) => entry.side)).toEqual(['top', 'top']);
 });
 
 for (const [story, grabber, close] of [

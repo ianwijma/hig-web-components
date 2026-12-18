@@ -7,14 +7,17 @@ import { registerRenderer } from '../packages/core/src/glass/registry';
 import { webglRenderer } from '../packages/core/src/glass/renderer-webgl';
 import { GlassBackdrop } from '../packages/core/src/components/backdrop/backdrop';
 
-/** Yellow and indigo, left to right: one hard edge, under the middle of a cell, where the popover and its arrow are. */
-const BANDS = ['#ffd60a', '#5e5ce6'] as const;
-
-/** The bands as gradient stops with hard edges. */
-const STOPS: [number, string][] = BANDS.flatMap((colour, index): [number, string][] => [
-  [index / BANDS.length, colour],
-  [(index + 1) / BANDS.length, colour],
-]);
+/**
+ * Yellow, then indigo from 70% on: one hard edge, through the body of a popover (and not through the tip of its arrow,
+ * which sits near the middle of a cell: a WebGL picture of a hard edge right at the tip changes with a fraction of a pixel).
+ */
+const EDGE = 0.7;
+const STOPS: [number, string][] = [
+  [0, '#ffd60a'],
+  [EDGE, '#ffd60a'],
+  [EDGE, '#5e5ce6'],
+  [1, '#5e5ce6'],
+];
 
 /** The `gradient` attribute of the `glass-backdrop`. */
 const GRADIENT = JSON.stringify({ type: 'linear', angle: 90, stops: STOPS });

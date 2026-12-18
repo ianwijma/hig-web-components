@@ -358,7 +358,7 @@ Playwright runs against every story in `storybook-static/index.json`. A new stor
 | svg | Chromium only | ios, macos | light, dark | axe, snapshot |
 
 - Size of the baselines: keep a story picture small (a PNG over a smooth gradient or noise is 5 to 10 times the size of one over flat colours). A story that needs a backdrop for the glass uses flat colour bands (`stories/glass-page.ts`), one backdrop per cell instead of one over the whole window.
-- The popover and the popover tip (S09) have large pictures (the arrow, the big shadow, the glass of every popover). Their svg and WebGL pictures are taken only of the `placements` and `renderers` stories (the arrow on every side and with each renderer); the css pictures of all their stories stay. The rule is in `tests/visual/stories.spec.ts`.
+- The popover and the popover tip (S09) have large pictures (the arrow, the big shadow, the glass of every popover). Their svg and WebGL pictures are taken only of the `placements` story (the arrow on every side with each renderer); the css pictures of all their stories stay, and the `renderers` story shows a css and an svg cell with the css run only. Do not put a cell that asks for WebGL next to other cells in a story: that picture changed from run to run (a baseline written first did not match the later comparisons). The rule is in `tests/visual/stories.spec.ts`.
 
 Every story also gets these runs, in all three browsers (Q21):
 

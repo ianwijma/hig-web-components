@@ -267,10 +267,10 @@ export const GlassLevels: StoryObj = {
   render: () => page(GLASS_LEVELS.map((level) => cell({ label: level === 'thick' ? 'thick (default)' : level, attributes: { 'glass-level': level } }))),
 };
 
-/** The three glass renderers. The arrow is drawn by each of them. */
+/** The CSS and the SVG glass renderer, side by side. The arrow is drawn by each of them. (WebGL: the Placements story with the toolbar renderer `webgl`.) */
 export const Renderers: StoryObj = {
   tags: ['keyboard-exempt'],
-  render: () => page(['css', 'svg', 'webgl'].map((renderer) => cell({ label: renderer, attributes: { renderer } }))),
+  render: () => page(['css', 'svg'].map((renderer) => cell({ label: renderer, attributes: { renderer } })), 2),
 };
 
 /** One page under a global setting. The setting is global, so each mode is its own story. */

@@ -141,12 +141,12 @@ test('popover tip glass levels: one tip for each of the five levels', async ({ p
   expect((await facts(page)).map((entry) => entry.level)).toEqual(['frosted', 'thick', 'regular', 'thin', 'clear']);
 });
 
-test('popover tip renderers: css, svg and webgl each keep the arrow', async ({ page }) => {
+test('popover tip renderers: css and svg each keep the arrow', async ({ page }) => {
   await openStory(page, 'components-popover-tip--renderers', base);
-  await ready(page, 3);
+  await ready(page, 2);
   const all = await facts(page);
-  expect(all.map((entry) => entry.renderer)).toEqual(['css', 'svg', 'webgl']);
-  expect(all.map((entry) => entry.side)).toEqual(['top', 'top', 'top']);
+  expect(all.map((entry) => entry.renderer)).toEqual(['css', 'svg']);
+  expect(all.map((entry) => entry.side)).toEqual(['top', 'top']);
 });
 
 test('popover tip default: closed at first, the button opens it, thick', async ({ page }) => {
