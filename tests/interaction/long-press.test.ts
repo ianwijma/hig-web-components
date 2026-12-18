@@ -71,6 +71,14 @@ test('a cancelled pointer fires nothing', async () => {
   expect(fired()).toBe(0);
 });
 
+test('a mouse that leaves the target before the delay fires nothing (it gets no more move or up events there)', async () => {
+  const { target, fired } = setup();
+  target.dispatchEvent(pointer('pointerdown', { pointerType: 'mouse' }));
+  target.dispatchEvent(pointer('pointerleave', { pointerType: 'mouse' }));
+  await wait(60);
+  expect(fired()).toBe(0);
+});
+
 test('movement inside the tolerance still fires, movement beyond it does not', async () => {
   const near = setup();
   near.target.dispatchEvent(pointer('pointerdown'));

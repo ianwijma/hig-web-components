@@ -6,7 +6,7 @@
  * `longPressDuration` and `longPressMovement` settings):
  * - A primary pointer (mouse main button, a finger, a pen) held for {@link LONG_PRESS_DELAY_MS} without moving more than
  *   {@link LONG_PRESS_MOVE_TOLERANCE_PX} calls `onLongPress` once.
- * - Releasing, a cancelled pointer, moving too far or a second pointer ends the wait.
+ * - Releasing, a cancelled pointer, a pointer that leaves the target, a scroll, moving too far or a second pointer ends the wait.
  * - After a long press that fired, the click that the release brings is swallowed (capture phase, `preventDefault` and
  *   `stopImmediatePropagation`), so a link or button under the finger is not activated. The flag ends with the click, the next
  *   press or the next key.
@@ -50,7 +50,11 @@ export function attachLongPress(target: EventTarget, options: LongPressOptions):
     clearTimeout(timer);
     timer = undefined;
     pointerId = -1;
+    globalThis.removeEventListener?.('scroll', onScroll, true);
   };
+
+  /** A scroll anywhere moves the content under a held pointer: the press is no longer on what it started on. */
+  const onScroll = (): void => cancel();
 
   const onPointerDown = (raw: Event): void => {
     const event = raw as PointerEvent;
@@ -65,6 +69,7 @@ export function attachLongPress(target: EventTarget, options: LongPressOptions):
     startX = event.clientX;
     startY = event.clientY;
     tolerance = read(options.tolerance, LONG_PRESS_MOVE_TOLERANCE_PX);
+    globalThis.addEventListener?.('scroll', onScroll, true);
     timer = setTimeout(() => {
       cancel();
       swallow = true;
@@ -97,6 +102,8 @@ export function attachLongPress(target: EventTarget, options: LongPressOptions):
   target.addEventListener('pointermove', onPointerMove);
   target.addEventListener('pointerup', onPointerEnd);
   target.addEventListener('pointercancel', onPointerEnd);
+  // A mouse that leaves the target gets no more `pointermove` and no `pointerup` here (a touch is captured by its target).
+  target.addEventListener('pointerleave', onPointerEnd);
   // The click is judged in the capture phase, before the trigger's own listeners.
   target.addEventListener('click', onClick, true);
   target.addEventListener('keydown', onKeyDown);
@@ -108,6 +115,7 @@ export function attachLongPress(target: EventTarget, options: LongPressOptions):
     target.removeEventListener('pointermove', onPointerMove);
     target.removeEventListener('pointerup', onPointerEnd);
     target.removeEventListener('pointercancel', onPointerEnd);
+    target.removeEventListener('pointerleave', onPointerEnd);
     target.removeEventListener('click', onClick, true);
     target.removeEventListener('keydown', onKeyDown);
   };
