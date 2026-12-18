@@ -64,18 +64,28 @@ if (import.meta.main) {
   // A run for some generators (`--only`) is what the package typecheck scripts do, in parallel (`bun run --filter '*' typecheck`):
   // each writes its manifest into its own temporary folder, so no run reads a manifest that another run is still writing.
   const scratch = !manifestPath && option('--only') ? mkdtempSync(join(tmpdir(), 'cem-')) : undefined;
-  if (!manifestPath) {
-    const analyze = Bun.spawnSync([join(root, 'node_modules/.bin/cem'), 'analyze', ...(scratch ? ['--outdir', relative(core, scratch)] : [])], { cwd: core, stdout: 'inherit', stderr: 'inherit' });
-    if (analyze.exitCode !== 0) process.exit(analyze.exitCode ?? 1);
-    manifestPath = join(scratch ?? core, 'custom-elements.json');
+  /** Removes the temporary folder, then exits (`process.exit` does not run a `finally`). */
+  const fail = (code: number): never => {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    return process.exit(code);
+  };
+  let model: ReturnType<typeof buildModel>;
+  try {
+    if (!manifestPath) {
+      const analyze = Bun.spawnSync([join(root, 'node_modules/.bin/cem'), 'analyze', ...(scratch ? ['--outdir', relative(core, scratch)] : [])], { cwd: core, stdout: 'inherit', stderr: 'inherit' });
+      if (analyze.exitCode !== 0) fail(analyze.exitCode ?? 1);
+      manifestPath = join(scratch ?? core, 'custom-elements.json');
+    }
+    if (!existsSync(manifestPath)) {
+      console.error(`wrappers/missing: ${manifestPath} was not written`);
+      fail(1);
+    }
+    const packageName = (JSON.parse(readFileSync(join(core, 'package.json'), 'utf8')) as { name: string }).name;
+    model = buildModel(JSON.parse(readFileSync(manifestPath, 'utf8')), { packageName, sourceTypes: sourceTypeNames(join(core, 'src')) });
+  } finally {
+    // A manifest that fails to parse, or a model that fails to build, throws: the folder goes anyway.
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
-  if (!existsSync(manifestPath)) {
-    console.error(`wrappers/missing: ${manifestPath} was not written`);
-    process.exit(1);
-  }
-  const packageName = (JSON.parse(readFileSync(join(core, 'package.json'), 'utf8')) as { name: string }).name;
-  const model = buildModel(JSON.parse(readFileSync(manifestPath, 'utf8')), { packageName, sourceTypes: sourceTypeNames(join(core, 'src')) });
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
   for (const p of model.problems) console.warn(`wrappers/problem: ${p.where}: ${p.message}`);
 
   const only = option('--only')?.split(',');
