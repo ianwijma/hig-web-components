@@ -1,0 +1,388 @@
+// glass-svg-icon (S02, D: S02-a): the `svg` string source, the allow-list cleaning, the slot fallback, no re-parse, box size.
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+
+const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./svg-icon-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await { chromium, webkit, firefox }[engineName].launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+beforeEach(async () => {
+  context = await browser.newContext();
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+const NS = 'xmlns="http://www.w3.org/2000/svg"';
+
+/** Defines the tags, adds one `glass-svg-icon#i` with the string and optional light DOM, and waits for the update. */
+async function mountIcon(svg: unknown, light = '', attributes = '') {
+  await page.evaluate(
+    async ([value, content, attrs]) => {
+      window.glassSvgIcon.defineAll();
+      document.body.innerHTML = `<glass-svg-icon id="i" ${attrs}>${content}</glass-svg-icon>`;
+      const icon = document.querySelector('#i') as HTMLElement & { svg: unknown; updateComplete: Promise<unknown> };
+      icon.svg = value;
+      await icon.updateComplete;
+    },
+    [svg, light, attributes] as const,
+  );
+}
+
+/** What the shadow root of `#i` holds: the markup of the drawing, and whether the slot is rendered. */
+function shadow() {
+  return page.evaluate(() => {
+    const base = document.querySelector('#i')!.shadowRoot!.querySelector('.base')!;
+    const svg = base.querySelector(':scope > svg');
+    return { html: base.innerHTML, svg: svg?.outerHTML ?? null, slot: !!base.querySelector('slot') };
+  });
+}
+
+/** True when any element in the drawing has this attribute name. */
+function hasAttribute(name: string) {
+  return page.evaluate((n) => !!document.querySelector('#i')!.shadowRoot!.querySelector(`.base [${CSS.escape(n)}]`), name);
+}
+
+function count(selector: string) {
+  return page.evaluate((s) => document.querySelector('#i')!.shadowRoot!.querySelectorAll(`.base ${s}`).length, selector);
+}
+
+test('S02-1: a valid string draws the svg and not the slot', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>`,
+  );
+  const s = await shadow();
+  expect(s.svg).not.toBeNull();
+  expect(s.slot).toBe(false);
+  expect(await count('path')).toBe(1);
+  expect(await count('circle')).toBe(1);
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base > svg')!.getAttribute('viewBox'))).toBe('0 0 24 24');
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base > svg')!.getAttribute('stroke'))).toBe('currentColor');
+});
+
+test('S02-2: currentColor follows the text colour of the host', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor"/></svg>`);
+  const fill = await page.evaluate(() => {
+    const host = document.querySelector('#i') as HTMLElement;
+    host.style.color = 'rgb(1, 2, 3)';
+    return getComputedStyle(host.shadowRoot!.querySelector('rect')!).fill;
+  });
+  expect(fill).toBe('rgb(1, 2, 3)');
+});
+
+test('S02-3: gradients, clip paths and their local references are kept', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24"><defs><linearGradient id="g" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><clipPath id="c"><rect width="10" height="10"/></clipPath></defs><rect id="x" width="24" height="24" fill="url(#g)" clip-path="url(#c)"/><use href="#x"/></svg>`,
+  );
+  expect(await count('linearGradient')).toBe(1);
+  expect(await count('stop')).toBe(2);
+  expect(await count('clipPath')).toBe(1);
+  expect(await count('rect[fill="url(#g)"]')).toBe(1);
+  expect(await count('rect[clip-path="url(#c)"]')).toBe(1);
+  expect(await count('use[href="#x"]')).toBe(1);
+});
+
+test('S02-4: <script> is removed with its content and does not run', async () => {
+  await page.evaluate(() => ((window as unknown as { ran?: boolean }).ran = undefined));
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><script>window.ran = true</script><path d="M0 0h1"/></svg>`);
+  expect(await count('script')).toBe(0);
+  expect(await count('path')).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as { ran?: boolean }).ran)).toBeUndefined();
+});
+
+test('S02-5: on* attributes are removed and do not run', async () => {
+  await page.evaluate(() => ((window as unknown as { ran?: boolean }).ran = undefined));
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24" onload="window.ran = true"><circle cx="1" cy="1" r="1" onclick="window.ran = true" onmouseover="window.ran = true"/></svg>`,
+  );
+  expect(await hasAttribute('onload')).toBe(false);
+  expect(await hasAttribute('onclick')).toBe(false);
+  expect(await hasAttribute('onmouseover')).toBe(false);
+  expect(await count('circle')).toBe(1);
+  await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('circle')!.dispatchEvent(new MouseEvent('click')));
+  expect(await page.evaluate(() => (window as unknown as { ran?: boolean }).ran)).toBeUndefined();
+});
+
+test('S02-6: <foreignObject> with HTML is removed with its children', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><foreignObject width="10" height="10"><div xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="window.ran = true"/></div></foreignObject><path d="M0 0h1"/></svg>`);
+  expect(await count('foreignObject')).toBe(0);
+  expect(await count('div')).toBe(0);
+  expect(await count('img')).toBe(0);
+  expect(await count('path')).toBe(1);
+});
+
+test('S02-7: <a href="javascript:..."> is removed, also with the xlink namespace', async () => {
+  await mountIcon(
+    `<svg ${NS} xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><a href="javascript:window.ran=true"><path d="M0 0h1"/></a><a xlink:href="javascript:window.ran=true"><path d="M0 0h2"/></a><path d="M0 0h3"/></svg>`,
+  );
+  expect(await count('a')).toBe(0);
+  expect(await count('path')).toBe(1);
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base')!.innerHTML.includes('javascript'))).toBe(false);
+});
+
+test('S02-8: javascript: in a kept href is removed, hidden by whitespace or case too', async () => {
+  await mountIcon(
+    `<svg ${NS} xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><use id="a" href="JaVa&#9;script:window.ran=true"/><use id="b" xlink:href="#a"/><use id="c" xlink:href="javascript:window.ran=true"/></svg>`,
+  );
+  expect(await count('use#a[href]')).toBe(0);
+  expect(await count('use#c')).toBe(1);
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('use#c')!.attributes.length)).toBe(1);
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base')!.innerHTML.toLowerCase().includes('script:'))).toBe(false);
+});
+
+test('S02-9: use href to another document is removed, a local one is kept', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24"><symbol id="x"><path d="M0 0h1"/></symbol><use id="u1" href="https://example.com/a.svg#x"/><use id="u2" href="//example.com/a.svg#x"/><use id="u3" href="a.svg#x"/><use id="u4" href="#x"/></svg>`,
+  );
+  expect(await count('use#u1[href]')).toBe(0);
+  expect(await count('use#u2[href]')).toBe(0);
+  expect(await count('use#u3[href]')).toBe(0);
+  expect(await count('use#u4[href="#x"]')).toBe(1);
+});
+
+test('S02-10: url() that leaves the document is removed, url(#id) is kept', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24"><defs><linearGradient id="g"/></defs><rect id="r1" width="1" height="1" fill="url(https://example.com/a.svg#g)"/><rect id="r2" width="1" height="1" fill="url(#g)"/><rect id="r3" width="1" height="1" fill="url(#g) url(https://example.com/x)"/><rect id="r4" width="1" height="1" stroke="URL( 'data:image/svg+xml,x' )"/><rect id="r5" width="1" height="1" mask="url('#m')"/></svg>`,
+  );
+  expect(await count('#r1[fill]')).toBe(0);
+  expect(await count('#r2[fill="url(#g)"]')).toBe(1);
+  expect(await count('#r3[fill]')).toBe(0);
+  expect(await count('#r4[stroke]')).toBe(0);
+  expect(await count(`#r5[mask="url('#m')"]`)).toBe(1);
+});
+
+test('S02-11: <style> and the style attribute are removed', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24" style="background: url(https://example.com/x)"><style>rect { fill: red }</style><rect id="r" width="24" height="24" style="fill: red" class="big" fill="blue"/></svg>`,
+  );
+  expect(await count('style')).toBe(0);
+  expect(await hasAttribute('style')).toBe(false);
+  expect(await hasAttribute('class')).toBe(false);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#i')!.shadowRoot!.querySelector('#r')!).fill)).toBe('rgb(0, 0, 255)');
+});
+
+test('S02-12: <animate>, <set>, <animateTransform> and other unlisted elements are removed', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24"><rect width="1" height="1"><animate attributeName="fill" to="red"/><set attributeName="href" to="javascript:window.ran=true"/><animateTransform attributeName="transform" type="rotate" to="90"/></rect><title>t</title><desc>d</desc><text>x</text><image href="https://example.com/a.png"/><iframe/><path d="M0 0h1"/></svg>`,
+  );
+  for (const name of ['animate', 'set', 'animateTransform', 'title', 'desc', 'text', 'image', 'iframe']) {
+    expect(await count(name), name).toBe(0);
+  }
+  expect(await count('rect')).toBe(1);
+  expect(await count('path')).toBe(1);
+});
+
+test('S02-13: attributes that are not on the list are removed (aria-*, role, class, id kept)', async () => {
+  await mountIcon(
+    `<svg ${NS} viewBox="0 0 24 24" role="img" aria-label="x" class="a" data-x="1" tabindex="0" xml:space="preserve"><path id="p" d="M0 0h1" aria-hidden="false" focusable="true"/></svg>`,
+  );
+  for (const name of ['role', 'aria-label', 'class', 'data-x', 'tabindex', 'aria-hidden', 'focusable', 'xml:space']) {
+    expect(await hasAttribute(name), name).toBe(false);
+  }
+  expect(await count('path#p')).toBe(1);
+});
+
+test('S02-14: invalid markup draws nothing and the slot shows', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><path d="M0 0h1"></svg>`, '<svg id="own" viewBox="0 0 24 24"><circle r="1"/></svg>');
+  const s = await shadow();
+  expect(s.svg).toBeNull();
+  expect(s.slot).toBe(true);
+  expect(await count('path')).toBe(0);
+});
+
+test('S02-15: a root that is not <svg> (or has no SVG namespace) draws nothing and the slot shows', async () => {
+  for (const markup of [
+    '<div xmlns="http://www.w3.org/1999/xhtml">x</div>',
+    `<g ${NS}><path d="M0 0h1"/></g>`,
+    '<svg viewBox="0 0 24 24"><path d="M0 0h1"/></svg>',
+    'just text',
+    '<svg xmlns="http://example.com/other"><path d="M0 0h1"/></svg>',
+  ]) {
+    await mountIcon(markup);
+    const s = await shadow();
+    expect(s.svg, markup).toBeNull();
+    expect(s.slot, markup).toBe(true);
+  }
+});
+
+test('S02-16: null, undefined, empty and non-string values show the slot without an error', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  for (const value of [null, undefined, '', '   ', 5, {}]) {
+    await mountIcon(value);
+    const s = await shadow();
+    expect(s.svg, String(value)).toBeNull();
+    expect(s.slot, String(value)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('S02-17: the string wins over the slotted svg, and clearing it shows the slot again', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><path d="M0 0h1"/></svg>`, '<svg id="own" viewBox="0 0 24 24"><circle r="1"/></svg>');
+  expect((await shadow()).slot).toBe(false);
+  expect(await count('path')).toBe(1);
+  for (const cleared of [undefined, null, '']) {
+    await page.evaluate(async (value) => {
+      const icon = document.querySelector('#i') as HTMLElement & { svg: unknown; updateComplete: Promise<unknown> };
+      icon.svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h1"/></svg>`;
+      await icon.updateComplete;
+      icon.svg = value;
+      await icon.updateComplete;
+    }, cleared);
+    const s = await shadow();
+    expect(s.svg).toBeNull();
+    expect(s.slot).toBe(true);
+    const assigned = await page.evaluate(() => (document.querySelector('#i')!.shadowRoot!.querySelector('slot') as HTMLSlotElement).assignedElements().length);
+    expect(assigned).toBe(1);
+  }
+});
+
+test('S02-18: a value set before the element is connected shows', async () => {
+  await page.evaluate(async () => {
+    window.glassSvgIcon.defineAll();
+    const icon = document.createElement('glass-svg-icon') as HTMLElement & { svg: string; updateComplete: Promise<unknown> };
+    icon.id = 'i';
+    icon.svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h1"/></svg>';
+    document.body.append(icon);
+    await icon.updateComplete;
+  });
+  expect((await shadow()).svg).not.toBeNull();
+  expect(await count('path')).toBe(1);
+});
+
+test('S02-19: a value set right after connecting, before the first render, shows', async () => {
+  await page.evaluate(async () => {
+    window.glassSvgIcon.defineAll();
+    document.body.innerHTML = '<glass-svg-icon id="i"></glass-svg-icon>';
+    const icon = document.querySelector('#i') as HTMLElement & { svg: string; updateComplete: Promise<unknown> };
+    icon.svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h1"/></svg>';
+    await icon.updateComplete;
+  });
+  expect((await shadow()).svg).not.toBeNull();
+});
+
+test('S02-20: text-style, scale, label, flip-rtl and other changes do not parse again', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><path d="M0 0h1"/></svg>`);
+  const parses = await page.evaluate(async () => {
+    const original = DOMParser.prototype.parseFromString;
+    let calls = 0;
+    DOMParser.prototype.parseFromString = function (this: DOMParser, ...args: Parameters<typeof original>) {
+      calls += 1;
+      return original.apply(this, args);
+    };
+    try {
+      const icon = document.querySelector('#i') as HTMLElement & { updateComplete: Promise<unknown> };
+      const before = icon.shadowRoot!.querySelector('.base > svg');
+      for (const [name, value] of [['text-style', 'title-1'], ['scale', 'large'], ['label', 'Ring'], ['flip-rtl', ''], ['platform', 'macos']]) {
+        icon.setAttribute(name!, value!);
+        await icon.updateComplete;
+      }
+      return { calls, same: icon.shadowRoot!.querySelector('.base > svg') === before };
+    } finally {
+      DOMParser.prototype.parseFromString = original;
+    }
+  });
+  expect(parses.calls).toBe(0);
+  expect(parses.same).toBe(true);
+});
+
+test('S02-21: a new string parses once', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><path d="M0 0h1"/></svg>`);
+  const calls = await page.evaluate(async () => {
+    const original = DOMParser.prototype.parseFromString;
+    let n = 0;
+    DOMParser.prototype.parseFromString = function (this: DOMParser, ...args: Parameters<typeof original>) {
+      n += 1;
+      return original.apply(this, args);
+    };
+    try {
+      const icon = document.querySelector('#i') as HTMLElement & { svg: string; updateComplete: Promise<unknown> };
+      icon.svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle r="1"/></svg>';
+      await icon.updateComplete;
+      icon.setAttribute('scale', 'small');
+      await icon.updateComplete;
+      return n;
+    } finally {
+      DOMParser.prototype.parseFromString = original;
+    }
+  });
+  expect(calls).toBe(1);
+});
+
+test('S02-22: the box equals glass-tabler-icon at the same text style and scale, and the drawing fills it', async () => {
+  const cases = [
+    ['ios', 'body', 'medium'],
+    ['ios', 'title-1', 'large'],
+    ['macos', 'footnote', 'small'],
+    ['macos', 'headline', 'medium'],
+  ] as const;
+  for (const [platform, style, scale] of cases) {
+    const sizes = await page.evaluate(
+      async ([p, st, sc]) => {
+        window.glassSvgIcon.defineAll();
+        document.body.innerHTML = `<glass-tabler-icon id="t" platform="${p}" text-style="${st}" scale="${sc}"></glass-tabler-icon><glass-svg-icon id="i" platform="${p}" text-style="${st}" scale="${sc}"></glass-svg-icon>`;
+        const icon = document.querySelector('#i') as HTMLElement & { svg: string; updateComplete: Promise<unknown> };
+        icon.svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="99" height="3"><circle cx="12" cy="12" r="10"/></svg>';
+        await icon.updateComplete;
+        const tabler = document.querySelector('#t')!.getBoundingClientRect();
+        const own = icon.getBoundingClientRect();
+        const drawing = icon.shadowRoot!.querySelector('.base > svg')!.getBoundingClientRect();
+        return { tabler: [tabler.width, tabler.height], own: [own.width, own.height], drawing: [drawing.width, drawing.height] };
+      },
+      [platform, style, scale] as const,
+    );
+    expect(sizes.own[0], `${platform} ${style} ${scale}`).toBeCloseTo(sizes.tabler[0]!, 2);
+    expect(sizes.own[1], `${platform} ${style} ${scale}`).toBeCloseTo(sizes.tabler[1]!, 2);
+    expect(sizes.drawing[0]).toBeCloseTo(sizes.own[0]!, 2);
+    expect(sizes.drawing[1]).toBeCloseTo(sizes.own[1]!, 2);
+  }
+});
+
+test('S02-23: the accessible name comes from label only; the drawing is hidden from assistive technology', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24" role="img" aria-label="Own shape"><path d="M0 0h1"/></svg>`, '', 'label="Ring"');
+  const base = await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base')!.getAttribute('aria-hidden'));
+  expect(base).toBe('true');
+  expect(await hasAttribute('aria-label')).toBe(false);
+  expect(await hasAttribute('role')).toBe(false);
+});
+
+test('S02-24: the rendered svg is a real SVG element in the SVG namespace', async () => {
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><path d="M0 0h1"/></svg>`);
+  const ok = await page.evaluate(() => {
+    const svg = document.querySelector('#i')!.shadowRoot!.querySelector('.base > svg')!;
+    const path = svg.querySelector('path')!;
+    return svg instanceof SVGSVGElement && path instanceof SVGPathElement && svg.ownerDocument === document;
+  });
+  expect(ok).toBe(true);
+});

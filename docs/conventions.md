@@ -752,3 +752,11 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Motion (D: S10-i): `enter` and `exit` (layer scale and fade), `state` (item highlight). No `morph` engine yet: it falls back to enter and exit. The macOS selection flash is 80 ms and is skipped under Reduce Motion (D: S10-j).
 - Axe (D: S10-l): the menu browser test turns off `color-contrast` only, as `list.test.ts` does, because glass has no resolvable background and the greys are Apple's. The visual axe run (`tests/visual/support/axe.ts`) has two narrow light-mode exceptions (D: S10-m): the section title, and the item labels of a covered (dimmed) menu and its submenu.
 - Stories (`menu`, `menu-item`, `menu-section`) are built from the data description in `stories/menu-cell.ts`. Open menus take focus on load and Tab closes them, so those stories are tagged `keyboard-exempt` (the browser test covers the keyboard); `components-menu--default` is walked.
+
+## 36. SVG icon (S02)
+
+- `glass-svg-icon` (`src/components/svg-icon/`) is an extra (D: P18) on the icon base `GlassIconBase`. Box size, scale, label and `flip-rtl` come from the base; the drawing fills the box and keeps `currentColor`.
+- Two sources (D: S02-a): a slotted `<svg>` (the app's own markup, not cleaned) or the `svg` string property (property only, no attribute). The string wins; an empty, `null`, invalid or non-SVG string draws nothing and the slot shows. The root needs the SVG namespace (`xmlns`).
+- Safety: the string is parsed with `DOMParser` as `image/svg+xml` and cleaned by `parseSvgString` in `src/icons/sanitize-svg.ts` with an allow-list of elements and attributes (geometry and paint only). Unlisted elements go with their children; `on*`, `style`, `class`, `role`, `aria-*`, an `href` that is not `#id` and a `url()` that is not `url(#id)` go. Never `innerHTML`, `unsafeHTML` or `unsafeSVG`. Widen the list only with a decision and a test that fails without it.
+- No re-parse: parsing happens in `willUpdate` only when `svg` changes, and the cleaned element is cached. A value set before connect or before the first render shows.
+- Tests: `tests/components/svg-icon.test.ts` (fixture `svg-icon-fixture.ts`); every cleaning test fails when the cleaning is removed.

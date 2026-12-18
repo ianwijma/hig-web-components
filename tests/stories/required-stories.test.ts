@@ -6,9 +6,7 @@ const COMPONENTS = join(import.meta.dir, '../../packages/core/src/components');
 const REQUIRED = ['Default', 'States', 'Sizes'] as const;
 
 /** Components that are exempt from the Default, States and Sizes stories, by folder name, with the reason. */
-const ALLOWED: Record<string, string> = {
-  'svg-icon': 'Extra component for icons of other sets (G5-4). Its stories (MixedSets, RightToLeft) show the mix; no states or sizes of its own yet.',
-};
+const ALLOWED: Record<string, string> = {};
 
 /** Names a story file exports as `export const Name`. */
 function exportedStories(file: string): string[] {
