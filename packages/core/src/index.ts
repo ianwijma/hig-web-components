@@ -51,6 +51,7 @@ export { GlassNumberField } from './components/number-field/number-field';
 export type { GlassNumberFieldFormat } from './components/number-field/number-field';
 export { GlassSecureField } from './components/secure-field/secure-field';
 export type { GlassSecureFieldRevealButton } from './components/secure-field/secure-field';
+export { GlassSearchField } from './components/search-field/search-field';
 export { GlassTextView } from './components/text-view/text-view';
 export type { GlassTextViewWrap } from './components/text-view/text-view';
 export { GlassImage } from './components/image/image';
