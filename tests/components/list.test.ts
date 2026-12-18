@@ -1132,8 +1132,8 @@ test('L-14 axe: plain, grouped and selectable lists are clean', async () => {
     document.documentElement.lang = 'en';
     document.title = 'list test';
   });
-  // Colour contrast is not checked here: the secondary label colour of headers, subtitles and details is Apple's, about 3.4:1 on
-  // white. Whether the visual suite accepts it (an `AXE_EXCEPTIONS` entry) is an open question for the owner (S13).
+  // Colour contrast is not checked here: the secondary label colour of headers, subtitles and details and the white title of a
+  // selected macOS row are Apple's, with a documented exception (S13-i, the `AXE_EXCEPTIONS` entries in tests/visual/support/axe.ts).
   const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
 });

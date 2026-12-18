@@ -66,15 +66,15 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-link:state(pressed)', 'a'] },
   },
-  // Secondary label text of lists (row subtitle and trailing detail, section header and footer) reaches only about 3.3 to 3.4:1.
-  // pending owner decision (S13 contrast question). Only those four slots (the text is slotted light DOM), in every mode:
+  // Secondary label text of lists (row subtitle and trailing detail, section header and footer) keeps Apple's grey, lowest
+  // measured 3.28:1 in light mode (S13-i). Only those four slots (the text is slotted light DOM), in every mode:
   // the secondary label colour stays about 3.4:1 under Increase Contrast too.
   {
     rule: 'color-contrast',
     selector: 'glass-list-row > :is([slot="subtitle"], [slot="trailing"]), glass-list-section > :is([slot="header"], [slot="footer"])',
   },
-  // The selected row of a focused macOS list: white title on the accent fill, about 4:1 (like the filled buttons above).
-  // pending owner decision (S13 contrast question). Only the title of a selected macOS row (a path into its shadow root).
+  // The selected row of a focused macOS list: white title on the accent fill, lowest measured 3.23:1 in dark mode (S13-i,
+  // like the filled buttons above). Only the title of a selected macOS row (a path into its shadow root).
   {
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-list-row:state(selected):state(platform-macos)', '.title'] },

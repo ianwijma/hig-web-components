@@ -14,6 +14,9 @@ import { listStyles } from './list.styles';
  * and fires native `input` and `change` when the user selects. Everything the list does is documented on
  * {@link GlassListBase}.
  *
+ * Colours are Apple's: secondary text (subtitle, trailing detail, section header and footer) and the white title of a
+ * selected macOS row stay below 4.5:1, with a documented exception in the automatic contrast check (S13-i, like S05-j).
+ *
  * Native wrapping (D: Q18) is not possible: the rows and sections are light DOM custom elements, so they cannot be
  * the `<li>` children of a real `<ul>`, nor the `<option>` children of a `<select>`. The roles come from
  * `ElementInternals`: `list` or `listbox` on the list, `listitem` or `option` on the rows. A section is a `listitem` that holds a
