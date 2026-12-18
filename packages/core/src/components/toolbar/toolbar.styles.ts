@@ -15,4 +15,8 @@ export const toolbarStyles = css`
       var(--glass-space-safe-area-top) + var(--glass-size-toolbar-item-height) + var(--glass-space-toolbar-block-end)
     );
   }
+  /* iOS (P19, SwiftUI): principal items replace the navigation title, so with a visible centre item the title is not shown. */
+  :host(:state(platform-ios):state(has-centre)) .title {
+    display: none;
+  }
 `;

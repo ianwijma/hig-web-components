@@ -38,7 +38,7 @@ export const PAGE =
 /** The width of an iPhone bar. */
 export const WIDE = 402;
 /** A width where the centre items of the demo bars do not fit. */
-export const NARROW = 250;
+export const NARROW = 270;
 
 /** An element with attributes and text. */
 export function el(tag: string, attributes: Record<string, string | boolean> = {}, text?: string, slot?: string): HTMLElement {

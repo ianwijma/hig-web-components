@@ -47,6 +47,7 @@
  * @cssstate overflowing - At least one item is hidden in the overflow menu.
  * @cssstate scrolled-under - Content is scrolled under the bar.
  * @cssstate has-title - The `title` slot has content.
+ * @cssstate has-centre - The default slot has a visible item. On iOS the title is not shown then (P19: the principal items replace it).
  *
  * @cssprop {<number>} [--glass-toolbar-scroll-edge=0] - 0 to 1: how much content is scrolled under the bar. Animated with the `scroll` motion.
  */
@@ -294,6 +295,8 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
   #layoutQueued = false;
   #hidden: HTMLElement[] = [];
   #resizes: ResizeObserver | undefined;
+  #itemResizes: ResizeObserver | undefined;
+  readonly #watched = new Set<HTMLElement>();
   #mutations: MutationObserver | undefined;
   #stopScroll: (() => void) | undefined;
   #scrolled = false;
@@ -405,11 +408,13 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
    * The size of the centre cell does not depend on its content, so hiding items cannot start another layout.
    */
   #layoutOverflow(): void {
+    this.setCustomState('has-centre', this.#centreItems().length > 0);
     const box = this.renderRoot?.querySelector<HTMLElement>('.items');
     const button = this.#overflowButton();
     if (!box || !button || !this.checkVisibility()) return;
     const items = this.#centreItems();
     if (this.#widthsStale || items.some((item) => !this.#widths.has(item))) this.#measure(items, button);
+    this.#watchItems(items, button);
     const gap = Number.parseFloat(getComputedStyle(box).columnGap) || 0;
     const available = box.getBoundingClientRect().width;
     const widthOf = (item: HTMLElement): number => this.#widths.get(item) ?? 0;
@@ -450,6 +455,58 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     this.#overflowWidth = button.getBoundingClientRect().width;
     button.hidden = wasHidden;
     this.#widthsStale = false;
+  }
+
+  /**
+   * Watches the size of the shown centre items and of the overflow button. An item that grows or shrinks after it was measured (it
+   * upgraded, its font loaded, a group rendered its members) makes the cached widths stale. A size equal to the cache, and an item
+   * that is hidden by the bar itself, change nothing, so measuring cannot start a loop.
+   */
+  #watchItems(items: readonly HTMLElement[], button: HTMLElement): void {
+    if (!this.#itemResizes) {
+      this.#itemResizes = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const target = entry.target as HTMLElement;
+          const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+          const known = target === this.#overflowButton() ? (target.hidden ? undefined : this.#overflowWidth) : this.#widths.get(target);
+          if (target.hasAttribute(OVERFLOWED) || target.hidden || known === undefined) continue;
+          if (Math.abs(known - width) > 0.5) {
+            this.#widthsStale = true;
+            this.#scheduleLayout();
+          }
+        }
+      });
+    }
+    const wanted = new Set<HTMLElement>([...items, button]);
+    for (const element of this.#watched) {
+      if (!wanted.has(element)) {
+        this.#itemResizes.unobserve(element);
+        this.#watched.delete(element);
+      }
+    }
+    for (const element of wanted) {
+      if (this.#watched.has(element)) continue;
+      this.#itemResizes.observe(element);
+      this.#watched.add(element);
+    }
+  }
+
+  /**
+   * Waits until the centre items, what they hold (the members of a group) and the overflow button have upgraded and rendered, then
+   * measures again: a width taken before that is wrong, and nothing else tells the bar.
+   */
+  async #measureWhenReady(): Promise<void> {
+    const elements = [...this.#zone('centre'), ...this.querySelectorAll(':scope > :not([slot]) *'), ...(this.#overflowButton() ? [this.#overflowButton()!] : [])];
+    await Promise.all(
+      elements.map(async (element) => {
+        if (element.localName.includes('-')) await customElements.whenDefined(element.localName);
+        await (element as { updateComplete?: Promise<unknown> }).updateComplete;
+      }),
+    );
+    await document.fonts?.ready;
+    if (!this.isConnected) return;
+    this.#widthsStale = true;
+    this.#scheduleLayout();
   }
 
   /** Rebuilds the menu from the hidden items: one entry per item, and one section per hidden group. */
@@ -597,6 +654,9 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     this.#mutations = undefined;
     this.#resizes?.disconnect();
     this.#resizes = undefined;
+    this.#itemResizes?.disconnect();
+    this.#itemResizes = undefined;
+    this.#watched.clear();
     document.fonts?.removeEventListener('loadingdone', this.#onFontsLoaded);
     this.#stopScroll?.();
     this.#stopScroll = undefined;
@@ -635,6 +695,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     this.#watchSize();
     this.#roving.sync();
     this.#scheduleLayout();
+    void this.#measureWhenReady();
     void this.#settleFirstStop();
   }
 
@@ -689,6 +750,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     this.#widthsStale = true;
     this.#roving.sync();
     this.#scheduleLayout();
+    void this.#measureWhenReady();
   };
 
   readonly #onTitleSlot = (event: Event): void => {

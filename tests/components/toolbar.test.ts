@@ -242,6 +242,55 @@ test('a group overflows as a whole and becomes one section of the menu, named by
   expect(entries.slice(-3)).toEqual(['[Style]', 'Bold', 'Italic']);
 });
 
+/** In the page: true when no shown centre item, and not the overflow button, overlaps another, a trailing item or the bar's edges. */
+const noOverlap = () =>
+  page().evaluate(() => {
+    const bar = document.getElementById('bar')!;
+    const button = bar.shadowRoot!.querySelector<HTMLElement>('.overflow')!;
+    const shown = [...bar.children].filter((el) => !el.hasAttribute('slot') && !el.hasAttribute('data-glass-overflowed')) as HTMLElement[];
+    const boxes = [...shown, ...(button.hidden ? [] : [button]), ...bar.querySelectorAll<HTMLElement>('[slot="trailing"]')].map((el) => el.getBoundingClientRect());
+    const edge = bar.getBoundingClientRect();
+    const touching = boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right - 0.5 && b.left < a.right - 0.5));
+    return { touching, outside: boxes.some((box) => box.right > edge.right + 0.5 || box.left < edge.left - 0.5), button: !button.hidden, shown: shown.length };
+  });
+
+test('overflow measures after the items upgrade, with a group, and again when an item resizes: the button never overlaps a trailing item', async () => {
+  // `glass-late` is not defined while the bar renders: its natural width (0) must not be what the bar trusts.
+  await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 420px">
+    <glass-button slot="leading" variant="glass" ${WIDE}>Back</glass-button>
+    <glass-toolbar-group id="g" label="Style"><glass-button variant="glass" ${WIDE}>Bold</glass-button><glass-button variant="glass" ${WIDE}>Italic</glass-button></glass-toolbar-group>
+    <glass-late id="l0" aria-label="Late 0"></glass-late><glass-late id="l1" aria-label="Late 1"></glass-late><glass-late id="l2" aria-label="Late 2"></glass-late>
+    <glass-button slot="trailing" id="send" variant="glass-prominent" ${WIDE}>Send</glass-button>
+  </glass-toolbar>`);
+  await page().evaluate(() => {
+    customElements.define(
+      'glass-late',
+      class extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{display:block;inline-size:120px;block-size:36px}</style>';
+        }
+      },
+    );
+  });
+  await settle();
+  const first = await noOverlap();
+  expect(first.touching).toBe(false);
+  expect(first.outside).toBe(false);
+  expect(first.button).toBe(true);
+  // A shown item grows later (a font, a label): the bar fits again, with no loop (the page stays quiet).
+  await page().evaluate(() => {
+    for (const late of document.querySelectorAll<HTMLElement>('glass-late')) late.style.inlineSize = '150px';
+    (document.getElementById('g')!.firstElementChild as HTMLElement).style.inlineSize = '140px';
+  });
+  await settle();
+  const second = await noOverlap();
+  expect(second.touching).toBe(false);
+  expect(second.outside).toBe(false);
+  expect(second.shown).toBeLessThan(first.shown + 1);
+  expect(errors()).toEqual([]);
+});
+
 test('menu: choosing an entry calls the native click of the original item; a disabled item stays disabled; the icon is copied', async () => {
   await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 300px">
     ${buttons(3, () => WIDE)}
@@ -300,7 +349,8 @@ test('keyboard reaches the overflowed items: the overflow button is in the rovin
   await page().waitForFunction(() => !document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
   const clicks = await page().evaluate(() => (window as unknown as { clicks: string[] }).clicks);
   expect(clicks).toEqual([`b${8 - (await overflowed()).filter(Boolean).length}`]);
-  // Space opens it as well, and the menu closes with Tab.
+  // Space opens it as well, and the menu closes with Tab. The focus comes back to the button when the menu's `toggle` has fired.
+  await focusOnOverflow();
   await page().keyboard.press('Space');
   await page().waitForFunction(() => document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
   expect(errors()).toEqual([]);
@@ -359,6 +409,36 @@ test('the title slot: shown, centred on iOS, at the inline start on macOS', asyn
   await settle();
   const macos = await centre();
   expect(macos.offset).toBeGreaterThan(40);
+});
+
+test('iOS: centre items replace the title (P19, .principal); without them the title is shown centred; macOS keeps both', async () => {
+  const state = () =>
+    page().evaluate(() => {
+      const bar = document.getElementById('bar')!;
+      return {
+        centre: (bar as unknown as { internals: ElementInternals }).internals.states.has('has-centre'),
+        title: getComputedStyle(bar.shadowRoot!.querySelector('.title')!).display,
+      };
+    });
+  await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 400px"><span slot="title">Notes</span></glass-toolbar>`);
+  expect(await state()).toEqual({ centre: false, title: 'block' });
+  await page().evaluate(() => {
+    const item = document.createElement('glass-button');
+    item.id = 'c0';
+    item.textContent = 'Edit';
+    document.getElementById('bar')!.append(item);
+  });
+  await settle();
+  expect(await state()).toEqual({ centre: true, title: 'none' });
+  await page().evaluate(() => (document.getElementById('c0')!.hidden = true));
+  await settle();
+  expect(await state()).toEqual({ centre: false, title: 'block' });
+  await page().evaluate(() => {
+    document.getElementById('c0')!.hidden = false;
+    document.getElementById('bar')!.setAttribute('platform', 'macos');
+  });
+  await settle();
+  expect(await state()).toEqual({ centre: true, title: 'block' });
 });
 
 test('sizes: the iOS bar is 54 high (44 row plus 10), the macOS bar 44 (36 plus 8); the sides are 16 and 8', async () => {
