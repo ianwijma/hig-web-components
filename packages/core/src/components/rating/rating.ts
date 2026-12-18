@@ -277,6 +277,7 @@ export class GlassRating extends FormAssociatedMixin(GlassElement) {
             .checked=${live(n === current)}
             .disabled=${live(this.formDisabled)}
             ?required=${this.required}
+            tabindex=${ifDefined(current === 0 && n !== 1 ? '-1' : undefined)}
             aria-label=${formatNumber(n, locale)}
           /><glass-tabler-icon class="icon outline" part="outline" aria-hidden="true" .icon=${tablerStar}></glass-tabler-icon
           ><glass-tabler-icon class="icon filled" part="filled" aria-hidden="true" .icon=${tablerStarFilled}></glass-tabler-icon
