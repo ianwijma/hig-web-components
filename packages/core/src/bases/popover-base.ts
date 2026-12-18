@@ -208,6 +208,16 @@ export abstract class GlassPopoverBase extends GlassElement {
   }
 
   /**
+   * The element the layer anchors to: the anchor of this open (from a `beforetoggle` listener added by a subclass, which runs
+   * after the layer's own), else the one the next open would use. It is the invoker the layer resolved: the event's `source`,
+   * the `source` of a `showPopover({ source })` call (browsers without `ToggleEvent.source`), or the button of a `command`
+   * that opens. `null` for a script call without a source. The menu (S10) names itself by it and returns focus to it.
+   */
+  protected get anchorElement(): Element | null {
+    return this.#layer.anchor;
+  }
+
+  /**
    * The side the layer uses at each open. The base says `placement`; the menu (S10) answers `end` for a submenu that has no
    * `placement` of its own. A subclass that overrides it calls {@link GlassPopoverBase.refreshPlacement} when the answer changes.
    */
