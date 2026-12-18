@@ -163,6 +163,8 @@ export class PopoverController implements ReactiveController {
     this.#modeObserver = undefined;
     if (!this.#options.forceMode || typeof MutationObserver === 'undefined') return;
     const mode = resolveMode(this.#options.mode ?? 'auto');
+    // Only the fallback needs it: where `hint` works, an app (a story that wants several tooltips open at once) may write another mode.
+    if (mode === (this.#options.mode ?? 'auto')) return;
     const host = this.#host;
     this.#modeObserver = new MutationObserver(() => {
       if (host.getAttribute('popover') !== mode) host.setAttribute('popover', mode);
