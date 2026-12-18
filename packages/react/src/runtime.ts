@@ -49,7 +49,7 @@ export interface WrapperConfig {
   offWhenFalse: readonly string[];
   /** Attributes printed when the app gave none (`popover`): the browser hides a popover from the first paint, so its
    *  content is not a flash of text before the element is upgraded. The app's own value wins. */
-  serverAttributes: Readonly<Record<string, string>>;
+  serverAttributes?: Readonly<Record<string, string>>;
   /** Custom event prop (`onGlassFoo`) -> event name (`glass-foo`). */
   events: Record<string, string>;
   /** The form value control (`checked` of a switch), with the event after which a controlled value is enforced.
@@ -139,7 +139,7 @@ function hostProps(config: WrapperConfig, props: Bag, wasSet: ReadonlySet<string
       out[config.attributes[key]!] = value === false && config.offWhenFalse.includes(key) ? 'off' : value;
     } else if (!has(config.events, key) && !has(NON_DELEGATED_EVENTS, key)) out[key] = value; // event props of the wrapper are not for React (see Wrapper)
   }
-  for (const [name, value] of Object.entries(config.serverAttributes)) if (!has(out, name)) out[name] = value;
+  for (const [name, value] of Object.entries(config.serverAttributes ?? {})) if (!has(out, name)) out[name] = value;
   return out;
 }
 

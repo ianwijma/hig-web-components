@@ -142,6 +142,14 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
                   step();
                 }),
             );
+            // A full page picture of a story taller than the window makes Chromium lay the page out again for the capture, and an
+            // idle page then flips the lower popovers above their anchors (a capture artefact: the layout the page reports stays
+            // right). The arrow used to keep a frame loop running while a popover was open, which hid it; now it stops once nothing
+            // moves, so the test keeps the frames going. Nothing is read or written: the loop only asks for the next frame.
+            await page.evaluate(() => {
+              const spin = (): void => void requestAnimationFrame(spin);
+              spin();
+            });
           }
           expect(await axeViolations(page), 'axe violations').toEqual([]);
           await expect(page).toHaveScreenshot(`${story.id}--${platform}-${scheme}-${renderer}.png`, { fullPage: true });

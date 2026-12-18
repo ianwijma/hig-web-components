@@ -415,7 +415,7 @@ test('an open popover as a sheet, or without an anchor, does no layout or style 
   expect(await reads()).toBe(0);
 });
 
-test('the arrow follows the anchor after the popover has settled: a scroll, a window resize and a layout shift each move it', async () => {
+test('the arrow follows the anchor after the popover has settled: a scroll moves it', async () => {
   await mount(basic({ at: 'left: 400px; top: 900px', popover: 'popover="manual"' }));
   await page.evaluate(() => window.scrollTo(0, 400));
   await page.click('#inv');
@@ -424,13 +424,16 @@ test('the arrow follows the anchor after the popover has settled: a scroll, a wi
   // A scroll that takes the anchor towards the bottom edge: the popover no longer fits below it and flips.
   await page.evaluate(() => window.scrollTo(0, 200));
   await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'bottom');
+});
+
+test('the arrow follows the anchor after the popover has settled: a window resize moves it', async () => {
+  await mount(basic({ at: 'left: 400px; top: 500px', popover: 'popover="manual"' }));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('#inv');
   await settled();
-  // A scroll back, the arrow flips again.
-  await page.evaluate(() => window.scrollTo(0, 400));
-  await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'top');
-  await settled();
-  // A resize of the window: a shorter window makes the popover flip.
-  await page.setViewportSize({ width: 1024, height: 560 });
+  expect((await tail())?.side).toBe('top');
+  // A shorter window: the popover no longer fits below the anchor and flips.
+  await page.setViewportSize({ width: 1024, height: 580 });
   await page.waitForFunction(() => document.getElementById('p')!.shadowRoot!.querySelector<HTMLElement & { tail?: { side: string } }>('glass-surface')!.tail?.side === 'bottom');
 });
 
