@@ -18,7 +18,8 @@
  * }
  * ```
  *
- * - S10 menu: `static arrow = false`, its own `role="menu"` content, `setAnchor()` for submenus.
+ * - S10 menu: `static arrow = false`, its own `role="menu"` content, `setAnchor()` for submenus, `surfaceRadius()` (the `menu`
+ *   radius) and `effectivePlacement()` (a submenu opens on the `end` side).
  * - S31 command palette is a `<dialog>` (registry C4-21) and uses `ModalController`. It reuses only
  *   {@link popoverPanelStyles}, which is exported on its own so a class that is not a popover can use it.
  *
@@ -59,6 +60,7 @@ import { GlassSurface } from '../components/surface/surface';
 import { GlassTablerIcon } from '../components/tabler-icon/tabler-icon';
 import type { GlassLevel } from '../config/settings';
 import { resolveSetting } from '../config/resolve';
+import type { GlassElementClass } from '../define';
 import { GlassElement } from '../glass-element';
 import { DragTracker, type DragState } from '../gestures/drag-tracker';
 import { fling } from '../gestures/fling';
@@ -133,7 +135,7 @@ export abstract class GlassPopoverBase extends GlassElement {
   static defaultGlassLevel?: GlassLevel;
 
   /** @internal The elements the template uses. A class that draws none of them (the tooltip) sets `[]`. */
-  static dependencies = [GlassSurface, GlassButton, GlassTablerIcon];
+  static dependencies: readonly GlassElementClass[] = [GlassSurface, GlassButton, GlassTablerIcon];
 
   static override styles: CSSResultGroup = [];
 
@@ -181,7 +183,7 @@ export abstract class GlassPopoverBase extends GlassElement {
     this.#layer = new PopoverController(this, {
       mode: ctor.popoverMode,
       forceMode: ctor.forcePopoverMode,
-      placement: () => this.placement,
+      placement: () => this.effectivePlacement(),
       sheet: ctor.sheetInCompact,
     });
     this.#drag = new DragTracker(this, {
@@ -203,6 +205,27 @@ export abstract class GlassPopoverBase extends GlassElement {
   /** Sets the anchor for every open from now on, until it is set again (S10 submenus). `null` goes back to the invoker. */
   protected setAnchor(anchor: Element | null): void {
     this.#layer.setAnchor(anchor);
+  }
+
+  /**
+   * The side the layer uses at each open. The base says `placement`; the menu (S10) answers `end` for a submenu that has no
+   * `placement` of its own. A subclass that overrides it calls {@link GlassPopoverBase.refreshPlacement} when the answer changes.
+   */
+  protected effectivePlacement(): GlassPopoverPlacement {
+    return this.placement;
+  }
+
+  /** Writes {@link GlassPopoverBase.effectivePlacement} to the layer again. The layer also reads it at each open. */
+  protected refreshPlacement(): void {
+    this.#layer.updatePlacement();
+  }
+
+  /**
+   * The corner radius name of the glass surface for the sheet or popover presentation. The base says `sheet` while it is a
+   * sheet and `popover` otherwise; the menu (S10) answers `menu`.
+   */
+  protected surfaceRadius(sheet: boolean): 'sheet' | 'popover' | 'menu' {
+    return sheet ? 'sheet' : 'popover';
   }
 
   /** The accessible name of the close buttons: `closeLabel`, else the default label. */
@@ -273,7 +296,7 @@ export abstract class GlassPopoverBase extends GlassElement {
             part="surface"
             aria-hidden="true"
             data-tail-side=${this.#tail?.side ?? nothing}
-            .radius=${this.#sheet ? 'sheet' : 'popover'}
+            .radius=${this.surfaceRadius(this.#sheet)}
             .glassLevel=${this.#level()}
             .tail=${this.#tail}
           ></glass-surface>`
