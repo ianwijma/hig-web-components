@@ -336,6 +336,58 @@ test('the shape is a square with the control height as its side', async () => {
   expect(await box('platform="ios" control-size="large"')).toEqual({ width: 50, height: 50 });
 });
 
+test('on touch the hit area is at least 44 in both axes and the look keeps its square', async () => {
+  const touch = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 400, height: 400 } });
+  const touchPage = await touch.newPage();
+  await touchPage.goto('about:blank');
+  await touchPage.addScriptTag({ content: code });
+  const result = await touchPage.evaluate(async () => {
+    window.glassIconButton.defineAll();
+    document.body.innerHTML =
+      '<glass-icon-button label="S" platform="ios" control-size="small"></glass-icon-button>' +
+      '<glass-icon-button label="M" platform="ios" control-size="medium"></glass-icon-button>' +
+      '<glass-icon-button label="L" platform="ios" control-size="large"></glass-icon-button>';
+    const all = [...document.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>('glass-icon-button')];
+    await Promise.all(all.map((e) => e.updateComplete));
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      sizes: all.map((button) => {
+        const inner = button.shadowRoot!.querySelector('button')!;
+        const before = getComputedStyle(inner, '::before');
+        const look = inner.getBoundingClientRect();
+        return { look: [Math.round(look.width), Math.round(look.height)], hit: [parseFloat(before.width), parseFloat(before.height)] };
+      }),
+    };
+  });
+  await touch.close();
+  if (!result.coarse) return; // The engine reports a fine pointer even with touch emulation: nothing to check.
+  expect(result.sizes.map((size) => size.look)).toEqual([[28, 28], [34, 34], [50, 50]]);
+  for (const size of result.sizes) {
+    expect(size.hit[0]).toBeGreaterThanOrEqual(44);
+    expect(size.hit[1]).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('the square grows with the text scale and stays square', async () => {
+  const side = async (scale: number) => {
+    await mount('<glass-icon-button data-icon label="A" platform="ios" control-size="medium"></glass-icon-button>');
+    await page.evaluate((value) => window.glassIconButton.configure({ textScale: value }), scale);
+    await frames();
+    return page.evaluate(() => {
+      const inner = document.querySelector('glass-icon-button')!.shadowRoot!.querySelector('button')!;
+      const icon = inner.querySelector('glass-tabler-icon')!.getBoundingClientRect();
+      const rect = inner.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, icon: icon.width };
+    });
+  };
+  const normal = await side(1);
+  const large = await side(2.5);
+  expect(Math.round(normal.width)).toBe(34);
+  expect(large.width).toBeGreaterThan(normal.width);
+  expect(Math.abs(large.width - large.height)).toBeLessThan(0.5);
+  expect(large.width).toBeGreaterThanOrEqual(large.icon);
+});
+
 test('iOS is a circle; macOS small and medium are rounded rectangles and macOS large is a circle', async () => {
   const radius = async (attributes: string) => {
     await mount(`<glass-icon-button data-icon label="A" ${attributes}></glass-icon-button>`);

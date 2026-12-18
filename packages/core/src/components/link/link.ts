@@ -15,6 +15,42 @@ export type GlassLinkUnderline = 'auto' | 'none' | 'hover' | 'always';
 
 const UNDERLINES: readonly GlassLinkUnderline[] = ['auto', 'none', 'hover', 'always'];
 
+interface ParentWatch {
+  readonly observer: MutationObserver;
+  readonly checks: Set<() => void>;
+}
+
+/** One observer per parent for all the links in it (a list of links does not make a list of observers). */
+const parentWatches = new WeakMap<Node, ParentWatch>();
+
+/**
+ * Calls `check` when a direct child of `parent` is added or removed, or the text of a direct text child changes.
+ * `characterData` needs `subtree` in the platform API, so the records are filtered: a change deeper in a sibling is ignored.
+ * Returns the function that stops watching.
+ */
+function watchParentText(parent: Node, check: () => void): () => void {
+  let watch = parentWatches.get(parent);
+  if (!watch) {
+    const checks = new Set<() => void>();
+    const observer = new MutationObserver((records) => {
+      if (!records.some((record) => (record.type === 'childList' ? record.target === parent : record.target.parentNode === parent))) return;
+      for (const run of [...checks]) run();
+    });
+    observer.observe(parent, { childList: true, characterData: true, subtree: true });
+    watch = { observer, checks };
+    parentWatches.set(parent, watch);
+  }
+  watch.checks.add(check);
+  const current = watch;
+  return () => {
+    current.checks.delete(check);
+    if (current.checks.size === 0) {
+      current.observer.disconnect();
+      if (parentWatches.get(parent) === current) parentWatches.delete(parent);
+    }
+  };
+}
+
 /** True when a sibling text node of the link holds more than white space: the link sits in running text. */
 function hasSiblingText(link: Node): boolean {
   for (const node of link.parentNode?.childNodes ?? []) {
@@ -157,7 +193,7 @@ export class GlassLink extends GlassElement {
   }
 
   #inText = false;
-  #textObserver: MutationObserver | undefined;
+  #stopWatching: (() => void) | undefined;
 
   /** Re-reads whether the link sits in running text: a text node next to it in its parent that holds more than white space. */
   readonly #checkText = (): void => {
@@ -174,16 +210,15 @@ export class GlassLink extends GlassElement {
     // Only `auto` needs the surroundings; the text next to the link is watched while the link is connected.
     this.#inText = hasSiblingText(this);
     if (this.parentNode && typeof MutationObserver !== 'undefined') {
-      this.#textObserver = new MutationObserver(this.#checkText);
-      this.#textObserver.observe(this.parentNode, { childList: true, characterData: true, subtree: true });
+      this.#stopWatching = watchParentText(this.parentNode, this.#checkText);
     }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.removeEventListener('click', this.#onHostClick, true);
-    this.#textObserver?.disconnect();
-    this.#textObserver = undefined;
+    this.#stopWatching?.();
+    this.#stopWatching = undefined;
   }
 
   protected override willUpdate(changed: PropertyValues): void {

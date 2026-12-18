@@ -6,12 +6,14 @@ import { css } from 'lit';
  * icon (or the spinner in its place).
  */
 export const iconButtonStyles = css`
-  /* A square: the side is the control height of the size. The radius (iOS: capsule, so a circle; macOS large: circle;
-     macOS small and medium: rounded rectangle) comes from the look. */
+  /* A square: the side is the control height of the size, and at least the label line height, so it grows with the text
+     scale like the text button (which has a minimum block size). One value for both axes keeps it square. The radius
+     (iOS: capsule, so a circle; macOS large: circle; macOS small and medium: rounded rectangle) comes from the look. */
   [part='base'] {
+    --glass-icon-button-side: max(var(--glass-size-control-height), var(--glass-font-button-label-line-height));
     flex: none;
-    inline-size: var(--glass-size-control-height);
-    block-size: var(--glass-size-control-height);
+    inline-size: var(--glass-icon-button-side);
+    block-size: var(--glass-icon-button-side);
     font-family: var(--glass-font-sans);
     font-size: var(--glass-font-button-label-size);
     line-height: var(--glass-font-button-label-line-height);

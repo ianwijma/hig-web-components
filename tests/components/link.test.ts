@@ -354,6 +354,27 @@ test('underline auto follows the text around the link when it changes', async ()
   expect(await style('text-decoration-line')).toBe('none');
 });
 
+test('a change deep inside a sibling does not rescan the links; a change of a direct text node does', async () => {
+  await mount('<p id="p">Read <glass-link href="#a">one</glass-link> <glass-link href="#b">two</glass-link> <span id="s"><b>deep</b></span></p>');
+  const scans = await page.evaluate(async () => {
+    const parent = document.querySelector('#p')!;
+    let count = 0;
+    const original = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes')!;
+    Object.defineProperty(parent, 'childNodes', { configurable: true, get: () => ((count += 1), original.get!.call(parent)) });
+    const settle = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    document.querySelector('#s b')!.firstChild!.nodeValue = 'changed deep';
+    document.querySelector('#s b')!.append(document.createElement('i'));
+    await settle();
+    const deep = count;
+    (parent.firstChild as Text).nodeValue = 'Read more ';
+    await settle();
+    return { deep, direct: count - deep };
+  });
+  expect(scans.deep).toBe(0);
+  // One scan per link in the parent (two links), from one shared observer.
+  expect(scans.direct).toBe(2);
+});
+
 test('underline none and always override the surroundings', async () => {
   await mount(
     '<p>Read <glass-link id="never" href="#a" underline="none">never</glass-link> now</p>' +
