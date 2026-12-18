@@ -117,6 +117,8 @@ export class GlassMenu extends GlassPopoverBase {
   /** The element that opened the menu: it names the menu and gets the focus back. */
   #invoker: Element | null = null;
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The last key of the root menu was Esc: the close that follows returns focus to the invoker. */
+  #escaped = false;
 
   constructor() {
     super();
@@ -227,11 +229,23 @@ export class GlassMenu extends GlassPopoverBase {
   _dismiss(): void {
     const root = this.#rootMenu();
     if (root.matches(':popover-open')) root.hidePopover();
-    // The browser returns focus to the invoker when focus was inside. When the invoker could not take it (it was
-    // re-rendered, or a flash timer ran after focus left), focus is on the body: put it back.
-    const invoker = root.#invoker;
+    root.#restoreInvoker();
+  }
+
+  /** @internal Moves focus to the first enabled item (a submenu that is open already, from a hover). */
+  _focusFirst(): void {
+    this.#roving.move('first');
+  }
+
+  /**
+   * The browser returns focus to the invoker when focus was inside, but not in every engine (WebKit after a pointer open),
+   * and not when a flash timer ran after focus left. When focus is on the body, or still on an item of this closing menu
+   * (it is drawn for its exit motion), it goes back to the invoker. A focus that moved on stays.
+   */
+  #restoreInvoker(): void {
+    const invoker = this.#invoker;
     const active = document.activeElement;
-    if (invoker instanceof HTMLElement && invoker.isConnected && (!active || active === document.body)) invoker.focus();
+    if (invoker instanceof HTMLElement && invoker.isConnected && (!active || active === document.body || this.contains(active))) invoker.focus();
   }
 
   /** The button of the last native `command` that asked to open the menu: `ToggleEvent.source` is missing in some browsers of the floor. */
@@ -258,6 +272,11 @@ export class GlassMenu extends GlassPopoverBase {
       this.#typeahead.reset();
       clearTimeout(this.#hoverTimer);
       this.setCustomState('covered', false);
+      // Esc on the root menu: WebKit does not restore focus after a pointer open, so the invoker gets it here. Only for Esc:
+      // Tab and a click elsewhere move focus on their own.
+      const escaped = this.#escaped;
+      this.#escaped = false;
+      if (escaped && !this.#parentItem) this.#restoreInvoker();
       // Esc closed a submenu while its parent menu stays open: the browser does not return focus to the parent item (it is not
       // the invoker of a button), so it goes back here. The closing menu is still drawn for its exit motion, so focus may still
       // be on one of its items. A focus that moved on (a click, another item of the parent) stays.
@@ -272,9 +291,13 @@ export class GlassMenu extends GlassPopoverBase {
   /** The inline-start arrow closes a submenu and returns to its item. Tab closes the chain. Left and Right move through a tile row. A letter searches. */
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isComposing(event)) return;
+    // A key from inside a nested submenu bubbles through its parent item: the submenu has handled it, this menu ignores it.
+    const innermost = event.composedPath().find((node) => node instanceof HTMLElement && node.localName === 'glass-menu');
+    if (innermost !== this) return;
     const current = this.#roving.itemFromEvent(event) as GlassMenuItem | null;
-    // Not an item of this menu: a key of a submenu bubbling through its parent item, which the submenu has handled.
+    // Not an item of this menu.
     if (!current) return;
+    this.#escaped = event.key === 'Escape' && !this.#parentItem;
     if (event.key === 'Tab') {
       // No preventDefault: focus moves on from the invoker, where the browser put it back.
       const root = this.#rootMenu();
@@ -316,12 +339,12 @@ export class GlassMenu extends GlassPopoverBase {
     super.updated(changed);
     const menu = this.renderRoot?.querySelector<HTMLElement>('.menu');
     // Without a `label` the invoker (or the parent item) names the menu. The reference may cross into the outer tree.
-    if (menu) setAriaElements(menu, 'ariaLabelledByElements', this.label === '' && this.#invoker ? [this.#invoker] : null);
+    if (menu) setAriaElements(menu, 'ariaLabelledByElements', !this.label && this.#invoker ? [this.#invoker] : null);
   }
 
   protected override render(): TemplateResult {
     return this.renderPanel(
-      html`<div class="menu" part="menu" role="menu" aria-orientation="vertical" aria-label=${this.label === '' ? nothing : this.label}>
+      html`<div class="menu" part="menu" role="menu" aria-orientation="vertical" aria-label=${this.label ? this.label : nothing}>
         <slot></slot>
       </div>`,
     );

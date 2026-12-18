@@ -95,7 +95,7 @@ export class GlassMenuSection extends GlassElement {
     const layout = this._effectiveLayout;
     this.setCustomState('tile-small', layout === 'small');
     this.setCustomState('tile-medium', layout === 'medium');
-    this.setCustomState('has-title', this.label !== '' || this.#hasTitleSlot);
+    this.setCustomState('has-title', !!this.label || this.#hasTitleSlot);
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -121,8 +121,8 @@ export class GlassMenuSection extends GlassElement {
 
   protected override render(): TemplateResult {
     return html`<div class="separator" part="separator" aria-hidden="true"></div
-      ><div class="title" part="title" aria-hidden=${this.label === '' ? nothing : 'true'}
-        ><slot name="title" @slotchange=${this.#onTitleSlot}>${this.label === '' ? nothing : this.label}</slot></div
+      ><div class="title" part="title" aria-hidden=${this.label ? 'true' : nothing}
+        ><slot name="title" @slotchange=${this.#onTitleSlot}>${this.label ? this.label : nothing}</slot></div
       ><div class="items" part="items"><slot @slotchange=${this.#onItemsSlot}></slot></div>`;
   }
 }

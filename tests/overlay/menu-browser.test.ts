@@ -401,3 +401,60 @@ test('axe: an open menu with an open submenu has no violations', async () => {
   const result = await new AxeBuilder({ page: page() }).disableRules(['landmark-one-main', 'page-has-heading-one', 'region', 'color-contrast']).analyze();
   expect(result.violations.map((violation) => violation.id)).toEqual([]);
 });
+
+// Review fixes
+
+test('an item that shows a popover: the menu closes first, so the popover stays open (it is not nested in the menu)', async () => {
+  await mount(
+    menuMarkup(`<glass-menu-item id="go" commandfor="p" command="show-popover">Show</glass-menu-item>`) + '<div id="p" popover>Hello</div>',
+  );
+  await openMenu('go');
+  await page().keyboard.press('Enter');
+  await waitClosed('m');
+  await waitOpen('p');
+  await page().waitForTimeout(300);
+  expect(await isOpen('p')).toBe(true);
+});
+
+test('a key in a submenu that matches nothing does not move focus in the parent menu', async () => {
+  await mount(
+    menuMarkup(`
+      <glass-menu-item id="more">More
+        <glass-menu id="sm" slot="submenu"><glass-menu-item id="share">Share</glass-menu-item></glass-menu>
+      </glass-menu-item>
+      <glass-menu-item id="zoom">Zoom</glass-menu-item>`),
+  );
+  await openMenu('more');
+  await page().keyboard.press('ArrowRight');
+  await waitFocus('share');
+  await page().keyboard.press('z');
+  await page().waitForTimeout(100);
+  expect(await active()).toBe('share');
+});
+
+test('commandfor and command set just before the activation are used (resolved at the activation)', async () => {
+  await mount(menuMarkup(`<glass-menu-item id="go">Go</glass-menu-item>`) + '<div id="t"></div>');
+  const log = await page().evaluate(() => {
+    const seen: string[] = [];
+    document.getElementById('t')!.addEventListener('command', (event) => seen.push((event as Event & { command: string }).command));
+    const item = document.getElementById('go')!;
+    item.setAttribute('commandfor', 't');
+    item.setAttribute('command', '--late');
+    item.click();
+    return seen;
+  });
+  expect(log).toEqual(['--late']);
+});
+
+test('ArrowRight, Enter and Space on an item whose submenu is already open move focus into it', async () => {
+  await mount(menuMarkup(ITEMS, 'macos'));
+  await openMenu();
+  await page().hover('#more');
+  await waitOpen('sm');
+  for (const key of ['ArrowRight', 'Enter', 'Space']) {
+    await page().evaluate(() => document.getElementById('more')!.focus());
+    await page().keyboard.press(key);
+    await waitFocus('share');
+    expect(await isOpen('sm')).toBe(true);
+  }
+});

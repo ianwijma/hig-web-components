@@ -33,6 +33,26 @@ test('the host is a group named by the label, and the title shows the label', as
   expect(result).toEqual({ role: 'group', label: 'First', title: 'First', titleShown: true, untitledLabel: null, untitledShown: false });
 });
 
+test('a label removed (null) or set to null shows no title and names nothing, on the section and the menu', async () => {
+  await mount(menuMarkup(THREE));
+  await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());
+  const result = await page().evaluate(async () => {
+    const section = document.getElementById('s1') as HTMLElement & { internals: ElementInternals; updateComplete: Promise<unknown>; label: string | null };
+    const menu = document.getElementById('m') as HTMLElement & { updateComplete: Promise<unknown>; label: string | null };
+    section.label = null;
+    menu.label = null;
+    await Promise.all([section.updateComplete, menu.updateComplete]);
+    const title = section.shadowRoot!.querySelector('.title') as HTMLElement;
+    return {
+      ariaLabel: section.internals.ariaLabel,
+      titleShown: getComputedStyle(title).display !== 'none',
+      titleText: title.textContent?.trim(),
+      menuLabel: menu.shadowRoot!.querySelector('.menu')!.getAttribute('aria-label'),
+    };
+  });
+  expect(result).toEqual({ ariaLabel: null, titleShown: false, titleText: '', menuLabel: null });
+});
+
 test('a line separates the sections: none before the first, one before each of the others', async () => {
   await mount(menuMarkup(THREE));
   await page().evaluate(() => (document.getElementById('m') as HTMLElement).showPopover());

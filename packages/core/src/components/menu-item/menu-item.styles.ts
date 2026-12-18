@@ -208,6 +208,11 @@ export const menuItemStyles = css`
       outline: var(--glass-width-focus-ring) solid Highlight;
       outline-offset: calc(-1 * var(--glass-width-focus-ring));
     }
+    :host(:state(flash)) .row {
+      background-color: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+    }
     :host(:state(disabled)) {
       color: GrayText;
       opacity: 1;

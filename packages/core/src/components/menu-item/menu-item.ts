@@ -201,10 +201,14 @@ export class GlassMenuItem extends GlassElement {
     return this._submenu?.matches(':popover-open') ?? false;
   }
 
-  /** @internal Opens the submenu (it focuses its first item). Does nothing without a submenu, when disabled or when it is open. */
+  /** @internal Opens the submenu and focuses its first item (also when it is open already, from a hover). Does nothing without a submenu or when disabled. */
   _openSubmenu(): void {
     const submenu = this._submenu;
-    if (!submenu || this.disabled || submenu.matches(':popover-open')) return;
+    if (!submenu || this.disabled) return;
+    if (submenu.matches(':popover-open')) {
+      (submenu as HTMLElement & { _focusFirst?: () => void })._focusFirst?.();
+      return;
+    }
     // The item is the invoker: the submenu anchors to it and, as a DOM descendant of the menu, keeps the menu open.
     try {
       (submenu as unknown as OpenCalls).showPopover({ source: this });
@@ -270,6 +274,8 @@ export class GlassMenuItem extends GlassElement {
     super.updated(changed);
     this.#watch(this._submenu);
     this.#resolveInvoker();
+    // A disabled item cannot hold a submenu open.
+    if (changed.has('disabled') && this.disabled) this._closeSubmenu();
     if (changed.has('type') || changed.has('checked')) this.#owner()?._itemsChanged();
   }
 
@@ -299,12 +305,13 @@ export class GlassMenuItem extends GlassElement {
     if (!button) return;
     const root = this.getRootNode() as Document | ShadowRoot | Element;
     const target = this.commandFor && 'getElementById' in root ? root.getElementById(this.commandFor) : null;
-    setInvoker(button, target, target ? this.command : '');
+    setInvoker(button, target, target ? (this.command ?? '') : '');
     if (!target) button.removeAttribute('command');
   }
 
-  /** True when the item has an element to invoke. */
+  /** Sends the command to the target of `commandfor`, looked up again now (the target may have been added or renamed since the last render). */
   #invoke(): void {
+    this.#resolveInvoker();
     const button = this.renderRoot?.querySelector<InvokerButton>('.invoker');
     if (button?.commandForElement) button.click();
   }
@@ -344,9 +351,11 @@ export class GlassMenuItem extends GlassElement {
       return;
     }
     this.#toggle();
-    this.#invoke();
     const owner = this.#owner();
-    if (!owner) return;
+    if (!owner) {
+      this.#invoke();
+      return;
+    }
     if (this.resolvedPlatform === 'macos' && getPreferences(this).motion === 'full') {
       // macOS flashes the chosen row before the menu closes.
       this.#flashing = true;
@@ -354,10 +363,13 @@ export class GlassMenuItem extends GlassElement {
       this.#flashTimer = setTimeout(() => {
         this.#flashing = false;
         this.setCustomState('flash', false);
+        // The menu closes first: a popover the command shows must not become a child of the open menu (it would close with it).
         owner._dismiss();
+        this.#invoke();
       }, SELECTION_FLASH_MS);
     } else {
       owner._dismiss();
+      this.#invoke();
     }
   };
 
@@ -416,8 +428,6 @@ export class GlassMenuItem extends GlassElement {
         ? html`<glass-tabler-icon class="chevron" part="chevron" text-style="footnote" aria-hidden="true" .icon=${tablerChevronRight}></glass-tabler-icon>`
         : nothing}</div
     ><slot name="submenu" @slotchange=${this.#onSubmenuSlot}></slot
-    >${this.commandFor
-      ? html`<button class="invoker" type="button" tabindex="-1" aria-hidden="true" hidden @click=${this.#stop}></button>`
-      : nothing}`;
+    ><button class="invoker" type="button" tabindex="-1" aria-hidden="true" hidden @click=${this.#stop}></button>`;
   }
 }
