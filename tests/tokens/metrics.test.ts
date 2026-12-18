@@ -106,6 +106,7 @@ test('G6: button, switch and spinner tokens are in the iOS and macOS blocks, wit
   expect(macos).toContain('--glass-font-button-label-weight-medium: 510;');
   // Shared values.
   expect(ios).toContain('--glass-opacity-disabled: 0.5;');
+  expect(ios).toContain('--glass-opacity-pressed: 0.5;');
   expect(ios).toContain('--glass-size-spinner-tick-width-ratio: 0.13335;');
   expect(ios).toContain('--glass-size-spinner-tick-length-ratio: 0.33335;');
   expect(macos).not.toContain('--glass-opacity-disabled');
