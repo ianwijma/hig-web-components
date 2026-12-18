@@ -82,17 +82,55 @@ export const SVG_ALLOWED_ATTRIBUTES: readonly string[] = [
   'href',
 ];
 
-/** Whether the value of a kept attribute is safe: no `javascript:`, no `url()` that leaves the document. */
-function isSafeValue(value: string): boolean {
+/**
+ * Attributes that hold a paint or a reference. They get a strict allow rule ({@link isSafeReferenceValue}) because CSS
+ * can fetch resources from many functions (`url()`, `image-set()`, `cross-fade()`, `image()`, ...).
+ */
+const REFERENCE_ATTRIBUTES: readonly string[] = [
+  'fill',
+  'stroke',
+  'stop-color',
+  'flood-color',
+  'lighting-color',
+  'clip-path',
+  'mask',
+  'filter',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'marker',
+  'cursor',
+];
+
+/** One `url(#id)`, nothing else. */
+const LOCAL_URL = /^url\(\s*(['"]?)#[^\s'"()\\]+\1\s*\)$/i;
+/** A keyword: `none`, `currentColor`, a named colour. */
+const KEYWORD = /^[a-z][a-z-]*$/i;
+const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/** A colour function with plain arguments: no nested function, so no nested `url()` or `image-set()`. */
+const COLOUR_FUNCTION = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*[-+0-9a-z.%\s,/]*\)$/i;
+
+/** Strict allow rule for paint and reference attributes: `none`, a plain colour or keyword, or exactly one `url(#id)`. */
+function isSafeReferenceValue(name: string, value: string): boolean {
+  const v = value.trim();
+  if (LOCAL_URL.test(v)) return true;
+  // References to other things never take a colour.
+  if (name === 'clip-path' || name === 'mask' || name === 'filter' || name.startsWith('marker') || name === 'cursor') {
+    return v === 'none';
+  }
+  return KEYWORD.test(v) || HEX_COLOUR.test(v) || COLOUR_FUNCTION.test(v);
+}
+
+/** Whether the value of a kept attribute is safe. Paint and reference attributes are allow-checked, the rest deny-checked. */
+function isSafeValue(name: string, value: string): boolean {
   // Escapes could hide `url(` or `javascript:` from the checks below. No kept attribute needs one.
   if (value.includes('\\')) return false;
   // Whitespace and control characters inside the scheme are ignored by URL parsers, so they are ignored here too.
   // eslint-disable-next-line no-control-regex
   if (/javascript:/i.test(value.replace(/[\u0000- \u007f-\u009f]+/g, ''))) return false;
-  const calls = value.match(/url\(/gi)?.length ?? 0;
-  if (calls === 0) return true;
-  const local = value.match(/url\(\s*(['"]?)\s*#[^)]*\)/gi)?.length ?? 0;
-  return calls === local;
+  if (REFERENCE_ATTRIBUTES.includes(name)) return isSafeReferenceValue(name, value);
+  // No other kept attribute takes a function that fetches a resource.
+  return !/(?:url|image|image-set|cross-fade|element|src|paint)\s*\(/i.test(value);
 }
 
 /** Whether an attribute is kept: allow-listed name (or `xlink:href`), and a safe value. `href` must be local (`#id`). */
@@ -103,8 +141,8 @@ function keepAttribute(attribute: Attr): boolean {
   } else if (namespaceURI !== null || !SVG_ALLOWED_ATTRIBUTES.includes(attribute.name)) {
     return false;
   }
-  if (localName === 'href') return value.trim().startsWith('#') && isSafeValue(value);
-  return isSafeValue(value);
+  if (localName === 'href') return value.trim().startsWith('#') && isSafeValue('href', value);
+  return isSafeValue(attribute.name, value);
 }
 
 /** Cleans the children and attributes of one element in place. */
@@ -141,16 +179,21 @@ export function sanitizeSvgElement(root: Element): Element | undefined {
 /**
  * Parses SVG markup as `image/svg+xml`, cleans it with {@link sanitizeSvgElement} and returns an `<svg>` element imported
  * into the current document, or `undefined` for anything that is not a single well-formed `<svg>` (also `null`, a number
- * or an empty string). It never uses `innerHTML`, so nothing runs while it works. The markup needs the SVG namespace
- * (`xmlns="http://www.w3.org/2000/svg"`), as in any `.svg` file.
+ * or an empty string). It never uses `innerHTML`, so nothing runs while it works. A root `<svg>` without `xmlns` is parsed
+ * again as `text/html` (an inert document), where the HTML parser puts it in the SVG namespace, and cleaned the same way.
  */
 export function parseSvgString(markup: unknown): SVGSVGElement | undefined {
   if (typeof markup !== 'string' || markup.trim() === '') return undefined;
   const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml');
-  const root = parsed.documentElement;
+  let root = parsed.documentElement;
   if (!root || parsed.getElementsByTagName('parsererror').length > 0) {
     devWarn('The svg of <glass-svg-icon> is not well-formed SVG markup. The slotted svg is used.');
     return undefined;
+  }
+  if (root.localName === 'svg' && root.namespaceURI === null) {
+    const html = new DOMParser().parseFromString(markup, 'text/html');
+    const first = html.body?.firstElementChild;
+    if (first) root = first;
   }
   const clean = sanitizeSvgElement(root);
   if (!clean) {
