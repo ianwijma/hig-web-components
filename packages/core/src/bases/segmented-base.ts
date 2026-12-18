@@ -184,6 +184,35 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
     // Names the box of the radios from `aria-label`, `aria-labelledby` and the labels of the host, like the tab bar does for its tablist.
     new GlassLabelController(this, () => this.#base);
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
+    // A failed check or a submit fires `invalid` on the host, a user change fires `change`: from then on the control shows its validity, like `:user-invalid`.
+    this.addEventListener('invalid', this.#touch);
+    this.addEventListener('change', this.#touch);
+  }
+
+  /** The radio that takes the focus from outside: the checked enabled one, else the first enabled one (delegated focus alone would pick the first radio). */
+  override focus(options?: FocusOptions): void {
+    const radios = this.#radios();
+    const target = radios.find((radio) => radio.checked && !radio.disabled) ?? radios.find((radio) => !radio.disabled);
+    if (target) target.focus(options);
+    else super.focus(options);
+  }
+
+  #touched = false;
+
+  readonly #touch = (): void => {
+    this.#touched = true;
+    this.#syncInvalid();
+  };
+
+  /** The `invalid` state: the user touched the control and it is not valid. */
+  #syncInvalid(): void {
+    const control = this.nativeControl;
+    this.setCustomState('invalid', this.#touched && !!control && control.willValidate && !control.validity.valid);
+  }
+
+  /** `setCustomValidity()` changes validity outside an update: show or clear the invalid look at once. */
+  protected override validityChanged(): void {
+    this.#syncInvalid();
   }
 
   /** The keys of the visible segments, in order: what `value` is while that segment is selected. */
@@ -306,7 +335,7 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
       // The mixin writes the value, `disabled` and the message to the one radio it knows; the others stay right here.
       if (radio.value !== item.key) radio.value = item.key;
       radio.disabled = this.formDisabled || item.disabled;
-      radio.required = this.required;
+      radio.required = this.required && !this.#selectedItem(items)?.disabled;
       radio.setCustomValidity(this.#customMessage);
     }
     this.syncFormState();
@@ -387,9 +416,9 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
             type="radio"
             name=${RADIO_NAME}
             .value=${live(item.key)}
-            .checked=${live(item === selected)}
+            .checked=${live(item === selected && !item.disabled)}
             .disabled=${live(this.formDisabled || item.disabled)}
-            ?required=${this.required}
+            ?required=${this.required && !selected?.disabled}
             aria-label=${ifDefined(item.label ?? undefined)}
           /><slot ${ref((slot) => this.#assign(slot, item.element))}></slot
         ></label>`,
@@ -399,7 +428,9 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
 
   /** `separator` on a segment that has an unselected neighbour before it (macOS draws a line there; CSS shows it on macOS only). */
   #segmentClass(_items: readonly SegmentItem[], position: number, selectedPosition: number): string {
-    return position > 0 && position !== selectedPosition && position - 1 !== selectedPosition ? 'segment separator' : 'segment';
+    const separator = position > 0 && position !== selectedPosition && position - 1 !== selectedPosition;
+    // `selected` comes from the state, not from `:checked`: a selected segment that is disabled has no checked radio.
+    return `segment${position === selectedPosition ? ' selected' : ''}${separator ? ' separator' : ''}`;
   }
 
   #assign(slot: Element | undefined, element: HTMLElement): void {
@@ -416,6 +447,7 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
     super.updated(changed);
     // The mixin wrote the value and `disabled` to the one radio it knows: put every radio right again, and the form with it.
     this.#applyRadios();
+    this.#syncInvalid();
     this.#placeThumb();
   }
 

@@ -218,6 +218,61 @@ test('the Tab stop is the checked radio', async () => {
   expect(focused).toBe('b');
 });
 
+const activeValue = () => page.evaluate(() => (document.getElementById('s')!.shadowRoot!.activeElement as HTMLInputElement | null)?.value ?? null);
+
+test('focus() on the host lands on the checked radio, and Space there keeps the selection', async () => {
+  await mount(THREE);
+  await record();
+  await page.evaluate(() => document.getElementById('s')!.focus());
+  expect(await activeValue()).toBe('b');
+  await page.keyboard.press('Space');
+  expect((await info()).value).toBe('b');
+  expect(await events()).toEqual([]);
+});
+
+test('focus() on the host lands on the first enabled radio while none is checked or the checked one is disabled', async () => {
+  await mount(`<glass-test-segmented id="s" aria-label="V" value="zzz">
+    <glass-segment value="a" disabled>A</glass-segment><glass-segment value="b">B</glass-segment><glass-segment value="c">C</glass-segment>
+  </glass-test-segmented>`);
+  await page.evaluate(() => document.getElementById('s')!.focus());
+  expect(await activeValue()).toBe('b');
+  await page.evaluate(() => ((document.getElementById('s') as Segmented).value = 'a'));
+  await page.evaluate(() => (document.getElementById('s') as Segmented).updateComplete);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => document.getElementById('s')!.focus());
+  expect(await activeValue()).toBe('b');
+});
+
+test('a selected segment that is disabled keeps the value and the thumb, and an enabled radio is the Tab stop', async () => {
+  await mount(`<button id="before">x</button><glass-test-segmented id="s" aria-label="V" value="b" required style="inline-size: 300px">
+    <glass-segment value="a">A</glass-segment><glass-segment value="b" disabled>B</glass-segment><glass-segment value="c">C</glass-segment>
+  </glass-test-segmented>`);
+  const result = await page.evaluate(() => {
+    const host = document.getElementById('s') as Segmented;
+    const root = host.shadowRoot!;
+    return {
+      value: host.value,
+      checked: [...root.querySelectorAll<HTMLInputElement>('input.control')].filter((radio) => radio.checked).length,
+      thumb: root.querySelectorAll('.thumb').length,
+      selectedLabel: [...root.querySelectorAll('label[part=segment]')].map((label) => label.classList.contains('selected')),
+      state: host.matches(':state(selected-disabled)'),
+      valid: host.checkValidity(),
+    };
+  });
+  expect(result.value).toBe('b');
+  expect(result.thumb).toBe(1);
+  expect(result.selectedLabel).toEqual([false, true, false]);
+  expect(result.state).toBe(true);
+  // No checked radio is left for the browser to skip the group over (WebKit does), and the disabled selection does not make `required` fail.
+  expect(result.checked).toBe(0);
+  expect(result.valid).toBe(true);
+  await page.locator('#before').focus();
+  await page.keyboard.press('Tab');
+  const stop = await activeValue();
+  expect(stop).not.toBeNull();
+  expect(['a', 'c']).toContain(stop!);
+});
+
 // Drag
 
 test('a drag of the thumb settles on the nearest segment and fires input then change once', async () => {
@@ -359,15 +414,25 @@ test('a value that matches no segment yet selects it when the segment arrives', 
 });
 
 test('segments added, removed, hidden and disabled update the radios and the Tab stop', async () => {
-  await mount(THREE);
+  await mount(`<button id="before">x</button>${THREE}`);
   const radios = () => page.evaluate(() => [...document.getElementById('s')!.shadowRoot!.querySelectorAll<HTMLInputElement>('input.control')].map((r) => `${r.value}${r.checked ? '*' : ''}${r.disabled ? '!' : ''}`));
+  /** Tab from the button before the control: the value of the radio that takes the focus. */
+  const tabStop = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.locator('#before').focus();
+    await page.keyboard.press('Tab');
+    return activeValue();
+  };
   expect(await radios()).toEqual(['a', 'b*', 'c']);
+  expect(await tabStop()).toBe('b');
   await page.evaluate(() => document.querySelectorAll('glass-segment')[0]!.setAttribute('hidden', ''));
   await until(() => document.getElementById('s')!.shadowRoot!.querySelectorAll('input.control').length === 2);
   expect(await radios()).toEqual(['b*', 'c']);
+  expect(await tabStop()).toBe('b');
   await page.evaluate(() => document.querySelectorAll('glass-segment')[2]!.setAttribute('disabled', ''));
   await until(() => (document.getElementById('s')!.shadowRoot!.querySelectorAll('input.control')[1] as HTMLInputElement).disabled);
   expect(await radios()).toEqual(['b*', 'c!']);
+  expect(await tabStop()).toBe('b');
   await page.evaluate(() => document.querySelectorAll('glass-segment')[1]!.remove());
   await until(() => document.getElementById('s')!.shadowRoot!.querySelectorAll('input.control').length === 1);
   expect(await radios()).toEqual(['c!']);

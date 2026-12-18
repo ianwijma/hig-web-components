@@ -211,6 +211,45 @@ test('the Tab stop is the checked radio, and the first enabled one while none is
   expect(await focused()).toBe('a');
 });
 
+test('focus() lands on the checked radio, else the first enabled one; Space then selects that one', async () => {
+  await mount(THREE);
+  const focused = () => page.evaluate(() => (document.getElementById('s')!.shadowRoot!.activeElement as HTMLInputElement | null)?.value);
+  await page.evaluate(() => document.getElementById('s')!.focus());
+  expect(await focused()).toBe('b');
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    (document.getElementById('s') as Control).value = '';
+  });
+  await page.evaluate(() => (document.getElementById('s') as Control).updateComplete);
+  await page.evaluate(() => document.querySelectorAll('glass-segment')[0]!.setAttribute('disabled', ''));
+  await until(() => (document.getElementById('s')!.shadowRoot!.querySelector('input.control') as HTMLInputElement).disabled);
+  await page.evaluate(() => document.getElementById('s')!.focus());
+  expect(await focused()).toBe('b');
+  await page.keyboard.press('Space');
+  expect((await info()).value).toBe('b');
+});
+
+test('a selected segment that is disabled keeps the selected look and the control still has an enabled Tab stop', async () => {
+  await mount(`<button id="before">x</button><glass-segmented-control id="s" aria-label="V" value="b">
+    <glass-segment value="a">A</glass-segment><glass-segment value="b" disabled>B</glass-segment><glass-segment value="c">C</glass-segment>
+  </glass-segmented-control>`);
+  const result = await page.evaluate(() => {
+    const root = document.getElementById('s')!.shadowRoot!;
+    const radios = [...root.querySelectorAll<HTMLInputElement>('input.control')];
+    return {
+      value: (document.getElementById('s') as Control).value,
+      thumb: root.querySelectorAll('.thumb').length,
+      selectedClass: [...root.querySelectorAll('label[part=segment]')].map((label) => label.classList.contains('selected')),
+      checkedAndDisabled: radios.filter((radio) => radio.checked && radio.disabled).length,
+      tabbable: radios.filter((radio) => !radio.disabled && radio.tabIndex >= 0).length,
+    };
+  });
+  expect(result).toEqual({ value: 'b', thumb: 1, selectedClass: [false, true, false], checkedAndDisabled: 0, tabbable: 2 });
+  await page.locator('#before').focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => (document.getElementById('s')!.shadowRoot!.activeElement as HTMLInputElement | null)?.value)).toBe('a');
+});
+
 // Tap and drag
 
 test('a tap fires input then change once and sets the value; the same segment again fires nothing', async () => {
@@ -312,20 +351,40 @@ test('required with no selection is invalid; a selection makes it valid; a reset
 
 test('setCustomValidity makes the control invalid, shows the invalid look and an empty message clears it', async () => {
   await mount(`<form><glass-segmented-control id="s" aria-label="V" value="a"><glass-segment value="a">A</glass-segment><glass-segment value="b">B</glass-segment></glass-segmented-control></form>`);
-  const state = () =>
+  const look = () =>
     page.evaluate(() => {
       const host = document.getElementById('s') as Control;
-      return { valid: host.checkValidity(), invalid: host.matches(':state(invalid)') || host.matches(':invalid') };
+      return { valid: host.validity.valid, invalid: host.matches(':state(invalid)'), ring: getComputedStyle(host.shadowRoot!.querySelector('.base')!).boxShadow };
     });
-  expect((await state()).valid).toBe(true);
+  const red = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    // The token is read where the control reads it: inside its track.
+    probe.style.color = 'var(--glass-color-red)';
+    document.getElementById('s')!.shadowRoot!.querySelector('.base')!.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  const before = await look();
+  expect(before.invalid).toBe(false);
+  expect(before.ring).not.toContain(red);
+  // A check that fails shows the look (the invalid event touches the control).
   await page.evaluate(() => (document.getElementById('s') as Control).setCustomValidity('Pick another'));
-  const bad = await state();
+  await page.evaluate(() => (document.getElementById('s') as Control).checkValidity());
+  const bad = await look();
   expect(bad.valid).toBe(false);
   expect(bad.invalid).toBe(true);
+  expect(bad.ring).toContain(red);
+  // Touched now: a selection keeps the message and the look; clearing the message clears the look at once.
   await page.locator('glass-segmented-control label').nth(1).click();
-  expect((await state()).valid).toBe(false);
+  expect((await look()).invalid).toBe(true);
   await page.evaluate(() => (document.getElementById('s') as Control).setCustomValidity(''));
-  expect((await state()).valid).toBe(true);
+  const good = await look();
+  expect(good.valid).toBe(true);
+  expect(good.invalid).toBe(false);
+  expect(good.ring).not.toContain(red);
+  await page.evaluate(() => (document.getElementById('s') as Control).setCustomValidity('Again'));
+  expect((await look()).invalid).toBe(true);
 });
 
 test('a disabled control leaves the form data, disables every radio and ignores a tap', async () => {
@@ -422,13 +481,15 @@ test('the height grows with the text (a minimum, not a fixed height)', async () 
   const heights = await page.evaluate(() => {
     const host = document.getElementById('s') as Control;
     const before = host.getBoundingClientRect().height;
-    host.style.fontSize = '40px';
-    for (const segment of host.querySelectorAll('glass-segment')) (segment as HTMLElement).style.fontSize = '40px';
-    return { before, after: host.getBoundingClientRect().height, min: getComputedStyle(host.shadowRoot!.querySelector('.base')!).minBlockSize, block: getComputedStyle(host.shadowRoot!.querySelector('.base')!).blockSize };
+    // Text scaling: a much bigger text size and line height (the tokens the control reads).
+    host.style.setProperty('--glass-size-segmented-text', '40px');
+    host.style.setProperty('--glass-size-segmented-line-height', '60px');
+    return { before, after: host.getBoundingClientRect().height, min: getComputedStyle(host.shadowRoot!.querySelector('.base')!).minBlockSize };
   });
   expect(heights.min).not.toBe('0px');
   expect(heights.min).not.toBe('auto');
-  expect(heights.after).toBeGreaterThanOrEqual(heights.before);
+  // A fixed block size would keep it at `before`: it must grow by the extra line height (60 - 18, less the minimum's slack).
+  expect(heights.after).toBeGreaterThan(heights.before + 20);
 });
 
 test('Increase Contrast draws a border on the track and the thumb', async () => {
@@ -486,6 +547,27 @@ test('forced colours: selected, unselected, disabled and selected-disabled look 
   await page.evaluate(() => (document.getElementById('s') as Control).updateComplete);
   const both = await read();
   expect(both.fill).not.toBe(colours.fill);
+});
+
+test('forced colours with the Apple focus ring: the focus is still a system-colour outline, and the accent shadow is gone', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(THREE);
+  await page.evaluate(() => window.glassSegmentedControl.configure({ focusRing: 'apple' }));
+  await until(() => document.getElementById('s')!.matches(':state(focus-ring-apple)'));
+  await page.locator('glass-segmented-control input.control').nth(1).focus();
+  await page.keyboard.press('ArrowRight');
+  const result = await page.evaluate(() => {
+    const root = document.getElementById('s')!.shadowRoot!;
+    const radio = root.querySelector<HTMLInputElement>('input.control:focus-visible')!;
+    const style = getComputedStyle(radio);
+    const segment = getComputedStyle(radio.parentElement!);
+    return { width: style.outlineWidth, style: style.outlineStyle, colour: style.outlineColor, shadow: segment.boxShadow };
+  });
+  expect(result.style).toBe('solid');
+  expect(result.width).not.toBe('0px');
+  // CanvasText under forced colours with the default scheme is black; the accent is never an outline colour here.
+  expect(result.colour).toBe('rgb(0, 0, 0)');
+  expect(result.shadow).toBe('none');
 });
 
 test('axe finds nothing on a labelled control with text and icon-only segments', async () => {

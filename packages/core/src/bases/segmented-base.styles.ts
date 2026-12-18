@@ -101,7 +101,8 @@ export const segmentedBaseStyles = css`
     border-radius: var(--_thumb-radius);
     cursor: pointer;
   }
-  .segment:has(.control:checked) {
+  /* \`selected\` is set from the value, not from \`:checked\`: a selected segment that is disabled has no checked radio. */
+  .segment.selected {
     font-weight: var(--glass-font-segmented-weight-selected);
   }
   :host(:not(:state(disabled))) .segment:has(.control:disabled) {
@@ -113,7 +114,7 @@ export const segmentedBaseStyles = css`
   }
   /* Hover: a pointer that can hover, over an enabled segment that is not the thumb. */
   @media (hover: hover) {
-    .segment:hover:not(:has(.control:checked, .control:disabled)) {
+    .segment:hover:not(.selected, :has(.control:disabled)) {
       background: color-mix(in srgb, var(--glass-color-label) 6%, transparent);
     }
   }
@@ -181,6 +182,10 @@ export const segmentedBaseStyles = css`
   :host(:state(more-contrast)) .fill {
     border: var(--_strong) solid var(--glass-color-label);
   }
+  /* Invalid after the user touched the control (like :user-invalid): a red ring. It comes after the contrast ring, so it wins. */
+  :host(:state(invalid)) .base {
+    box-shadow: 0 0 0 var(--glass-width-field-ring) var(--glass-color-red);
+  }
 
   /* Forced colours: system colours only. Selected is Highlight, disabled is GrayText, focus is an outline. */
   @media (forced-colors: active) {
@@ -200,10 +205,10 @@ export const segmentedBaseStyles = css`
       border: 0;
       box-shadow: none;
     }
-    .segment:has(.control:checked) {
+    .segment.selected {
       color: HighlightText;
     }
-    .segment:hover:not(:has(.control:checked, .control:disabled)) {
+    .segment:hover:not(.selected, :has(.control:disabled)) {
       background: transparent;
       text-decoration: underline;
     }
@@ -211,7 +216,7 @@ export const segmentedBaseStyles = css`
       color: GrayText;
       opacity: 1;
     }
-    .segment:has(.control:checked:disabled) {
+    .segment.selected:has(.control:disabled) {
       color: Canvas;
     }
     :host(:state(disabled)) .fill,
@@ -225,18 +230,27 @@ export const segmentedBaseStyles = css`
     :host(:state(disabled)) .segment {
       color: GrayText;
     }
-    :host(:state(disabled)) .segment:has(.control:checked) {
+    :host(:state(disabled)) .segment.selected {
       color: Canvas;
     }
     .segment.separator::before {
       background: ButtonText;
     }
-    .control:focus-visible {
+    /* The Apple ring is an accent shadow with no system colour: here the ring is the same outline in both focus ring settings. */
+    .control:focus-visible,
+    :host(:state(focus-ring-apple)) .control:focus-visible {
       outline: var(--glass-width-focus-ring) solid CanvasText;
       outline-offset: calc(var(--glass-width-focus-ring) * -1);
     }
     :host(:state(focus-ring-apple)) .segment:has(.control:focus-visible) {
       outline: none;
+      box-shadow: none;
+    }
+    /* Invalid: the red ring has no system colour, so the track border turns dashed (colour alone must not carry it). */
+    :host(:state(invalid)) .base {
+      box-shadow: none;
+      border-style: dashed;
+      border-color: LinkText;
     }
   }
 `;
