@@ -114,8 +114,12 @@ export const listRowStyles = css`
     border-block-end: var(--_glass-row-sep-main, var(--glass-width-separator)) solid var(--_glass-list-separator-color, var(--glass-color-separator));
     pointer-events: none;
   }
-  /* Controls in the tail take the pointer themselves. A custom control that is none of these gets a tabindex or a role. */
-  .tail ::slotted(:is(a, button, input, select, textarea, summary, label, [role], [tabindex], [contenteditable], glass-button, glass-icon-button, glass-link, glass-switch, glass-list)) {
+  /*
+   * Everything slotted in the tail takes the pointer, so a control nested in a wrapper (a switch in a div, buttons in a group)
+   * works: pointer-events is inherited, so the wrapper's children get it too. The cover stays below the tail. A pointer on
+   * the empty space of the tail, the accessory or the rest of the row reaches the cover and activates the row.
+   */
+  .tail ::slotted(*) {
     pointer-events: auto;
   }
   /* The ring is drawn on the cover, so it surrounds the whole row, inside it: paint containment clips it outside. */

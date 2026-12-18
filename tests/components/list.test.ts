@@ -999,21 +999,38 @@ test('L-12c 5000 rows, multiple: Control or Command with A selects all and again
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, metaKey: true, bubbles: true, composed: true, cancelable: true }));
     // Half of the rows selected first, so the union has real work.
     list.selectedValues = Array.from({ length: 2500 }, (_, index) => `r${index * 2}`);
-    const start = performance.now();
-    selectAll();
-    const afterFirst = performance.now() - start;
-    const all = list.selectedValues.length;
-    const second = performance.now();
-    selectAll();
-    return { afterFirst, afterSecond: performance.now() - second, all, none: list.selectedValues.length };
+    // Not a clock (it differs by engine and machine): count the work. Every element an `includes` or `indexOf` may look at is
+    // counted. A nested loop (`selected.includes(item)` for every row) looks at rows times selected, a set lookup at none.
+    let scanned = 0;
+    const originals = { includes: Array.prototype.includes, indexOf: Array.prototype.indexOf };
+    const count = <T extends (...args: never[]) => unknown>(original: T) =>
+      function (this: unknown[], ...args: Parameters<T>) {
+        if ((args as unknown[])[0] instanceof Element) scanned += this.length;
+        return (original as unknown as (...a: unknown[]) => unknown).apply(this, args);
+      };
+    Array.prototype.includes = count(originals.includes) as typeof Array.prototype.includes;
+    Array.prototype.indexOf = count(originals.indexOf) as typeof Array.prototype.indexOf;
+    let first: number;
+    let all: number;
+    let none: number;
+    try {
+      selectAll();
+      first = scanned;
+      all = list.selectedValues.length;
+      selectAll();
+      none = list.selectedValues.length;
+    } finally {
+      Array.prototype.includes = originals.includes;
+      Array.prototype.indexOf = originals.indexOf;
+    }
+    return { scannedFirst: first, scannedBoth: scanned, all, none };
   });
   expect(result.all).toBe(5000);
   expect(result.none).toBe(0);
-  // Chromium: about 35 to 50 ms here (the attribute writes dominate); a regression to nested loops over 5000 rows adds to that.
-  // WebKit runs the same pass several times slower on the CI machines (about 600 ms here).
-  const budget = engineName === 'chromium' ? 300 : 2500;
-  expect(result.afterFirst).toBeLessThan(budget);
-  expect(result.afterSecond).toBeLessThan(budget);
+  // 5000 rows: the nested loops looked at about 12 million elements for the first pass alone; a linear pass at a few per row.
+  // The bound is 20 per row, far below quadratic (5000 per row at most) and independent of the engine.
+  expect(result.scannedFirst).toBeLessThan(5000 * 20);
+  expect(result.scannedBoth).toBeLessThan(5000 * 40);
 }, 120000);
 
 test('L-12b rows skip layout while off screen (content-visibility: auto) and the list is found again only when the children change', async () => {
@@ -1133,9 +1150,11 @@ for (const selection of ['single', 'multiple'] as const) {
 
 for (const selection of ['single', 'multiple'] as const) {
   // The list is connected, but has not rendered yet (same task): the value waits for its rows, whether they come before or after it.
+  // 'upgrade' is the markup upgraded by `define`, then `selectedValues` set: for `value` it is the case of L-16b and L-16c.
   for (const order of ['rows-before', 'rows-after', 'upgrade'] as const) {
     for (const how of ['value', 'selectedValues'] as const) {
-      test(`L-16e ${selection}: ${how} set after connect and before the first render (${order}) selects the rows and is not overwritten`, async () => {
+      if (order === 'upgrade' && how === 'value') continue;
+      test(`L-16e ${selection}: ${how} set on a connected list before its first render, ${order === 'upgrade' ? 'the markup just upgraded' : order === 'rows-before' ? 'the rows already inside' : 'the rows added after'}, selects the rows and is not overwritten`, async () => {
         await page.evaluate(
           ({ mode, order, how, markup }) => {
             const set = (list: ListEl) => {
@@ -1174,6 +1193,55 @@ for (const selection of ['single', 'multiple'] as const) {
         );
       });
     }
+  }
+}
+
+// L-16f: reading back right after setting returns what was set, attached or not, with or without rows, before any render.
+for (const selection of ['single', 'multiple'] as const) {
+  for (const where of ['detached with rows', 'detached without rows', 'attached before the first render'] as const) {
+    test(`L-16f ${selection}, ${where}: value and selectedValues read back as set, at once and after the render`, async () => {
+      const result = await page.evaluate(
+        async ({ mode, where }) => {
+          window.glassList.defineAll();
+          const list = document.createElement('glass-list') as ListEl;
+          list.setAttribute('selection', mode);
+          const rows = ['a', 'b', 'c'].map((v) => {
+            const el = document.createElement('glass-list-row');
+            el.setAttribute('value', v);
+            el.textContent = v;
+            return el;
+          });
+          if (where === 'detached with rows') list.append(...rows);
+          const wanted = mode === 'multiple' ? ['b', 'c'] : ['b'];
+          const reads: Record<string, unknown> = {};
+          list.selectedValues = wanted;
+          reads.valuesAfterValues = [...list.selectedValues];
+          reads.valueAfterValues = list.value;
+          list.value = 'c';
+          reads.valueAfterValue = list.value;
+          reads.valuesAfterValue = [...list.selectedValues];
+          list.selectedValues = wanted;
+          if (where === 'attached before the first render') document.body.append(list);
+          if (where !== 'detached with rows') list.append(...rows);
+          if (where !== 'attached before the first render') document.body.append(list);
+          await list.updateComplete;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          reads.finalValues = [...list.selectedValues];
+          reads.finalValue = list.value;
+          return reads;
+        },
+        { mode: selection, where },
+      );
+      const wanted = selection === 'multiple' ? ['b', 'c'] : ['b'];
+      expect(result).toEqual({
+        valuesAfterValues: wanted,
+        valueAfterValues: 'b',
+        valueAfterValue: 'c',
+        valuesAfterValue: ['c'],
+        finalValues: wanted,
+        finalValue: 'b',
+      });
+    });
   }
 }
 
@@ -1413,10 +1481,49 @@ test('L-8g a disclosure row: the button holds leading and content only; a switch
   expect(await clicks()).toEqual(['d:row']);
   await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
   expect(await clicks()).toEqual(['d:row']);
-  // A plain text detail in trailing is part of the row: a click on it activates the row.
+  // Slotted trailing content takes the pointer (S13-o), so a click on the plain text detail is its own; the empty space after it is the row.
   const detail = (await page.locator('#detail').boundingBox())!;
   await page.mouse.click(detail.x + detail.width / 2, detail.y + detail.height / 2);
+  expect(await clicks()).toEqual(['t:detail']);
+  const plain = (await page.locator('#t').boundingBox())!;
+  await page.mouse.click(plain.x + plain.width - 4, plain.y + plain.height / 2);
   expect(await clicks()).toEqual(['t:row']);
+});
+
+test('L-8i a disclosure row: a control nested in a trailing wrapper (switch in a div, buttons in a group) gets its own click and does not activate the row; empty trailing space still does', async () => {
+  await mount(
+    '<glass-list aria-label="Settings">' +
+      '<glass-list-row id="n" accessory="disclosure">Nested<div slot="trailing"><input type="checkbox" role="switch" id="sw" aria-label="Wi-Fi" /></div></glass-list-row>' +
+      '<glass-list-row id="g" accessory="disclosure">Group<div slot="trailing" role="group" aria-label="Actions"><button id="b1">One</button><button id="b2">Two</button></div></glass-list-row>' +
+      '</glass-list>',
+  );
+  await page.evaluate(() => {
+    const clicks: string[] = [];
+    (window as unknown as { clicks: string[] }).clicks = clicks;
+    for (const el of document.querySelectorAll('glass-list-row')) {
+      el.addEventListener('click', (e) => {
+        const viaAction = e.composedPath().some((node) => node instanceof HTMLButtonElement && (node.getAttribute('part') ?? '').includes('action'));
+        clicks.push(`${el.id}:${viaAction ? 'row' : (e.target as Element).id}`);
+      });
+    }
+  });
+  const clicks = () => page.evaluate(() => (window as unknown as { clicks: string[] }).clicks.splice(0));
+  // Real pointer clicks at the centre of the control, so what is on top decides.
+  const clickAt = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await clickAt('#sw');
+  expect(await clicks()).toEqual(['n:sw']);
+  expect(await page.evaluate(() => (document.querySelector('#sw') as HTMLInputElement).checked)).toBe(true);
+  await clickAt('#b2');
+  expect(await clicks()).toEqual(['g:b2']);
+  // The edge after the trailing content (empty space of the tail) is the row.
+  for (const id of ['n', 'g']) {
+    const box = (await page.locator(`#${id}`).boundingBox())!;
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    expect(await clicks()).toEqual([`${id}:row`]);
+  }
 });
 
 test('L-8e inside a listbox a disclosure row has no button: the option is the action', async () => {
@@ -1490,6 +1597,42 @@ test('L-14d dark: the exception is off, so text below 4.5 is reported (the real 
   await contrastPage(CONTRAST_PAGE('', '--glass-color-label-secondary: #333'), 'dark');
   expect((await contrast()).length).toBeGreaterThan(0);
 }, 60_000);
+
+// L-14e: the selected macOS row is white on the accent in both modes (S13-i): its own title, subtitle and trailing detail are excepted.
+const SELECTED_PAGE = (extra = '') =>
+  '<div id="storybook-root"><main><h1>Lists</h1><glass-list platform="macos" variant="plain" selection="single" aria-label="Selected">' +
+  `<glass-list-row value="a" selected>Title<span slot="subtitle">Subtitle</span><span slot="trailing">Detail</span>${extra}</glass-list-row>` +
+  '<glass-list-row value="b">Other</glass-list-row></glass-list></main></div>';
+
+/** The selected row shows the accent only while the list is focused (S13-b): Tab moves focus to it. */
+async function selectedContrastPage(markup: string, scheme: 'light' | 'dark') {
+  await contrastPage(markup, scheme);
+  await page.keyboard.press('Tab');
+  await settled();
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`L-14e ${scheme}: the title, subtitle and trailing detail of a selected macOS row are excepted, and found without the exception`, async () => {
+    await selectedContrastPage(SELECTED_PAGE(), scheme);
+    expect(await contrast()).toEqual([]);
+    const found = await contrast([]);
+    // Without the exception the title, the subtitle and the detail are each reported (the title only in light: 3.52 there).
+    expect(found.some((entry) => entry.includes('[slot="subtitle"]'))).toBe(true);
+    expect(found.some((entry) => entry.includes('[slot="trailing"]'))).toBe(true);
+  }, 60_000);
+
+  test(`L-14f ${scheme}: a low contrast link, button or coloured text inside a selected macOS row is still reported`, async () => {
+    for (const extra of [
+      '<a slot="trailing" href="#x" style="color: #ccc">Link</a>',
+      '<button slot="trailing" style="color: #ccc; background: none; border: 0">Button</button>',
+      '<span slot="trailing" style="color: #ccc">Pale</span>',
+      '<span slot="subtitle"><a href="#x" style="color: #ccc">Inner link</a></span>',
+    ]) {
+      await selectedContrastPage(SELECTED_PAGE(extra), scheme);
+      expect({ scheme, extra, found: (await contrast()).length > 0 }).toEqual({ scheme, extra, found: true });
+    }
+  }, 120_000);
+}
 
 test('L-15 importing the modules defines nothing and adds nothing to the page', async () => {
   const state = await page.evaluate(() => ({

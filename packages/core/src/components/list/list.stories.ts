@@ -167,6 +167,24 @@ export const Selection: StoryObj = {
   },
 };
 
+/** A selected row with a subtitle and a trailing detail: white on the accent on macOS (contrast exception S13-i, S13-p), the checkmark on iOS. */
+export const SelectionText: StoryObj = {
+  tags: ['focusable'],
+  render: () => {
+    const rows = (): HTMLElement[] => [
+      section('Networks', [
+        row('Home', { value: 'home', selected: true }, { subtitle: 'Connected', trailing: 'Strong' }),
+        row('Office', { value: 'office' }, { subtitle: 'Saved', trailing: 'Weak' }),
+      ]),
+    ];
+    return grid([
+      { name: 'macos single', element: list({ platform: 'macos', selection: 'single', variant: 'plain' }, rows()) },
+      { name: 'macos multiple', element: list({ platform: 'macos', selection: 'multiple', variant: 'plain' }, rows()) },
+      { name: 'ios single', element: list({ platform: 'ios', selection: 'single', variant: 'inset-grouped' }, rows()) },
+    ]);
+  },
+};
+
 /** Row parts: leading icon, subtitle, trailing detail and each accessory. The detail button needs a list without selection (S13-j). */
 export const Rows: StoryObj = {
   render: () => {

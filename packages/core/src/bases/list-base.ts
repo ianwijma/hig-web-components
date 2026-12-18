@@ -192,6 +192,9 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
 
   /** The values of the selected rows, in list order. Setting it selects the rows with these values; no event is fired. */
   get selectedValues(): string[] {
+    // Values that still wait for their rows read back as set, until the rows are there and take them.
+    if (this.#pendingValues !== null) return [...this.#pendingValues];
+    if (this.#pendingValue !== null) return this.#pendingValue === '' ? [] : [this.#pendingValue];
     return this.#currentRows().filter((row) => this.#isSelected(row)).map((row) => row.itemValue);
   }
 
@@ -200,6 +203,13 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     if (values.length > 0 && this.#mustWait()) {
       this.#pendingValues = [...values];
       this.#pendingValue = null;
+      // `value` is the first selected value, here too.
+      this.#applying = true;
+      try {
+        this.value = values[0] ?? '';
+      } finally {
+        this.#applying = false;
+      }
       this.#queueRefresh();
       return;
     }

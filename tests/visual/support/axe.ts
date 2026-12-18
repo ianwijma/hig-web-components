@@ -89,11 +89,16 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     scheme: 'light',
     selector: `${secondaryText('glass-list-row', ['subtitle', 'trailing'])}, ${secondaryText('glass-list-section', ['header', 'footer'])}`,
   },
-  // The selected row of a focused macOS list: white title on the accent fill, lowest measured 3.23:1 in dark mode (S13-i,
-  // like the filled buttons above). Only the title of a selected macOS row (a path into its shadow root).
+  // The selected row of a focused macOS list: white text on the accent fill, lowest measured 3.52:1 in light and 3.23:1 in dark
+  // mode (S13-i, S13-p, like the filled buttons above). Only the row's own text, in both modes: the title (a path into its shadow
+  // root) and the plain text of its subtitle and trailing detail. A link, a button or a glass control inside is still checked.
   {
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-list-row:state(selected):state(platform-macos)', '.title'] },
+  },
+  {
+    rule: 'color-contrast',
+    selector: secondaryText('glass-list-row:state(selected):state(platform-macos)', ['subtitle', 'trailing']),
   },
 ];
 
