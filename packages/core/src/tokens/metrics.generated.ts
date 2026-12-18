@@ -126,6 +126,10 @@ export const metricTokenStyles = css`
   --glass-space-button-gap-large: 4px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
+  --glass-space-disclosure-gap: 6px;
+  --glass-space-disclosure-content-gap: 8px;
+  --glass-space-box-padding: 12px;
+  --glass-space-box-title-gap: 8px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 1000px;
   --glass-radius-field: 26px;
@@ -138,6 +142,9 @@ export const metricTokenStyles = css`
   --glass-radius-large: 38px;
   --glass-radius-focus-ring: 6px;
   --glass-radius-keycap: 6px;
+  --glass-radius-disclosure-button: 6px;
+  --glass-radius-box: 12px;
+  --glass-radius-card: 20px;
   --glass-size-control-height-small: 28px;
   --glass-size-control-height-medium: 34px;
   --glass-size-control-height-large: 50px;
@@ -152,6 +159,7 @@ export const metricTokenStyles = css`
   --glass-size-alert-width: 300px;
   --glass-size-scroll-edge: 48px;
   --glass-size-scrollbar-thin: 8px;
+  --glass-size-disclosure-button: 24px;
   --glass-size-switch-track-width-small: 44px;
   --glass-size-switch-track-width-medium: 64px;
   --glass-size-switch-track-width-large: 80px;
@@ -349,6 +357,10 @@ export const metricTokenStyles = css`
   --glass-space-button-gap-large: 4px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
+  --glass-space-disclosure-gap: 6px;
+  --glass-space-disclosure-content-gap: 6px;
+  --glass-space-box-padding: 12px;
+  --glass-space-box-title-gap: 6px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 6px;
   --glass-radius-field: 6px;
@@ -361,6 +373,9 @@ export const metricTokenStyles = css`
   --glass-radius-large: 20px;
   --glass-radius-focus-ring: 6px;
   --glass-radius-keycap: 4px;
+  --glass-radius-disclosure-button: 6px;
+  --glass-radius-box: 6px;
+  --glass-radius-card: 12px;
   --glass-size-control-height-small: 20px;
   --glass-size-control-height-medium: 24px;
   --glass-size-control-height-large: 32px;
@@ -375,6 +390,7 @@ export const metricTokenStyles = css`
   --glass-size-alert-width: 260px;
   --glass-size-scroll-edge: 48px;
   --glass-size-scrollbar-thin: 8px;
+  --glass-size-disclosure-button: 24px;
   --glass-size-switch-track-width-small: 44px;
   --glass-size-switch-track-width-medium: 54px;
   --glass-size-switch-track-width-large: 64px;
