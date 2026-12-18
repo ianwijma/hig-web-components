@@ -298,6 +298,15 @@ export class GlassEffectGroup extends GlassElement {
     return false;
   }
 
+  /**
+   * Whether the look of a member (`glass` against `glass-prominent`) is part of the merge key, so a filled item stays its own shape.
+   * Off by default: members merge whatever their look. Bars turn it on.
+   * @internal
+   */
+  protected get mergeByLook(): boolean {
+    return false;
+  }
+
   readonly #entries = new Map<GroupMember, Entry>();
   /** Members that were released since the last frame. A member that joins again in the same task did not leave. */
   readonly #limbo = new Map<GroupMember, Entry>();
@@ -777,6 +786,7 @@ export class GlassEffectGroup extends GlassElement {
     const refreshLook = this.#stylesStale || this.#wasAnimating;
     this.#stylesStale = false;
 
+    const mergeByLook = this.mergeByLook;
     for (const entry of this.#entries.values()) {
       if (entry.scrollersStale) {
         entry.scrollersStale = false;
@@ -818,7 +828,7 @@ export class GlassEffectGroup extends GlassElement {
             h,
             r: Math.min(info.radius, w / 2, h / 2),
             // The opacity is part of the key: only members that fade the same way merge, and the shape surface gets that opacity.
-            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100), info.look].join(SEP),
+            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100), ...(mergeByLook ? [info.look] : [])].join(SEP),
           };
         }
       }

@@ -108,11 +108,15 @@ test('in a toolbar the items of a group merge into one capsule, and split back i
   expect(errors()).toEqual([]);
 });
 
-test('a filled (glass-prominent) item never merges with a plain glass item next to it, and the overflow button stays its own shape', async () => {
+test('in a bar a filled (glass-prominent) item never merges with a plain glass item; a toolbar group still merges its members (S06-f)', async () => {
   await mount(`<glass-toolbar-group id="mix" label="Mixed"><glass-button variant="glass">A</glass-button><glass-button variant="glass-prominent">B</glass-button></glass-toolbar-group>
-    <glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 700px"><glass-button variant="glass">A</glass-button><glass-button variant="glass-prominent">Send</glass-button></glass-toolbar>`);
-  expect(await shapes('mix')).toHaveLength(2);
+    <glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 700px"><glass-button variant="glass">A</glass-button><glass-button variant="glass-prominent">Send</glass-button></glass-toolbar>
+    <glass-toolbar id="narrow" platform="ios" aria-label="B" style="inline-size: 200px">${Array.from({ length: 6 }, (_, i) => `<glass-button variant="glass" style="inline-size: 80px">I${i}</glass-button>`).join('')}<glass-button slot="trailing" variant="glass-prominent">Send</glass-button></glass-toolbar>`);
+  expect(await shapes('mix')).toHaveLength(1);
   expect(await shapes('bar')).toHaveLength(2);
+  // The overflow button is shown beside the Send button: they are two shapes at least (the button, the filled item).
+  expect(await page().evaluate(() => (document.getElementById('narrow')!.shadowRoot!.querySelector('.overflow') as HTMLElement).hidden)).toBe(false);
+  expect((await shapes('narrow')).length).toBeGreaterThanOrEqual(2);
   expect(errors()).toEqual([]);
 });
 

@@ -328,6 +328,11 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     return true;
   }
 
+  /** A filled item (`glass-prominent`, a Send) stays its own shape beside plain ones: the look is part of the merge key (S32-w). */
+  protected override get mergeByLook(): boolean {
+    return true;
+  }
+
   /** The edge of the scroller that content hides behind: `top` for a top bar, `bottom` for a bottom bar. */
   protected get scrollEdge(): 'top' | 'bottom' {
     return 'top';
