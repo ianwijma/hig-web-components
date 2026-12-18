@@ -23,14 +23,16 @@ function row(name: string, attributes: Record<string, string | boolean>, hold?: 
 const stories: ComponentStories = {
   tag: 'glass-link',
   register: () => define(GlassLink),
-  args: { href: '#example', underline: 'none' },
+  args: { href: '#example', underline: 'auto' },
   content: 'Learn more',
   states: [
     row('rest', {}),
     row('hover', {}, 'hover'),
-    // No held press row: a pressed link dims its text on purpose, and axe (which the visual suite runs on every story) reads a dimmed link as a contrast failure. The browser test checks the dim.
+    // The pressed link dims its text on purpose (`--glass-opacity-pressed`); the visual suite's axe list skips colour contrast for it only.
+    row('pressed', {}, 'press'),
     // Only one element can hold focus per page: this is the page's one focus row.
     row('focus-visible', {}, 'focus'),
+    row('underline auto (standalone: none)', { underline: 'auto' }),
     row('underline none', { underline: 'none' }),
     row('underline hover (hovered)', { underline: 'hover' }, 'hover'),
     row('underline always', { underline: 'always' }),
@@ -60,7 +62,7 @@ function decorateStates(root: HTMLElement): HTMLElement {
 
 const states = statesStory(stories);
 
-/** Rest, hover, pressed, focus, the three underlines, no href, a new tab, a download and right-to-left text. */
+/** Rest, hover, pressed, focus, the four underlines, no href, a new tab, a download and right-to-left text. */
 export const States: StoryObj = {
   ...states,
   render: (args, context) => decorateStates((states.render as (a: unknown, c: unknown) => HTMLElement)(args, context)),
@@ -100,7 +102,7 @@ export const Sizes: StoryObj = {
   },
 };
 
-/** A link inside a sentence, wrapping over two lines, with the three underlines. */
+/** A link inside a sentence, wrapping over two lines, with the four underlines (`auto` underlines it in running text). */
 export const InText: StoryObj = {
   render: () => {
     stories.register?.();
@@ -109,7 +111,7 @@ export const InText: StoryObj = {
       'style',
       'max-inline-size: 280px; padding: var(--glass-space-content); background: var(--glass-color-background); color: var(--glass-color-label); font: var(--glass-font-body-weight) var(--glass-font-body-size) / var(--glass-font-body-line-height) var(--glass-font-sans);',
     );
-    root.innerHTML = ['none', 'hover', 'always']
+    root.innerHTML = ['auto', 'none', 'hover', 'always']
       .map((underline) => `<p>Read the <glass-link href="#example" underline="${underline}">terms of use and the privacy notice</glass-link> before you continue. (underline ${underline})</p>`)
       .join('');
     return root;

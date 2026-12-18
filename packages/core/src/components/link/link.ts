@@ -11,9 +11,17 @@ import { PressController } from '../../interaction/press';
 import { linkStyles } from './link.styles';
 
 /** How a link is underlined (S06). */
-export type GlassLinkUnderline = 'none' | 'hover' | 'always';
+export type GlassLinkUnderline = 'auto' | 'none' | 'hover' | 'always';
 
-const UNDERLINES: readonly GlassLinkUnderline[] = ['none', 'hover', 'always'];
+const UNDERLINES: readonly GlassLinkUnderline[] = ['auto', 'none', 'hover', 'always'];
+
+/** True when a sibling text node of the link holds more than white space: the link sits in running text. */
+function hasSiblingText(link: Node): boolean {
+  for (const node of link.parentNode?.childNodes ?? []) {
+    if (node !== link && node.nodeType === Node.TEXT_NODE && (node.nodeValue ?? '').trim() !== '') return true;
+  }
+  return false;
+}
 
 /**
  * A styled text link (extra, P18) in the Apple look of `Link`. It wraps a real `<a part="base">` in its shadow root, so
@@ -22,9 +30,14 @@ const UNDERLINES: readonly GlassLinkUnderline[] = ['none', 'hover', 'always'];
  * `hreflang`, `type`, `referrerpolicy` and `ping` are passed to the anchor. A link without `href` is like a native `<a>`
  * without `href`: plain text, not focusable, no link role.
  *
+ * Running text (S06-i): with `underline="auto"` (the default) the link is underlined when it has a sibling text node
+ * with more than white space in its parent (`<p>Read the <glass-link>terms</glass-link>.</p>`), and plain when it stands
+ * alone (a lone link, or only other elements around it). Text that is only inside a sibling element does not count.
+ * Set `underline="none"` or `"always"` to decide for the link.
+ *
  * The text is the accent text colour (`--glass-color-accent-text`, 4.5:1) in the font of the surroundings, with no
  * visited colour and a pointer cursor. While pressed (pointer or Enter) the text dims; under Reduce Motion it dims at
- * once, without a fade. The underline follows `underline` (`none`, `hover`, `always`) and is always on under Increase
+ * once, without a fade. The underline follows `underline` (`auto`, `none`, `hover`, `always`) and is always on under Increase
  * Contrast. Forced colours use `LinkText`. It is an inline element, so it can sit inside a sentence.
  *
  * The accessible name is the text in the default slot, or `aria-label` / `aria-labelledby` on the host (an icon-only link
@@ -43,7 +56,7 @@ const UNDERLINES: readonly GlassLinkUnderline[] = ['none', 'hover', 'always'];
  * @cssstate focus-ring-apple - The `focusRing` setting is `apple`: the Apple focus ring replaces the browser's.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting).
  * @cssstate underline-hover - The underline is `hover`.
- * @cssstate underline-always - The underline is `always`.
+ * @cssstate underline-always - The underline is always on: `always`, or `auto` in running text.
  *
  * @attr {string} href - The address. Without it the link is plain text.
  * @attr {string} target - Where to open it (`_blank`, ...). Native.
@@ -53,7 +66,7 @@ const UNDERLINES: readonly GlassLinkUnderline[] = ['none', 'hover', 'always'];
  * @attr {string} type - Media type of the target. Native.
  * @attr {string} referrerpolicy - Referrer policy of the request. Native.
  * @attr {string} ping - Addresses to notify when the link is followed. Native.
- * @attr {'none' | 'hover' | 'always'} underline - When the text is underlined. Default `none`.
+ * @attr {'auto' | 'none' | 'hover' | 'always'} underline - When the text is underlined. Default `auto`: underlined in running text, plain when the link stands alone.
  * @attr {string} accent - Accent colour (setting).
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
  */
@@ -127,30 +140,55 @@ export class GlassLink extends GlassElement {
   @property()
   accessor ping: string | undefined;
 
-  // S06 open: underline default. `none` is Apple's look and is provisional until the owner decides.
-  /** When the text is underlined: `none` (default), `hover` or `always`. Increase Contrast always underlines. */
+  // S06-i: the default is `auto`. Apple's look (no underline) stands alone; running text needs more than colour (WCAG 1.4.1).
+  /**
+   * When the text is underlined: `auto` (default: underlined in running text, plain when the link stands alone),
+   * `none` (never), `hover` or `always`. Increase Contrast always underlines.
+   */
   @property({ reflect: true })
-  accessor underline: GlassLinkUnderline = 'none';
+  accessor underline: GlassLinkUnderline = 'auto';
 
-  get #underline(): GlassLinkUnderline {
-    return UNDERLINES.includes(this.underline) ? this.underline : 'none';
+  /** `auto` resolved: running text underlines, a standalone link does not. */
+  get #underline(): Exclude<GlassLinkUnderline, 'auto'> {
+    const value = UNDERLINES.includes(this.underline) ? this.underline : 'auto';
+    if (value === 'auto') return this.#inText ? 'always' : 'none';
+    return value;
   }
+
+  #inText = false;
+  #textObserver: MutationObserver | undefined;
+
+  /** Re-reads whether the link sits in running text: a text node next to it in its parent that holds more than white space. */
+  readonly #checkText = (): void => {
+    const next = hasSiblingText(this);
+    if (next === this.#inText) return;
+    this.#inText = next;
+    this.requestUpdate();
+  };
 
   override connectedCallback(): void {
     super.connectedCallback();
     // `host.click()` and a click aimed at the host follow the link like a click on the anchor.
     this.addEventListener('click', this.#onHostClick, true);
+    // Only `auto` needs the surroundings; the text next to the link is watched while the link is connected.
+    this.#inText = hasSiblingText(this);
+    if (this.parentNode && typeof MutationObserver !== 'undefined') {
+      this.#textObserver = new MutationObserver(this.#checkText);
+      this.#textObserver.observe(this.parentNode, { childList: true, characterData: true, subtree: true });
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.removeEventListener('click', this.#onHostClick, true);
+    this.#textObserver?.disconnect();
+    this.#textObserver = undefined;
   }
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     if (changed.has('underline') && !UNDERLINES.includes(this.underline)) {
-      devWarn(`Invalid underline "${this.underline}" on <glass-link>. It is drawn as "none".`);
+      devWarn(`Invalid underline "${this.underline}" on <glass-link>. It is drawn as "auto".`);
     }
     this.setCustomState('underline-hover', this.#underline === 'hover');
     this.setCustomState('underline-always', this.#underline === 'always');

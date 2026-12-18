@@ -41,6 +41,12 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-avatar:state(initials):not(:state(tinted)):not(:state(more-contrast))', '.initials'] },
   },
+  // A pressed link dims its text to Apple's 0.5 (S06-j), so its colour contrast is below 4.5:1 for as long as it is pressed. Only
+  // the anchor of a link that is pressed (the held pressed row); a link at rest is still checked.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-link:state(pressed)', 'a'] },
+  },
 ];
 
 /**

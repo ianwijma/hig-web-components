@@ -3,8 +3,9 @@ import { focusRingStyles } from '../../interaction/focus-ring';
 
 /**
  * Styles of `glass-link` (S06, by rule P19: Apple's `Link`). The text is the accent text colour (4.5:1), the font is
- * inherited, there is no visited colour. Pressing dims the label with the disabled opacity token. The underline follows
- * the `underline` attribute through the custom states `underline-hover` and `underline-always`.
+ * inherited, there is no visited colour. Pressing dims the label with the pressed opacity token. The underline follows
+ * the `underline` attribute through the custom states `underline-hover` and `underline-always` (`auto` resolves to
+ * `always` in running text).
  */
 export const linkStyles = [
   focusRingStyles,
@@ -34,7 +35,7 @@ export const linkStyles = [
     }
     /* Press: the label dims while pressed. */
     :host(:state(pressed)) [part='base'] {
-      opacity: var(--glass-opacity-disabled);
+      opacity: var(--glass-opacity-pressed);
     }
     /* Reduce Motion: no fade, the dim is at once. */
     :host(:state(motion-reduced)) [part='base'],
@@ -42,7 +43,7 @@ export const linkStyles = [
       transition: none;
     }
 
-    /* The underline: none (default, S06 open), hover, always. Increase Contrast always underlines. */
+    /* The underline: auto (running text is always, standalone is none), none, hover, always. Increase Contrast always underlines. */
     :host(:state(underline-hover):state(hover)) [part='base'],
     :host(:state(underline-always)) [part='base'],
     :host(:state(more-contrast)) [part='base'] {

@@ -328,9 +328,45 @@ test('underline: none by default, hover on hover only, always always', async () 
   expect(await decoration('h')).toBe('none');
 });
 
-test('an unknown underline value is drawn as none', async () => {
-  await mount('<glass-link href="#a" underline="wavy">N</glass-link>');
+test('underline auto (default): underlined in running text, plain when the link stands alone', async () => {
+  await mount(
+    '<p><glass-link id="in" href="#a">In</glass-link>, said the text.</p>' +
+      '<p id="p2">Read <glass-link id="mid" href="#a">mid</glass-link> now</p>' +
+      '<p><glass-link id="alone" href="#a">Alone</glass-link></p>' +
+      '<ul><li><glass-link id="item" href="#a">Item</glass-link></li></ul>' +
+      '<p>\n  <glass-link id="ws" href="#a">Spaced</glass-link>\n</p>' +
+      '<p><b>Bold text</b> <glass-link id="elem" href="#a">Next to an element</glass-link></p>',
+  );
+  const decoration = (id: string) => style('text-decoration-line', `#${id}`);
+  expect(await decoration('in')).toBe('underline');
+  expect(await decoration('mid')).toBe('underline');
+  for (const id of ['alone', 'item', 'ws', 'elem']) expect(await decoration(id)).toBe('none');
+});
+
+test('underline auto follows the text around the link when it changes', async () => {
+  await mount('<p id="p"><glass-link href="#a">Link</glass-link></p>');
   expect(await style('text-decoration-line')).toBe('none');
+  await page.evaluate(() => document.querySelector('#p')!.append(document.createTextNode(' and more words')));
+  await until(() => document.querySelector('glass-link')!.matches(':state(underline-always)'));
+  expect(await style('text-decoration-line')).toBe('underline');
+  await page.evaluate(() => document.querySelector('#p')!.lastChild!.remove());
+  await until(() => !document.querySelector('glass-link')!.matches(':state(underline-always)'));
+  expect(await style('text-decoration-line')).toBe('none');
+});
+
+test('underline none and always override the surroundings', async () => {
+  await mount(
+    '<p>Read <glass-link id="never" href="#a" underline="none">never</glass-link> now</p>' +
+      '<p><glass-link id="always" href="#a" underline="always">always</glass-link></p>',
+  );
+  expect(await style('text-decoration-line', '#never')).toBe('none');
+  expect(await style('text-decoration-line', '#always')).toBe('underline');
+});
+
+test('an unknown underline value is drawn as auto', async () => {
+  await mount('<p>Text <glass-link id="a" href="#a" underline="wavy">N</glass-link></p><p><glass-link id="b" href="#a" underline="wavy">N</glass-link></p>');
+  expect(await style('text-decoration-line', '#a')).toBe('underline');
+  expect(await style('text-decoration-line', '#b')).toBe('none');
 });
 
 test('Increase Contrast: always underlined, whatever the underline', async () => {
