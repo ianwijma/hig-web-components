@@ -48,6 +48,10 @@
     "tests/vue/events.test.ts": 2500,
     "tests/vue/slots.test.ts": 2500,
     "tests/vue/ssr-hydrate.test.ts": 2600,
-    "tests/wrappers/react-browser.test.ts": 12400
+    "tests/wrappers/react-browser.test.ts": 12400,
+    "tests/components/menu.test.ts": 6600,
+    "tests/components/menu-item.test.ts": 5500,
+    "tests/components/menu-section.test.ts": 4200,
+    "tests/overlay/menu-browser.test.ts": 20800
   }
 }
