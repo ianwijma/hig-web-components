@@ -21,7 +21,8 @@ import { shortcutTileStyles } from './shortcut-tile.styles';
  * sends no value. `type="submit"` and `type="reset"` still work like the button's.
  *
  * Hover lightens the fill, and a press scales the tile to 0.96 with `spring.snappy` (the `press` motion of the base).
- * Size and corner radius are tokens (iOS 160x84 radius 16, macOS 150x76 radius 12, PROVISIONAL, S46-k).
+ * Size and corner radius are tokens (iOS 160x100 radius 16, macOS 150x88 radius 12, PROVISIONAL, S46-k). The height is a
+ * minimum: larger text (Dynamic Type, `textScale`) makes the tile taller and does not cut the label.
  *
  * @example
  * // <glass-shortcut-tile color="#34c759"><glass-tabler-icon slot="icon"></glass-tabler-icon>Start a run</glass-shortcut-tile>
@@ -88,7 +89,9 @@ export class GlassShortcutTile extends GlassButtonBase {
       const radius = parseFloat(getComputedStyle(base).borderStartStartRadius);
       if (Number.isFinite(radius) && radius !== this.#radius) {
         this.#radius = radius;
-        this.requestUpdate();
+        // Straight to the surface: no second update (the template gives the same value from now on).
+        const surface = this.renderRoot.querySelector<GlassSurface>('[part="surface"]');
+        if (surface) surface.radius = radius;
       }
     }
   }

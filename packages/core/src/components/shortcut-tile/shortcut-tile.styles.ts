@@ -9,7 +9,8 @@ import { css } from 'lit';
 export const shortcutTileStyles = css`
   :host {
     inline-size: var(--glass-shortcut-tile-width, var(--glass-size-shortcut-tile-width));
-    block-size: var(--glass-shortcut-tile-height, var(--glass-size-shortcut-tile-height));
+    /* The height is a minimum: bigger text (Dynamic Type, \`textScale\`) makes the tile taller and does not cut the label. */
+    min-block-size: var(--glass-shortcut-tile-height, var(--glass-size-shortcut-tile-height));
   }
 
   [part='base'] {
@@ -24,7 +25,8 @@ export const shortcutTileStyles = css`
     color: white;
     font-family: var(--glass-font-sans);
     text-align: start;
-    overflow: hidden;
+    /* No \`overflow: hidden\` here: it would cut the touch hit area (the base's ::before) of a tile smaller than the hit target.
+       The fill and the surface are round themselves and the label clips itself. */
   }
 
   .surface,
@@ -123,6 +125,25 @@ export const shortcutTileStyles = css`
     :host(:state(pressed)) .fill,
     :host(:state(glass)) .fill {
       background: ButtonFace;
+    }
+    /* The states are told apart by system colours and edges, not by the (dropped) fill colours. */
+    :host(:state(hover)) [part='base'] {
+      border-color: Highlight;
+    }
+    :host(:state(pressed)) [part='base'] {
+      border-color: Highlight;
+      color: HighlightText;
+    }
+    :host(:state(pressed)) .fill {
+      background: Highlight;
+    }
+    :host(:state(glass)) [part='base'] {
+      border-style: dashed;
+    }
+    :host(:state(disabled)) [part='base'] {
+      border-color: GrayText;
+      color: GrayText;
+      opacity: 1;
     }
   }
 `;

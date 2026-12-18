@@ -219,6 +219,86 @@ test('it presses with a pointer: the base scales to 0.96', async () => {
   await page.mouse.up();
 });
 
+test('text scale: a bigger label makes the tile taller and the label is not cut', async () => {
+  await mount(TILE);
+  const before = await hostSize();
+  await page.evaluate(() => window.glassShortcutTile.configure({ textScale: 2.4 }));
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  await mount('<glass-shortcut-tile platform="ios" color="rgb(10, 200, 30)"><svg slot="icon" width="24" height="24"></svg>Start a run Start a run</glass-shortcut-tile>');
+  const [, height] = await hostSize();
+  expect(height!).toBeGreaterThan(before[1]!);
+  const cut = await inner('button[part="base"]', (el) => {
+    const label = el.querySelector('[part="label"]')!.getBoundingClientRect();
+    const base = el.getBoundingClientRect();
+    return label.bottom > base.bottom + 0.5;
+  });
+  expect(cut).toBe(false);
+});
+
+test('on touch a tile smaller than the hit target keeps a hit area of 44 centred on it', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 600, height: 600 } });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('<glass-shortcut-tile platform="ios" style="--glass-shortcut-tile-width: 30px; --glass-shortcut-tile-height: 30px; margin: 40px">x</glass-shortcut-tile>');
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-shortcut-tile')!.shadowRoot!;
+    const rect = root.querySelector('[part="base"]')!.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hits = (dx: number, dy: number) => (root.elementFromPoint(cx + dx, cy + dy) as HTMLElement | null)?.closest('[part="base"]') !== null;
+    return { coarse: matchMedia('(pointer: coarse)').matches, left: hits(-21, 0), right: hits(21, 0), up: hits(0, -21), down: hits(0, 21), farLeft: hits(-23, 0), farDown: hits(0, 23) };
+  });
+  if (engineName !== 'firefox') expect(result.coarse).toBe(true);
+  if (!result.coarse) return;
+  expect(result).toMatchObject({ left: true, right: true, up: true, down: true, farLeft: false, farDown: false });
+});
+
+test('forced colours: disabled, glass and pressed look different from the plain tile', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const look = () =>
+    inner('button[part="base"]', (el) => {
+      const style = getComputedStyle(el);
+      return `${style.borderTopStyle} ${style.borderTopColor} ${style.color} ${style.opacity} ${getComputedStyle(el.querySelector('.fill')!).backgroundColor}`;
+    });
+  await mount(TILE);
+  const plain = await look();
+  await mount(TILE.replace('<glass-shortcut-tile', '<glass-shortcut-tile disabled'));
+  const disabled = await look();
+  await mount(TILE.replace('<glass-shortcut-tile', '<glass-shortcut-tile glass'));
+  const glass = await look();
+  await mount(TILE);
+  const box = (await page.locator('glass-shortcut-tile').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForFunction(() => document.querySelector('glass-shortcut-tile')!.matches(':state(pressed)'));
+  const pressed = await look();
+  await page.mouse.up();
+  expect(new Set([plain, disabled, glass, pressed]).size).toBe(4);
+});
+
+test('removing the color attribute and a property set before define() work', async () => {
+  await page.evaluate(async () => {
+    const el = document.createElement('glass-shortcut-tile') as Updatable & { color: string; glass: boolean };
+    el.color = 'rgb(1, 2, 3)';
+    el.glass = true;
+    el.setAttribute('platform', 'ios');
+    document.body.append(el);
+    window.glassShortcutTile.defineAll();
+    await el.updateComplete;
+  });
+  expect(await inner('.fill', (el) => getComputedStyle(el).getPropertyValue('--_tile-color').trim())).toBe('rgb(1, 2, 3)');
+  expect(await inner('glass-surface', (el) => el !== null)).toBe(true);
+  await page.evaluate(async () => {
+    const el = document.querySelector('glass-shortcut-tile') as Updatable;
+    el.removeAttribute('color');
+    el.removeAttribute('glass');
+    await el.updateComplete;
+  });
+  expect(await inner('glass-surface', (el) => el !== null)).toBe(false);
+});
+
 test('disabled: the inner button is disabled and a click does nothing', async () => {
   await mount(TILE.replace('<glass-shortcut-tile', '<glass-shortcut-tile disabled'));
   expect(await inner('button[part="base"]', (el) => (el as HTMLButtonElement).disabled)).toBe(true);
