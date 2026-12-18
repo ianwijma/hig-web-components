@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
 import { define } from '../../define';
-import { BAND_BACKGROUND } from '../../../../../stories/glass-page';
 import { defaultStory, renderComponent, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import { GlassText } from '../text/text';
 import { GlassWidget, WIDGET_FAMILIES, WIDGET_RENDERING_MODES } from './widget';
@@ -58,7 +57,8 @@ const stories: ComponentStories = {
 };
 
 /**
- * A wallpaper behind the widgets (flat colour bands, like the popover stories): a widget is glass, so it needs a picture under it.
+ * The full-area wallpaper of the families story behind the widgets: a widget is glass, so it needs a picture under it (Apple draws
+ * the vibrant widgets over a wallpaper only). The story root is made transparent so the wallpaper shows, not the opaque page colour.
  * Axe cannot compute the text contrast over a gradient and leaves it out, as for the other glass stories.
  */
 function onWallpaper(story: StoryObj): StoryObj {
@@ -67,8 +67,10 @@ function onWallpaper(story: StoryObj): StoryObj {
     ...story,
     render: (args, context) => {
       const page = document.createElement('div');
-      page.setAttribute('style', `padding: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box; ${BAND_BACKGROUND}`);
-      page.append(render(args, context));
+      page.setAttribute('style', `padding: var(--glass-space-content); inline-size: max-content; min-inline-size: 100%; box-sizing: border-box; ${WALLPAPER}`);
+      const content = render(args, context);
+      if (content.classList.contains('glass-story')) content.style.background = 'transparent';
+      page.append(content);
       return page;
     },
   };
