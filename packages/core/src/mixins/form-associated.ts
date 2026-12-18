@@ -189,7 +189,8 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
 
     /** Current value. The default value until it is set or the user types. */
     get value(): string {
-      return this.sanitizeValue(this.#dirty ? this.#value : this.defaultValue);
+      // Removing the `value` attribute sets `defaultValue` to null: the default is then the empty text.
+      return this.sanitizeValue(this.#dirty ? this.#value : (this.defaultValue ?? ''));
     }
 
     /** Hook: turns a raw value (property, attribute or user input) into the value to use. Default: unchanged. A number control overrides it. */
