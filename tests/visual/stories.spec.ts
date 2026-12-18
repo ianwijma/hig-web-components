@@ -75,6 +75,9 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
     for (const platform of PLATFORMS) {
       // The iOS pill draws a faint ghost outline beside its side arrows with WebGL (a renderer defect, to be fixed on its own) and
       // that picture is not stable from run to run: the popover WebGL pictures are taken of the macOS shape only.
+      // TODO(S09-known-1, docs/open-questions.md): the iOS WebGL ghost outline beside the side arrows of the iOS popover shape
+      // (stories `components-popover--placements` and `components-popover-tip--placements`). Fix it in the glass renderer, then
+      // remove this skip and add the iOS WebGL baselines.
       if (renderer === 'webgl' && platform === 'ios' && POPOVER_STORIES.test(story.id)) continue;
       for (const scheme of SCHEMES) {
         test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {
