@@ -32,7 +32,9 @@ export const appIconStyles = css`
     :host([tabindex]) [part='base']::before {
       content: '';
       position: absolute;
+      /* glass-allow-value: the zero of min() has to be a length; the box grows to the hit target, never shrinks */
       inset-inline: min(0px, calc((100% - var(--glass-size-hit-target)) / 2));
+      /* glass-allow-value: same zero as above */
       inset-block: min(0px, calc((100% - var(--glass-size-hit-target)) / 2));
     }
   }
