@@ -66,6 +66,16 @@ export const FILL_COLORS: readonly ColorToken[] = Object.freeze([
 ]);
 
 /**
+ * Selected rows of a list on macOS (S13). `selection-inactive` is the unemphasised grey fill a selection has while the
+ * list or window is not active; `selection-text` is the text and icon colour on the accent-filled selection. Own values
+ * (AppKit: unemphasizedSelectedContentBackgroundColor, white on the accent).
+ */
+export const SELECTION_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'selection-inactive', light: [220, 220, 220], dark: [70, 70, 70] },
+  { name: 'selection-text', light: [255, 255, 255], dark: [255, 255, 255] },
+]);
+
+/**
  * Background tiers: doc 01 table 1e, light and dark base columns only.
  * The dark elevated column is unverified and left out.
  */
