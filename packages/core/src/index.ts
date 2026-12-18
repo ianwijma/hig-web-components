@@ -97,7 +97,7 @@ export type {
   GlassSurfaceParams,
   GlassSurfaceTail,
 } from './glass/renderer';
-export { surfacePath, surfaceDistance } from './glass/shape';
+export { surfacePath, surfaceDistance } from './glass/surface-tail';
 export { TABLER_RTL_NAMES, getTablerRtl } from './icons/tabler-rtl';
 export type { TablerIconData, TablerIconNode } from './icons/types';
 export { configure, getConfig, onConfigChange, onShadowHostSettingChange, resetConfig } from './config/store';

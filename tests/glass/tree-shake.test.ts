@@ -39,7 +39,8 @@ test('an app that uses the surface and the backdrop API but not the WebGL render
 });
 
 // The shape code (S01): only a page that installs the shape support, as a glass-effect-group does, ships it. String literals survive minifying.
-const SHAPE_MARKERS = ['glass-outline-', 'rim-clear-start', 'path(evenodd'];
+// (Not `path(evenodd`: the css renderer's tail shadow (S09) writes it too, and that is always in the bundle.)
+const SHAPE_MARKERS = ['glass-outline-', 'rim-clear-start', 'shadow-path'];
 
 test('an app that uses the surface but no group ships none of the shape code', async () => {
   const code = await bundle('./tree-shake-glass.ts', true);
