@@ -93,6 +93,13 @@ export class GlassSurface extends GlassElement {
   accessor tint: string | null = null;
 
   /**
+   * A name for the look drawn over this surface (a button's `glass-prominent` against `glass`). Inside a `glass-effect-group`
+   * only members with the same look merge, so a filled item stays its own shape beside a plain one. Property only.
+   */
+  @property({ attribute: false })
+  accessor groupLook = '';
+
+  /**
    * Renderer set on this surface: `css`, `svg`, `webgl` or `auto`. Unset by default, so the
    * area, global and default levels apply (D: P1). A renderer that is not available steps down
    * to the next one (`webgl`, `svg`, `css`).
@@ -274,7 +281,7 @@ export class GlassSurface extends GlassElement {
 
   #memberInfo(): GroupMemberInfo {
     const { radius, dark, level } = this.#measure();
-    return { radius, level, tint: this.#tint, dark, renderer: resolveSetting(this, 'renderer') };
+    return { radius, level, tint: this.#tint, dark, renderer: resolveSetting(this, 'renderer'), look: this.groupLook };
   }
 
   protected override render(): TemplateResult {
@@ -519,7 +526,7 @@ export class GlassSurface extends GlassElement {
 
   /** Tells the group when what it reads from this member changed. The first read after adopting only records the values. */
   #notifyGroup(radius: number, level: GlassLevel, dark: boolean): void {
-    const key = `${radius}|${level}|${this.#tint}|${dark}|${resolveSetting(this, 'renderer')}`;
+    const key = `${radius}|${level}|${this.#tint}|${dark}|${resolveSetting(this, 'renderer')}|${this.groupLook}`;
     const previous = this.#memberKey;
     this.#memberKey = key;
     if (previous !== null && previous !== key) this.#group?.[GROUP_CHANGED](this.#member);

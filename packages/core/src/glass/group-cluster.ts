@@ -114,6 +114,25 @@ export function clusterItems(items: readonly ClusterItem[], spacing: number): Cl
 }
 
 /**
+ * Puts the box of a cluster on whole device pixels (both edges), and keeps the member rects where they were: a shape that sits on
+ * a half pixel (items centred in a bar of odd width) is drawn blurred or one pixel off between runs. The rects are moved by the
+ * shift of the box, so the outline stays under the members. `scale` is the device pixel ratio (below 1 or invalid: 1).
+ */
+export function snapCluster(cluster: Cluster, scale: number): Cluster {
+  const dpr = Number.isFinite(scale) && scale >= 1 ? scale : 1;
+  const snap = (value: number): number => Math.round(value * dpr) / dpr;
+  const { box } = cluster;
+  const x = snap(box.x);
+  const y = snap(box.y);
+  const w = Math.max(snap(box.x + box.w) - x, 1 / dpr);
+  const h = Math.max(snap(box.y + box.h) - y, 1 / dpr);
+  if (x === box.x && y === box.y && w === box.w && h === box.h) return cluster;
+  const dx = box.x - x;
+  const dy = box.y - y;
+  return { ...cluster, box: { x, y, w, h }, rects: cluster.rects.map((rect) => ({ ...rect, x: rect.x + dx, y: rect.y + dy })) };
+}
+
+/**
  * Reads a computed `translate` value (`none`, `12px`, `12px 5px`, a third z length is ignored) as px. A value that is not
  * in px (a percentage) reads as 0, because the group only needs its own px animation back.
  */

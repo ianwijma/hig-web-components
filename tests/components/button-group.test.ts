@@ -195,15 +195,19 @@ test('glass members merge into one cluster: one shape as wide as the group, memb
   expect(members).toEqual([true, true, true]);
 });
 
-test('glass and glass-prominent members, and icon buttons, merge into the same shape', async () => {
+test('glass members and icon buttons merge into the same shape; a glass-prominent member is its own shape (the look is part of the merge key, S32-w)', async () => {
   await mount(
     `<glass-button-group id="g" aria-label="Mixed">
       <glass-button id="b0" type="button" variant="glass">A</glass-button>
-      <glass-button id="b1" type="button" variant="glass-prominent">B</glass-button>
       <glass-icon-button id="b2" type="button" variant="glass" label="C"></glass-icon-button>
+    </glass-button-group>
+    <glass-button-group id="h" aria-label="Filled">
+      <glass-button id="b3" type="button" variant="glass">A</glass-button>
+      <glass-button id="b4" type="button" variant="glass-prominent">B</glass-button>
     </glass-button-group>`,
   );
   expect(await shapes()).toHaveLength(1);
+  expect(await page.evaluate(() => document.getElementById('h')!.shadowRoot!.querySelectorAll('.shapes > glass-surface').length)).toBe(2);
 });
 
 test('members with a look that is not glass do not merge: no shape, each keeps its own fill, they sit side by side', async () => {

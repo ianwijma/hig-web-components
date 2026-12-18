@@ -20,6 +20,7 @@ import {
   appearRect,
   type Cluster,
   clusterItems,
+  snapCluster,
   type ClusterItem,
   clusterReach,
   type LocalRect,
@@ -808,7 +809,7 @@ export class GlassEffectGroup extends GlassElement {
             h,
             r: Math.min(info.radius, w / 2, h / 2),
             // The opacity is part of the key: only members that fade the same way merge, and the shape surface gets that opacity.
-            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100)].join(SEP),
+            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100), info.look].join(SEP),
           };
         }
       }
@@ -985,7 +986,7 @@ export class GlassEffectGroup extends GlassElement {
       refs.push(member);
     }
 
-    const clusters = clusterItems(items, frame.spacing);
+    const clusters = clusterItems(items, frame.spacing).map((cluster) => snapCluster(cluster, window.devicePixelRatio));
     const changed = this.#reconcile(
       clusters,
       clusters.map((cluster) => cluster.items.map((index) => refs[index])),

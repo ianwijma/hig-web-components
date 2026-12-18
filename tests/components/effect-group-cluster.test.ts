@@ -7,6 +7,7 @@ import {
   edgeGap,
   nearestWithin,
   parseTranslate,
+  snapCluster,
   type ClusterItem,
 } from '../../packages/core/src/glass/group-cluster';
 import { createShape, shapeField } from '../../packages/core/src/glass/shape';
@@ -304,6 +305,24 @@ describe('nearestWithin', () => {
     expect(nearestWithin(target, others, 16)).toBe(1);
     expect(nearestWithin(target, others, 8)).toBe(-1);
     expect(nearestWithin(target, [], 16)).toBe(-1);
+  });
+});
+
+describe('snapCluster', () => {
+  test('puts the box on whole device pixels and keeps the member rects where they were', () => {
+    const [cluster] = clusterItems([pill(100.5, 80.25), pill(185, 40)], SPACING);
+    const snapped = snapCluster(cluster!, 1);
+    expect(snapped.box).toEqual({ x: 101, y: 0, w: 124, h: 44 });
+    // The rect of the first member is still where the member is: 100.5 in the old frame, -0.5 in the snapped box.
+    expect(snapped.rects[0]!.x).toBeCloseTo(-0.5);
+    expect(snapped.box.x + snapped.rects[0]!.x).toBeCloseTo(100.5);
+    expect(snapped.rects[1]!.x + snapped.box.x).toBeCloseTo(185);
+  });
+
+  test('on a 2x screen a half pixel is whole, and a box already on the grid is returned as it is', () => {
+    const [cluster] = clusterItems([pill(100.5, 80)], SPACING);
+    expect(snapCluster(cluster!, 2)).toBe(cluster!);
+    expect(snapCluster(cluster!, 0).box.x).toBe(101);
   });
 });
 

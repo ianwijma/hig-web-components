@@ -273,6 +273,7 @@ export abstract class GlassButtonLookBase extends GlassButtonBase {
           class="surface"
           part="surface"
           radius=${this.isCapsule ? 'capsule' : 'control'}
+          .groupLook=${this.look}
           ?pressed=${this.isPressed}
           .pressOrigin=${this.pressPoint}
         ></glass-surface>`
