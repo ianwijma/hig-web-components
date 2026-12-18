@@ -118,6 +118,21 @@ export const FIELD_COLORS: readonly ColorToken[] = Object.freeze([
   { name: 'field-text-macos', light: [0, 0, 0, 0.85], dark: [255, 255, 255, 0.85] },
 ]);
 
+/**
+ * Segmented control colours (S24). The iOS track is `fill-tertiary` (kit #767680/0.12, hig/10 1.5 {10460:170}), so it has
+ * no token of its own.
+ *
+ * - `segmented-thumb`: the selected segment. Light is the kit #FFFFFF (hig/10 1.5 {10456:16912}). The dark value is
+ *   PROVISIONAL (not in the kit): UIKit's dark selected segment, systemGray2 dark (99 99 102).
+ * - `segmented-track-macos`: kit track #000000/0.08 (hig/10 2.5 {498:5499}). The dark value is PROVISIONAL.
+ * - `segmented-separator-macos`: kit separator #000000/0.25 (hig/10 2.5 {4346:9184}). The dark value is PROVISIONAL.
+ */
+export const SEGMENTED_COLORS: readonly ColorToken[] = Object.freeze([
+  { name: 'segmented-thumb', light: [255, 255, 255], dark: [99, 99, 102] },
+  { name: 'segmented-track-macos', light: [0, 0, 0, 0.08], dark: [255, 255, 255, 0.1] },
+  { name: 'segmented-separator-macos', light: [0, 0, 0, 0.25], dark: [255, 255, 255, 0.25] },
+]);
+
 /** The dark text shades reuse the Increase Contrast dark colours of red (index 0) and blue (index 7) above (G24b-s); tests/tokens/accent.test.ts checks that. */
 const RED_DARK_CONTRAST = ACCENT_COLORS[0]!.darkContrast!;
 const BLUE_DARK_CONTRAST = ACCENT_COLORS[7]!.darkContrast!;
