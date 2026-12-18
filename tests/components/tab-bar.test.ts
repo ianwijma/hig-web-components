@@ -589,6 +589,7 @@ test('T-20 platform sizes: iOS 62 high, macOS 48 high; the items reach the hit t
       return {
         height: Math.round(base.getBoundingClientRect().height),
         itemHeight: Math.round(items[0]!.getBoundingClientRect().height),
+        itemWidth: Math.round(items[0]!.getBoundingClientRect().width),
         hit,
         surface: bar.shadowRoot!.querySelector('glass-surface') !== null,
       };
@@ -598,6 +599,7 @@ test('T-20 platform sizes: iOS 62 high, macOS 48 high; the items reach the hit t
   expect(sizes[1]!.height).toBe(48);
   for (const size of sizes) {
     expect(size.itemHeight).toBeGreaterThanOrEqual(size.hit);
+    expect(size.itemWidth).toBeGreaterThanOrEqual(size.hit);
     expect(size.surface).toBe(true);
   }
 });
@@ -650,4 +652,168 @@ test('T-24 axe contrast of the labels in light and dark', async () => {
   });
   const found = (await axeViolations(page)).filter((entry) => entry.startsWith('color-contrast') && !entry.endsWith(': h1'));
   expect(found).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Forced colours, text size, nulls, early values, nested controls, removal
+
+test('T-25 forced colours: the selected item looks different from the others (the highlight pair)', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(BAR());
+  const looks = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-tab-bar-item')].map((el) => {
+      const style = getComputedStyle(el.shadowRoot!.querySelector('.base')!);
+      return `${style.backgroundColor}|${style.color}`;
+    }),
+  );
+  expect(looks[0]).not.toBe(looks[1]);
+  expect(looks[1]).toBe(looks[2]);
+});
+
+test('T-26 the bar grows with its content (a minimum height, not a fixed one) and keeps 62 high by default', async () => {
+  await mount(BAR());
+  const height = () => page.evaluate(() => Math.round(document.querySelector('glass-tab-bar')!.shadowRoot!.querySelector('.bar')!.getBoundingClientRect().height));
+  expect(await height()).toBe(62);
+  await page.evaluate(() => {
+    const tall = document.createElement('div');
+    tall.style.blockSize = '120px';
+    document.querySelector('glass-tab-bar-item')!.append(tall);
+  });
+  await settled();
+  expect(await height()).toBeGreaterThan(100);
+});
+
+test('T-27 removing attributes or setting properties to null or undefined does not throw or warn', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount(
+    BAR('activation="manual" minimise="scroll-down" minimised', ITEMS(['href="#a" badge="3" label="A" disabled', 'selected', ''])) +
+      '<glass-tab-bar id="t2">' + ITEMS() + '<glass-tab-accessory slot="accessory" label="x">x</glass-tab-accessory></glass-tab-bar>',
+  );
+  await page.evaluate(async () => {
+    const bar = document.querySelector('glass-tab-bar') as BarEl;
+    for (const name of ['activation', 'minimise', 'scroll-target', 'minimised', 'aria-label', 'value']) bar.removeAttribute(name);
+    for (const el of document.querySelectorAll('glass-tab-bar-item')) {
+      for (const name of ['value', 'href', 'badge', 'label', 'selected', 'disabled']) el.removeAttribute(name);
+    }
+    for (const el of [...document.querySelectorAll('glass-tab-bar, glass-tab-bar-item, glass-tab-accessory')] as unknown as Record<string, unknown>[]) {
+      for (const name of ['value', 'href', 'badge', 'label', 'icon', 'activation', 'minimise', 'scrollTarget', 'scrollTargetId']) {
+        if (name in el) el[name] = null;
+      }
+      for (const name of ['value', 'href', 'badge', 'label', 'icon', 'scrollTarget']) {
+        if (name in el) el[name] = undefined;
+      }
+    }
+    document.querySelector('glass-tab-accessory')!.removeAttribute('label');
+  });
+  await settled();
+  expect(errors).toEqual([]);
+  expect(warnings.filter((text) => !text.startsWith('Lit is in dev mode'))).toEqual([]);
+  // The bar still works.
+  await item(2).click();
+  expect((await selection()).slice(0, 3)).toEqual([false, false, true]);
+});
+
+test('T-27b a plain bar warns nothing while it renders and selects', async () => {
+  await mount(BAR());
+  await item(1).click();
+  await settled();
+  expect(warnings.filter((text) => !text.startsWith('Lit is in dev mode'))).toEqual([]);
+});
+
+test('T-28 value on the bar and selected on an item, set after connect but before the first render, are kept', async () => {
+  await mount('<div id="host"></div>');
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById('host')!;
+    const make = (selectedIndex: number | null, barValue: string | null) => {
+      const bar = document.createElement('glass-tab-bar') as BarEl;
+      for (const v of ['a', 'b', 'c']) {
+        const el = document.createElement('glass-tab-bar-item') as ItemEl;
+        el.setAttribute('value', v);
+        el.textContent = v;
+        bar.append(el);
+      }
+      host.append(bar);
+      // Connected, not rendered yet.
+      if (barValue !== null) bar.value = barValue;
+      if (selectedIndex !== null) (bar.children[selectedIndex] as ItemEl).selected = true;
+      return bar;
+    };
+    const one = make(null, 'c');
+    const two = make(1, null);
+    await Promise.all([one, two, ...one.children, ...two.children].map((el) => (el as ItemEl).updateComplete));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { one: one.value, two: two.value, twoSelected: [...two.children].map((el) => (el as ItemEl).selected) };
+  });
+  expect(result).toEqual({ one: 'c', two: 'b', twoSelected: [false, true, false] });
+});
+
+test('T-29 a click, a key or a drag on a control inside an item does not select the item', async () => {
+  await mount(
+    BAR(
+      '',
+      '<glass-tab-bar-item value="a">A</glass-tab-bar-item>' +
+        '<glass-tab-bar-item value="b"><button id="inner" type="button">go</button><input id="field" style="inline-size: 8px"></glass-tab-bar-item>' +
+        '<glass-tab-bar-item value="c">C</glass-tab-bar-item>',
+    ),
+  );
+  await page.evaluate(() => {
+    (window as unknown as { clicks: number }).clicks = 0;
+    document.getElementById('inner')!.addEventListener('click', () => (window as unknown as { clicks: number }).clicks++);
+  });
+  await page.locator('#inner').click();
+  expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(1);
+  expect(await selection()).toEqual([true, false, false]);
+  expect(await events()).toEqual([]);
+  await page.locator('#inner').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  expect(await events()).toEqual([]);
+  await page.locator('#field').focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await events()).toEqual([]);
+  // The arrow key did not move focus to another tab.
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('field');
+  expect(await selection()).toEqual([true, false, false]);
+  // A drag that starts on the control does not start the lens.
+  const box = (await page.locator('#inner').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 8 });
+  expect(await page.evaluate(() => document.querySelector('glass-tab-bar')!.matches(':state(dragging)'))).toBe(false);
+  await page.mouse.up();
+  expect(await selection()).toEqual([true, false, false]);
+  expect(await events()).toEqual([]);
+});
+
+test('T-30 a control in the accessory does not select an item or restore a minimised bar', async () => {
+  await mount(
+    '<glass-tab-bar platform="ios" aria-label="S" style="inline-size: 360px" minimised><glass-tab-accessory slot="accessory"><button id="play" type="button">play</button></glass-tab-accessory>' +
+      ITEMS() +
+      '</glass-tab-bar>',
+  );
+  await page.locator('#play').click();
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).minimised)).toBe(true);
+  expect(await events()).toEqual([]);
+});
+
+test('T-31 removing the bar in the middle of a drag leaves no targeted item, no dragging state and no error', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mount(BAR());
+  const from = await centre(0);
+  const to = await centre(2);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  const result = await page.evaluate(async () => {
+    const bar = document.querySelector('glass-tab-bar') as BarEl;
+    const items = [...bar.children] as HTMLElement[];
+    bar.remove();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return { dragging: bar.matches(':state(dragging)'), animating: bar.matches(':state(animating)'), targeted: items.map((el) => el.matches(':state(targeted)')) };
+  });
+  await page.mouse.up();
+  expect(result).toEqual({ dragging: false, animating: false, targeted: [false, false, false] });
+  expect(errors).toEqual([]);
 });

@@ -37,7 +37,8 @@ export const tabBarStyles = css`
         (var(--_glass-tab-bar-inline-size) - var(--glass-size-tab-bar-height)) * var(--glass-tab-bar-minimise, 0)
     );
     max-inline-size: 100%;
-    block-size: var(--glass-size-tab-bar-height);
+    /* A minimum, not a fixed height: the label grows with the text size and the bar grows with it. */
+    min-block-size: var(--glass-size-tab-bar-height);
     padding: var(--glass-space-tab-bar-padding);
     border-radius: var(--glass-radius-capsule);
     touch-action: pan-y;

@@ -30,6 +30,40 @@ const FADE_FROM = 0.4;
 const ACTIVATIONS: readonly GlassTabBarActivation[] = ['automatic', 'manual'];
 const MINIMISES: readonly GlassTabBarMinimise[] = ['never', 'scroll-down', 'scroll-up'];
 
+/** Roles of a control that can be used on its own: a click or key on it is not a click or key on the item that holds it. */
+const CONTROL_ROLES: readonly string[] = [
+  'button', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'textbox', 'searchbox', 'combobox', 'link', 'menuitem',
+  'menuitemcheckbox', 'menuitemradio', 'option',
+];
+
+/** Native elements a user can operate. */
+const NATIVE_CONTROLS = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"])';
+
+/** True for an interactive control: a native one, editable text, an element with a control role, or a glass control. */
+function isControl(element: Element): boolean {
+  if (element.matches(NATIVE_CONTROLS)) return true;
+  const given = element.getAttribute('role');
+  if (given !== null) return CONTROL_ROLES.includes(given.trim().split(/\s+/)[0] ?? '');
+  if (!element.localName.startsWith('glass-')) return false;
+  const role = (element as unknown as { internals?: ElementInternals }).internals?.role;
+  return role != null && CONTROL_ROLES.includes(role);
+}
+
+/**
+ * True when an event came from a control inside an item (a button or a switch slotted into it): that control owns the
+ * event, the item is not selected by it. The item's own shadow tree (the native link or button of a bar of links) does not count.
+ */
+function fromNestedControl(event: Event, bar: Element): boolean {
+  for (const node of event.composedPath()) {
+    if (node === bar || node instanceof GlassTabItemBase) return false;
+    if (!(node instanceof Element)) continue;
+    const root = node.getRootNode();
+    if (root instanceof ShadowRoot && root.host instanceof GlassTabItemBase) continue;
+    if (isControl(node)) return true;
+  }
+  return false;
+}
+
 /** The page scroller as something `observeScrollMinimise` can watch: the viewport sends `scroll` to the document, not to the element. */
 function viewportScroller(): Element {
   const root = (): Element => document.scrollingElement ?? document.documentElement;
@@ -163,7 +197,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   readonly #drag = new DragTracker(this, {
     target: () => this.shadowRoot?.querySelector<HTMLElement>('.bar'),
     axis: 'x',
-    shouldStart: () => !this.tabsLinkMode && !this.minimised && this.#items().filter((item) => !item.disabled).length > 1,
+    shouldStart: (event) =>
+      !this.tabsLinkMode && !this.minimised && !fromNestedControl(event, this) && this.#items().filter((item) => !item.disabled).length > 1,
     onStart: (state) => this.#onDragStart(state),
     onMove: (state) => this.#onDragMove(state),
     onEnd: (state) => this.#onDragEnd(state),
@@ -331,6 +366,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (this.tabsLinkMode) return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isComposing(event)) return;
+    // A key in a control inside an item (a button, a text field) is that control's.
+    if (fromNestedControl(event, this)) return;
     const item = this.#roving.itemFromEvent(event) as GlassTabItemBase | null;
     if (!item) return;
     const action = navigationAction(event, 'horizontal', resolveDirection(this));
@@ -347,6 +384,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
 
   readonly #onClick = (event: MouseEvent): void => {
     if (event.defaultPrevented) return;
+    // A click on a control inside an item (or in the accessory) is that control's, not a tap on the item or on the compact bar.
+    if (fromNestedControl(event, this)) return;
     const bar = this.shadowRoot?.querySelector('.bar');
     if (this.minimised && bar && event.composedPath().includes(bar)) {
       // A tap on the compact bar only restores it: the item under the finger is not selected, and a link is not followed.
@@ -445,7 +484,7 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   /** Where the scroll comes from: `scrollTarget`, the element with the id in `scroll-target`, else the page. */
   #resolveScroller(): Element {
     if (this.scrollTarget) return this.scrollTarget;
-    if (this.scrollTargetId !== '') {
+    if (this.scrollTargetId) {
       const root = this.getRootNode() as Document | ShadowRoot;
       const found = root.getElementById?.(this.scrollTargetId);
       if (found) return found;
@@ -458,7 +497,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   #observeScroll(): void {
     this.#stopScroll?.();
     this.#stopScroll = undefined;
-    if (!this.isConnected || this.minimise === 'never') return;
+    // A removed attribute sets `minimise` to `null` (or any unknown value): it works as `never`.
+    if (!this.isConnected || (this.minimise !== 'scroll-down' && this.minimise !== 'scroll-up')) return;
     const scroller = this.#resolveScroller();
     const down = this.minimise === 'scroll-down';
     // The hook reports "scrolled forward" (down). `scroll-up` minimises on the way back, and never at the top.
@@ -515,31 +555,32 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     super.disconnectedCallback();
     this.#stopScroll?.();
     this.#stopScroll = undefined;
+    // Removed in the middle of a drag or of an animation: nothing is left selected-looking or animating. The motion
+    // controller and the drag tracker stop their own work on disconnect.
+    for (const box of this.#lens?.items ?? []) box.item._setTargeted(false);
     this.#lens = null;
     this.setCustomState('dragging', false);
+    this.setCustomState('animating', false);
   }
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    if (changed.has('activation') && !ACTIVATIONS.includes(this.activation)) {
+    // A removed attribute sets the property to `null`: that is the default, not a mistake.
+    if (changed.has('activation') && this.activation != null && !ACTIVATIONS.includes(this.activation)) {
       devWarn(`Invalid activation "${this.activation}" on <glass-tab-bar>. It works as "automatic".`);
     }
-    if (changed.has('minimise') && !MINIMISES.includes(this.minimise)) {
+    if (changed.has('minimise') && this.minimise != null && !MINIMISES.includes(this.minimise)) {
       devWarn(`Invalid minimise "${this.minimise}" on <glass-tab-bar>. It works as "never".`);
     }
     // A `value` set by the app (not the one the bar wrote): select that item, now or when it arrives.
-    if (changed.has('value') && this.value !== (this.#selected ? this.#key(this.#selected) : '')) {
-      this.#pending = this.value ? this.value : null;
-      this.#reconcile();
-    }
+    const valueSet = changed.has('value') && this.value !== (this.#selected ? this.#key(this.#selected) : '');
+    if (valueSet) this.#pending = this.value ? this.value : null;
+    // The first update also looks at the items. Done here and not in `firstUpdated`: a property set after an update
+    // completed would schedule one more update (and Lit warns about it in development).
+    if (valueSet || !this.hasUpdated) this.#reconcile();
     const links = this.tabsLinkMode;
     this.setCustomState('links', links);
     this.setCustomState('minimised', this.minimised);
-  }
-
-  protected override firstUpdated(changed: PropertyValues): void {
-    super.firstUpdated(changed);
-    this.#reconcile();
   }
 
   protected override updated(changed: PropertyValues): void {

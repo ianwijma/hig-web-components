@@ -50,7 +50,8 @@ export const tabBarItemStyles = css`
     gap: var(--glass-space-tab-item-gap);
     box-sizing: border-box;
     inline-size: 100%;
-    min-block-size: calc(var(--glass-size-tab-bar-height) - 2 * var(--glass-space-tab-bar-padding));
+    /* The row of the bar, but never below the hit target; the icon and the label are centred on both axes. */
+    min-block-size: max(var(--glass-size-hit-target), calc(var(--glass-size-tab-bar-height) - 2 * var(--glass-space-tab-bar-padding)));
     margin: 0;
     padding: 0 var(--glass-space-tab-item-gap);
     border: 0;

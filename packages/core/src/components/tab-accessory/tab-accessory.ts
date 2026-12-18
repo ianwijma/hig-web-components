@@ -100,6 +100,6 @@ export class GlassTabAccessory extends GlassElement {
 
   protected override render(): TemplateResult {
     return html`<glass-surface class="surface" part="surface" radius="capsule"></glass-surface
-      ><section class="base" part="base" aria-label=${ifDefined(this.label === '' ? undefined : this.label)}><slot></slot></section>`;
+      ><section class="base" part="base" aria-label=${ifDefined(this.label ? this.label : undefined)}><slot></slot></section>`;
   }
 }
