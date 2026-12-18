@@ -12,8 +12,9 @@ import { parseSvgString } from '../../icons/sanitize-svg';
  *
  * The string is never put in the page as HTML. It is parsed as `image/svg+xml` and cleaned with an allow-list of
  * elements and attributes: `<script>`, `<foreignObject>`, `<style>`, `on*` handlers, `style` and links that leave the
- * document are removed, so no script runs. Only `href="#id"` and `url(#id)` stay. The markup needs
- * `xmlns="http://www.w3.org/2000/svg"`. A slotted `<svg>` is the app's own markup and is not cleaned.
+ * document are removed, so no script runs. Only `href="#id"` and `url(#id)` stay. `xmlns` is optional.
+ * A string icon keeps its own `stroke-width`: it does not follow `--glass-icon-stroke-width` or the bolder stroke under
+ * Increase Contrast. A slotted `<svg>` is the app's own markup and is not cleaned.
  *
  * Size, scale, label and `flip-rtl` come from {@link GlassIconBase}. The icon does not mirror by default; set
  * `flip-rtl` to mirror it in right-to-left text. No custom events.
@@ -45,7 +46,7 @@ export class GlassSvgIcon extends GlassIconBase {
   ];
 
   /**
-   * The icon as SVG markup (a string with an `<svg xmlns="http://www.w3.org/2000/svg">` root). Property only, no
+   * The icon as SVG markup (a string with an `<svg>` root, `xmlns` optional). Property only, no
    * attribute. It is parsed and cleaned with an allow-list when it changes (D: S02-a). Invalid markup, a non-SVG root,
    * an empty string, `null` or `undefined` draw nothing, and the slotted `<svg>` shows instead. When both are set the
    * string wins.

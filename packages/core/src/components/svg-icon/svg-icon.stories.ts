@@ -25,9 +25,12 @@ const RING_SVG =
 const HEART_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity="0.5"/><stop offset="1" stop-color="currentColor"/></linearGradient></defs><path d="M12 20.5 4.2 12.7a4.6 4.6 0 0 1 6.5-6.5l1.3 1.3 1.3-1.3a4.6 4.6 0 0 1 6.5 6.5z" fill="url(#g)"/></svg>';
 
-/** Markup with a script, a handler and a link out of the page: the icon draws the rest and runs nothing. */
+/**
+ * Markup with a script, handlers, a link out of the page (its circle goes with it) and an image mask: the icon draws the
+ * safe rest, a ring and a square in currentColor, and runs nothing.
+ */
 const UNSAFE_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" onload="alert(1)"><script>alert(1)</script><a href="javascript:alert(1)"><circle cx="12" cy="12" r="9" fill="currentColor" onclick="alert(1)"/></a><rect x="8" y="8" width="8" height="8" fill="none" stroke="canvas" stroke-width="2"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" onload="alert(1)"><script>alert(1)</script><a href="javascript:alert(1)"><circle cx="12" cy="12" r="5" fill="currentColor"/></a><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" onclick="alert(1)"/><rect x="9" y="9" width="6" height="6" fill="currentColor" mask="image-set(&quot;http://evil.test/x.png&quot; 1x)"/></svg>';
 
 /** The slotted fallback: a square, so it differs from the string icons. */
 const SLOTTED_SQUARE =
