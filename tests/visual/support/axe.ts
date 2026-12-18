@@ -138,6 +138,21 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-tab-bar-item', 'glass-badge:not([variant="plain"])', '.badge'] },
   },
+  // The subtitle of a quick actions item keeps Apple's secondary label grey on glass, about 3.4:1 in light mode (S46-s, like the
+  // menu section title above and S10-l); dark mode passes. Only plain text in the subtitle slot of an item of the quick actions
+  // (slotted light DOM): a link, a button, a glass control or text with its own colour is still checked.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: secondaryText('glass-quick-actions > glass-menu-item', ['subtitle']),
+  },
+  // The shortcut tile keeps the Spotlight look: a white label on a tile colour the app picks (accent, 3.5:1; the story greens and
+  // oranges are lower, as on Apple's tiles) (S46-r, like the filled buttons above and G24b-s). Only the tile's own label (a path
+  // into its shadow root, so slotted content is still checked).
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-shortcut-tile', '.label'] },
+  },
 ];
 
 /** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */
