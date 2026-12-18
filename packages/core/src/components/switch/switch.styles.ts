@@ -168,10 +168,11 @@ export const switchStyles = css`
   /* Touch: the input grows to the hit target around the track. The track keeps its size. */
   @media (pointer: coarse) {
     .control {
-      inset-block: 0;
-      inset-inline: 0;
-      margin-block: auto;
-      margin-inline: auto;
+      /* Centred on the track in both axes: with inset 0 and auto margins a box wider than its container is not centred. */
+      inset: auto;
+      inset-inline-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
+      inset-block-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
+      margin: 0;
       inline-size: max(100%, var(--glass-size-hit-target));
       block-size: max(100%, var(--glass-size-hit-target));
     }
