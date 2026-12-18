@@ -398,6 +398,29 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'switch-knob-pressed-height-medium', ios: 38, macos: 31, ref: 'D10:64 / D10:303' },
   { name: 'switch-knob-pressed-height-large', ios: 49, macos: 36, ref: 'PROVISIONAL, kit ratio' },
 
+  // Slider (S23, decisions S23-b). Track 6 high, radius 3 (D10:75, D10:312). Thumb at rest: iOS 38x24 (the switch knob, D10:63);
+  // macOS 25x20 is the kit's clicked knob (D10 section 05 #2), used at rest too (S23-b). Lens while pressed: iOS 58x38 (D10:64);
+  // macOS has no kit value, so the same growth ratio (38 and 32, rounded). Gap between the track and a min or max symbol: 12.
+  { name: 'slider-track-height', ios: 6, macos: 6, ref: 'D10:75 / D10:312' },
+  { name: 'slider-track-radius', ios: 3, macos: 3, ref: 'D10:75' },
+  { name: 'slider-thumb-width', ios: 38, macos: 25, ref: 'D10:63 / S23-b, kit clicked knob' },
+  { name: 'slider-thumb-height', ios: 24, macos: 20, ref: 'D10:63 / S23-b, kit clicked knob' },
+  { name: 'slider-lens-width', ios: 58, macos: 38, ref: 'D10:64 / S23-b, same growth ratio' },
+  { name: 'slider-lens-height', ios: 38, macos: 32, ref: 'D10:64 / S23-b, same growth ratio' },
+  { name: 'slider-symbol-gap', ios: 12, macos: 12, ref: 'D10 1.3, kit' },
+  { name: 'slider-min-width', ios: 100, macos: 100, ref: 'D10:312, kit macOS slider 100x24' },
+
+  // Stepper (S23-g). iOS: a 92x32 capsule, halves 46x32, separator 1x24, glyph 17 (D10 section 1.4). macOS: a 20x24 control with
+  // radius 6, halves 20x12, separator 14x1, glyph 12 (D10 section 2.4). One size per platform: the kit has no other.
+  { name: 'stepper-width', ios: 92, macos: 20, ref: 'D10 1.4 {5415:17699} / D10 2.4 {121:12080}' },
+  { name: 'stepper-height', ios: 32, macos: 24, ref: 'D10 1.4 {5415:17699} / D10 2.4 {121:12080}' },
+  { name: 'stepper-radius', ios: 16, macos: 6, ref: 'D10 1.4 (r 100, a capsule) / D10 2.4' },
+  { name: 'stepper-half-width', ios: 46, macos: 20, ref: 'D10 1.4 {5415:17689} / D10 2.4' },
+  { name: 'stepper-half-height', ios: 32, macos: 12, ref: 'D10 1.4 {5415:17689} / D10 2.4' },
+  { name: 'stepper-separator-width', ios: 1, macos: 14, ref: 'D10 1.4 {5415:17700} / D10 2.4' },
+  { name: 'stepper-separator-height', ios: 24, macos: 1, ref: 'D10 1.4 {5415:17700} / D10 2.4' },
+  { name: 'stepper-glyph', ios: 17, macos: 12, ref: 'D10 1.4 {5415:17690} / D10 2.4' },
+
   // Spinner box (G6, G24b-q). iOS 14 / 20 / 35 (D10:129). macOS small 16 and large 32 (D10:352); macOS medium
   // 24 is the owner's choice (G24b-q), not in the kit.
   { name: 'spinner-small', ios: 14, macos: 16, ref: 'D10:129 / D10:352' },
