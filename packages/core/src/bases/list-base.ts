@@ -165,6 +165,15 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     return this.selection !== 'none';
   }
 
+  #detailWarned = false;
+
+  /** A row wanted the `detail` button in a selectable list (S13-j): warn once for the list. */
+  rowDetailRefused(): void {
+    if (this.#detailWarned) return;
+    this.#detailWarned = true;
+    devWarn(`accessory="detail" is not drawn in a selectable <${this.localName}> (an option holds no controls). Use it in a list without selection.`);
+  }
+
   /** True once the list has shown its first rows. */
   get rowsSettled(): boolean {
     return this.#settled;

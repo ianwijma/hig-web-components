@@ -29,6 +29,8 @@ export interface GlassRowOwner extends Element {
   rowConnected(row: GlassRowBase): void;
   /** True when the owner has never had this row. A row that is only moved, put back or carried along with its owner is not new. */
   rowIsNew(row: GlassRowBase): boolean;
+  /** A row asked for the `detail` accessory in a selectable owner and was refused (S13-j). The owner warns, once. */
+  rowDetailRefused(): void;
 }
 
 // Created on first use: nothing runs when the module is imported (D: Q24).
@@ -143,7 +145,7 @@ export abstract class GlassRowBase extends GlassElement {
   @property({ type: Boolean, reflect: true })
   accessor disabled = false;
 
-  /** The built-in accessory: `none`, `disclosure` (a chevron to the inline end), `checkmark` or `detail` (an info button). The `accessory` slot replaces it. */
+  /** The built-in accessory: `none`, `disclosure` (a chevron to the inline end), `checkmark` or `detail` (an info button, only in a list without selection: a selectable list leaves it out and warns). The `accessory` slot replaces it. */
   @property({ reflect: true })
   accessor accessory: GlassRowAccessory = 'none';
 
@@ -254,6 +256,11 @@ export abstract class GlassRowBase extends GlassElement {
       case 'checkmark':
         return html`<glass-tabler-icon class="glyph checkmark" text-style="body" .icon=${tablerCheck}></glass-tabler-icon>`;
       case 'detail':
+        // An option holds no controls (APG), so a selectable list leaves the button out and warns (S13-j).
+        if (this.#owner?.rowsSelectable === true) {
+          this.#owner.rowDetailRefused();
+          return nothing;
+        }
         return html`<button class="glyph detail" type="button" aria-label=${this.accessoryLabel} ?disabled=${this.disabled}>
           <glass-tabler-icon text-style="title-3" .icon=${tablerInfoCircle}></glass-tabler-icon>
         </button>`;

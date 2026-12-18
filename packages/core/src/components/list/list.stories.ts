@@ -167,7 +167,7 @@ export const Selection: StoryObj = {
   },
 };
 
-/** Row parts: leading icon, subtitle, trailing detail and each accessory. */
+/** Row parts: leading icon, subtitle, trailing detail and each accessory. The detail button needs a list without selection (S13-j). */
 export const Rows: StoryObj = {
   render: () => {
     const rows = (): HTMLElement[] => [

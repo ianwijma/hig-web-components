@@ -13,6 +13,7 @@ const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' 
 let browser: Browser;
 let context: BrowserContext;
 let page: Page;
+let warnings: string[];
 let code: string;
 
 beforeAll(async () => {
@@ -39,6 +40,10 @@ beforeEach(async () => {
   // A context is needed because axe opens its own pages.
   context = await browser.newContext();
   page = await context.newPage();
+  warnings = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
   await page.goto('about:blank');
   await page.addScriptTag({ content: code });
 });
@@ -608,9 +613,9 @@ test('L-8 slots: leading, title, subtitle, trailing and accessory sit in their p
   expect(parts.subtitleColour).toMatch(/60, 60, 67/);
 });
 
-test('L-8b accessories: none, disclosure (turned to the inline end), checkmark, detail (a button that fires click and does not select)', async () => {
+test('L-8b accessories: none, disclosure (turned to the inline end), checkmark, detail (a button that fires click, in a list without selection)', async () => {
   await mount(
-    '<glass-list platform="ios" selection="single" aria-label="Accessories">' +
+    '<glass-list platform="ios" aria-label="Accessories">' +
       ['none', 'disclosure', 'checkmark', 'detail'].map((a) => `<glass-list-row value="${a}" accessory="${a}">${a}</glass-list-row>`).join('') +
       '</glass-list>',
   );
@@ -636,6 +641,61 @@ test('L-8b accessories: none, disclosure (turned to the inline end), checkmark, 
   expect(await events()).toEqual([]);
   expect(await selectedValues()).toEqual([]);
   expect(await row(3).locator('button.detail').getAttribute('aria-label')).toBe('Details');
+});
+
+const detailWarnings = () => warnings.filter((text) => text.startsWith('[glass]') && text.includes('detail'));
+const detailButtons = () => page.evaluate(() => [...document.querySelectorAll('glass-list-row')].filter((r) => r.shadowRoot!.querySelector('button.detail')).length);
+const rowTabStops = () =>
+  page.evaluate(() => [...document.querySelectorAll('glass-list-row')].reduce((n, r) => n + r.shadowRoot!.querySelectorAll('button').length + (r.getAttribute('tabindex') === '0' ? 1 : 0), 0));
+
+test('L-8d detail button in a selectable list: not rendered, no extra Tab stop, one warning per list (S13-j)', async () => {
+  for (const selection of ['single', 'multiple']) {
+    warnings.length = 0;
+    await mount(
+      `<glass-list selection="${selection}" aria-label="Detail">` +
+        ['a', 'b', 'c'].map((v) => `<glass-list-row value="${v}" accessory="detail">${v}</glass-list-row>`).join('') +
+        '</glass-list>',
+    );
+    expect(await detailButtons()).toBe(0);
+    // Only the listbox tab stop (one option has tabindex 0), no button in any row.
+    expect(await page.evaluate(() => [...document.querySelectorAll('glass-list-row')].reduce((n, r) => n + r.shadowRoot!.querySelectorAll('button').length, 0))).toBe(0);
+    expect(await rowTabStops()).toBeLessThanOrEqual(1);
+    // Re-render every row: the warning stays at one for the list.
+    await page.evaluate(async () => {
+      const rows = [...document.querySelectorAll('glass-list-row')] as RowEl[];
+      for (const r of rows) r.setAttribute('accessory-label', 'More');
+      await Promise.all(rows.map((r) => r.updateComplete));
+    });
+    expect(detailWarnings()).toHaveLength(1);
+  }
+});
+
+test('L-8e detail button in a list without selection: present, native click, no warning', async () => {
+  await mount('<glass-list aria-label="Detail"><glass-list-row value="a" accessory="detail">A</glass-list-row><glass-list-row value="b">B</glass-list-row></glass-list>');
+  expect(await detailButtons()).toBe(1);
+  await page.evaluate(() => {
+    (window as unknown as { clicks: number }).clicks = 0;
+    document.querySelector('glass-list-row')!.addEventListener('click', () => ((window as unknown as { clicks: number }).clicks += 1));
+  });
+  await row(0).locator('button.detail').click();
+  expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(1);
+  expect(detailWarnings()).toEqual([]);
+});
+
+test('L-8f switching selection at runtime adds or removes the detail button', async () => {
+  await mount('<glass-list aria-label="Detail"><glass-list-row value="a" accessory="detail">A</glass-list-row><glass-list-row value="b" accessory="detail">B</glass-list-row></glass-list>');
+  expect(await detailButtons()).toBe(2);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).selection = 'single'));
+  await settled();
+  expect(await detailButtons()).toBe(0);
+  expect(detailWarnings()).toHaveLength(1);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).selection = 'none'));
+  await settled();
+  expect(await detailButtons()).toBe(2);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).selection = 'multiple'));
+  await settled();
+  expect(await detailButtons()).toBe(0);
+  expect(detailWarnings()).toHaveLength(1);
 });
 
 test('L-8c the accessory slot replaces the built-in accessory', async () => {
