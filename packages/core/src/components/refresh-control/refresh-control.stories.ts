@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
 import { define } from '../../define';
-import { renderComponent, statesStory, wrapper, type ComponentStories } from '../../../../../stories/template';
+import { renderComponent, sizesStory, statesStory, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassScrollView } from '../scroll-view/scroll-view';
 import { GlassRefreshControl, type GlassRefreshEvent } from './refresh-control';
 
@@ -18,7 +18,7 @@ function register(): void {
 
 /** Rows to scroll: a scroll view of a fixed height, so the control has something to wrap. */
 const ROWS = Array.from({ length: 12 }, (_, index) => `<div style="padding: 12px 16px; border-block-end: 1px solid var(--glass-color-separator)">Message ${index + 1}</div>`).join('');
-const VIEW = `<glass-scroll-view aria-label="Messages" style="block-size: 240px; background: var(--glass-color-background); color: var(--glass-color-label)">${ROWS}</glass-scroll-view>`;
+const VIEW = `<glass-scroll-view aria-label="Messages" tabindex="0" style="block-size: 240px; background: var(--glass-color-background); color: var(--glass-color-label)">${ROWS}</glass-scroll-view>`;
 
 /** The work the app does to load the data. */
 const load = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1500));
@@ -85,6 +85,9 @@ const stories: ComponentStories = {
 
 /** Every state in a column. Pull a list to try it. */
 export const States = statesStory(stories);
+
+/** Every platform and control size, refreshing so the indicator shows. */
+export const Sizes: StoryObj = sizesStory({ ...stories, args: { refreshing: true } });
 
 /** Reduce Motion: the release has no overshoot, the drag still follows the pointer. */
 export const AccessibilityReduceMotion: StoryObj = {

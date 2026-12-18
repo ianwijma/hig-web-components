@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
 import { define } from '../../define';
-import { defaultStory, statesStory, type ComponentStories } from '../../../../../stories/template';
+import { defaultStory, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import { GlassSkeleton } from './skeleton';
 
 const meta: Meta = {
@@ -43,6 +43,9 @@ const stories: ComponentStories = {
 
 export const Default = defaultStory(stories);
 export const States = statesStory(stories);
+
+/** Every platform and control size. The text bar follows the platform, the control size changes nothing for a skeleton. */
+export const Sizes: StoryObj = sizesStory({ ...stories, args: { shape: 'text', lines: 2, style: 'inline-size: 120px' } });
 
 /** Reduce Motion: the pulse keeps running, because only opacity changes (G24b-p). */
 export const AccessibilityReduceMotion: StoryObj = {
