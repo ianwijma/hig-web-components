@@ -286,6 +286,17 @@ test('the form data has name=value only while on, default value "on"', async () 
   expect(direct).toEqual([]);
 });
 
+test('removing the value attribute of a checked switch sends "on", as a native one does', async () => {
+  await mount('<form><glass-switch name="a" value="x" checked></glass-switch></form>');
+  const after = await page.evaluate(async () => {
+    const el = document.querySelector('glass-switch') as Sw;
+    el.removeAttribute('value');
+    await el.updateComplete;
+    return [...new FormData(document.querySelector('form')!).entries()];
+  });
+  expect(after).toEqual([['a', 'on']]);
+});
+
 test('form reset goes back to the checked attribute', async () => {
   await mount('<form><glass-switch name="a" checked></glass-switch><glass-switch name="b"></glass-switch></form>');
   await page.locator('glass-switch[name=a]').click();
