@@ -445,6 +445,19 @@ test('observeScrollMinimise: scrolling down past the threshold minimises, back u
   expect(await log()).toEqual([true, false]);
 });
 
+test('observeScrollMinimise: with initial true, scrolling back up restores at once (a restart while minimised)', async () => {
+  await plainScroller('ltr');
+  await plainScrollTo(0, 200);
+  await page.evaluate(() => {
+    const log = (window as unknown as { __log: boolean[] });
+    window.glassScroll.observeScrollMinimise(document.getElementById('plain')!, (minimised) => log.__log.push(minimised), { initial: true });
+  });
+  const log = () => page.evaluate(() => (window as unknown as { __log: boolean[] }).__log);
+  expect(await log()).toEqual([]);
+  await plainScrollTo(0, 150); // 50 px back
+  expect(await log()).toEqual([false]);
+});
+
 test('observeScrollMinimise: a pull past the start (negative scrollTop, Safari) is no forward travel', async () => {
   await plainScroller('ltr');
   await page.evaluate(() => {

@@ -129,6 +129,8 @@ export interface ScrollMinimiseOptions {
   threshold?: number;
   /** The axis that is read. Default `y`. */
   axis?: 'x' | 'y';
+  /** The state the observer starts in, for a caller that restarts it while the content is already minimised. Default `false`. */
+  initial?: boolean;
 }
 
 /**
@@ -181,7 +183,7 @@ export function observeScrollMinimise(
     return rtl ? Math.max(0, -scroller.scrollLeft) : Math.max(0, scroller.scrollLeft);
   };
   let previous = read();
-  let state = { minimised: false, travel: 0 };
+  let state = { minimised: options.initial === true, travel: 0 };
   const onScroll = (): void => {
     const offset = read();
     const next = nextMinimised(state, offset, previous, threshold);
