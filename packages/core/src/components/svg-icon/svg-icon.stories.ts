@@ -45,7 +45,7 @@ const stories: ComponentStories = {
     { name: 'string source', attributes: {}, properties: { svg: HEART_SVG } },
     { name: 'slotted fallback', attributes: {}, properties: {} },
     { name: 'string wins over slot', attributes: {}, properties: { svg: RING_SVG } },
-    { name: 'invalid string', attributes: {}, properties: { svg: '<svg><path d="M0 0' } },
+    { name: 'invalid string', attributes: {}, properties: { svg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0' } },
     { name: 'cleaned string', attributes: {}, properties: { svg: UNSAFE_SVG } },
     { name: 'labelled', attributes: { label: 'Ring' }, properties: { svg: RING_SVG } },
     { name: 'decorative', attributes: { label: '' }, properties: { svg: RING_SVG } },
