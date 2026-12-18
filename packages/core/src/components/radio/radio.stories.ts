@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { holdFocus, holdHover, holdPress } from '../../../../../stories/press';
-import { defaultStory, renderComponent, statesStory, type ComponentStories } from '../../../../../stories/template';
+import { defaultStory, renderComponent, statesStory, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassRadio } from './radio';
 
 const meta: Meta = {
@@ -77,8 +77,7 @@ function sizes(): StoryObj {
   return {
     render: () => {
       stories.register?.();
-      const root = document.createElement('div');
-      root.className = 'glass-story';
+      const root = wrapper();
       root.setAttribute('style', 'display: grid; grid-template-columns: 120px repeat(2, max-content); gap: var(--glass-space-content); align-items: center; padding: var(--glass-space-content);');
       for (const platform of ['ios', 'macos']) {
         const label = document.createElement('span');

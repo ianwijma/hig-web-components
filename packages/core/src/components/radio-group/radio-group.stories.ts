@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { define } from '../../define';
-import { defaultStory, renderComponent, type ComponentStories } from '../../../../../stories/template';
+import { defaultStory, renderComponent, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassRadio } from '../radio/radio';
 import { GlassRadioGroup } from './radio-group';
 
@@ -37,8 +37,7 @@ function states(): StoryObj {
   return {
     render: () => {
       stories.register?.();
-      const root = document.createElement('div');
-      root.className = 'glass-story';
+      const root = wrapper();
       for (const state of STATES) {
         const row = document.createElement('div');
         row.className = 'glass-story-row';
@@ -58,8 +57,7 @@ function sizes(): StoryObj {
   return {
     render: () => {
       stories.register?.();
-      const root = document.createElement('div');
-      root.className = 'glass-story';
+      const root = wrapper();
       for (const platform of ['ios', 'macos']) {
         const row = document.createElement('div');
         row.className = 'glass-story-row';
