@@ -53,7 +53,8 @@ async function mount(markup: string, target: Page = page) {
     await Promise.all(
       [...document.querySelectorAll('glass-button, glass-tooltip')].map((e) => (e as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete),
     );
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+    // Three frames: a popover host has no transition for its first two rendered frames after connecting (`data-glass-instant`).
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   }, markup);
 }
 
@@ -391,6 +392,8 @@ test('without popover=hint the tooltip is manual: it opens, Esc closes it and th
     expect(await fallbackPage.evaluate(() => document.querySelector('glass-tooltip')!.getAttribute('popover'))).toBe('manual');
     await fallbackPage.keyboard.press('Tab');
     await fallbackPage.waitForFunction(() => document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
+    // The manual tooltip listens for Esc from the `toggle` event of its opening on: a task after `:popover-open` is true.
+    await fallbackPage.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await fallbackPage.keyboard.press('Escape');
     await fallbackPage.waitForFunction(() => !document.querySelector('glass-tooltip')!.matches(':popover-open'), undefined, { polling: 'raf' });
     // Hover, then leave.

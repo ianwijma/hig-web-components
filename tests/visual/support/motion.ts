@@ -77,12 +77,14 @@ export async function nextFrame(page: Page): Promise<void> {
 }
 
 /**
- * Waits until no animation or transition runs, also in shadow roots. A fade that is half way (a tooltip that opens or closes
+ * Waits until no animation or transition that ends runs, also in shadow roots. A fade that is half way (a tooltip that opens or closes
  * after the focus moved) blends its colours with the page, and axe would measure the contrast of that blend.
  */
 export async function animationsSettled(page: Page): Promise<void> {
   await page.waitForFunction(() => {
-    const running = (animation: Animation) => animation.pending || animation.playState === 'running';
+    // An animation that never ends (a spinner, an indeterminate bar) is not something to wait for: it is not a fade half way.
+    const endless = (animation: Animation) => animation.effect?.getComputedTiming().endTime === Infinity;
+    const running = (animation: Animation) => !endless(animation) && (animation.pending || animation.playState === 'running');
     const scan = (root: Document | ShadowRoot): boolean => {
       if (root.getAnimations().some(running)) return false;
       return [...root.querySelectorAll('*')].every((element) => !element.shadowRoot || scan(element.shadowRoot));

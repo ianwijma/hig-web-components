@@ -299,7 +299,7 @@ export const svgRenderer: GlassRenderer = {
       backdrop-filter: var(${unsafeCSS(FILTER_PROPERTY)},) blur(var(--_glass-blur))
         saturate(var(--glass-material-saturate)) brightness(var(--_glass-brightness, 1));
     }
-    .glass svg:not(.outline) {
+    .glass svg:not(.outline, .tail-rim) {
       position: absolute;
       width: 0;
       height: 0;
