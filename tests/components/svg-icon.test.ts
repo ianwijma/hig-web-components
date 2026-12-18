@@ -271,7 +271,8 @@ test('S02-15: a root that is not <svg> (or has another namespace) draws nothing 
     '<g viewBox="0 0 24 24"><path d="M0 0h1"/></g>',
     'just text',
     '<svg xmlns="http://example.com/other"><path d="M0 0h1"/></svg>',
-    '<svg viewBox="0 0 24 24"><path d="M0 0h1"></svg>',
+    `<svg ${NS} viewBox="0 0 24 24"><path d="M0 0h1"></svg>`,
+    '<div><path d="M0 0h1"></div>',
   ]) {
     await mountIcon(markup);
     const s = await shadow();
@@ -313,6 +314,66 @@ test('S02-15c: a root <svg> without xmlns is cleaned the same way and runs nothi
   for (const name of ['onload', 'onclick', 'style', 'mask', 'fill', 'href']) expect(await hasAttribute(name), name).toBe(false);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(await page.evaluate(() => (window as unknown as { ran?: boolean }).ran)).toBeUndefined();
+});
+
+test('S02-15d: without xmlns, an undeclared xlink prefix or an unclosed element still draws, with the same cleaning', async () => {
+  await mountIcon('<svg viewBox="0 0 24 24"><path id="a" d="M0 0h1"/><use id="u1" xlink:href="#a"/><use id="u2" xlink:href="https://evil.test/a.svg#a"/></svg>');
+  expect((await shadow()).svg).not.toBeNull();
+  expect(await count('path')).toBe(1);
+  // The HTML parser puts `xlink:href` in the xlink namespace: the same `#id` rule keeps the local one and drops the other.
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('#u1')!.getAttributeNS('http://www.w3.org/1999/xlink', 'href'))).toBe('#a');
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('#u2')!.attributes.length)).toBe(1);
+
+  await mountIcon('<svg viewBox="0 0 24 24" onload="window.ran = true"><path d="M0 0h1"><circle cx="1" cy="1" r="1" fill="image-set(&quot;http://evil.test/x.png&quot; 1x)"></svg>');
+  expect((await shadow()).svg).not.toBeNull();
+  expect(await count('path')).toBe(1);
+  expect(await hasAttribute('onload')).toBe(false);
+  expect(await hasAttribute('fill')).toBe(false);
+  const real = await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base > svg path') instanceof SVGPathElement);
+  expect(real).toBe(true);
+});
+
+test('S02-28: a drawing without viewBox but with width and height scales with the box', async () => {
+  const markup = `<svg ${NS} width="24" height="24"><rect width="24" height="24" fill="red"/></svg>`;
+  const sizes: number[] = [];
+  for (const [style, scale] of [['footnote', 'small'], ['large-title', 'large']]) {
+    await mountIcon(markup, '', `text-style="${style}" scale="${scale}"`);
+    const m = await page.evaluate(() => {
+      const root = document.querySelector('#i')!.shadowRoot!;
+      return {
+        viewBox: root.querySelector('.base > svg')!.getAttribute('viewBox'),
+        host: document.querySelector('#i')!.getBoundingClientRect().width,
+        rect: root.querySelector('rect')!.getBoundingClientRect().width,
+      };
+    });
+    expect(m.viewBox).toBe('0 0 24 24');
+    expect(m.rect).toBeCloseTo(m.host, 1);
+    sizes.push(m.host);
+  }
+  expect(sizes[1]).toBeGreaterThan(sizes[0]!);
+  await mountIcon(`<svg ${NS} width="abc" height="24"><rect width="1" height="1"/></svg>`);
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base > svg')!.hasAttribute('viewBox'))).toBe(false);
+  await mountIcon(`<svg ${NS} viewBox="0 0 10 10" width="24" height="24"><rect width="1" height="1"/></svg>`);
+  expect(await page.evaluate(() => document.querySelector('#i')!.shadowRoot!.querySelector('.base > svg')!.getAttribute('viewBox'))).toBe('0 0 10 10');
+});
+
+test('S02-29: a use bomb is cut: use inside referenceable elements and use beyond the cap are removed, and it renders fast', async () => {
+  let symbols = '<symbol id="s0"><rect width="1" height="1"/></symbol>';
+  for (let k = 1; k <= 30; k += 1) symbols += `<symbol id="s${k}"><use href="#s${k - 1}"/><use href="#s${k - 1}" x="1"/></symbol>`;
+  const started = Date.now();
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><defs>${symbols}</defs><use href="#s30"/></svg>`);
+  await shot();
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(await count('symbol use')).toBe(0);
+  expect(await count('use')).toBe(1);
+
+  let many = '<rect id="r" width="1" height="1"/>';
+  for (let k = 0; k < 50; k += 1) many += `<use href="#r" x="${k}"/>`;
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24">${many}</svg>`);
+  expect(await count('use')).toBe(32);
+  await mountIcon(`<svg ${NS} viewBox="0 0 24 24"><g id="a"><use href="#b"/></g><rect id="b" width="1" height="1"/><use href="#a"/></svg>`);
+  expect(await count('g use')).toBe(0);
+  expect(await count('svg > use')).toBe(1);
 });
 
 /** Draws `<rect id="r" ATTRIBUTE="VALUE">` and returns the kept value of the attribute, or null when it was removed. */

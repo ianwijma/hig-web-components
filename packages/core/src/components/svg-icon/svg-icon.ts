@@ -12,7 +12,10 @@ import { parseSvgString } from '../../icons/sanitize-svg';
  *
  * The string is never put in the page as HTML. It is parsed as `image/svg+xml` and cleaned with an allow-list of
  * elements and attributes: `<script>`, `<foreignObject>`, `<style>`, `on*` handlers, `style` and links that leave the
- * document are removed, so no script runs. Only `href="#id"` and `url(#id)` stay. `xmlns` is optional.
+ * document are removed, so no script runs. Only `href="#id"` and `url(#id)` stay. `xmlns` is optional: without it the markup is also read leniently as HTML (an
+ * undeclared `xlink:` prefix or an unclosed element still draws), and cleaned the same way; with `xmlns` it must be
+ * well-formed XML. A drawing without `viewBox` gets one from a plain numeric `width` and `height`. At most 32 `<use>`
+ * elements stay, and a `<use>` inside an element with an `id` is removed (no "use bomb").
  * A string icon keeps its own `stroke-width`: it does not follow `--glass-icon-stroke-width` or the bolder stroke under
  * Increase Contrast. A slotted `<svg>` is the app's own markup and is not cleaned.
  *
