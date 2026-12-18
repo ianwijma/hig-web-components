@@ -29,4 +29,12 @@ export const tokenFieldStyles = css`
     inline-size: auto;
     min-inline-size: 0;
   }
+
+  /* Forced colours: the focused token (reached by the arrow keys) gets an outline in the highlight colour. */
+  @media (forced-colors: active) {
+    glass-chip:focus-visible {
+      outline: var(--glass-width-focus-ring) solid Highlight;
+      outline-offset: var(--glass-width-focus-ring);
+    }
+  }
 `;

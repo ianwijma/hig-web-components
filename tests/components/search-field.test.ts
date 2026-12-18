@@ -298,18 +298,18 @@ test('tokens: a click on the remove button of a chip removes it and fires input 
   expect(await events()).toEqual(['input:deleteContentBackward']);
 });
 
-test('tokens: a cancelled glass-remove keeps the chip, and the chip fires only that event itself', async () => {
+test('tokens: the field always removes the chip on its glass-remove (the chip event is not cancelable)', async () => {
   await mount(`<glass-search-field aria-label="Search">${TOKENS}</glass-search-field>`);
   await record();
   await page.evaluate(() => {
     const field = document.querySelector('glass-search-field')!;
     const chip = field.querySelector('glass-chip')!;
-    // The field decides when the event reaches it: a listener on the chip (or inside it) runs before.
+    // `preventDefault()` on a non-cancelable event does nothing: the chip still goes.
     chip.addEventListener('glass-remove', (e) => e.preventDefault());
-    chip.dispatchEvent(new CustomEvent('glass-remove', { bubbles: true, composed: true, cancelable: true }));
+    chip.dispatchEvent(new CustomEvent('glass-remove', { bubbles: true, composed: true }));
   });
-  expect(await where()).toMatchObject({ tokens: ['Swift', 'Design', 'Icons'] });
-  expect(await events()).toEqual([]);
+  expect(await where()).toMatchObject({ tokens: ['Design', 'Icons'] });
+  expect(await events()).toEqual(['input:deleteContentBackward']);
 });
 
 test('tokens: arrows walk between tokens and the input (left-to-right)', async () => {

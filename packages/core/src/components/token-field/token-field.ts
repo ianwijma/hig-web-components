@@ -177,7 +177,8 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   /** One entry per token under `name`. Also keeps the validity in step: the mixin calls this right after its own validity. */
   protected override formValue(): GlassFormValue {
     this.#applyValidity();
-    if (this.name === '') return null;
+    // `name` is null after the attribute was removed.
+    if (!this.name) return null;
     const data = new FormData();
     for (const token of this.tokens) data.append(this.name, token);
     return data;

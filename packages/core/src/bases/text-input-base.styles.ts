@@ -221,6 +221,13 @@ export const textInputStyles = css`
     }
     :host(:state(disabled)) .field {
       border-color: GrayText;
+      color: GrayText;
+    }
+    /* Invalid: the red ring has no system colour, so the border turns dashed (colour alone must not carry it). */
+    :host(:state(invalid)) .field {
+      box-shadow: none;
+      border-style: dashed;
+      border-color: LinkText;
     }
   }
 `;

@@ -424,6 +424,35 @@ test('removing placeholder, filter and remove-label does not crash', async () =>
   expect(errors).toEqual([]);
 });
 
+test('removing the name attribute sends nothing (no entry called "null") and does not crash', async () => {
+  await mount('name="tags" value="Swift"', OPTIONS, (inner) => `<form>${inner}</form>`);
+  const result = await page.evaluate(async () => {
+    const host = document.querySelector('glass-token-field') as Field;
+    host.removeAttribute('name');
+    await host.updateComplete;
+    return [...new FormData(document.querySelector('form')!).entries()];
+  });
+  expect(result).toEqual([]);
+});
+
+test('forced colours: an invalid field has a dashed border, a disabled one a grey text', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount('required', OPTIONS, (inner) => `<form>${inner}<glass-token-field aria-label="Off" disabled value="Swift"></glass-token-field></form>`);
+  const result = await page.evaluate(async () => {
+    const [field, off] = [...document.querySelectorAll('glass-token-field')] as Field[];
+    const box = (host: Field) => host.shadowRoot!.querySelector('.field')!;
+    const before = getComputedStyle(box(field)).borderTopStyle;
+    field.checkValidity();
+    await field.updateComplete;
+    return {
+      before,
+      invalid: getComputedStyle(box(field)).borderTopStyle,
+      offColor: getComputedStyle(box(off!)).color !== getComputedStyle(box(field)).color,
+    };
+  });
+  expect(result).toEqual({ before: 'solid', invalid: 'dashed', offColor: true });
+});
+
 test('axe finds nothing on a token field: empty, with tokens, list open, disabled', async () => {
   await mount('value="Swift, Design" placeholder="Add a tag"', OPTIONS, (inner) => `<main><h1>Token field</h1>${inner}<glass-token-field aria-label="Off" disabled value="Swift"></glass-token-field><glass-token-field aria-label="Empty" placeholder="Add"></glass-token-field></main>`);
   await page.evaluate(() => {

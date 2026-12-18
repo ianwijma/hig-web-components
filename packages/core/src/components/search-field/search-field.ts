@@ -26,10 +26,9 @@ import { searchFieldStyles } from './search-field.styles';
  * search bar).
  *
  * **Tokens (S25-f).** The app adds `<glass-chip slot="token" removable>` children; they sit before the text. The user
- * removes one with the remove button of the chip or from the keyboard. The chip only fires `glass-remove`; the field takes
- * the chip out of the DOM and fires a native `input` on the host, unless the event was cancelled before it reached the
- * field (`defaultPrevented`, for example by a listener on the chip itself; the event of a chip is not cancelable).
- * The tokens are not part of the form value, which is the text only; the app reads them from its own light DOM.
+ * removes one with the remove button of the chip or from the keyboard. The chip only fires `glass-remove` (bubbling, not
+ * cancelable); the field always takes the chip out of the DOM and fires a native `input` on the host. The app learns which
+ * token went from the bubbling `glass-remove`. The tokens are not part of the form value, which is the text only; the app reads them from its own light DOM.
  * The field is one Tab stop: the tokens are left out of the tab order (`tabindex="-1"` is set on them). The arrow keys
  * reach them: ArrowLeft at the start of the text (ArrowRight in right-to-left text) goes to the last token, and the arrows
  * walk between tokens and back into the input. Backspace at the start of the text, with nothing selected, also goes to the
@@ -211,10 +210,10 @@ export class GlassSearchField extends GlassTextInputBase {
     control?.setSelectionRange(0, 0);
   }
 
-  /** A token asked to be removed (its button, or Delete or Backspace on it): the field takes it out, unless the event was cancelled. */
+  /** A token asked to be removed (its button, or Delete or Backspace on it): the field takes it out. The chip event is not cancelable. */
   readonly #onRemove = (event: Event): void => {
     const token = this.#tokens.find((candidate) => event.composedPath().includes(candidate));
-    if (!token || event.defaultPrevented || this.formDisabled || this.readOnly) return;
+    if (!token || this.formDisabled || this.readOnly) return;
     const tokens = this.#tokens;
     const hadFocus = token.matches(':focus-within');
     const previous = tokens[tokens.indexOf(token) - 1];

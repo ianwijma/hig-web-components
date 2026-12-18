@@ -33,5 +33,10 @@ export const searchFieldStyles = css`
     .search-icon {
       color: ButtonText;
     }
+    /* The focused token (reached by the arrow keys) gets an outline in the highlight colour. */
+    ::slotted([slot='token']:focus-visible) {
+      outline: var(--glass-width-focus-ring) solid Highlight;
+      outline-offset: var(--glass-width-focus-ring);
+    }
   }
 `;
