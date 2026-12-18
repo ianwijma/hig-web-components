@@ -18,6 +18,15 @@ export const buttonGroupStyles = css`
   :host([orientation='vertical']) {
     flex-direction: column;
   }
+  /* Touch hit areas (44pt) must not grow over a neighbour: on the shared axis a member's hit area is exactly its own box, so a
+     tap splits at the shared edge. The other axis may still grow. (The outer ends do not grow either: simple, and no overlap.) */
+  ::slotted(*) {
+    --glass-button-hit-inset-inline: 0px;
+  }
+  :host([orientation='vertical']) ::slotted(*) {
+    --glass-button-hit-inset-inline: initial;
+    --glass-button-hit-inset-block: 0px;
+  }
   :host([hidden]) {
     display: none;
   }

@@ -360,12 +360,55 @@ test('on touch the hit area is at least 44 in both axes and the look keeps its s
     };
   });
   await touch.close();
-  if (!result.coarse) return; // The engine reports a fine pointer even with touch emulation: nothing to check.
+  if (!result.coarse) return console.warn(`${engineName}: no coarse pointer, skipped`); // The engine reports a fine pointer even with touch emulation.
   expect(result.sizes.map((size) => size.look)).toEqual([[28, 28], [34, 34], [50, 50]]);
   for (const size of result.sizes) {
     expect(size.hit[0]).toBeGreaterThanOrEqual(44);
     expect(size.hit[1]).toBeGreaterThanOrEqual(44);
   }
+});
+
+test('on touch a standalone icon button is hit 44x44, and in a group the hit areas split at the shared edge', async () => {
+  const touch = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox', viewport: { width: 400, height: 400 } });
+  const touchPage = await touch.newPage();
+  await touchPage.goto('about:blank');
+  await touchPage.addScriptTag({ content: code });
+  const result = await touchPage.evaluate(async () => {
+    window.glassIconButton.defineAll();
+    const button = (id: string) => `<glass-icon-button id="${id}" label="${id}" platform="ios" control-size="medium"></glass-icon-button>`;
+    document.body.innerHTML =
+      `<div style="padding: 60px">${button('solo')}</div>` +
+      `<glass-button-group id="row" style="margin: 20px 60px">${button('a')}${button('b')}</glass-button-group>` +
+      `<glass-button-group id="col" orientation="vertical" style="margin: 20px 60px">${button('c')}${button('d')}</glass-button-group>`;
+    const all = [...document.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>('glass-icon-button, glass-button-group')];
+    await Promise.all(all.map((e) => e.updateComplete));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const rect = (id: string) => document.getElementById(id)!.getBoundingClientRect();
+    const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.id ?? null;
+    const solo = rect('solo');
+    const a = rect('a');
+    const b = rect('b');
+    const c = rect('c');
+    const d = rect('d');
+    const midY = a.top + a.height / 2;
+    const midX = c.left + c.width / 2;
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      soloSides: [hit(solo.left - 4, solo.top + 17), hit(solo.right + 4, solo.top + 17), hit(solo.left + 17, solo.top - 4), hit(solo.left + 17, solo.bottom + 4)],
+      soloOutside: hit(solo.left - 7, solo.top + 17),
+      // Whole pixels: hit testing snaps to the pixel grid. The last pixel of A and the first of B, either side of the shared edge.
+      row: [hit(a.right - 1, midY), hit(b.left, midY), hit(a.left + 1, midY), hit(b.right - 1, midY)],
+      col: [hit(midX, c.bottom - 1), hit(midX, d.top), hit(c.left + 1, c.top + 1), hit(d.right - 1, d.bottom - 1)],
+      shared: [a.right === b.left, c.bottom === d.top],
+    };
+  });
+  await touch.close();
+  if (!result.coarse) return console.warn(`${engineName}: no coarse pointer, skipped`);
+  expect(result.soloSides).toEqual(['solo', 'solo', 'solo', 'solo']);
+  expect(result.soloOutside).not.toBe('solo');
+  expect(result.shared).toEqual([true, true]);
+  expect(result.row).toEqual(['a', 'b', 'a', 'b']);
+  expect(result.col).toEqual(['c', 'd', 'c', 'd']);
 });
 
 test('the square grows with the text scale and stays square', async () => {
