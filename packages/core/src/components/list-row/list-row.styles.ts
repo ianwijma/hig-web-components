@@ -54,6 +54,32 @@ export const listRowStyles = css`
     background-color: transparent;
     transition: background-color var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
   }
+  /* An action row (disclosure in a list without selection, S13-h): the box is a native button, reset to look like the box. */
+  .action {
+    inline-size: 100%;
+    margin: 0;
+    padding-block: 0;
+    padding-inline-end: 0;
+    border-block-start: 0;
+    border-inline: 0;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: start;
+    cursor: inherit;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .action:disabled {
+    cursor: not-allowed;
+  }
+  /* The browser ring is drawn inside the row: paint containment clips it outside. */
+  .action:focus-visible {
+    outline-offset: calc(var(--glass-width-focus-ring) * -1);
+  }
+  :host(:state(focus-ring-apple)) .action:focus-visible {
+    outline: none;
+  }
   .leading {
     display: flex;
     flex: none;
@@ -180,13 +206,15 @@ export const listRowStyles = css`
   :host(:state(focus-ring-apple):focus-visible) {
     outline: none;
   }
-  :host(:state(focus-ring-apple):focus-visible) .row {
+  :host(:state(focus-ring-apple):focus-visible) .row,
+  :host(:state(focus-ring-apple)) .action:focus-visible {
     box-shadow:
       0 0 0 var(--glass-width-focus-ring) color-mix(in srgb, var(--glass-color-accent) 50%, transparent),
       inset 0 0 0 var(--glass-width-focus-ring-inner) color-mix(in srgb, var(--glass-color-accent) 50%, transparent);
   }
   @media (forced-colors: active) {
-    :host(:state(focus-ring-apple):focus-visible) .row {
+    :host(:state(focus-ring-apple):focus-visible) .row,
+    :host(:state(focus-ring-apple)) .action:focus-visible {
       outline: var(--glass-width-focus-ring) solid Highlight;
       box-shadow: none;
     }

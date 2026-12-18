@@ -222,18 +222,25 @@ test('L-1e Increase Contrast and Reduce Transparency: the strong line and a bord
 });
 
 // L-2: roles.
-test('L-2 a plain list is a list of listitems, sections are groups named by their header, rows are not focusable', async () => {
+test('L-2 a plain list is a list of listitems, a section is a listitem that holds a list named by its header, rows are not focusable', async () => {
   await mount(SECTIONED('variant="plain"'));
-  expect([await roleCount('list'), await roleCount('listitem'), await roleCount('group')]).toEqual([1, 3, 2]);
+  // ARIA 1.2: a list owns only listitems, so a section is a listitem (APG nested list) and not a group.
+  expect([await roleCount('list'), await roleCount('listitem'), await roleCount('group')]).toEqual([1, 5, 0]);
   const names = await page.evaluate(() =>
-    [...document.querySelectorAll('glass-list-section')].map((s) => (s as unknown as { internals: ElementInternals }).internals.ariaLabelledByElements?.map((e) => e.textContent)),
+    [...document.querySelectorAll('glass-list-section')].map((s) => {
+      const inner = s.shadowRoot!.querySelector('.rows') as HTMLElement;
+      return { role: inner.getAttribute('role'), name: inner.ariaLabelledByElements?.map((e) => e.textContent) };
+    }),
   );
-  expect(names).toEqual([['Fruit'], ['Nuts']]);
+  expect(names).toEqual([
+    { role: 'list', name: ['Fruit'] },
+    { role: 'list', name: ['Nuts'] },
+  ]);
   if (engineName === 'chromium') {
     const nodes = await axNodes();
-    expect(nodes.filter((n) => n.role?.value === 'group' && n.name?.value === 'Fruit').length).toBe(1);
-    expect(nodes.filter((n) => n.role?.value === 'group' && n.name?.value === 'Nuts').length).toBe(1);
-    expect(nodes.filter((n) => n.role?.value === 'list' && n.name?.value === 'Fruit').length).toBe(1);
+    expect(nodes.filter((n) => n.role?.value === 'group').length).toBe(0);
+    expect(nodes.filter((n) => n.role?.value === 'list' && n.name?.value === 'Fruit').length).toBe(2);
+    expect(nodes.filter((n) => n.role?.value === 'list' && n.name?.value === 'Nuts').length).toBe(1);
   }
   const tabindex = await page.evaluate(() => [...document.querySelectorAll('glass-list-row')].map((r) => r.getAttribute('tabindex')));
   expect(tabindex).toEqual([null, null, null]);
@@ -261,6 +268,93 @@ test('L-2b a selectable list is a listbox of options', async () => {
 test('L-2c the group and the rows of a selectable list in sections', async () => {
   await mount(SECTIONED('selection="single"'));
   expect([await roleCount('listbox'), await roleCount('group'), await roleCount('option')]).toEqual([1, 2, 3]);
+});
+
+/**
+ * Walks the flattened tree (shadow roots and slots) and returns every breach of the ARIA 1.2 parent and child rules for
+ * list, listitem, listbox, group and option, plus how many nodes of each role it saw. Elements without a role are
+ * transparent. The roles of the custom elements come from `ElementInternals`, which axe's aria-required-children does not read.
+ */
+function ariaStructure() {
+  return page.evaluate(() => {
+    const roleOf = (el: Element): string | null => {
+      const internals = (el as unknown as { internals?: ElementInternals }).internals;
+      const role = internals?.role ?? el.getAttribute('role');
+      if (role) return role;
+      if (el.localName === 'ul' || el.localName === 'ol') return 'list';
+      if (el.localName === 'li') return 'listitem';
+      return null;
+    };
+    const kids = (el: Element): Element[] => {
+      if (el instanceof HTMLSlotElement) return el.assignedElements({ flatten: true }).concat(el.assignedNodes({ flatten: true }).length === 0 ? [...el.children] : []);
+      return el.shadowRoot ? [...el.shadowRoot.children] : [...el.children];
+    };
+    const problems: string[] = [];
+    const counts: Record<string, number> = {};
+    const walk = (el: Element, ancestors: string[]): void => {
+      const role = roleOf(el);
+      let next = ancestors;
+      if (role) {
+        counts[role] = (counts[role] ?? 0) + 1;
+        const parent = ancestors[ancestors.length - 1];
+        const grand = ancestors[ancestors.length - 2];
+        if (role === 'listitem' && parent !== 'list') problems.push(`listitem in ${parent ?? 'nothing'}`);
+        if (role === 'option' && !(parent === 'listbox' || (parent === 'group' && grand === 'listbox'))) problems.push(`option in ${parent ?? 'nothing'}`);
+        if (parent === 'list' && role !== 'listitem') problems.push(`${role} owned by list`);
+        if (parent === 'listbox' && role !== 'option' && role !== 'group') problems.push(`${role} owned by listbox`);
+        if (parent === 'group' && grand === 'listbox' && role !== 'option') problems.push(`${role} owned by group in listbox`);
+        if (role !== 'presentation' && role !== 'none' && role !== 'generic') next = [...ancestors, role];
+        // The rows and the title content: what a listitem or an option holds is its own business.
+        if (role === 'listitem' && el.localName === 'glass-list-row') return;
+        if (role === 'option') return;
+      }
+      for (const kid of kids(el)) walk(kid, next);
+    };
+    walk(document.body, []);
+    return { problems, counts };
+  });
+}
+
+test('L-2e the flattened tree follows the ARIA 1.2 parent and child roles: plain, grouped and selectable lists with sections', async () => {
+  await mount(
+    SECTIONED('variant="plain"') + SECTIONED('variant="inset-grouped"') + SECTIONED('selection="single"') + SECTIONED('selection="multiple"') + FRUIT() + FRUIT('selection="single"'),
+  );
+  const { problems, counts } = await ariaStructure();
+  expect(problems).toEqual([]);
+  // Two plain lists with sections (each: 2 section listitems + 2 inner lists), one plain list of rows, two listboxes with groups.
+  expect(counts.list).toBe(2 + 4 + 1);
+  expect(counts.listbox).toBe(3);
+  expect(counts.group).toBe(4);
+  expect(counts.option).toBe(3 + 3 + 3);
+});
+
+test('L-2g sections that are defined before their list get the roles of the list when it is defined', async () => {
+  await page.evaluate((markup) => {
+    document.body.innerHTML = markup;
+    window.glassList.defineSection();
+    window.glassList.defineRow();
+  }, SECTIONED(''));
+  await settled();
+  await page.evaluate(() => window.glassList.defineList());
+  await settled();
+  const { problems, counts } = await ariaStructure();
+  expect(problems).toEqual([]);
+  expect([counts.list, counts.group ?? 0]).toEqual([3, 0]);
+});
+
+test('L-2f a section changes role with the list: listitem with an inner list in a plain list, group in a listbox', async () => {
+  await mount(SECTIONED(''));
+  expect((await ariaStructure()).problems).toEqual([]);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).selection = 'single'));
+  await settled();
+  const afterSingle = await ariaStructure();
+  expect(afterSingle.problems).toEqual([]);
+  expect([afterSingle.counts.group, afterSingle.counts.list ?? 0]).toEqual([2, 0]);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).selection = 'none'));
+  await settled();
+  const afterNone = await ariaStructure();
+  expect(afterNone.problems).toEqual([]);
+  expect([afterNone.counts.group ?? 0, afterNone.counts.list]).toEqual([0, 3]);
 });
 
 test('L-2d switching selection at run time changes the roles and the tab stops', async () => {
@@ -662,7 +756,17 @@ test('L-11 macOS: the selected row is an accent fill with white text, grey while
   expect(await look()).toEqual({ background: 'rgb(0, 136, 255)', color: 'rgb(255, 255, 255)', radius: '6px' });
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.waitForFunction(() => getComputedStyle(document.querySelector('glass-list-row')!.shadowRoot!.querySelector('.row')!).backgroundColor === 'rgb(220, 220, 220)');
-  expect((await look()).color).toMatch(/^rgb\(0, 0, 0\)$|^rgb\(\d+, \d+, \d+\)$/);
+  // The text of an inactive selection is the primary label colour: resolve the token in the page and compare.
+  const label = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.color = 'var(--glass-color-label)';
+    document.body.append(probe);
+    const resolved = getComputedStyle(probe).color;
+    probe.remove();
+    return resolved;
+  });
+  expect(label).not.toBe('');
+  expect((await look()).color).toBe(label);
 });
 
 test('L-11b macOS: no line under the selected row or the row above it', async () => {
@@ -812,6 +916,208 @@ test('L-13c a nested list keeps its own rows', async () => {
     inner: (document.querySelector('#inner') as unknown as { rows: unknown[] }).rows.length,
   }));
   expect(rows).toEqual({ outer: 1, inner: 1 });
+});
+
+// L-16: a value that is set before the rows are known.
+const valueState = () =>
+  page.evaluate(() => {
+    const list = document.querySelector('glass-list') as ListEl;
+    return { value: list.value, selected: list.selectedValues, aria: [...document.querySelectorAll('glass-list-row')].map((r) => r.getAttribute('aria-selected') === 'true') };
+  });
+
+for (const selection of ['single', 'multiple'] as const) {
+  test(`L-16 ${selection}: a value attribute before the first render selects that row, and a form reset goes back to it`, async () => {
+    await mount(FORM(FRUIT(`selection="${selection}" name="fruit" value="b"`)));
+    expect(await valueState()).toEqual({ value: 'b', selected: ['b'], aria: [false, true, false] });
+    expect(await entries()).toEqual([['fruit', 'b']]);
+    await row(0).click({ modifiers: selection === 'multiple' ? ['ControlOrMeta'] : [] });
+    await page.evaluate(() => document.querySelector('form')!.reset());
+    await settled();
+    expect(await valueState()).toEqual({ value: 'b', selected: ['b'], aria: [false, true, false] });
+    expect(await entries()).toEqual([['fruit', 'b']]);
+  });
+
+  test(`L-16b ${selection}: a value property set before the element is upgraded selects that row, and a form reset goes back to it`, async () => {
+    await page.evaluate(
+      (markup) => {
+        // Nothing is defined yet: the property is an own property of a plain element (as a framework sets it).
+        document.body.innerHTML = markup;
+        (document.querySelector('glass-list') as ListEl).value = 'c';
+        window.glassList.defineAll();
+      },
+      FORM(FRUIT(`selection="${selection}" name="fruit"`)),
+    );
+    await settled();
+    expect(await valueState()).toEqual({ value: 'c', selected: ['c'], aria: [false, false, true] });
+    await row(0).click({ modifiers: selection === 'multiple' ? ['ControlOrMeta'] : [] });
+    await page.evaluate(() => document.querySelector('form')!.reset());
+    await settled();
+    expect(await valueState()).toEqual({ value: 'c', selected: ['c'], aria: [false, false, true] });
+  });
+
+  test(`L-16c ${selection}: a value set on a connected list before its rows are added in the same task selects that row`, async () => {
+    await page.evaluate((mode) => {
+      window.glassList.defineAll();
+      const list = document.createElement('glass-list') as ListEl;
+      list.setAttribute('selection', mode);
+      list.value = 'b';
+      document.body.append(list);
+      for (const v of ['a', 'b', 'c']) {
+        const el = document.createElement('glass-list-row');
+        el.setAttribute('value', v);
+        el.textContent = v;
+        list.append(el);
+      }
+    }, selection);
+    await settled();
+    expect(await valueState()).toEqual({ value: 'b', selected: ['b'], aria: [false, true, false] });
+  });
+}
+
+test('L-16d a value that matches no row once the rows are known selects nothing', async () => {
+  await mount(FRUIT('selection="single" value="zzz"'));
+  expect(await valueState()).toEqual({ value: '', selected: [], aria: [false, false, false] });
+});
+
+test('L-5d multiple: list.value = list.value keeps the whole selection; another value selects that row only', async () => {
+  await mount(FRUIT('selection="multiple"', ['selected', 'selected', '']));
+  expect(await selectedValues()).toEqual(['a', 'b']);
+  await page.evaluate(() => {
+    const list = document.querySelector('glass-list') as ListEl;
+    list.value = list.value;
+  });
+  await settled();
+  expect(await selectedValues()).toEqual(['a', 'b']);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).value = 'c'));
+  await settled();
+  expect(await selectedValues()).toEqual(['c']);
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).value = ''));
+  await settled();
+  expect(await selectedValues()).toEqual([]);
+});
+
+// L-10d: only rows that are new to the list animate.
+test('L-10d a row that is moved, removed and put back in the same task, or whose list moves, stays still; a new row still animates', async () => {
+  await mount(`<div id="one">${FRUIT()}</div><div id="two"></div>`);
+  const result = await page.evaluate(async () => {
+    const list = document.querySelector('glass-list')!;
+    const rows = [...list.querySelectorAll('glass-list-row')];
+    // A keyed reorder: the first row to the end, the last one before the second.
+    list.append(rows[0]!);
+    list.insertBefore(rows[2]!, rows[1]!);
+    // Removed and put back in the same task.
+    rows[1]!.remove();
+    list.append(rows[1]!);
+    // The whole list moves.
+    document.querySelector('#two')!.append(list);
+    await Promise.resolve();
+    await Promise.resolve();
+    const early = rows.map((r) => r.matches(':state(revealing)'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const late = rows.map((r) => ({ revealing: r.matches(':state(revealing)'), opacity: Number(getComputedStyle(r).opacity) }));
+    const added = document.createElement('glass-list-row');
+    added.textContent = 'Date';
+    list.append(added);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return { early, late, added: added.matches(':state(revealing)') };
+  });
+  expect(result.early).toEqual([false, false, false]);
+  expect(result.late).toEqual([
+    { revealing: false, opacity: 1 },
+    { revealing: false, opacity: 1 },
+    { revealing: false, opacity: 1 },
+  ]);
+  expect(result.added).toBe(true);
+});
+
+// L-17: interactive controls inside a row.
+test('L-17 a click on a button, input, link, select, editable text or glass control in a row does not select it; keys in them neither', async () => {
+  await mount(
+    '<glass-list selection="single" aria-label="Controls">' +
+      '<glass-list-row value="a">A<button slot="trailing" id="b">b</button></glass-list-row>' +
+      '<glass-list-row value="b">B<input slot="trailing" id="i" /></glass-list-row>' +
+      '<glass-list-row value="c">C<a slot="trailing" id="l" href="#x">link</a></glass-list-row>' +
+      '<glass-list-row value="d">D<select slot="trailing" id="s"><option>1</option></select></glass-list-row>' +
+      '<glass-list-row value="e">E<textarea slot="trailing" id="t"></textarea></glass-list-row>' +
+      '<glass-list-row value="f">F<span slot="trailing" id="ce" contenteditable="true">edit</span></glass-list-row>' +
+      '<glass-list-row value="g">G<glass-fake-switch slot="trailing" id="g">on</glass-fake-switch></glass-list-row>' +
+      '<glass-list-row value="h">H<span slot="trailing" id="plain">plain</span></glass-list-row>' +
+      '</glass-list>',
+  );
+  await page.evaluate(() => {
+    // A stand-in for a glass control: its role comes from ElementInternals, like the real ones.
+    customElements.define(
+      'glass-fake-switch',
+      class extends HTMLElement {
+        readonly internals = this.attachInternals();
+        constructor() {
+          super();
+          this.internals.role = 'switch';
+        }
+      },
+    );
+  });
+  for (const id of ['b', 'i', 'l', 's', 't', 'ce', 'g']) {
+    await page.locator(`#${id}`).click();
+    expect({ id, selected: await selectedValues() }).toEqual({ id, selected: [] });
+  }
+  await page.locator('#i').focus();
+  await page.keyboard.type('ab c');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.locator('#ce').focus();
+  await page.keyboard.press('Space');
+  expect(await selectedValues()).toEqual([]);
+  // Text that is not a control still selects the row.
+  await page.locator('#plain').click();
+  expect(await selectedValues()).toEqual(['h']);
+});
+
+// L-8d: S13-h.
+test('L-8d a disclosure row in a plain list is a button: a Tab stop named by its text, Enter and Space click it once; a static row is neither', async () => {
+  await mount(
+    '<glass-list aria-label="Settings"><glass-list-row id="d" accessory="disclosure">Wi-Fi</glass-list-row><glass-list-row id="s">Static</glass-list-row>' +
+      '<glass-list-row id="x" accessory="disclosure" disabled>Off</glass-list-row></glass-list>' +
+      '<button id="after">after</button>',
+  );
+  const shape = await page.evaluate(() => {
+    const action = (id: string) => document.querySelector(`#${id}`)!.shadowRoot!.querySelector('button[part~="action"]');
+    return { d: action('d') !== null, s: action('s') !== null, x: (action('x') as HTMLButtonElement | null)?.disabled ?? null };
+  });
+  expect(shape).toEqual({ d: true, s: false, x: true });
+  await page.evaluate(() => {
+    (window as unknown as { clicks: string[] }).clicks = [];
+    document.querySelector('glass-list')!.addEventListener('click', (e) => (window as unknown as { clicks: string[] }).clicks.push((e.target as Element).id));  });
+  // Tab goes to the disclosure row, skips the static and the disabled one, and leaves the list.
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('d');
+  expect(await page.evaluate(() => document.querySelector('#d')!.shadowRoot!.activeElement?.localName)).toBe('button');
+  if (engineName === 'chromium') {
+    const nodes = await axNodes();
+    expect(nodes.filter((n) => n.role?.value === 'button' && n.name?.value.startsWith('Wi-Fi')).length).toBe(1);
+  }
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => (window as unknown as { clicks: string[] }).clicks)).toEqual(['d']);
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => (window as unknown as { clicks: string[] }).clicks)).toEqual(['d', 'd']);
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('after');
+  // Only the interactive row has the press look.
+  for (const [id, pressed] of [['s', false], ['d', true]] as const) {
+    const box = (await page.locator(`#${id}`).boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + 10);
+    await page.mouse.down();
+    expect({ id, pressed: await page.evaluate((i) => document.querySelector(`#${i}`)!.matches(':state(pressed)'), id) }).toEqual({ id, pressed });
+    await page.mouse.up();
+  }
+});
+
+test('L-8e inside a listbox a disclosure row has no button: the option is the action', async () => {
+  await mount('<glass-list selection="single" aria-label="Pick"><glass-list-row accessory="disclosure">A</glass-list-row></glass-list>');
+  expect(await page.evaluate(() => document.querySelector('glass-list-row')!.shadowRoot!.querySelector('button'))).toBeNull();
+  await page.evaluate(() => ((document.querySelector('glass-list') as ListEl).selection = 'none'));
+  await settled();
+  expect(await page.evaluate(() => document.querySelector('glass-list-row')!.shadowRoot!.querySelector('button[part~="action"]') !== null)).toBe(true);
 });
 
 test('L-14 axe: plain, grouped and selectable lists are clean', async () => {

@@ -16,7 +16,8 @@ import { listStyles } from './list.styles';
  *
  * Native wrapping (D: Q18) is not possible: the rows and sections are light DOM custom elements, so they cannot be
  * the `<li>` children of a real `<ul>`, nor the `<option>` children of a `<select>`. The roles come from
- * `ElementInternals`: `list` or `listbox` on the list, `listitem` or `option` on the rows, `group` on the sections.
+ * `ElementInternals`: `list` or `listbox` on the list, `listitem` or `option` on the rows. A section is a `listitem` that holds a
+ * list in a list without selection (ARIA 1.2: a list owns only list items), and a `group` in a selectable list.
  *
  * @example
  * // <glass-scroll-view style="block-size: 20rem">

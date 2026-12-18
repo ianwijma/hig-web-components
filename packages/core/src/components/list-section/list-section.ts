@@ -1,4 +1,4 @@
-import { html, type PropertyValues, type TemplateResult } from 'lit';
+import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { setAriaElements } from '../../a11y/aria';
 import { findRowOwner } from '../../bases/row-base';
 import { GlassElement, type GlassPlatform } from '../../glass-element';
@@ -11,10 +11,11 @@ import { listSectionStyles } from './list-section.styles';
  * (rounded and inset on iOS inset grouped and on macOS) and the header is small, secondary and uppercase on iOS. The
  * `--glass-list-header-text-transform` custom property overrides the transform.
  *
- * The section is a `group` named by its header (`aria-labelledby` points at the element in the `header` slot). Native
- * wrapping (D: Q18) is not possible: the section is a light DOM child of the list, so it cannot be a real `<li role="group">`
- * with a nested `<ul>`; the role comes from `ElementInternals`. The section follows the platform and the list style of
- * its list.
+ * Roles follow ARIA 1.2 (a `list` owns only `listitem`s, a `listbox` owns `option`s and `group`s). In a list without
+ * selection the section is a `listitem` and the box round the rows is a `list` named by the header (the APG nested list
+ * pattern). In a selectable list the section is a `group` named by the header. Native wrapping (D: Q18) is not possible:
+ * the section is a light DOM child of the list, so it cannot be a real `<li>` with a nested `<ul>`; the role comes from
+ * `ElementInternals`. The section follows the platform and the list style of its list.
  *
  * @example
  * // <glass-list-section><h3 slot="header">Fruit</h3><glass-list-row>Apple</glass-list-row><p slot="footer">Fresh</p></glass-list-section>
@@ -52,19 +53,39 @@ export class GlassListSection extends GlassElement {
     return findRowOwner(this)?.resolvedPlatform ?? super.resolvedPlatform;
   }
 
+  /**
+   * True when the section is a `listitem` that holds a list (the APG nested list pattern). ARIA 1.2 lets a `list` own only
+   * `listitem`s, so in a list without selection a `group` is not allowed; a `listbox` may own groups.
+   */
+  get #nested(): boolean {
+    const owner = findRowOwner(this);
+    return owner !== null && !owner.rowsSelectable;
+  }
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    this.internals.role = 'group';
+    this.internals.role = this.#nested ? 'listitem' : 'group';
     this.#nameFromHeader();
   }
 
-  /** The group is named by the element in the header slot. */
-  #nameFromHeader(): void {
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    // The inner list (nested) or the group (the host) is named by the element in the header slot.
+    const rows = this.shadowRoot?.querySelector<HTMLElement>('.rows');
+    if (rows) setAriaElements(rows, 'ariaLabelledByElements', this.#nested ? this.#header() : null);
+  }
+
+  #header(): Element[] | null {
     const header = [...this.children].find((child) => child.getAttribute('slot') === 'header');
-    setAriaElements(this.internals, 'ariaLabelledByElements', header ? [header] : null);
+    return header ? [header] : null;
+  }
+
+  /** In a listbox the group is named by the element in the header slot. */
+  #nameFromHeader(): void {
+    setAriaElements(this.internals, 'ariaLabelledByElements', this.#nested ? null : this.#header());
   }
 
   protected override render(): TemplateResult {
-    return html`<div class="header" part="header"><slot name="header" @slotchange=${() => this.requestUpdate()}></slot></div><div class="rows" part="rows"><slot></slot></div><div class="footer" part="footer"><slot name="footer"></slot></div>`;
+    return html`<div class="header" part="header"><slot name="header" @slotchange=${() => this.requestUpdate()}></slot></div><div class="rows" part="rows" role=${this.#nested ? 'list' : nothing}><slot></slot></div><div class="footer" part="footer"><slot name="footer"></slot></div>`;
   }
 }

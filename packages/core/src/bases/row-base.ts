@@ -27,6 +27,8 @@ export interface GlassRowOwner extends Element {
   rowSelectedChanged(row: GlassRowBase): void;
   /** A row connected (or was upgraded). The owner looks for its rows again. */
   rowConnected(row: GlassRowBase): void;
+  /** True when the owner has never had this row. A row that is only moved, put back or carried along with its owner is not new. */
+  rowIsNew(row: GlassRowBase): boolean;
 }
 
 // Created on first use: nothing runs when the module is imported (D: Q24).
@@ -62,6 +64,11 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * between rows). A row fades and grows in when it is added to a list that has already shown rows. {@link exit} removes a
  * row with the reverse.
  *
+ * A row with `accessory="disclosure"` in a list without selection drills in, so it is an action (S13-h): its content sits in
+ * a native `<button part="action">`, a Tab stop named by the text of the row; Enter and Space click it, and the click
+ * reaches the host once. Only rows that can be used (options, and these) show the press highlight; a static row has no
+ * press look and no Tab stop. In a selectable list the option itself is the action.
+ *
  * `value` is what the row contributes to the form data and to the `value` of the list. Without it the text of the title
  * slot is used, trimmed.
  *
@@ -72,6 +79,7 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * @csspart subtitle - The wrapper of the subtitle slot.
  * @csspart trailing - The wrapper of the trailing slot.
  * @csspart accessory - The wrapper of the accessory (the built-in one or the slotted one).
+ * @csspart action - The native button that wraps a row with `accessory="disclosure"` in a list without selection (the row drills in).
  *
  * @slot leading - An icon, an image or an avatar before the title. In right-to-left text it sits on the right.
  * @slot - The title of the row.
@@ -187,9 +195,12 @@ export abstract class GlassRowBase extends GlassElement {
     this.#owner = findRowOwner(this);
     this.#defaultSelected ??= this.selected;
     this.#applyRole();
+    // Asked before the owner is told: the owner counts the row as known from then on.
+    const isNew = this.#owner?.rowIsNew(this) === true;
     this.#owner?.rowConnected(this);
-    // A row added after the list showed its first rows enters. The first rows (and server markup) do not animate.
-    if (this.#owner?.rowsSettled) queueMicrotask(() => (this.isConnected ? this.#enter() : undefined));
+    // A row added after the list showed its first rows enters. The first rows (and server markup) do not animate, and neither
+    // does a row that is only moved, removed and put back, or carried along when its list moves.
+    if (isNew && this.#owner?.rowsSettled) queueMicrotask(() => (this.isConnected ? this.#enter() : undefined));
   }
 
   override disconnectedCallback(): void {
@@ -198,8 +209,14 @@ export abstract class GlassRowBase extends GlassElement {
     this.#owner = null;
   }
 
+  /** A row with a disclosure indicator in a list without selection drills in, so it is an action: a native button (S13-h). */
+  get #actionable(): boolean {
+    return this.accessory === 'disclosure' && this.#owner?.rowsSelectable !== true;
+  }
+
+  /** The press highlight belongs to interactive rows only: options, and rows that are actions. */
   get #pressable(): boolean {
-    return this.#owner?.rowsSelectable === true || this.accessory === 'disclosure';
+    return this.#owner?.rowsSelectable === true || this.#actionable;
   }
 
   #applyRole(): void {
@@ -252,6 +269,12 @@ export abstract class GlassRowBase extends GlassElement {
         ? html`<glass-tabler-icon class="mark" text-style="body" .icon=${tablerCheck}></glass-tabler-icon>`
         : nothing;
     // No white space between the tags: the rows are many, and every text node would be one more node to lay out.
-    return html`<div class="row" part="row"><div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
+    const content = html`<div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div>`;
+    // An action row wraps its content in one native button: a Tab stop named by the text of the row, and Enter and Space
+    // click it. The click reaches the host (native, composed), once.
+    if (this.#actionable) {
+      return html`<button class="row action" part="row action" type="button" ?disabled=${this.disabled}>${content}</button>`;
+    }
+    return html`<div class="row" part="row">${content}</div>`;
   }
 }
