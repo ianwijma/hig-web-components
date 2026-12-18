@@ -218,6 +218,11 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'button-gap-small', ios: 3, macos: 3, ref: 'D10:30 / macOS PROVISIONAL (iOS reused)' },
   { name: 'button-gap-medium', ios: 4, macos: 4, ref: 'D10:31 / macOS PROVISIONAL (iOS reused)' },
   { name: 'button-gap-large', ios: 4, macos: 4, ref: 'D10:32 / macOS PROVISIONAL (iOS reused)' },
+  // Tab bar (S34), all PROVISIONAL: the padding between the capsule and the selected item, the gap between the icon and the
+  // label of an item, and the gap between the accessory and the bar (also the gap beside the minimised bar).
+  { name: 'tab-bar-padding', ios: 4, macos: 3, ref: 'S34 PROVISIONAL' },
+  { name: 'tab-item-gap', ios: 2, macos: 2, ref: 'S34 PROVISIONAL' },
+  { name: 'tab-bar-accessory-gap', ios: 8, macos: 6, ref: 'S34 PROVISIONAL' },
   // Sheet (S11, Apple kit): the grabber sits 6 from the top (a 10 high slot, padding-top 6); at a partial detent
   // the sheet floats 6 from the sides and the bottom (390 of 402 wide at medium, Q10). macOS uses the same values (Q13).
   { name: 'sheet-grabber-top', ios: 6, macos: 6, ref: 'S11 / kit hig/10 grabber slot' },
@@ -401,6 +406,13 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'chip-gap', ios: 6, macos: 4, scales: true, ref: 'PROVISIONAL' },
   // The remove button's visible circle. The hit target on touch is `--glass-size-hit-target`.
   { name: 'chip-remove-size', ios: 20, macos: 14, scales: true, ref: 'PROVISIONAL' },
+
+  // Tab bar (S34). The HIG and the kit print no metrics for the iOS 26 floating tab bar (hig/06 section 2.2), and macOS has
+  // no tab bar (A4), so every value is PROVISIONAL. iOS: a floating capsule about as high as a third-party iOS 26 bar
+  // (Framework7 64, hig/06); macOS: the same shape with macOS control sizes. The minimised bar is a circle as wide as the
+  // bar is high. The accessory is a little lower than the bar.
+  { name: 'tab-bar-height', ios: 62, macos: 48, ref: 'S34 PROVISIONAL, no Apple number' },
+  { name: 'tab-accessory-height', ios: 52, macos: 40, ref: 'S34 PROVISIONAL, no Apple number' },
 
   // Sheet (S11). Grabber capsule 60x4 (kit; the 36x5 of hig/06 is unverified and not used). The widest a bottom sheet
   // gets in a wide window is 640 (the compact size class breakpoint, Q12); macOS is the same bottom sheet (Q13).

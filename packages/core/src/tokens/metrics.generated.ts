@@ -124,6 +124,9 @@ export const metricTokenStyles = css`
   --glass-space-button-gap-small: 3px;
   --glass-space-button-gap-medium: 4px;
   --glass-space-button-gap-large: 4px;
+  --glass-space-tab-bar-padding: 4px;
+  --glass-space-tab-item-gap: 2px;
+  --glass-space-tab-bar-accessory-gap: 8px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
   --glass-space-disclosure-gap: 6px;
@@ -204,6 +207,8 @@ export const metricTokenStyles = css`
   --glass-size-chip-padding: calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-chip-gap: calc(6 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-chip-remove-size: calc(20 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-tab-bar-height: 62px;
+  --glass-size-tab-accessory-height: 52px;
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
@@ -355,6 +360,9 @@ export const metricTokenStyles = css`
   --glass-space-button-gap-small: 3px;
   --glass-space-button-gap-medium: 4px;
   --glass-space-button-gap-large: 4px;
+  --glass-space-tab-bar-padding: 3px;
+  --glass-space-tab-item-gap: 2px;
+  --glass-space-tab-bar-accessory-gap: 6px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
   --glass-space-disclosure-gap: 6px;
@@ -435,6 +443,8 @@ export const metricTokenStyles = css`
   --glass-size-chip-padding: calc(8 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-chip-gap: calc(4 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-chip-remove-size: calc(14 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-tab-bar-height: 48px;
+  --glass-size-tab-accessory-height: 40px;
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
