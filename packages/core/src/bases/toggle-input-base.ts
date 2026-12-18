@@ -13,8 +13,10 @@ import { FormAssociatedMixin, type GlassFormValue, type GlassNativeControl } fro
 /** What a toggle input submits when no `value` is set, like a native checkbox. */
 const DEFAULT_VALUE = 'on';
 
-/** What `renderInput` sets on the wrapped `<input type="checkbox">`. */
+/** What `renderInput` sets on the wrapped `<input type="checkbox">` or `<input type="radio">`. */
 export interface GlassToggleInputOptions {
+  /** The native input type. Default `checkbox`. A radio does not uncheck itself on a click (native), siblings are unchecked with {@link GlassToggleInputBase.uncheckQuietly}. */
+  type?: 'checkbox' | 'radio';
   /** Sets the native `switch` attribute (a switch look and semantics in browsers that have it). */
   switch?: boolean;
   /** Sets `role` on the input. Chromium and Firefox take `switch` for a plain checkbox, so a switch sets `role="switch"` too. */
@@ -33,6 +35,8 @@ export interface GlassToggleInputOptions {
  * - `required` and an unchecked state make it invalid (`valueMissing`). `name`, `disabled` and the `form` of a `<fieldset>` work as for any control.
  * - Native events only: `input` (composed, so it reaches the page by itself) and `change` (dispatched again on the host).
  * - A `<label for>` or a wrapping `<label>` toggles it once, and names the wrapped input (G2).
+ * - `renderInput({ type: 'radio' })` wraps a radio; `renderLabel()` adds the trailing label slot of a checkbox or radio (S07-g).
+ *   A radio unchecks its group siblings in `userChecked()` with `uncheckQuietly()` (no events).
  *
  * @cssstate checked - The toggle is on.
  * @cssstate hover - A pointer that can hover is over the toggle.
@@ -93,7 +97,10 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
     this.defaultValue = DEFAULT_VALUE;
     // The controllers register themselves with the host.
     // Names the wrapped input from `aria-label`, `aria-labelledby` and the `<label>` elements of the host (G2).
-    new GlassLabelController(this, () => this.nativeControl);
+    // A trailing label of the host's own (`renderLabel`) names it too, after the outer labels.
+    new GlassLabelController(this, () => this.nativeControl, {
+      innerLabel: () => (this.renderRoot as ParentNode | undefined)?.querySelector('label[part="label"]'),
+    });
     new HoverController(this, { onChange: (hovered) => this.setCustomState('hover', hovered), disabled: () => this.formDisabled });
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
     // A label for the host (not the inner input) clicks the host: forward it once.
@@ -112,6 +119,23 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
     this.#checked = (control as HTMLInputElement).checked;
     this.#dirtyChecked = true;
     this.#syncChecked(old);
+    // After the state is current and before outside `input` / `change` listeners run.
+    if (old !== this.checked) this.userChecked(this.checked);
+  }
+
+  /**
+   * Hook: the user (click, Space, a label) turned this toggle on or off. The state, the form value and the validity are
+   * already current, and no outside `input` or `change` listener has run yet. A radio unchecks its group siblings here
+   * with {@link uncheckQuietly}. Default: nothing.
+   */
+  protected userChecked(_checked: boolean): void {}
+
+  /**
+   * Turns this toggle off without any event, for a sibling in a radio group. Same as setting `checked = false`: the input,
+   * the form value, the validity and the custom state follow at once. Does nothing when it is already off.
+   */
+  protected uncheckQuietly(): void {
+    if (this.checked) this.checked = false;
   }
 
   /** `value` while on, nothing while off. */
@@ -156,12 +180,23 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
     control.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  /**
+   * The trailing label of a checkbox or radio (S07-g): `<label part="label"><slot></slot></label>` next to the input
+   * (the subclass places it after {@link renderInput}). A click on the text toggles the input once (a native label for
+   * it). The input is named by this text plus the outer `<label>` elements of the host, unless `aria-labelledby` or
+   * `aria-label` of the host wins (label controller). The switch does not use it (G24b-m).
+   */
+  protected renderLabel(): TemplateResult {
+    return html`<label class="label" part="label" for="control"><slot></slot></label>`;
+  }
+
   /** The wrapped input, for the subclass template. It follows the model: `checked`, `required`. */
   protected renderInput(options: GlassToggleInputOptions = {}): TemplateResult {
     return html`<input
+      id="control"
       class="control"
       part="control"
-      type="checkbox"
+      type=${options.type ?? 'checkbox'}
       ?switch=${options.switch ?? false}
       role=${ifDefined(options.role)}
       .checked=${live(this.checked)}

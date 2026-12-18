@@ -354,6 +354,27 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'avatar-small', ios: 30, macos: 20, ref: 'S03-d' },
   { name: 'avatar-medium', ios: 42, macos: 28, ref: 'S03-d' },
   { name: 'avatar-large', ios: 60, macos: 40, ref: 'S03-d' },
+
+  // Checkbox box and radio circle (S07-a: iOS has no Apple checkbox or radio, so it uses the macOS look at iOS sizes).
+  // UNVERIFIED: macOS 16 is the upper end of "about 14 to 16 pt" (doc 05 section 2.1, no Apple number); iOS 22 is the
+  // third-party size (Framework7 `--f7-checkbox-size` / `--f7-radio-size`, doc 05 section 2.1), not Apple's.
+  { name: 'checkbox-box', ios: 22, macos: 16, ref: 'UNVERIFIED, doc 05 2.1: macOS about 14-16, iOS 22 oss' },
+  { name: 'radio-circle', ios: 22, macos: 16, ref: 'UNVERIFIED, doc 05 2.1: macOS about 16, iOS 22 oss' },
+  // Radio dot: PROVISIONAL, about 3/8 of the circle (the macOS dot reads as a bit over a third of it), rounded.
+  { name: 'radio-dot', ios: 8, macos: 6, ref: 'PROVISIONAL, 3/8 of the circle' },
+  // Gap between the box or circle and its trailing label (S07-g). PROVISIONAL: no Apple number; macOS 6, iOS
+  // scaled by the circle ratio (22 / 16), rounded.
+  { name: 'toggle-label-gap', ios: 8, macos: 6, ref: 'PROVISIONAL, no Apple number' },
+
+  // Chip (S07-b, extra component, P18: Apple has no chip). All PROVISIONAL: a capsule a little lower than the medium
+  // control (34 / 24), so it reads as a tag. Text follows the text settings like the badge. The corner radius is the
+  // existing `--glass-radius-capsule`.
+  { name: 'chip-height', ios: 32, macos: 22, scales: true, ref: 'PROVISIONAL, just under control-height-medium' },
+  { name: 'chip-padding', ios: 12, macos: 8, scales: true, ref: 'PROVISIONAL' },
+  { name: 'chip-gap', ios: 6, macos: 4, scales: true, ref: 'PROVISIONAL' },
+  // The remove button's visible circle. The hit target on touch is `--glass-size-hit-target`.
+  { name: 'chip-remove-size', ios: 20, macos: 14, scales: true, ref: 'PROVISIONAL' },
+
   // Sheet (S11). Grabber capsule 60x4 (kit; the 36x5 of hig/06 is unverified and not used). The widest a bottom sheet
   // gets in a wide window is 640 (the compact size class breakpoint, Q12); macOS is the same bottom sheet (Q13).
   { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },

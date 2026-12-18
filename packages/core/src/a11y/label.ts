@@ -177,6 +177,9 @@ function warnOwnAria(control: Element): void {
  * When you call `wireLabel` yourself, wire in `connectedCallback` (after the first render: `await
  * this.updateComplete`) and call the returned function in `disconnectedCallback`. Never wire only in
  * `firstUpdated`: the host is unwired on disconnect and would stay unwired after a move.
+ *
+ * `innerLabel` is optional: it returns a `<label>` inside the shadow root of the host (a checkbox's trailing text). It is
+ * the last label of source 3, and is left out when a wrapping label already holds the host.
  */
 export function wireLabel(host: HTMLElement, control: Element, options: GlassLabelOptions = {}): () => void {
   return wire(host, control, options).stop;
@@ -193,6 +196,11 @@ export interface GlassLabelOptions {
   fallbackDescription?: () => readonly Element[];
   /** Plain-text name (for example the `label` of an icon button), used last when nothing else names the control. Read on every update. */
   fallbackName?: () => string | null;
+  /**
+   * A `<label>` inside the shadow root of the host (a checkbox's trailing text). It is the last label of the host's own
+   * labels, and is left out when a wrapping label already holds the host.
+   */
+  innerLabel?: () => Element | null | undefined;
 }
 
 /** A wiring: `stop` unwires, `update` reads the host and the fallbacks again. */
@@ -242,6 +250,10 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
           const wrapping = host.closest('label');
           if (wrapping && !nameElements.includes(wrapping)) nameElements.push(wrapping);
         }
+        // The host's own label (in its shadow root, next to the control) is named last. A wrapping label already
+        // holds the slotted text of the host, so it is left out then (no doubled name).
+        const inner = options.innerLabel?.();
+        if (inner && !nameElements.some((element) => element.contains(host))) nameElements.push(inner);
         // Last: the component's own source (a title it renders).
         if (nameElements.length === 0) nameElements = [...(options.fallbackLabel?.() ?? [])];
       }
@@ -335,7 +347,8 @@ export class GlassLabelController implements ReactiveController {
     const control = this.#control() ?? undefined;
     if (control === this.#wired && (this.#wiring || !control)) {
       // The own sources are rendered by the host: they may have changed with this update.
-      if (this.#options.fallbackLabel || this.#options.fallbackDescription || this.#options.fallbackName) this.#wiring?.update();
+      const own = this.#options;
+      if (own.fallbackLabel || own.fallbackDescription || own.fallbackName || own.innerLabel) this.#wiring?.update();
       return;
     }
     this.#wiring?.stop();
