@@ -353,6 +353,12 @@ test('a disabled fieldset disables it: no toggle, nothing in the form data', asy
   expect(await checked()).toBe(false);
 });
 
+test('disabled and on or mixed dims less than disabled and off, so the mark stays visible on a dark page', async () => {
+  await mount('<glass-checkbox disabled></glass-checkbox><glass-checkbox disabled checked></glass-checkbox><glass-checkbox disabled indeterminate></glass-checkbox>');
+  const opacity = await page.evaluate(() => [...document.querySelectorAll('glass-checkbox')].map((el) => Number(getComputedStyle(el).opacity)));
+  expect(opacity).toEqual([0.5, 0.75, 0.75]);
+});
+
 test('disabled uses the disabled opacity token, and a disabled checkbox ignores a click', async () => {
   await mount('<glass-checkbox disabled>Text</glass-checkbox>');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('glass-checkbox')!).opacity)).toBe('0.5');

@@ -69,6 +69,13 @@ export const checkboxStyles = css`
     display: block;
   }
 
+  /* Disabled and on or mixed: the whole control still dims (like the switch), but less than an off one. At the full dim the
+     white mark and the half-faded fill blend into a dark page and the mark is almost gone. */
+  :host(:state(disabled):state(checked)),
+  :host(:state(disabled):state(indeterminate)) {
+    opacity: calc(var(--glass-opacity-disabled) + 0.25);
+  }
+
   /* Increase Contrast: a strong edge, a bolder mark. */
   :host(:state(more-contrast)) .box {
     box-shadow: inset 0 0 0 var(--_strong) var(--glass-color-label);
