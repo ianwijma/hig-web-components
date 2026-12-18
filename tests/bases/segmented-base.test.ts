@@ -310,7 +310,12 @@ test('a drag that ends on the same segment fires nothing', async () => {
   });
   await page.mouse.move(box.x, box.y);
   await page.mouse.down();
-  for (let i = 1; i <= 4; i++) await page.mouse.move(box.x + i * 4, box.y);
+  // Slow moves and a pause before the release: a quick 16 px nudge (WebKit delivers the moves within a few ms) is a fling.
+  for (let i = 1; i <= 4; i++) {
+    await page.mouse.move(box.x + i * 4, box.y);
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(150);
   await page.mouse.up();
   expect((await info()).value).toBe('b');
   expect(await events()).toEqual([]);

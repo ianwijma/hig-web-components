@@ -187,7 +187,31 @@ export abstract class GlassSegmentedBase extends FormAssociatedMixin(GlassElemen
     // A failed check or a submit fires `invalid` on the host, a user change fires `change`: from then on the control shows its validity, like `:user-invalid`.
     this.addEventListener('invalid', this.#touch);
     this.addEventListener('change', this.#touch);
+    this.addEventListener('keydown', this.#onKeyDown);
   }
+
+  /**
+   * The four arrow keys move and select, wrap, skip disabled segments, and flip in right-to-left text. Done here for every engine:
+   * WebKit's native radio group neither wraps nor follows the text direction.
+   */
+  readonly #onKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const step =
+      event.key === 'ArrowRight' ? this.#sign : event.key === 'ArrowLeft' ? -this.#sign : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0) return;
+    const radios = this.#radios();
+    const from = radios.indexOf(event.composedPath()[0] as HTMLInputElement);
+    if (from < 0) return;
+    event.preventDefault();
+    for (let i = 1; i < radios.length; i++) {
+      const radio = radios[(from + step * i + radios.length * i) % radios.length]!;
+      if (radio.disabled) continue;
+      radio.focus();
+      const item = this.#items().find((candidate) => this.#radioOf(candidate.element) === radio);
+      if (item) this.#commit(item);
+      return;
+    }
+  };
 
   /** The radio that takes the focus from outside: the checked enabled one, else the first enabled one (delegated focus alone would pick the first radio). */
   override focus(options?: FocusOptions): void {
