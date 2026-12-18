@@ -86,7 +86,7 @@ S41-j ring not mirrored in RTL; S41-k ring stroke width (own, provisional); S41-
 1. Docs (own commit): this spec, decisions.md S41-a..i, open-questions.md, tracker S41 `"status":"done"`.
 2. Groundwork (own commit, outside the S41 components): `GlassProgressBase`, tokens (`SIZES` + colours, `bun run tokens`), spinner ticks channel. Existing spinner tests must pass.
 3. Components: bar + circle; skeleton; refresh control (one commit each).
-4. Final (own commit): `src/index.ts` exports, `custom-events.json`, CEM + React/Vue wrappers regenerate, `packages/react/type-tests/types.tsx`, `tests/wrappers/react-ssr.test.ts`, `tests/a11y/a11y.test.ts`, `tests/visual/support/axe.ts`, conventions section 31 "Progress (S41)" + line 120, decisions rows S41-j onward, visual baselines (`test:visual:update`, docker).
+4. Final (own commit): `src/index.ts` exports, `custom-events.json`, CEM + React/Vue wrappers regenerate, `packages/react/type-tests/types.tsx`, `tests/wrappers/react-ssr.test.ts`, `tests/a11y/a11y.test.ts`, `tests/visual/support/axe.ts`, conventions section 36 "Progress (S41)" + line 120, decisions rows S41-j onward, visual baselines (`test:visual:update`, docker).
 
 ## 11. Verify
 
