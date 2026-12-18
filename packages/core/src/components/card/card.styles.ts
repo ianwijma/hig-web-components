@@ -33,7 +33,7 @@ export const cardStyles = [
       text-decoration: none;
       transition: background-color var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
     }
-    /* A card link (PROVISIONAL, S18-o): pointer, touch. */    a[part='base'] {
+    /* A card link (S18-o): pointer, touch. */    a[part='base'] {
       cursor: pointer;
       touch-action: manipulation;
     }

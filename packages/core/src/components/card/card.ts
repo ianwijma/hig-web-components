@@ -16,7 +16,7 @@ import { cardStyles } from './card.styles';
  * the grouped secondary background, the content padding and a rounded corner, all tokens. It is not glass and has
  * no event of its own.
  *
- * With `href` (PROVISIONAL, S18-o: a whole-card link is not decided yet, the owner confirms) the base is a real
+ * With `href` (S18-o: the whole card is a link) the base is a real
  * `<a part="base">` that holds the content, so navigation, middle and modifier clicks, the context menu, `target` and
  * `download` are the browser's own and Enter follows the link. `href`, `target`, `rel`, `download`, `hreflang`, `type`,
  * `referrerpolicy` and `ping` are passed to the anchor like `glass-link`. A card link is a link, not an article: its
@@ -42,7 +42,7 @@ import { cardStyles } from './card.styles';
  * @cssprop {<length>} [--glass-card-radius=var(--glass-radius-card)] - Corner radius.
  * @cssprop {<length>} [--glass-card-padding=var(--glass-space-content)] - Space between the edge and the content.
  *
- * @attr {string} href - Makes the card a link to this address (PROVISIONAL).
+ * @attr {string} href - Makes the card a link to this address.
  * @attr {string} target - Where to open it (`_blank`, ...). Native.
  * @attr {string} rel - Relationship of the link (`noopener`, ...). Native.
  * @attr {string} download - Downloads the target; the value is the suggested file name. Native.
@@ -93,7 +93,7 @@ export class GlassCard extends GlassElement {
     });
   }
 
-  /** The address (PROVISIONAL). With it the whole card is a link. */
+  /** The address. With it the whole card is a link. */
   @property()
   accessor href: string | undefined;
 

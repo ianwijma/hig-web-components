@@ -30,7 +30,7 @@ const stories: ComponentStories = {
   content: CONTENT,
   states: [
     row('rest', {}),
-    // PROVISIONAL (S18-o): the card link.
+    // S18-o: the card link.
     row('link: rest', { href: '#example' }),
     row('link: hover', { href: '#example' }, 'hover'),
     row('link: pressed', { href: '#example' }, 'press'),

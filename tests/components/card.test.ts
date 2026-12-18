@@ -1,4 +1,4 @@
-// glass-card (S18 C3-14, extra): article container, PROVISIONAL href link mode (native anchor, forwarded attributes,
+// glass-card (S18 C3-14, extra): article container, href link mode (native anchor, forwarded attributes,
 // Enter, press scale), modes and RTL.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
@@ -98,7 +98,7 @@ test('a card can be named with aria-label and aria-labelledby on the host', asyn
   expect(await page.getByRole('article', { name: 'Named by span', exact: true }).count()).toBe(1);
 });
 
-// Card link (PROVISIONAL)
+// Card link
 
 test('with href the base is an anchor with the content inside, a link named by its text and a pointer', async () => {
   await mount('<glass-card href="#plan"><strong>Pro plan</strong> Unlimited</glass-card>');
