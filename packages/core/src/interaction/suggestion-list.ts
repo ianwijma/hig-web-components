@@ -91,6 +91,8 @@ export class SuggestionListController implements ReactiveController {
   readonly #base = `glass-suggestions-${++listCount}`;
   #all: GlassSuggestion[] = [];
   #open = false;
+  /** True while the host's `accept` runs. */
+  #accepting = false;
   /** Index in the visible suggestions of the active option, or -1. */
   #active = -1;
   #popup: GlassSuggestionPopup | null = null;
@@ -163,6 +165,7 @@ export class SuggestionListController implements ReactiveController {
   /** Lit lifecycle: registers the popup element, reads the options and starts watching them. */
   hostConnected(): void {
     defineSuggestionPopup();
+    this.#host.addEventListener('input', this.#onInput);
     this.#all = readOptions(this.#host, this.#base);
     this.#observer = new MutationObserver(this.#onMutation);
     this.#observer.observe(this.#host, {
@@ -178,6 +181,7 @@ export class SuggestionListController implements ReactiveController {
   hostDisconnected(): void {
     this.#observer?.disconnect();
     this.#observer = null;
+    this.#host.removeEventListener('input', this.#onInput);
     document.removeEventListener('pointerdown', this.#onDocumentPointerDown, true);
     this.#unbind();
     this.#open = false;
@@ -192,7 +196,6 @@ export class SuggestionListController implements ReactiveController {
       this.#unbind();
       if (input) {
         input.addEventListener('keydown', this.#onKeyDown);
-        input.addEventListener('input', this.#onInput);
         input.addEventListener('blur', this.#onBlur);
         this.#bound = input;
       }
@@ -252,7 +255,6 @@ export class SuggestionListController implements ReactiveController {
     const input = this.#bound;
     if (!input) return;
     input.removeEventListener('keydown', this.#onKeyDown);
-    input.removeEventListener('input', this.#onInput);
     input.removeEventListener('blur', this.#onBlur);
     this.#bound = null;
   }
@@ -302,7 +304,13 @@ export class SuggestionListController implements ReactiveController {
 
   #accept(suggestion: GlassSuggestion): void {
     this.close();
-    this.#options.accept(suggestion);
+    // The host sets the text and fires `input`: that input must not open the list again.
+    this.#accepting = true;
+    try {
+      this.#options.accept(suggestion);
+    } finally {
+      this.#accepting = false;
+    }
   }
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
@@ -349,15 +357,17 @@ export class SuggestionListController implements ReactiveController {
   };
 
   /** Typing: the list opens when something matches, and no option is active (the text is the choice). */
-  readonly #onInput = (): void => {
-    if (!this.#enabled) return;
-    const text = this.#options.input()?.value ?? '';
-    const shows = this.#filter === 'none' || text !== '';
+  readonly #onInput = (event: Event): void => {
+    // Listened to on the host, not on the input: the form mixin reads the control on the shadow root, which comes first. A
+    // render that this handler starts must not run before the value was read, or it would write the old value back.
+    if (event.composedPath()[0] !== this.#bound) return;
+    if (!this.#enabled || this.#accepting) return;
     this.#active = -1;
+    // Only a text with no match closes the list: an empty text matches every option.
     if (this.#open) {
-      if (!shows || this.suggestions.length === 0) this.close();
+      if (this.suggestions.length === 0) this.close();
       else this.#host.requestUpdate();
-    } else if (shows) this.open();
+    } else this.open();
   };
 
   readonly #onBlur = (): void => {

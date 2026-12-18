@@ -221,8 +221,19 @@ test('typing opens the list with the prefix matches (case and accents ignored) a
   await input().pressSequentially('x');
   s = await state();
   expect(s).toMatchObject({ shown: false, expanded: 'false' });
+  // An empty text matches every option: only a text with no match closes the list.
   await input().fill('');
-  expect((await state()).shown).toBe(false);
+  expect((await state()).options).toEqual(['Apple', 'Apricot', 'Banana split', 'Cherry']);
+  expect((await state()).shown).toBe(true);
+});
+
+test('ArrowDown and Alt+ArrowDown on an empty input open the full list', async () => {
+  await mount();
+  await input().press('Alt+ArrowDown');
+  expect(await state()).toMatchObject({ shown: true, active: null, options: ['Apple', 'Apricot', 'Banana split', 'Cherry'] });
+  await input().press('Escape');
+  await input().press('ArrowDown');
+  expect(await state()).toMatchObject({ shown: true, active: 'Apple' });
 });
 
 test('a prefix is not a substring: "pple" matches nothing', async () => {
