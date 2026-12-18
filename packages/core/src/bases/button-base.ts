@@ -62,7 +62,8 @@ export const buttonBaseStyles = [
         position: absolute;
         inset-inline: 0;
         inset-block: 0;
-        margin-block: auto;
+        margin: auto;
+        inline-size: max(100%, var(--glass-size-hit-target));
         block-size: max(100%, var(--glass-size-hit-target));
       }
     }
