@@ -291,9 +291,23 @@ test('Increase Contrast: one outline around the merged shape, none on the member
       const rim = b.shadowRoot!.querySelector('glass-surface')!.shadowRoot!.querySelector('.rim');
       return rim ? getComputedStyle(rim).display : 'none';
     });
-    return { shapes: surfaces.length, contrast: layerOf(surfaces[0]!).classList.contains('more-contrast'), memberRims };
+    const memberBorders = [...document.querySelectorAll('glass-button')].map((b) => getComputedStyle(b.shadowRoot!.querySelector('.fill')!).borderTopColor);
+    return { shapes: surfaces.length, contrast: layerOf(surfaces[0]!).classList.contains('more-contrast'), memberRims, memberBorders };
   });
-  expect(info).toEqual({ shapes: 1, contrast: true, memberRims: ['none', 'none', 'none'] });
+  expect(info).toEqual({
+    shapes: 1,
+    contrast: true,
+    memberRims: ['none', 'none', 'none'],
+    memberBorders: ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'],
+  });
+});
+
+test('Increase Contrast: buttons that do not merge keep their own border', async () => {
+  await mount(group(2, 'aria-label="Plain"', 'bordered'));
+  await page.evaluate(() => window.glassButtonGroup.configure({ contrast: 'more' }));
+  await until(() => document.querySelector('glass-button')!.matches(':state(more-contrast)'));
+  const widths = await page.evaluate(() => [...document.querySelectorAll('glass-button')].map((b) => getComputedStyle(b.shadowRoot!.querySelector('.fill')!).borderTopColor));
+  expect(widths.every((color) => color !== 'rgba(0, 0, 0, 0)')).toBe(true);
 });
 
 test('the group has no events of its own and wraps an effect group: it is one, so a late-added button joins the shape', async () => {
