@@ -39,6 +39,7 @@ export interface GlassToggleInputOptions {
  *   A radio unchecks its group siblings in `userChecked()` with `uncheckQuietly()` (no events).
  *
  * @cssstate checked - The toggle is on.
+ * @cssstate has-label - The default slot (the trailing label of a checkbox or radio) holds text or an element.
  * @cssstate hover - A pointer that can hover is over the toggle.
  * @cssstate pressed - The toggle is pressed (pointer or Space).
  * @cssstate focus-ring-apple - The Apple focus ring is on (the `focusRing` setting).
@@ -187,8 +188,17 @@ export abstract class GlassToggleInputBase extends FormAssociatedMixin(GlassElem
    * `aria-label` of the host wins (label controller). The switch does not use it (G24b-m).
    */
   protected renderLabel(): TemplateResult {
-    return html`<label class="label" part="label" for="control"><slot></slot></label>`;
+    return html`<label class="label" part="label" for="control"><slot @slotchange=${this.#onLabelSlotChange}></slot></label>`;
   }
+
+  /** Sets the custom state `has-label` while the default slot holds text or an element, so an empty label takes no gap. */
+  readonly #onLabelSlotChange = (event: Event): void => {
+    const nodes = (event.target as HTMLSlotElement).assignedNodes({ flatten: true });
+    this.setCustomState(
+      'has-label',
+      nodes.some((node) => node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '')),
+    );
+  };
 
   /** The wrapped input, for the subclass template. It follows the model: `checked`, `required`. */
   protected renderInput(options: GlassToggleInputOptions = {}): TemplateResult {
