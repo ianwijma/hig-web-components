@@ -24,7 +24,23 @@ const STYLES = `
 .glass-story { padding: var(--glass-space-content); background: var(--glass-color-background); color: var(--glass-color-label); font: var(--glass-font-body-weight) var(--glass-font-footnote-size) / var(--glass-font-footnote-line-height) var(--glass-font-sans); }
 .glass-story-row { display: flex; align-items: center; gap: var(--glass-space-content); margin-block-end: var(--glass-space-content); }
 .glass-story-label { flex: none; inline-size: 120px; }
-.glass-story-grid { display: grid; grid-template-columns: 120px repeat(3, max-content); align-items: center; gap: var(--glass-space-content); }
+.glass-story-grid { display: grid; grid-template-columns: 120px repeat(var(--glass-story-count, 3), max-content); align-items: center; gap: var(--glass-space-content); }
+.glass-story-cell-label { display: none; }
+/*
+ * Phone width: nothing sits side by side that does not fit.
+ * A state row keeps its label beside the element when both fit, else the element goes under it. The Sizes grid is one list per platform:
+ * the platform as a heading, then each size as a caption next to its element.
+ */
+@media (max-width: 600px) {
+  .glass-story { padding: 8px; }
+  .glass-story-label { inline-size: auto; }
+  .glass-story-row { flex-wrap: wrap; gap: 4px 8px; }
+  .glass-story-row > .glass-story-label { inline-size: 96px; }
+  .glass-story-sizes { grid-template-columns: max-content minmax(0, 1fr); justify-items: start; gap: 8px; }
+  .glass-story-sizes > .glass-story-head { display: none; }
+  .glass-story-sizes > .glass-story-platform { grid-column: 1 / -1; font-weight: var(--glass-font-emphasized-weight, 600); }
+  .glass-story-sizes > .glass-story-cell-label { display: block; }
+}
 `;
 
 // main.ts generates the manifest (gitignored). A glob import keeps typecheck working before it exists.
@@ -73,9 +89,9 @@ export function wrapper(): HTMLElement {
   return root;
 }
 
-function label(text: string): HTMLElement {
+function label(text: string, role = ''): HTMLElement {
   const element = document.createElement('span');
-  element.className = 'glass-story-label';
+  element.className = `glass-story-label ${role}`.trim();
   element.textContent = text;
   return element;
 }
@@ -132,15 +148,19 @@ export function sizesStory(config: ComponentStories): StoryObj {
       config.register?.();
       const root = wrapper();
       const grid = document.createElement('div');
-      grid.className = 'glass-story-grid';
-      grid.style.gridTemplateColumns = `120px repeat(${values.length}, max-content)`;
-      grid.append(label(''));
-      for (const size of values) grid.append(label(size));
+      grid.className = 'glass-story-grid glass-story-sizes';
+      grid.style.setProperty('--glass-story-count', String(values.length));
+      // The head row is for wide screens; on a phone every element has its own caption instead (see STYLES).
+      for (const head of ['', ...values]) grid.append(label(head, 'glass-story-head'));
       for (const platform of SIZE_PLATFORMS) {
-        grid.append(label(platform));
+        grid.append(label(platform, 'glass-story-platform'));
         for (const size of values) {
           const resolved = toAttributes(config.tag, config.args ?? {});
           const attributes = { ...resolved.attributes, platform, [attribute]: size };
+          const caption = document.createElement('span');
+          caption.className = 'glass-story-cell-label';
+          caption.textContent = size;
+          grid.append(caption);
           grid.append(renderComponent(config.tag, attributes, config.content, resolved.properties));
         }
       }

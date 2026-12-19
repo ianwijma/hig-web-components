@@ -8,6 +8,28 @@ const style = document.createElement('style');
 style.textContent = `${generateTokenStylesheet()}\n:root { color-scheme: var(--glass-color-scheme, light dark); }`;
 document.head.append(style);
 
+// Phone width only. Wide screens (and the visual tests) are not touched.
+const phoneStyle = document.createElement('style');
+phoneStyle.textContent = `
+@media (max-width: 600px) {
+  /* Docs pages: the wide args table and a wide story scroll inside their own box, not the whole page. */
+  .sbdocs.sbdocs-wrapper { padding: 24px 16px; }
+  .sbdocs .docblock-argstable { display: block; max-inline-size: 100%; overflow-x: auto; }
+  .sbdocs .docs-story { overflow-x: auto; }
+  .sbdocs :is(p, li) code { overflow-wrap: anywhere; white-space: normal; }
+
+  /*
+   * Stories lay their cells out with inline styles made for a wide screen. On a phone the cells
+   * stack: a grid becomes one column, a flex row wraps, and a fixed width is at most the screen.
+   * The Sizes grid of the story template has its own phone layout (stories/template.ts).
+   */
+  body.sb-show-main.sb-main-padded { padding: 8px; }
+  :is(#storybook-root, .docs-story) [style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; justify-items: start; }
+  :is(#storybook-root, .docs-story) [style*="display: flex"]:not([style*="flex-direction: column"]) { flex-wrap: wrap; }
+  :is(#storybook-root, .docs-story) [style*="inline-size"] { max-inline-size: 100%; min-inline-size: 0 !important; box-sizing: border-box; }
+}`;
+document.head.append(phoneStyle);
+
 // main.ts generates the manifest (gitignored). A glob import keeps typecheck working before it exists.
 const manifests = import.meta.glob<unknown>('./generated/custom-elements.json', { eager: true, import: 'default' });
 setCustomElementsManifest(manifests['./generated/custom-elements.json']);
