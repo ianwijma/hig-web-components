@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
+import { axeViolations } from '../visual/support/axe';
 
 const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 
@@ -309,3 +310,20 @@ test('disabled: the inner button is disabled and a click does nothing', async ()
   await page.locator('glass-shortcut-tile').click({ force: true });
   expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(0);
 });
+
+// The axe exception of S46-r covers only the accent and the story colours, not every tile colour.
+const contrastOf = async (color: string, exceptions?: Parameters<typeof axeViolations>[1]): Promise<string[]> => {
+  await mount(`<div id="storybook-root"><glass-shortcut-tile platform="ios" ${color ? `color="${color}"` : ''}><svg slot="icon" width="24" height="24"></svg>Start a run</glass-shortcut-tile></div>`);
+  return (await axeViolations(page, exceptions)).filter((found) => found.startsWith('color-contrast'));
+};
+
+test('axe exception (S46-r): the accent and the story colours are accepted, with the exception removed they are flagged', async () => {
+  for (const color of ['', '#34c759', '#ff9500', '#5856d6']) {
+    expect(await contrastOf(color)).toEqual([]);
+  }
+  expect((await contrastOf('#34c759', [])).length).toBeGreaterThan(0);
+}, 30_000);
+
+test('axe exception (S46-r): a white label on a yellow tile fails', async () => {
+  expect((await contrastOf('yellow')).length).toBeGreaterThan(0);
+}, 30_000);

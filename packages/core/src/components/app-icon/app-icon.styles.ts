@@ -14,6 +14,7 @@ export const appIconStyles = css`
     color: var(--glass-color-label);
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
+    -webkit-user-select: none;
     user-select: none;
   }
   :host([hidden]) {

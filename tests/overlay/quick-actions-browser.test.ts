@@ -412,18 +412,21 @@ const MANIFEST = {
 };
 
 /** The page's manifest link and a mocked `fetch` that serves `manifest` and counts the calls. */
-async function withManifest(manifest: unknown = MANIFEST): Promise<void> {
-  await page.evaluate((m) => {
-    const link = document.createElement('link');
-    link.rel = 'manifest';
-    link.href = '/manifest.webmanifest';
-    document.head.append(link);
-    (window as unknown as { fetched: string[] }).fetched = [];
-    window.fetch = (async (input: RequestInfo | URL) => {
-      (window as unknown as { fetched: string[] }).fetched.push(String(input));
-      return new Response(JSON.stringify(m), { headers: { 'content-type': 'application/manifest+json' } });
-    }) as typeof window.fetch;
-  }, manifest);
+async function withManifest(manifest: unknown = MANIFEST, href = '/manifest.webmanifest'): Promise<void> {
+  await page.evaluate(
+    ({ m, address }) => {
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = address;
+      document.head.append(link);
+      (window as unknown as { fetched: string[] }).fetched = [];
+      window.fetch = (async (input: RequestInfo | URL) => {
+        (window as unknown as { fetched: string[] }).fetched.push(String(input));
+        return new Response(JSON.stringify(m), { headers: { 'content-type': 'application/manifest+json' } });
+      }) as typeof window.fetch;
+    },
+    { m: manifest, address: href },
+  );
 }
 
 const fetched = (): Promise<string[]> => page.evaluate(() => (window as unknown as { fetched: string[] }).fetched);
@@ -492,33 +495,232 @@ test('no manifest link, a failing fetch or a manifest without shortcuts leaves t
   expect(await itemLabels()).toEqual([]);
 });
 
-test('removing the element while the manifest loads aborts the request and adds nothing', async () => {
+/** A manifest link and a fetch that answers only when `release()` is called, and counts the calls. */
+async function withSlowManifest(manifest: unknown = MANIFEST): Promise<void> {
   await page.evaluate((m) => {
     const link = document.createElement('link');
     link.rel = 'manifest';
     link.href = '/manifest.webmanifest';
     document.head.append(link);
-    const w = window as unknown as { signal: AbortSignal | undefined; release: () => void };
-    // A fetch that ignores the abort and answers late, like a slow network that the page does not wait for.
-    window.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    const w = window as unknown as { signal: AbortSignal | undefined; release: () => void; fetched: string[] };
+    w.fetched = [];
+    // A fetch that ignores an abort and answers late, like a slow network that the page does not wait for.
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      w.fetched.push(String(input));
       w.signal = init?.signal ?? undefined;
       return new Promise<Response>((resolve) => {
         w.release = () => resolve(new Response(JSON.stringify(m)));
       });
     }) as typeof window.fetch;
-  }, MANIFEST);
+  }, manifest);
+}
+
+test('removing the element while the manifest loads adds nothing to it, and does not abort the shared request', async () => {
+  await withSlowManifest();
   await mount(markup(''));
-  await page.waitForFunction(() => (window as unknown as { signal?: AbortSignal }).signal !== undefined);
-  expect(await page.evaluate(() => (window as unknown as { signal: AbortSignal }).signal.aborted)).toBe(false);
+  await page.waitForFunction(() => (window as unknown as { fetched: string[] }).fetched.length === 1);
   await page.evaluate(() => {
     const qa = document.getElementById('qa')!;
     (window as unknown as { detached: Element }).detached = qa;
     qa.remove();
   });
-  expect(await page.evaluate(() => (window as unknown as { signal: AbortSignal }).signal.aborted)).toBe(true);
+  // The request has no signal at all: no element can abort what the others wait for.
+  expect(await page.evaluate(() => (window as unknown as { signal: AbortSignal | undefined }).signal)).toBeUndefined();
   await page.evaluate(() => (window as unknown as { release: () => void }).release());
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => (window as unknown as { detached: Element }).detached.querySelectorAll('glass-menu-item').length)).toBe(0);
+});
+
+test('many quick actions share one manifest request', async () => {
+  await withManifest();
+  const menus = [1, 2, 3, 4, 5].map((n) => `<glass-quick-actions id="qa${n}" for="app" platform="ios"></glass-quick-actions>`).join('');
+  await mount(`<a id="app" href="#launched">Notes</a>${menus}`);
+  await page.waitForFunction(() => [...document.querySelectorAll('glass-quick-actions')].every((qa) => qa.querySelectorAll('glass-menu-item').length === 3));
+  expect(await fetched()).toEqual([`${APP}/manifest.webmanifest`]);
+});
+
+test('a failed manifest request is not kept: the next element asks again', async () => {
+  await withManifest();
+  await page.evaluate(() => {
+    const w = window as unknown as { fetched: string[] };
+    const working = window.fetch;
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (w.fetched.length === 0) {
+        w.fetched.push(String(input));
+        throw new Error('offline');
+      }
+      return working(input, init);
+    }) as typeof window.fetch;
+  });
+  await mount(markup(''));
+  await page.waitForTimeout(100);
+  expect(await itemLabels()).toEqual([]);
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length === 3);
+  expect((await fetched()).length).toBe(2);
+});
+
+test('one element going away does not break the items of another that shares the request', async () => {
+  await withSlowManifest();
+  await mount(
+    '<a id="app" href="#launched">Notes</a><glass-quick-actions id="qa" for="app" platform="ios"></glass-quick-actions><glass-quick-actions id="qb" for="app" platform="ios"></glass-quick-actions>',
+  );
+  await page.waitForFunction(() => (window as unknown as { fetched: string[] }).fetched.length === 1);
+  await page.evaluate(() => document.getElementById('qa')!.remove());
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await page.waitForFunction(() => document.querySelectorAll('#qb glass-menu-item').length === 3);
+  expect(await page.evaluate(() => (window as unknown as { fetched: string[] }).fetched.length)).toBe(1);
+});
+
+// Only http(s) on the page's origin, inside the manifest scope (S46-n)
+
+const urlsOf = (): Promise<string[]> => itemLabels();
+
+test('shortcut urls: javascript:, data:, other origins and other schemes are skipped, a valid one is kept and works', async () => {
+  await withManifest({
+    shortcuts: [
+      { name: 'Script', url: 'javascript:alert(1)' },
+      { name: 'Data', url: 'data:text/html,<b>x</b>' },
+      { name: 'Foreign', url: 'https://evil.test/new' },
+      { name: 'Protocol relative', url: '//evil.test/new' },
+      { name: 'Insecure twin', url: 'http://app.test/new' },
+      { name: 'Blob', url: 'blob:https://app.test/1' },
+      { name: 'Valid', url: '/new' },
+    ],
+  });
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length >= 1);
+  await page.waitForTimeout(100);
+  expect(await urlsOf()).toEqual(['Valid']);
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitFocus(await page.evaluate(() => (document.querySelector('glass-quick-actions glass-menu-item')!.id ||= 'first')));
+  await Promise.all([page.waitForURL(`${APP}/new`), page.keyboard.press('Enter')]);
+});
+
+test('shortcut urls: with a manifest scope, a url outside it is skipped', async () => {
+  await withManifest({
+    scope: '/app/',
+    shortcuts: [
+      { name: 'Inside', url: '/app/new' },
+      { name: 'Relative inside', url: 'app/scan' },
+      { name: 'Outside', url: '/other' },
+      { name: 'Sibling', url: '/application' },
+      { name: 'Foreign inside', url: 'https://evil.test/app/new' },
+    ],
+  });
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length >= 1);
+  await page.waitForTimeout(100);
+  expect(await urlsOf()).toEqual(['Inside', 'Relative inside']);
+});
+
+test('a manifest that is not what it should be gives no items and throws nothing', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  // Each manifest has its own address, as the request of an address is kept for the page.
+  for (const [index, manifest] of [null, 5, 'text', [], { shortcuts: 'new' }, { shortcuts: { name: 'x', url: '/x' } }, { shortcuts: 7 }].entries()) {
+    await page.evaluate(() => document.head.querySelector('link[rel=manifest]')?.remove());
+    await withManifest(manifest, `/manifest-${index}.webmanifest`);
+    await mount(markup(''));
+    await page.waitForTimeout(100);
+    expect(await itemLabels()).toEqual([]);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('shortcut entries of the wrong type are skipped, the others stay', async () => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await withManifest({
+    shortcuts: [
+      null,
+      5,
+      'text',
+      [],
+      { name: 1, url: '/a' },
+      { name: 'No url' },
+      { name: 'Url is a number', url: 7 },
+      { name: 'Ok', url: '/ok', description: 5, icons: 'x' },
+      { short_name: 'Short', name: 7, url: '/short', icons: [null] },
+      { name: 'Icon', url: '/icon', description: 'Sub', icons: [{ src: 5 }] },
+    ],
+  });
+  await mount(markup(''));
+  await page.waitForFunction(() => document.querySelectorAll('glass-quick-actions glass-menu-item').length >= 1);
+  await page.waitForTimeout(100);
+  expect(await itemLabels()).toEqual(['Ok', 'Short', 'Icon']);
+  expect(await page.evaluate(() => document.querySelectorAll('glass-quick-actions [slot="subtitle"], glass-quick-actions img').length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+// The trigger is found again
+
+const NOTHING_YET = '<glass-quick-actions id="qa" for="app" label="Notes" platform="ios">' + ITEMS + '</glass-quick-actions><button id="other">Other</button>';
+
+test('a trigger that is rendered after the element is found when it arrives', async () => {
+  await mount(NOTHING_YET);
+  expect(await page.evaluate(() => (document.getElementById('qa') as unknown as { trigger: Element | null }).trigger)).toBeNull();
+  await page.evaluate(() => {
+    const link = document.createElement('a');
+    link.id = 'app';
+    link.href = '#launched';
+    link.textContent = 'Notes';
+    document.body.append(link);
+  });
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+});
+
+test('a trigger replaced under the same id is bound, and the old one is let go with its listeners and styles', async () => {
+  await mount(markup());
+  await page.evaluate(() => {
+    const old = document.getElementById('app')!;
+    const w = window as unknown as { removed: string[]; old: HTMLElement };
+    w.old = old;
+    w.removed = [];
+    const remove = old.removeEventListener.bind(old);
+    old.removeEventListener = ((type: string, ...rest: unknown[]) => {
+      w.removed.push(type);
+      (remove as (...args: unknown[]) => void)(type, ...rest);
+    }) as typeof old.removeEventListener;
+    const next = document.createElement('a');
+    next.id = 'app';
+    next.href = '#second';
+    next.textContent = 'Notes';
+    old.replaceWith(next);
+  });
+  // The observer runs on a microtask: the old trigger has let go when the page next looks.
+  await page.waitForFunction(() => (window as unknown as { removed: string[] }).removed.length > 0);
+  const state = await page.evaluate(() => {
+    const w = window as unknown as { removed: string[]; old: HTMLElement };
+    const qa = document.getElementById('qa') as unknown as { trigger: Element | null };
+    return { removed: [...w.removed].sort(), oldSelect: w.old.style.userSelect, bound: qa.trigger === document.getElementById('app'), newSelect: document.getElementById('app')!.style.userSelect };
+  });
+  expect(state.removed).toEqual(expect.arrayContaining(['contextmenu', 'keydown']));
+  expect(state.oldSelect).toBe('');
+  expect(state.bound).toBe(true);
+  expect(state.newSelect).toBe('none');
+  await page.focus('#app');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+});
+
+test('while bound the trigger blocks the callout and selection; the earlier inline values come back when it is let go', async () => {
+  await mount(markup());
+  const inline = (id: string): Promise<{ select: string }> => page.evaluate((x) => ({ select: document.getElementById(x)!.style.userSelect }), id);
+  expect((await inline('app')).select).toBe('none');
+  // `-webkit-touch-callout` itself is only known to iOS WebKit; the desktop engines drop it, so it cannot be read back here.
+  await page.evaluate(() => {
+    document.getElementById('other')!.style.userSelect = 'text';
+    (document.getElementById('qa') as HTMLElement).setAttribute('for', 'other');
+  });
+  await page.waitForFunction(() => document.getElementById('other')!.style.userSelect === 'none');
+  expect((await inline('app')).select).toBe('');
+  await page.evaluate(() => document.getElementById('qa')!.setAttribute('for', 'app'));
+  await page.waitForFunction(() => document.getElementById('other')!.style.userSelect === 'text');
+  expect((await inline('app')).select).toBe('none');
 });
 
 test('more than four shortcuts: four are shown', async () => {

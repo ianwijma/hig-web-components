@@ -264,6 +264,16 @@ test('on touch an icon that is a trigger itself has a hit area of 44 centred on 
   expect(result).toMatchObject({ side: 40, left: true, right: true, up: true, down: true, farLeft: false, farRight: false });
 });
 
+test('the host blocks the iOS long press callout and text selection', async () => {
+  await mount(`<glass-app-icon ${IMAGES}></glass-app-icon>`);
+  const style = await page.evaluate(() => {
+    const computed = getComputedStyle(document.querySelector('glass-app-icon')!) as CSSStyleDeclaration & { webkitUserSelect?: string };
+    return { select: computed.userSelect || computed.webkitUserSelect };
+  });
+  // `-webkit-touch-callout` is only known to iOS WebKit, so it cannot be read back in the desktop engines.
+  expect(style.select).toBe('none');
+});
+
 test('forced colours: the appearances differ by the edge of the tile', async () => {
   await page.emulateMedia({ forcedColors: 'active' });
   const styles: string[] = [];
