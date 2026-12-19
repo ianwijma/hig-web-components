@@ -26,7 +26,8 @@ const DRAG_REGIONS: readonly GlassWindowToolbarDragRegion[] = ['auto', 'none'];
  * Drag region: the bar's empty area drags the window. The shadow box has `app-region: drag` (and `-webkit-app-region: drag`), and
  * every slotted item and the overflow button have `no-drag`. For Tauri the host has the attribute `data-tauri-drag-region`
  * (slotted items keep their own event target, so they stay clickable; a press on the empty area of the shadow retargets to the
- * host). `drag-region="none"` turns both off.
+ * host). The elements slotted in `title` get the attribute too (Tauri reads the pressed element only), and lose it when they leave
+ * the slot. `drag-region="none"` turns all of it off.
  *
  * Inactive window (macOS always does this): while the window is not active the title takes the tertiary label colour and the glass
  * items lose their tint. Dimming the whole bar is the global `windowInactiveDim` setting (`:state(window-inactive-dim)`).
@@ -100,5 +101,42 @@ export class GlassWindowToolbar extends GlassToolbarBase {
     // Tauri looks for this attribute on the element that is pressed. It is on the host, so a press on the empty shadow area
     // (retargeted to the host) drags the window, and a slotted item (its own target) stays a button.
     this.toggleAttribute('data-tauri-drag-region', this.dragRegion !== 'none');
+    this.#markTitles();
+  }
+
+  /** The slotted title elements that carry `data-tauri-drag-region` (set by the bar, so only these are removed again). */
+  readonly #marked = new Set<Element>();
+
+  /**
+   * A press on a slotted title is its own event target, so the host attribute does not reach it: the elements slotted in `title`
+   * get the attribute too, and lose it when they leave the slot, when `drag-region` is `none` or when the bar disconnects. Only
+   * the direct slotted element is marked (Tauri reads the attribute of the pressed element only).
+   */
+  #markTitles(): void {
+    const slot = this.renderRoot?.querySelector<HTMLSlotElement>('slot[name="title"]');
+    const wanted = this.dragRegion === 'none' || !this.isConnected ? [] : (slot?.assignedElements() ?? []);
+    for (const element of this.#marked) {
+      if (!wanted.includes(element)) {
+        element.removeAttribute('data-tauri-drag-region');
+        this.#marked.delete(element);
+      }
+    }
+    for (const element of wanted) {
+      if (element.hasAttribute('data-tauri-drag-region')) continue;
+      element.setAttribute('data-tauri-drag-region', '');
+      this.#marked.add(element);
+    }
+  }
+
+  readonly #onTitleChange = (): void => this.#markTitles();
+
+  protected override firstUpdated(changed: PropertyValues): void {
+    super.firstUpdated(changed);
+    this.renderRoot.querySelector('slot[name="title"]')?.addEventListener('slotchange', this.#onTitleChange);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#markTitles();
   }
 }

@@ -83,6 +83,26 @@ test('the scroll state is about the bottom edge: content hidden below the scroll
   await page().waitForFunction(() => (document.getElementById('bar') as unknown as { internals: ElementInternals }).internals.states.has('scrolled-under'));
 });
 
+test('page scroller: content that grows after load updates the scrolled-under state without a scroll or a resize, and the observer stops with the bar', async () => {
+  await mount(`<div id="content" style="block-size: 100px">Short page</div>${bar('', 'position: fixed; inset-block-end: 0')}`);
+  const under = () => page().evaluate(() => (document.getElementById('bar') as unknown as { internals: ElementInternals }).internals.states.has('scrolled-under'));
+  expect(await under()).toBe(false);
+  await page().evaluate(() => (document.getElementById('content')!.style.blockSize = '3000px'));
+  await page().waitForFunction(() => (document.getElementById('bar') as unknown as { internals: ElementInternals }).internals.states.has('scrolled-under'));
+  await page().evaluate(() => (document.getElementById('content')!.style.blockSize = '100px'));
+  await page().waitForFunction(() => !(document.getElementById('bar') as unknown as { internals: ElementInternals }).internals.states.has('scrolled-under'));
+  // Removed from the page, the bar no longer follows the size of the page.
+  const after = await page().evaluate(async () => {
+    const detached = document.getElementById('bar') as unknown as HTMLElement & { internals: ElementInternals };
+    detached.remove();
+    document.getElementById('content')!.style.blockSize = '3000px';
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return detached.internals.states.has('scrolled-under');
+  });
+  expect(after).toBe(false);
+  expect(errors()).toEqual([]);
+});
+
 test('roving focus and overflow work as in the toolbar: one Tab stop, arrow keys, and the hidden items are in the menu', async () => {
   await mount(`<button id="before">Before</button><glass-bottom-toolbar id="bar" platform="ios" aria-label="Actions" style="inline-size: 420px">${buttons(8, () => WIDE)}</glass-bottom-toolbar><button id="after">After</button>`);
   const flags = await page().evaluate(() => [...document.querySelectorAll('#bar > glass-button')].map((el) => el.hasAttribute('data-glass-overflowed')));

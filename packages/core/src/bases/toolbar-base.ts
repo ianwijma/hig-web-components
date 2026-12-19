@@ -21,8 +21,11 @@
  * Overflow (HIG: the library emulates what iPadOS and macOS do): when the items of the default slot do not fit, the bar
  * hides them from the inline end, a group as a whole, and shows an overflow button after the last visible item. The button
  * opens a `glass-menu` with one `glass-menu-item` for every hidden item (a hidden group is one `glass-menu-section`).
- * Choosing an entry calls the native `click()` of the original item. An item with `overflow="never"` is never hidden. The
- * leading and trailing zones never overflow.
+ * Choosing an entry calls the native `click()` of the original item. Only button-like items (buttons, links, toggles, and groups
+ * of them) overflow: a text field, slider, stepper or segmented control cannot be operated from a menu entry, so it stays in the
+ * bar as if it had `overflow="never"` (S32-y). An item with `overflow="never"` is never hidden either. A toggle button's entry is a
+ * checked menu item that follows its state. The leading and trailing zones never overflow. A native range or radio input keeps its
+ * arrow keys (a range also Home and End).
  *
  * Scroll: the bar sets `:state(scrolled-under)` while content is scrolled under it (the top bar: content hidden above the
  * scroller's visible area, the bottom bar: content hidden below it) and a motion channel `--glass-toolbar-scroll-edge`
@@ -112,6 +115,38 @@ function isEditable(node: EventTarget | undefined): boolean {
   if (node instanceof HTMLInputElement) return !NON_TEXT_INPUTS.includes(node.type);
   if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return true;
   return node instanceof HTMLElement && node.isContentEditable;
+}
+
+/** True when a native range or radio input is the origin of an arrow key (a range also keeps Home and End): the input moves its value, the bar does not move focus. */
+function keepsOwnKey(node: EventTarget | undefined, key: string): boolean {
+  if (!(node instanceof HTMLInputElement)) return false;
+  const arrow = key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown';
+  if (node.type === 'radio') return arrow;
+  return node.type === 'range' && (arrow || key === 'Home' || key === 'End');
+}
+
+/** Roles whose item a click on the menu entry can operate (a button-like item). */
+const CLICKABLE_ROLES: readonly string[] = ['button', 'link', 'menuitem', 'checkbox', 'switch'];
+
+/**
+ * True when the item can move into the overflow menu (S32-y): a button-like item, whose entry calls `click()`. A text field, a slider,
+ * a stepper or a segmented control cannot be operated from a menu entry, so they stay in the bar (as `overflow="never"`). A group
+ * can overflow when every item in it can. An explicit `overflow="never"` always keeps the item.
+ */
+function canOverflow(item: HTMLElement): boolean {
+  if (item.getAttribute('overflow') === 'never') return false;
+  if (item instanceof GlassButtonGroup) return groupItems(item).every(canOverflow);
+  if (item instanceof GlassButton || item.matches('glass-button, glass-icon-button, glass-toggle-button, button, a[href], summary')) return true;
+  const role = item.getAttribute('role')?.trim().split(/\s+/)[0];
+  return role !== undefined && CLICKABLE_ROLES.includes(role);
+}
+
+/** The on or off state of a toggle item (`pressed` of a toggle button, or `aria-pressed` / `aria-checked`), `undefined` when it is no toggle. */
+function toggleState(item: HTMLElement): boolean | undefined {
+  const own = (item as { pressed?: unknown }).pressed;
+  if (typeof own === 'boolean') return own;
+  const attribute = item.getAttribute('aria-pressed') ?? item.getAttribute('aria-checked');
+  return attribute === 'true' ? true : attribute === 'false' ? false : undefined;
 }
 
 /** True when the item is disabled. */
@@ -296,6 +331,8 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
   #widthsStale = true;
   #layoutQueued = false;
   #hidden: HTMLElement[] = [];
+  /** Ends the `change` listeners of the toggle items of the current menu. */
+  #menuAbort: AbortController | undefined;
   #resizes: ResizeObserver | undefined;
   #itemResizes: ResizeObserver | undefined;
   readonly #watched = new Set<HTMLElement>();
@@ -376,7 +413,8 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isComposing(event)) return;
     // A key in a text field is the field's: the caret keeps the arrow keys, Home and End (APG Toolbar).
-    if (isEditable(event.composedPath()[0])) return;
+    const origin = event.composedPath()[0];
+    if (isEditable(origin) || keepsOwnKey(origin, event.key)) return;
     const item = this.#roving.itemFromEvent(event);
     if (!item) return;
     const action = navigationAction(event, 'horizontal', resolveDirection(this));
@@ -441,7 +479,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
       // From the inline end: the last item that may overflow goes first, then the one before it.
       for (let index = items.length - 1; index >= 0 && used(shown, true) > available; index--) {
         const item = items[index]!;
-        if (item.getAttribute('overflow') === 'never') continue;
+        if (!canOverflow(item)) continue;
         hidden.unshift(item);
         shown = shown.filter((other) => other !== item);
       }
@@ -530,6 +568,8 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
   #rebuildMenu(): void {
     const menu = this.renderRoot?.querySelector<HTMLElement>('.menu');
     if (!menu) return;
+    this.#menuAbort?.abort();
+    this.#menuAbort = new AbortController();
     const entries: HTMLElement[] = [];
     for (const item of this.#hidden) {
       if (item instanceof GlassButtonGroup) {
@@ -566,6 +606,22 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
       glyph.icon = icon;
       glyph.setAttribute('aria-hidden', 'true');
       entry.append(glyph);
+    }
+    const state = toggleState(original);
+    if (state !== undefined) {
+      // A toggle shows its state as a checked entry (menuitemcheckbox). The entry follows the original, whoever changes it.
+      entry.setAttribute('type', 'checkbox');
+      (entry as HTMLElement & { checked: boolean }).checked = state;
+      const follow = (): void => {
+        (entry as HTMLElement & { checked: boolean }).checked = toggleState(original) === true;
+      };
+      const signal = this.#menuAbort?.signal;
+      original.addEventListener('change', follow, { signal });
+      entry.addEventListener('click', () => {
+        original.click();
+        follow();
+      });
+      return entry;
     }
     entry.addEventListener('click', () => original.click());
     return entry;
@@ -620,7 +676,11 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
       document.addEventListener('scroll', check, { passive: true });
       document.addEventListener('scrollend', check, { passive: true });
       window.addEventListener('resize', check, { passive: true });
+      // The page content may grow or shrink without a scroll or a window resize: the size of the document element tells.
+      const sizes = new ResizeObserver(check);
+      sizes.observe(document.documentElement);
       cleanups.push(() => {
+        sizes.disconnect();
         document.removeEventListener('scroll', check);
         document.removeEventListener('scrollend', check);
         window.removeEventListener('resize', check);
@@ -677,6 +737,8 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     document.fonts?.removeEventListener('loadingdone', this.#onFontsLoaded);
     this.#stopScroll?.();
     this.#stopScroll = undefined;
+    this.#menuAbort?.abort();
+    this.#menuAbort = undefined;
     this.#scrollKnown = false;
     this.#layoutQueued = false;
   }

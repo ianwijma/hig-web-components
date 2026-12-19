@@ -340,7 +340,7 @@ test('overflow measures after the items upgrade, with a group, and again when an
   await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 420px">
     <glass-button slot="leading" variant="glass" ${WIDE}>Back</glass-button>
     <glass-toolbar-group id="g" label="Style"><glass-button variant="glass" ${WIDE}>Bold</glass-button><glass-button variant="glass" ${WIDE}>Italic</glass-button></glass-toolbar-group>
-    <glass-late id="l0" aria-label="Late 0"></glass-late><glass-late id="l1" aria-label="Late 1"></glass-late><glass-late id="l2" aria-label="Late 2"></glass-late>
+    <glass-late id="l0" role="button" aria-label="Late 0"></glass-late><glass-late id="l1" role="button" aria-label="Late 1"></glass-late><glass-late id="l2" role="button" aria-label="Late 2"></glass-late>
     <glass-button slot="trailing" id="send" variant="glass-prominent" ${WIDE}>Send</glass-button>
   </glass-toolbar>`);
   await page().evaluate(() => {
@@ -640,6 +640,117 @@ test('native events only: no custom event fires while the bar is used, and it is
   const types = await page().evaluate(() => (window as unknown as { types: string[] }).types);
   expect(types.filter((type) => type.startsWith('glass-'))).toEqual([]);
   expect(await page().evaluate(() => (document.getElementById('bar') as unknown as { constructor: { formAssociated?: boolean } }).constructor.formAssociated ?? false)).toBe(false);
+});
+
+test('S32-y: a text field and a range input stay in a narrow bar and never get a menu entry; an explicit overflow="never" still holds', async () => {
+  await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 300px">
+    ${buttons(4, () => WIDE)}
+    <glass-text-field id="field" label="Search" style="inline-size: 60px"></glass-text-field>
+    <input id="range" type="range" aria-label="Volume" style="inline-size: 60px">
+  </glass-toolbar>`);
+  expect(await page().evaluate(() => ['field', 'range'].map((id) => document.getElementById(id)!.hasAttribute('data-glass-overflowed')))).toEqual([false, false]);
+  // The buttons before them overflow instead, and the menu lists only buttons.
+  const hidden = (await overflowed()).filter(Boolean).length;
+  expect(hidden).toBeGreaterThan(0);
+  expect(await menuEntries()).toEqual(Array.from({ length: hidden }, (_, index) => `Item ${4 - hidden + index}`));
+  expect(errors()).toEqual([]);
+});
+
+test('S32-y: a toggle button overflows as a checked menu item that shows and flips its state, also when it changes while the menu is open or closed', async () => {
+  await mount(`<glass-toolbar id="bar" platform="ios" aria-label="A" style="inline-size: 300px">
+    ${buttons(3, () => WIDE)}
+    <glass-toggle-button id="tg" variant="glass" pressed ${WIDE}>Bold</glass-toggle-button>
+  </glass-toolbar>`);
+  expect(await page().evaluate(() => document.getElementById('tg')!.hasAttribute('data-glass-overflowed'))).toBe(true);
+  const entry = () =>
+    page().evaluate(() => {
+      const item = [...document.getElementById('bar')!.shadowRoot!.querySelectorAll<HTMLElement & { internals: ElementInternals; checked: boolean }>('glass-menu-item')].find((el) => el.textContent === 'Bold');
+      return item ? { role: item.internals.role, ariaChecked: item.internals.ariaChecked, checked: item.checked } : null;
+    });
+  const openMenu = async () => {
+    await page().evaluate(() => document.getElementById('bar')!.shadowRoot!.querySelector<HTMLElement>('.overflow')!.click());
+    await page().waitForFunction(() => document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
+  };
+  await openMenu();
+  expect(await entry()).toEqual({ role: 'menuitemcheckbox', ariaChecked: 'true', checked: true });
+  // A change of the original while the menu is open (a program toggles it and fires `change`) shows in the entry.
+  await page().evaluate(() => {
+    const toggle = document.getElementById('tg') as unknown as HTMLElement & { pressed: boolean };
+    toggle.pressed = false;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(await entry()).toEqual({ role: 'menuitemcheckbox', ariaChecked: 'false', checked: false });
+  // Choosing the entry toggles the original.
+  await page().evaluate(() => [...document.getElementById('bar')!.shadowRoot!.querySelectorAll<HTMLElement>('glass-menu-item')].find((el) => el.textContent === 'Bold')!.click());
+  await page().waitForFunction(() => !document.getElementById('bar')!.shadowRoot!.querySelector('.menu')!.matches(':popover-open'));
+  expect(await page().evaluate(() => (document.getElementById('tg') as unknown as { pressed: boolean }).pressed)).toBe(true);
+  // A change with the menu closed shows when it opens again.
+  await page().evaluate(() => ((document.getElementById('tg') as unknown as { pressed: boolean }).pressed = false));
+  await openMenu();
+  expect(await entry()).toEqual({ role: 'menuitemcheckbox', ariaChecked: 'false', checked: false });
+  expect(errors()).toEqual([]);
+});
+
+test('a native range input keeps Left, Right, Home and End, and a radio input keeps the arrows: the bar moves no focus (also in right-to-left text)', async () => {
+  for (const dir of ['ltr', 'rtl']) {
+    await mount(`<div dir="${dir}"><glass-toolbar id="bar" platform="ios" aria-label="A">
+      <glass-button id="b0" variant="glass">A</glass-button>
+      <input id="range" type="range" min="0" max="10" value="5" aria-label="Volume">
+      <input id="r0" type="radio" name="mode" aria-label="One" checked><input id="r1" type="radio" name="mode" aria-label="Two">
+      <glass-button id="b1" variant="glass">B</glass-button>
+    </glass-toolbar></div>`);
+    const value = () => page().evaluate(() => (document.getElementById('range') as HTMLInputElement).value);
+    await page().focus('#range');
+    await page().keyboard.press('ArrowLeft');
+    expect(await active()).toBe('range');
+    // ArrowLeft lowers the value in left-to-right text and raises it in right-to-left text.
+    expect(await value()).toBe(dir === 'ltr' ? '4' : '6');
+    await page().keyboard.press('Home');
+    expect(await active()).toBe('range');
+    expect(await value()).toBe('0');
+    await page().keyboard.press('End');
+    expect(await active()).toBe('range');
+    expect(await value()).toBe('10');
+    await page().focus('#r0');
+    await page().keyboard.press('ArrowDown');
+    // The native radio group moved its own selection and focus; the bar did not take the key.
+    expect(await page().evaluate(() => (document.getElementById('r1') as HTMLInputElement).checked)).toBe(true);
+    expect(await active()).toBe('r1');
+    // A button still moves the focus with the arrow keys.
+    await page().focus('#b0');
+    await page().keyboard.press(dir === 'ltr' ? 'ArrowRight' : 'ArrowLeft');
+    expect(await active()).toBe('range');
+  }
+});
+
+test('focus in the bar: when a resize pushes the focused item into the overflow menu, focus lands on a visible item and no hidden item keeps tabindex 0', async () => {
+  await mount(bar(8, 900));
+  expect((await overflowed()).some(Boolean)).toBe(false);
+  await page().focus('#b6');
+  expect(await active()).toBe('b6');
+  await width(300);
+  await settle();
+  const flags = await overflowed();
+  expect(flags[6]).toBe(true);
+  const result = await page().evaluate(() => {
+    const items = [...document.querySelectorAll<HTMLElement>('#bar > glass-button')];
+    const overflow = document.getElementById('bar')!.shadowRoot!.querySelector<HTMLElement>('.overflow')!;
+    return {
+      zeros: items.filter((el) => el.getAttribute('tabindex') === '0').map((el) => el.id),
+      hiddenZero: items.some((el) => el.hasAttribute('data-glass-overflowed') && el.getAttribute('tabindex') === '0'),
+      overflowTab: overflow.getAttribute('tabindex'),
+    };
+  });
+  expect(result.hiddenZero).toBe(false);
+  // The focus is on a shown item (a button of the bar, or the overflow button), never on a hidden one.
+  const now = await active();
+  expect(now).not.toBeNull();
+  const shownIds = flags.map((hidden, index) => (hidden ? null : `b${index}`)).filter(Boolean);
+  expect([...shownIds, 'overflow']).toContain(now as string);
+  // Exactly one Tab stop in the bar, and it is the item that has the focus.
+  const stops = result.zeros.length + (result.overflowTab === '0' ? 1 : 0);
+  expect(stops).toBe(1);
+  expect(errors()).toEqual([]);
 });
 
 test('axe: a named bar with items, a group and the overflow button has no violations', async () => {

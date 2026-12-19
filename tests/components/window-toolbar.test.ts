@@ -220,6 +220,42 @@ test('a press on the overflow button or its menu does not reach the host (no win
   expect(errors()).toEqual([]);
 });
 
+test('drag region: a slotted title element has the Tauri attribute too; it loses it when it leaves the slot, with drag-region="none" and when the bar disconnects', async () => {
+  const marked = () => page().evaluate(() => ['title', 'other'].map((id) => document.getElementById(id)?.hasAttribute('data-tauri-drag-region') ?? null));
+  await mount(bar());
+  // The item in the leading slot is not a title: its own press stays a button press.
+  expect(await marked()).toEqual([true, null]);
+  expect(await page().evaluate(() => document.getElementById('lead')!.hasAttribute('data-tauri-drag-region'))).toBe(false);
+  // A title added later gets it; a title moved to another slot loses it.
+  await page().evaluate(() => {
+    const other = document.createElement('b');
+    other.id = 'other';
+    other.slot = 'title';
+    document.getElementById('bar')!.append(other);
+  });
+  await settle();
+  expect(await marked()).toEqual([true, true]);
+  await page().evaluate(() => document.getElementById('other')!.removeAttribute('slot'));
+  await settle();
+  expect(await marked()).toEqual([true, false]);
+  // `drag-region="none"` removes it and back to `auto` sets it again.
+  await page().evaluate(() => document.getElementById('bar')!.setAttribute('drag-region', 'none'));
+  await settle();
+  expect((await marked())[0]).toBe(false);
+  await page().evaluate(() => document.getElementById('bar')!.setAttribute('drag-region', 'auto'));
+  await settle();
+  expect((await marked())[0]).toBe(true);
+  // Disconnected, the title is left as it was before the bar (no attribute).
+  expect(
+    await page().evaluate(() => {
+      const title = document.getElementById('title')!;
+      document.getElementById('bar')!.remove();
+      return title.hasAttribute('data-tauri-drag-region');
+    }),
+  ).toBe(false);
+  expect(errors()).toEqual([]);
+});
+
 test('drag-region="none" turns the drag region off: no Tauri attribute, no app-region on the box; it can change at run time', async () => {
   await mount(bar('drag-region="none"'));
   expect(await page().evaluate(() => document.getElementById('bar')!.hasAttribute('data-tauri-drag-region'))).toBe(false);
