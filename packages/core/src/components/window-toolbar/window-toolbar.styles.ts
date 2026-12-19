@@ -100,10 +100,13 @@ export const windowToolbarStyles = css`
   ::slotted(:not([slot='title'])),
   .overflow {
     --glass-size-control-height: var(--glass-size-window-toolbar-item-height);
+    /* A slotted toolbar group hands this to the buttons in it (they set their own control height, so inheriting is not enough). */
+    --glass-toolbar-group-item-height: var(--glass-size-window-toolbar-item-height);
   }
   :host([toolbar-style='compact']) ::slotted(:not([slot='title'])),
   :host([toolbar-style='compact']) .overflow {
     --glass-size-control-height: var(--glass-size-window-toolbar-item-height-compact);
+    --glass-toolbar-group-item-height: var(--glass-size-window-toolbar-item-height-compact);
   }
   :host([drag-region='none']) .base {
     app-region: no-drag;

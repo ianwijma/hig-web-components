@@ -1,6 +1,7 @@
 import type { PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
 import { GlassButtonGroup } from '../button-group/button-group';
+import { toolbarGroupStyles } from './toolbar-group.styles';
 
 /**
  * A group of toolbar items in one glass capsule (C5-04, S32), the way Apple groups bar items by function. It is a
@@ -34,6 +35,7 @@ import { GlassButtonGroup } from '../button-group/button-group';
  */
 export class GlassToolbarGroup extends GlassButtonGroup {
   static override tagName = 'glass-toolbar-group';
+  static override styles = toolbarGroupStyles;
 
   /** The accessible name of the group. `aria-label` and `aria-labelledby` on the host win. */
   @property({ reflect: true })

@@ -160,6 +160,23 @@ test('items are 36 high (24 in the compact style); the title slot is not sized a
   expect(errors()).toEqual([]);
 });
 
+test('buttons in a slotted toolbar group are 36 high too (24 in the compact style)', async () => {
+  await mount(
+    `<glass-window-toolbar id="bar" platform="macos" aria-label="Window" style="inline-size: 600px">
+      <glass-toolbar-group id="group" label="Text style">
+        <glass-button id="g0" variant="glass" ${WIDE}>Bold</glass-button>
+        <glass-button id="g1" variant="glass" ${WIDE}>Italic</glass-button>
+      </glass-toolbar-group>
+    </glass-window-toolbar>`,
+  );
+  const heights = () => page().evaluate(() => ['g0', 'g1'].map((id) => document.getElementById(id)!.getBoundingClientRect().height));
+  expect(await heights()).toEqual([36, 36]);
+  await page().evaluate(() => document.getElementById('bar')!.setAttribute('toolbar-style', 'compact'));
+  await settle();
+  expect(await heights()).toEqual([24, 24]);
+  expect(errors()).toEqual([]);
+});
+
 test('a press on the overflow button or its menu does not reach the host (no window drag); the empty bar area does', async () => {
   await mount(
     `<glass-window-toolbar id="bar" platform="macos" aria-label="Window" style="inline-size: 420px">
