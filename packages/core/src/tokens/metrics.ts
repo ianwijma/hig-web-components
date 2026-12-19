@@ -272,6 +272,16 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   // Shortcut tile (S46-k): the padding inside the tile and the gap between its icon and its label. Our own values.
   { name: 'shortcut-tile-padding', ios: 12, macos: 10, ref: 'S46 PROVISIONAL, no Apple number' },
   { name: 'shortcut-tile-gap', ios: 4, macos: 4, ref: 'S46 PROVISIONAL, no Apple number' },
+  // Sidebar (S37). The inset is the room between the glass edge and the rows: iOS 10 (floating window, kit 1.14), macOS 14 inline
+  // (kit 2.9 list inset); the block insets are 10 on both (kit macOS bottom 10; the top is our own value, so the first row clears the
+  // corner). Indent per level: iOS +20 (kit 1.14), macOS +12 (kit 2.9). Row padding and the gap between the icon and the label:
+  // iOS 10 and 8 (kit 1.14); macOS gap 4 (kit 2.9), the macOS row padding is not in the kit (own value 8).
+  { name: 'sidebar-inset-inline', ios: 10, macos: 14, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-inset-block-start', ios: 10, macos: 10, ref: 'S37, kit 1.14; macOS own value' },
+  { name: 'sidebar-inset-block-end', ios: 10, macos: 10, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-indent', ios: 20, macos: 12, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-row-inline', ios: 10, macos: 8, ref: 'S37, kit 1.14; macOS own value' },
+  { name: 'sidebar-row-gap', ios: 8, macos: 4, ref: 'S37, kit 1.14 / 2.9' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -579,6 +589,19 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'inspector-max-width', ios: 420, macos: 420, ref: 'S36-d, PROVISIONAL' },
   { name: 'split-divider-width', ios: 1, macos: 1, ref: 'S36-d / HIG thin divider 1pt' },
   { name: 'split-divider-hit', ios: 8, macos: 8, ref: 'S36-d, PROVISIONAL' },
+
+  // Sidebar (S37). Width: kit iOS 320 (1.14), macOS 240 (2.9). Minimum and maximum are our own values, PROVISIONAL. Row height by
+  // control size: iOS has one size in the kit (44, capsule), so the three steps are equal; macOS Small 24, Medium 32, Large 36 with
+  // the radius 5, 5, 8 (kit 2.9). A row grows with the text; these are the minimums.
+  { name: 'sidebar-width', ios: 320, macos: 240, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-min', ios: 240, macos: 180, ref: 'S37, PROVISIONAL' },
+  { name: 'sidebar-max', ios: 420, macos: 360, ref: 'S37, PROVISIONAL' },
+  { name: 'sidebar-row-height-small', ios: 44, macos: 24, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-row-height-medium', ios: 44, macos: 32, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-row-height-large', ios: 44, macos: 36, ref: 'S37, kit 1.14 / 2.9' },
+  { name: 'sidebar-row-radius-small', ios: 1000, macos: 5, ref: 'S37, kit 1.14 (r 100) / 2.9' },
+  { name: 'sidebar-row-radius-medium', ios: 1000, macos: 5, ref: 'S37, kit 1.14 (r 100) / 2.9' },
+  { name: 'sidebar-row-radius-large', ios: 1000, macos: 8, ref: 'S37, kit 1.14 (r 100) / 2.9' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
@@ -633,6 +656,7 @@ const TEXT_13 = 'calc(13 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-
 const TEXT_12 = 'calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 const TEXT_15 = 'calc(15 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 const TEXT_15_5 = 'calc(15.514 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
+const TEXT_16 = 'calc(16 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 const TEXT_17 = 'calc(17 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 const TEXT_18 = 'calc(18 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
 const TEXT_20 = 'calc(20 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1))';
@@ -705,6 +729,10 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'font-segmented-weight-selected', ios: '590', macos: '590', ref: 'D10:101 / macOS PROVISIONAL' },
   { name: 'font-segmented-tracking', ios: '-0.08px', macos: '0px', ref: 'D10:101 / macOS PROVISIONAL' },
   { name: 'shadow-segmented-thumb', ios: '0 2px 20px rgb(0 0 0 / 0.06)', macos: '0 2px 20px rgb(0 0 0 / 0.06)', ref: 'D10:100 / macOS PROVISIONAL' },
+  // Sidebar row text (S37): iOS is the body style, macOS is 13 / 510 with the line height 16 (kit 2.9, nodes 4377:59606).
+  { name: 'sidebar-row-font-size', ios: 'var(--glass-font-body-size)', macos: TEXT_13, ref: 'S37, kit 1.14 body / 2.9' },
+  { name: 'sidebar-row-line-height', ios: 'var(--glass-font-body-line-height)', macos: TEXT_16, ref: 'S37, kit 1.14 body / 2.9' },
+  { name: 'sidebar-row-font-weight', ios: 'var(--glass-font-body-weight)', macos: '510', ref: 'S37, kit 1.14 body / 2.9' },
   { name: 'tip-padding', ios: '16px', macos: '12px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
@@ -731,6 +759,8 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-switch-knob-pressed-height',
   'size-segmented-height',
   'size-spinner',
+  'size-sidebar-row-height',
+  'size-sidebar-row-radius',
   'size-progress-bar-thickness',
   'size-progress-ring-stroke',
   'font-button-label-size',

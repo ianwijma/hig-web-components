@@ -34,6 +34,12 @@ export interface ListboxControllerOptions {
   onSelectionChange?: (selected: HTMLElement[]) => void;
   /** True for a click that is not a selection click, for example one on a button inside an option. Default: none. */
   ignoreClick?: (event: MouseEvent) => boolean;
+  /**
+   * False for an item that can take focus but is never selected: a group header of a tree. Focus moves to it like to any
+   * item, but it gets no `aria-selected`, focus does not select it, and Enter, Space and a click leave it to the browser.
+   * Default: every item can be selected.
+   */
+  isSelectable?: (item: HTMLElement) => boolean;
 }
 
 /**
@@ -115,9 +121,14 @@ export class ListboxController implements ReactiveController {
     return this.#options.selectionFollowsFocus?.() ?? !this.#multiple;
   }
 
+  /** True when the item can be selected (a group header of a tree cannot). */
+  #selectable(item: HTMLElement): boolean {
+    return this.#options.isSelectable?.(item) ?? true;
+  }
+
   #onSync(): void {
     const items = this.#options.items();
-    for (const item of items) if (!item.hasAttribute('aria-selected')) item.setAttribute('aria-selected', 'false');
+    for (const item of items) if (this.#selectable(item) && !item.hasAttribute('aria-selected')) item.setAttribute('aria-selected', 'false');
     if (!this.#initialised && items.length > 0) {
       this.#initialised = true;
       // The first Tab lands on the selected option.
@@ -129,7 +140,7 @@ export class ListboxController implements ReactiveController {
   #write(selected: HTMLElement[]): void {
     // A set lookup: a list of thousands of options is one pass, not rows times selected.
     const on = new Set(selected);
-    for (const item of this.#options.items()) item.setAttribute('aria-selected', String(on.has(item)));
+    for (const item of this.#options.items()) if (this.#selectable(item)) item.setAttribute('aria-selected', String(on.has(item)));
   }
 
   /** Applies a selection that came from the user and tells the host when it really changed. */
@@ -162,7 +173,7 @@ export class ListboxController implements ReactiveController {
     const to = items.indexOf(b);
     if (from < 0 || to < 0) return [b];
     const [low, high] = from <= to ? [from, to] : [to, from];
-    return items.slice(low, high + 1).filter((item) => !this.roving.isDisabled(item));
+    return items.slice(low, high + 1).filter((item) => !this.roving.isDisabled(item) && this.#selectable(item));
   }
 
   #union(a: HTMLElement[], b: HTMLElement[]): HTMLElement[] {
@@ -180,7 +191,7 @@ export class ListboxController implements ReactiveController {
 
     if (multiple && isSelectAll(event)) {
       event.preventDefault();
-      const enabled = this.roving.enabledItems;
+      const enabled = this.roving.enabledItems.filter((item) => this.#selectable(item));
       const all = enabled.length > 0 && enabled.every((item) => this.isSelected(item));
       this.#commit(all ? this.#without(this.selected, enabled) : this.#union(this.selected, enabled));
       return;
@@ -222,7 +233,7 @@ export class ListboxController implements ReactiveController {
         }
         return;
       }
-      if (this.#follows) {
+      if (this.#follows && this.#selectable(target)) {
         this.#commit([target]);
         this.#anchor = target;
       }
@@ -232,6 +243,8 @@ export class ListboxController implements ReactiveController {
     if (isSpace || SELECT_KEYS.includes(event.key)) {
       if (event.ctrlKey || event.metaKey) return;
       if (!active || this.roving.isDisabled(active)) return;
+      // A group header takes no selection: the key is left to the browser (the summary toggles).
+      if (!this.#selectable(active)) return;
       event.preventDefault();
       if (multiple && isSpace && event.shiftKey) {
         // Shift + Space selects the range from the anchor and keeps the anchor.
@@ -255,7 +268,7 @@ export class ListboxController implements ReactiveController {
     if (hit || event.key === ' ') event.preventDefault();
     if (!hit) return;
     this.roving.setActive(hit, { focus: true });
-    if (this.#follows) {
+    if (this.#follows && this.#selectable(hit)) {
       this.#commit([hit]);
       this.#anchor = hit;
     }
@@ -275,6 +288,7 @@ export class ListboxController implements ReactiveController {
     this.#activeBeforePointer = null;
     this.roving.setActive(item, { focus: true });
     this.#typeahead.reset();
+    if (!this.#selectable(item)) return;
     if (!this.#multiple) {
       this.#commit([item]);
     } else if (event.shiftKey) {

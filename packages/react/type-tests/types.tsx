@@ -32,6 +32,8 @@ import {
   GlassSegment,
   GlassSegmentedControl,
   GlassSeparator,
+  GlassSidebar,
+  GlassSidebarItem,
   GlassSkeleton,
   GlassSlider,
   GlassSpinner,
@@ -57,6 +59,8 @@ import {
   type GlassScrollViewElement,
   type GlassSegmentedControlElement,
   type GlassSeparatorElement,
+  type GlassSidebarElement,
+  type GlassSidebarItemElement,
   type GlassSliderElement,
   type GlassSplitPaneElement,
   type GlassSplitViewElement,
@@ -355,6 +359,52 @@ export const wrongPaneWidth = <GlassSplitPane width="wide" />;
 
 // @ts-expect-error the inspector has no compact pane
 export const inspectorCompactPane = <GlassInspector compactPane="detail" />;
+
+// The sidebar and its items (S37): numbers for the widths, `onToggle` gets a ToggleEvent, `onChange` and `onInput` are React's own, the
+// drop-target helper is a property. The sidebar is not form-associated: no name and no value.
+const sidebarRef = createRef<GlassSidebarElement>();
+const sidebarItemRef = createRef<GlassSidebarItemElement>();
+export const sidebars = (
+  <GlassSidebar
+    ref={sidebarRef}
+    label="Mail"
+    selection="single"
+    width={280}
+    minWidth={200}
+    maxWidth={400}
+    collapsed
+    fixed
+    controlSize="large"
+    dragAndDrop={null}
+    onToggle={(e) => e.newState}
+    onChange={(e) => e.currentTarget.selection}
+    onInput={() => {}}
+  >
+    <GlassSidebarItem ref={sidebarItemRef} value="inbox" selected dropTarget>
+      Inbox
+      <span slot="icon">*</span>
+      <span slot="badge">3</span>
+    </GlassSidebarItem>
+    <GlassSidebarItem href="/sent" target="_blank" rel="noopener" disabled>
+      Sent
+    </GlassSidebarItem>
+  </GlassSidebar>
+);
+export const sidebarWidth: number | null | undefined = sidebarRef.current?.width;
+export const sidebarCollapsed: boolean | undefined = sidebarRef.current?.collapsed;
+export const itemHref: string | undefined = sidebarItemRef.current?.href;
+
+// @ts-expect-error the width is a number
+export const wrongSidebarWidth = <GlassSidebar width="wide" />;
+
+// @ts-expect-error a selection that does not exist
+export const wrongSidebarSelection = <GlassSidebar selection="many" />;
+
+// @ts-expect-error the sidebar is not form-associated: it has no name
+export const sidebarName = <GlassSidebar name="mail" />;
+
+// @ts-expect-error `drop-target` is a boolean
+export const wrongDropTarget = <GlassSidebarItem dropTarget="yes" />;
 
 // @ts-expect-error a variant that does not exist
 export const wrongVariant = <GlassButton variant="nope" />;

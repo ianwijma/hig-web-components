@@ -4,6 +4,7 @@ import { GlassPreferencesController } from '../a11y/preferences';
 import { devWarn } from '../config/dev';
 import { GlassElement, type GlassPlatform } from '../glass-element';
 import { ListboxController } from '../interaction/listbox';
+import type { RovingFocusController } from '../interaction/roving-focus';
 import { FormAssociatedMixin, type GlassFormValue } from '../mixins/form-associated';
 import { findRowOwner, GlassRowBase, registerRowOwner, type GlassRowOwner } from './row-base';
 
@@ -54,15 +55,23 @@ function fromInsideRow(event: Event, list: Element): boolean {
       if (findRowOwner(node) === list) return false;
       continue;
     }
-    if (node instanceof GlassListBase) return true;
+    if (node instanceof GlassListCore) return true;
     if (node instanceof Element && isControl(node)) return true;
   }
   return false;
 }
 
 /**
- * Base class of the lists (B5): the list style, the rows, the selection, the keyboard and the form value. It is
- * abstract and has no tag.
+ * The part of a list that has nothing to do with forms (B5, S37): the list style, the rows, the selection and the keyboard.
+ * It is abstract and has no tag. {@link GlassListBase} adds the form value on top of it (`glass-list`); `glass-sidebar` extends
+ * it without the form (it is not form-associated: no `name`, no `value`, no reset).
+ *
+ * A subclass changes what the list is through protected hooks: the role of the container ({@link applyContainerSemantics}),
+ * the items the keyboard moves between ({@link listboxItems}) and which of them can be selected ({@link listItemSelectable}),
+ * whether the rows can be selected at all ({@link listSelectable}), and what follows a change of the rows ({@link listRefreshed},
+ * {@link listChanged}). The form class answers the value hooks ({@link readListValue}, {@link writeListValue}).
+ *
+ * Everything below describes the list as `glass-list` shows it.
  *
  * The rows (and the sections that hold rows) are light DOM children, so the list cannot be a real `<ul>` or `<select>`:
  * a custom element cannot be the parent of native `<li>` or `<option>` elements it lays out through slots. The roles come
@@ -101,7 +110,7 @@ function fromInsideRow(event: Event, list: Element): boolean {
  * @fires input - The user changed the selection. Native event, composed. Not fired when code sets the selection.
  * @fires change - The user committed a change of the selection. Native event. Not fired when code sets the selection.
  */
-export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) implements GlassRowOwner {
+export abstract class GlassListCore extends GlassElement implements GlassRowOwner {
   /** The tag of the rows, so the list can find them. */
   protected abstract get rowTagName(): string;
 
@@ -115,10 +124,6 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
   /** How many rows can be selected: `none` (a plain list), `single` or `multiple`. */
   @property({ reflect: true })
   accessor selection: GlassListSelection = 'none';
-
-  /** A selectable list needs a selected row for the form to be valid (`valueMissing`). */
-  @property({ type: Boolean, reflect: true })
-  accessor required = false;
 
   readonly #preferences = new GlassPreferencesController(this);
   readonly #observer = new MutationObserver(() => this.#queueRefresh());
@@ -141,16 +146,16 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
   #pendingValues: string[] | null = null;
   /** The value that was applied from `#pendingValue`: a form reset goes back to it, when no row says `selected`. */
   #initialValue: string | null = null;
-  #customMessage = '';
   #platform: GlassPlatform | undefined;
   #separatorStates = false;
 
   readonly #listbox = new ListboxController(this, {
-    items: () => (this.selection === 'none' ? [] : this.#currentRows()),
+    items: () => this.listboxItems(this.#currentRows()),
     multiple: () => this.selection === 'multiple',
     // Single selection follows focus (P19: NSTableView, Finder); multiple does not.
-    selectionFollowsFocus: () => this.selection === 'single',
-    isDisabled: (item) => (item as GlassRowBase).disabled || this.formDisabled,
+    selectionFollowsFocus: () => this.listSelectionFollowsFocus,
+    isDisabled: (item) => (item as Partial<GlassRowBase>).disabled === true || this.listFormDisabled,
+    isSelectable: (item) => this.listItemSelectable(item),
     onSelectionChange: () => this.#selectionChanged(),
     // A control inside the row (the detail button, or one in the trailing or accessory slot) is not a selection click.
     ignoreClick: (event) => fromInsideRow(event, this),
@@ -170,7 +175,129 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
 
   /** True when the rows can be selected. */
   get rowsSelectable(): boolean {
+    return this.listSelectable;
+  }
+
+  // --- Hooks of a subclass (S37). The defaults are the ones of `glass-list`. ---
+
+  /** True when the rows are selected by the user. A subclass can say no for a mode (the sidebar of links). Default: `selection` is not `none`. */
+  protected get listSelectable(): boolean {
     return this.selection !== 'none';
+  }
+
+  /** True when moving focus selects the focused row (P19: NSTableView, Finder). A subclass can say no for a moment (a keyboard drag). Default: `selection` is `single`. */
+  protected get listSelectionFollowsFocus(): boolean {
+    return this.selection === 'single';
+  }
+
+  /** True while the list is disabled (it is a form control and a fieldset or `disabled` says so). Default: never. */
+  protected get listFormDisabled(): boolean {
+    return false;
+  }
+
+  /** True when a selected row is required (the form says so). Default: never. */
+  protected get listRequired(): boolean {
+    return false;
+  }
+
+  /** The `value` of the list: the first selected value. A list without a form has none. */
+  protected readListValue(): string {
+    return '';
+  }
+
+  /** Writes the mirror of the selection into `value`. A list without a form has none. */
+  protected writeListValue(_value: string): void {}
+
+  /** The default `value` (the attribute). A list without a form has none. */
+  protected get listDefaultValue(): string {
+    return '';
+  }
+
+  /**
+   * The items the keyboard moves between, in order, from the rows of the list. Default: the rows of a selectable list, none for a
+   * list without selection. A tree adds its group headers.
+   */
+  protected listboxItems(rows: readonly GlassRowBase[]): HTMLElement[] {
+    return this.listSelectable ? [...rows] : [];
+  }
+
+  /** False for an item of {@link listboxItems} that takes focus but is never selected (a group header). Default: true. */
+  protected listItemSelectable(_item: HTMLElement): boolean {
+    return true;
+  }
+
+  /**
+   * Sets the role of the container and what goes with it, on the `ElementInternals` of the host. Default: `listbox` (with
+   * `aria-multiselectable` and `aria-required`) for a selectable list, `list` otherwise, and `aria-disabled`. A subclass that puts
+   * the role on a native element of its shadow tree replaces it.
+   */
+  protected applyContainerSemantics(): void {
+    const selectable = this.listSelectable;
+    this.internals.role = selectable ? 'listbox' : 'list';
+    this.internals.ariaMultiSelectable = this.selection === 'multiple' ? 'true' : null;
+    this.internals.ariaRequired = selectable && this.listRequired ? 'true' : null;
+    // A disabled list (or a disabled fieldset around it) is announced as disabled; axe also skips the dimmed text inside it.
+    this.internals.ariaDisabled = this.listFormDisabled ? 'true' : null;
+  }
+
+  /** The rows were looked at again and the selection and the state of the rows are in step. Default: nothing. */
+  protected listRefreshed(): void {}
+
+  /** The selection changed or the list was updated: the form sends its value and checks its validity. Default: nothing. */
+  protected listChanged(): void {}
+
+  /** The roving focus controller of the keyboard. */
+  protected get roving(): RovingFocusController {
+    return this.#listbox.roving;
+  }
+
+  /** The rows as the list knows them now, without looking at the children again. */
+  protected get cachedRows(): readonly GlassRowBase[] {
+    return this.#rows;
+  }
+
+  /** True when the row is selected. */
+  protected isRowSelected(row: GlassRowBase): boolean {
+    return this.#isSelected(row);
+  }
+
+  /** Looks at the items and the roving tabindex again. Call it after something changed that the list does not observe (a group opened). */
+  protected syncListbox(): void {
+    this.#listbox.sync();
+  }
+
+  /** The selectable state changed (the sidebar went to links or back): the rows take the new role and the selection state follows. */
+  protected listModeChanged(): void {
+    this.#selectionModeChanged();
+  }
+
+  /** Selects the rows with these values, from code. Fires no event. */
+  protected selectValues(values: readonly string[]): void {
+    this.#selectValues(values);
+  }
+
+  /** Runs `action` while the list writes `value` itself, so the write is not read as a request to select. */
+  protected whileApplying(action: () => void): void {
+    this.#applying = true;
+    try {
+      action();
+    } finally {
+      this.#applying = false;
+    }
+  }
+
+  /** Back to the selection the rows had when they connected (a form reset). */
+  protected resetSelection(): void {
+    if (!this.listSelectable) return;
+    const rows = this.#currentRows();
+    let defaults = rows.filter((row) => row.defaultSelected);
+    // The `value` attribute is the default when no row says so.
+    if (defaults.length === 0 && this.listDefaultValue !== '') defaults = rows.filter((row) => row.itemValue === this.listDefaultValue);
+    // A value set from code before the rows were known is the initial selection too.
+    if (defaults.length === 0 && this.#initialValue !== null) defaults = rows.filter((row) => row.itemValue === this.#initialValue);
+    this.#pendingValue = null;
+    this.#pendingValues = null;
+    this.#listbox.select(defaults);
   }
 
   #detailWarned = false;
@@ -204,12 +331,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
       this.#pendingValues = [...values];
       this.#pendingValue = null;
       // `value` is the first selected value, here too.
-      this.#applying = true;
-      try {
-        this.value = values[0] ?? '';
-      } finally {
-        this.#applying = false;
-      }
+      this.whileApplying(() => this.writeListValue(values[0] ?? ''));
       this.#queueRefresh();
       return;
     }
@@ -219,7 +341,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
 
   /** True while a requested selection cannot be applied: the list is not connected, has no selection yet, or has no rows yet. */
   #mustWait(): boolean {
-    return !this.isConnected || this.selection === 'none' || this.#currentRows().length === 0;
+    return !this.isConnected || !this.listSelectable || this.#currentRows().length === 0;
   }
 
   /** The rows of this list, in order. Rows of a nested list are not included. */
@@ -230,7 +352,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
   /** A row changed `selected` from code or markup: the list keeps the selection in step. */
   rowSelectedChanged(row: GlassRowBase): void {
     // A row the list has not taken in yet is read when it is (its `selected` is its first state, not a change).
-    if (this.selection === 'none' || !this.#adopted.has(row)) return;
+    if (!this.listSelectable || !this.#adopted.has(row)) return;
     const on = row.selected;
     if (on === this.#isSelected(row)) return;
     if (on && this.selection === 'single') {
@@ -254,64 +376,9 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     return !this.#known.has(row);
   }
 
-  override setCustomValidity(message: string): void {
-    this.#customMessage = message;
-    super.setCustomValidity(message);
-    this.#applyValidity();
-  }
-
-  /** Called by the browser on `form.reset()`: back to the selection the rows had when they connected. */
-  override formResetCallback(): void {
-    this.#applying = true;
-    try {
-      super.formResetCallback();
-    } finally {
-      this.#applying = false;
-    }
-    if (this.selection === 'none') return;
-    const rows = this.#currentRows();
-    let defaults = rows.filter((row) => row.defaultSelected);
-    // The `value` attribute is the default when no row says so.
-    if (defaults.length === 0 && this.defaultValue !== '') defaults = rows.filter((row) => row.itemValue === this.defaultValue);
-    // A value set from code before the rows were known is the initial selection too.
-    if (defaults.length === 0 && this.#initialValue !== null) defaults = rows.filter((row) => row.itemValue === this.#initialValue);
-    this.#pendingValue = null;
-    this.#pendingValues = null;
-    this.#listbox.select(defaults);
-  }
-
-  /** Called by the browser when it restores the form state (history navigation, autofill): the selected values. */
-  override formStateRestoreCallback(state: string | File | FormData | null, _mode: 'restore' | 'autocomplete'): void {
-    // Not `super`: it would write the state into `value`.
-    if (typeof state !== 'string') return;
-    try {
-      const values: unknown = JSON.parse(state);
-      if (Array.isArray(values)) this.#selectValues(values.filter((value): value is string => typeof value === 'string'));
-    } catch {
-      // A state this list did not write: nothing to restore.
-    }
-  }
-
-  /** One entry per selected row, under the `name` of the list. */
-  protected override formValue(): GlassFormValue {
-    if (!this.name || this.selection === 'none') return null;
-    const data = new FormData();
-    for (const value of this.selectedValues) data.append(this.name, value);
-    return data;
-  }
-
-  protected override formState(): GlassFormValue {
-    return JSON.stringify(this.selectedValues);
-  }
-
-  protected override syncFormState(): void {
-    super.syncFormState();
-    this.#applyValidity();
-  }
-
   /**
-   * Reads `value` set from code as a request to select that row, and keeps the validity in step with `required` and
-   * `disabled`. Lit calls this for every property change.
+   * Reads `value` set from code as a request to select that row. Lit calls this for every property change. A list without a
+   * form has no `value`, so it never asks.
    */
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     super.requestUpdate(name, oldValue, options);
@@ -319,15 +386,15 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     // on a `value` counts at any time, also before the first render.
     if (!(#pendingValues in this)) return;
     if (name === 'value' && !this.#applying) this.#valueSetFromCode();
-    else if ((name === 'disabled' || name === 'required') && this.hasUpdated) this.#applyValidity();
   }
 
   /** `value` was set from code: a request to select that row, or to wait for it when there are no rows yet. */
   #valueSetFromCode(): void {
-    const wanted = this.value === '' ? [] : [this.value];
+    const value = this.readListValue();
+    const wanted = value === '' ? [] : [value];
     // Rows not known yet (or no selection yet): keep the value until they are, and select it then.
     if (wanted.length > 0 && this.#mustWait()) {
-      this.#pendingValue = this.value;
+      this.#pendingValue = value;
       this.#pendingValues = null;
       this.#queueRefresh();
       return;
@@ -345,7 +412,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     this.#observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     this.#dirty = true;
     // A `value` attribute (or a property set before the upgrade) waits for its row.
-    if (this.#pendingValue === null && !this.#settled && this.value !== '') this.#pendingValue = this.value;
+    if (this.#pendingValue === null && !this.#settled && this.readListValue() !== '') this.#pendingValue = this.readListValue();
     // Not final: rows in the same task may still be added (or upgraded), and the value waits for them.
     this.#refresh(false);
     if (this.#pendingValue !== null || this.#pendingValues !== null) this.#queueRefresh();
@@ -365,16 +432,11 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     for (const name of ['plain', 'grouped', 'inset-grouped'] as const) this.setCustomState(`variant-${name}`, variant === name);
     this.setCustomState('grouped', variant !== 'plain');
     this.setCustomState('boxed', variant === 'inset-grouped' || (variant === 'grouped' && this.resolvedPlatform === 'macos'));
-    this.setCustomState('selectable', this.selection !== 'none');
+    this.setCustomState('selectable', this.listSelectable);
     const { moreContrast, reducedTransparency } = this.#preferences.value;
     this.setCustomState('more-contrast', moreContrast);
     this.setCustomState('reduced-transparency', reducedTransparency);
-    const selectable = this.selection !== 'none';
-    this.internals.role = selectable ? 'listbox' : 'list';
-    this.internals.ariaMultiSelectable = this.selection === 'multiple' ? 'true' : null;
-    this.internals.ariaRequired = selectable && this.required ? 'true' : null;
-    // A disabled list (or a disabled fieldset around it) is announced as disabled; axe also skips the dimmed text inside it.
-    this.internals.ariaDisabled = this.formDisabled ? 'true' : null;
+    this.applyContainerSemantics();
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -390,7 +452,6 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
       this.#updateSeparators();
     }
     this.#platform = platform;
-    this.#applyValidity();
   }
 
   protected override render(): TemplateResult {
@@ -445,7 +506,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
    */
   #applyPending(rows: GlassRowBase[], final: boolean): void {
     const list = this.#pendingValues;
-    if (list !== null && this.selection !== 'none' && rows.length > 0) {
+    if (list !== null && this.listSelectable && rows.length > 0) {
       const wanted = new Set(list);
       const match = rows.filter((row) => wanted.has(row.itemValue));
       if (match.length === 0 && !final) return;
@@ -454,13 +515,13 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
       return;
     }
     const pending = this.#pendingValue;
-    if (pending === null || this.selection === 'none' || rows.length === 0) return;
+    if (pending === null || !this.listSelectable || rows.length === 0) return;
     const match = rows.filter((row) => row.itemValue === pending);
     if (match.length === 0 && !final) return;
     this.#pendingValue = null;
     if (match.length === 0) return;
     this.#initialValue = pending;
-    const fromAttribute = pending === this.defaultValue;
+    const fromAttribute = pending === this.listDefaultValue;
     if (fromAttribute && rows.some((row) => row.selected || this.#isSelected(row))) return;
     this.#listbox.select(match);
   }
@@ -471,7 +532,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     const rows = this.#currentRows();
     const fresh = this.#fresh;
     this.#fresh = [];
-    const selectable = this.selection !== 'none';
+    const selectable = this.listSelectable;
     for (const row of fresh) {
       this.#adopted.add(row);
       row._ownerChanged();
@@ -489,6 +550,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     if (rows.length > 0 && !this.#settled) this.#settled = true;
     this.#updateLastVisible(rows);
     this.#afterSelectionChange();
+    this.listRefreshed();
   }
 
   /**
@@ -519,7 +581,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
   /** The selection mode changed: rows take the new role, and the options start or stop being tab stops. */
   #selectionModeChanged(): void {
     const rows = this.#currentRows();
-    const selectable = this.selection !== 'none';
+    const selectable = this.listSelectable;
     for (const row of rows) {
       if (!selectable) {
         row.removeAttribute('tabindex');
@@ -534,6 +596,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     for (const section of this.querySelectorAll<GlassElement>(this.sectionTagName)) section.requestUpdate();
     this.#listbox.sync();
     this.#afterSelectionChange();
+    this.listRefreshed();
   }
 
   #isSelected(row: GlassRowBase): boolean {
@@ -557,21 +620,16 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     const first = this.#rows.find((row) => this.#isSelected(row));
     const value = first?.itemValue ?? '';
     // While a value waits for its row, `value` keeps it.
-    if (this.selection !== 'none' && this.#pendingValue === null && this.#pendingValues === null && value !== this.value) {
-      this.#applying = true;
-      try {
-        this.value = value;
-      } finally {
-        this.#applying = false;
-      }
+    if (this.listSelectable && this.#pendingValue === null && this.#pendingValues === null && value !== this.readListValue()) {
+      this.whileApplying(() => this.writeListValue(value));
     }
     this.#updateSeparators();
-    this.syncFormState();
+    this.listChanged();
   }
 
   /** Selects the rows with these values, from code. Fires no event. */
   #selectValues(values: readonly string[]): void {
-    if (this.selection === 'none') return;
+    if (!this.listSelectable) return;
     const wanted = new Set(values);
     this.#listbox.select(this.#currentRows().filter((row) => wanted.has(row.itemValue)));
   }
@@ -581,7 +639,7 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
    * The row above the highlight and the selected row itself lose their line; the rest are untouched.
    */
   #updateSeparators(): void {
-    const active = this.selection !== 'none' && this.resolvedPlatform === 'macos';
+    const active = this.listSelectable && this.resolvedPlatform === 'macos';
     if (!active && !this.#separatorStates) return;
     this.#separatorStates = active;
     const rows = this.#rows;
@@ -592,6 +650,99 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
     }
   }
 
+}
+
+/**
+ * Base class of the lists that are form controls (B5): {@link GlassListCore} plus the form value (`glass-list`).
+ *
+ * With a `name` a selectable list is a form control (D: Q19): it submits one entry per selected row (the `value` of the
+ * row), a form reset goes back to the selection the rows had when they connected, `required` makes an empty selection
+ * invalid (`valueMissing`), and the selection is restored with the form state. `value` is the value of the first selected
+ * row (empty when none); `selectedValues` is the list of all of them.
+ */
+export abstract class GlassListBase extends FormAssociatedMixin(GlassListCore) {
+  /** A selectable list needs a selected row for the form to be valid (`valueMissing`). */
+  @property({ type: Boolean, reflect: true })
+  accessor required = false;
+
+  #customMessage = '';
+
+  protected override get listFormDisabled(): boolean {
+    return this.formDisabled;
+  }
+
+  protected override get listRequired(): boolean {
+    return this.required;
+  }
+
+  protected override readListValue(): string {
+    return this.value;
+  }
+
+  protected override writeListValue(value: string): void {
+    this.value = value;
+  }
+
+  protected override get listDefaultValue(): string {
+    return this.defaultValue;
+  }
+
+  protected override listChanged(): void {
+    this.syncFormState();
+  }
+
+  override setCustomValidity(message: string): void {
+    this.#customMessage = message;
+    super.setCustomValidity(message);
+    this.#applyValidity();
+  }
+
+  /** Called by the browser on `form.reset()`: back to the selection the rows had when they connected. */
+  override formResetCallback(): void {
+    this.whileApplying(() => super.formResetCallback());
+    this.resetSelection();
+  }
+
+  /** Called by the browser when it restores the form state (history navigation, autofill): the selected values. */
+  override formStateRestoreCallback(state: string | File | FormData | null, _mode: 'restore' | 'autocomplete'): void {
+    // Not `super`: it would write the state into `value`.
+    if (typeof state !== 'string') return;
+    try {
+      const values: unknown = JSON.parse(state);
+      if (Array.isArray(values)) this.selectValues(values.filter((value): value is string => typeof value === 'string'));
+    } catch {
+      // A state this list did not write: nothing to restore.
+    }
+  }
+
+  /** One entry per selected row, under the `name` of the list. */
+  protected override formValue(): GlassFormValue {
+    if (!this.name || this.selection === 'none') return null;
+    const data = new FormData();
+    for (const value of this.selectedValues) data.append(this.name, value);
+    return data;
+  }
+
+  protected override formState(): GlassFormValue {
+    return JSON.stringify(this.selectedValues);
+  }
+
+  protected override syncFormState(): void {
+    super.syncFormState();
+    this.#applyValidity();
+  }
+
+  /** Keeps the validity in step with `required` and `disabled`. Lit calls this for every property change. */
+  override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
+    super.requestUpdate(name, oldValue, options);
+    if ((name === 'disabled' || name === 'required') && this.hasUpdated) this.#applyValidity();
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    this.#applyValidity();
+  }
+
   #applyValidity(): void {
     if (!this.hasUpdated) return;
     const flags: ValidityStateFlags = {};
@@ -600,11 +751,12 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassElement) im
       flags.customError = true;
       message = this.#customMessage;
     }
-    if (this.required && this.selection !== 'none' && !this.formDisabled && !this.#rows.some((row) => this.#isSelected(row))) {
+    const rows = this.cachedRows;
+    if (this.required && this.selection !== 'none' && !this.formDisabled && !rows.some((row) => this.isRowSelected(row))) {
       flags.valueMissing = true;
       message ||= REQUIRED_MESSAGE;
     }
-    if (flags.customError || flags.valueMissing) this.internals.setValidity(flags, message, this.#rows[0]);
+    if (flags.customError || flags.valueMissing) this.internals.setValidity(flags, message, rows[0]);
     else this.internals.setValidity({});
   }
 }
