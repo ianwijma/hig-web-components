@@ -90,13 +90,21 @@ function addFrame(grid: HTMLElement, frame: Frame): void {
   const sheet = renderComponent('glass-sheet-preview', { ...FRAME, ...frame.attributes }, frame.content ?? CONTENT) as GlassSheetPreview;
   cell.append(caption, sheet);
   grid.append(cell);
+  // `data-holding` (a pending count) marks the grid until every hold is done; tests wait for it (see openStory).
+  grid.dataset.holding = String(Number(grid.dataset.holding ?? 0) + 1);
   void (async () => {
-    await sheet.hold(frame.hold ?? {});
-    const grabber = sheet.shadowRoot?.querySelector<HTMLElement>('[part~="grabber"]');
-    if (!grabber) return;
-    if (frame.grabber === 'press') await holdPress(grabber);
-    else if (frame.grabber === 'hover') await holdHover(sheet);
-    else if (frame.grabber === 'focus') await holdFocus(grabber);
+    try {
+      await sheet.hold(frame.hold ?? {});
+      const grabber = sheet.shadowRoot?.querySelector<HTMLElement>('[part~="grabber"]');
+      if (!grabber) return;
+      if (frame.grabber === 'press') await holdPress(grabber);
+      else if (frame.grabber === 'hover') await holdHover(sheet);
+      else if (frame.grabber === 'focus') await holdFocus(grabber);
+    } finally {
+      const pending = Number(grid.dataset.holding) - 1;
+      if (pending > 0) grid.dataset.holding = String(pending);
+      else grid.removeAttribute('data-holding');
+    }
   })();
 }
 

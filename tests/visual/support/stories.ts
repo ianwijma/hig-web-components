@@ -30,7 +30,10 @@ export function storyUrl(id: string, globals: Record<string, string> = {}): stri
   return `/iframe.html?id=${id}&viewMode=story&globals=${pairs.join(';')}`;
 }
 
-/** Opens a story, waits for the network to settle and for the story to render. */
+/**
+ * Opens a story, waits for the network to settle and for the story to render.
+ * A story that holds a state after render (a focus, a press) marks its root `data-holding` until done.
+ */
 export async function openStory(page: Page, id: string, globals: Record<string, string> = {}): Promise<void> {
   await page.goto(storyUrl(id, globals));
   await page.waitForLoadState('networkidle');
@@ -38,4 +41,5 @@ export async function openStory(page: Page, id: string, globals: Record<string, 
     const root = document.querySelector('#storybook-root');
     return !!root && root.childNodes.length > 0;
   });
+  await page.waitForFunction(() => !document.querySelector('#storybook-root [data-holding]'));
 }
