@@ -24,6 +24,8 @@ export const sidebarStyles = [
       /* The default height is the room that is there (the parent's height, or the row of a flex container); an author sets \`block-size\` to change it. */
       block-size: 100%;
       align-self: stretch;
+      /* Everything inside is positioned, so in a parent of auto height the sidebar would be empty: room for three rows is the least. An author overrides it. */
+      min-block-size: calc(var(--glass-size-sidebar-row-height) * 3 + var(--glass-space-sidebar-inset-block-start) + var(--glass-space-sidebar-inset-block-end));
       inline-size: calc(var(--_glass-sidebar-width, var(--glass-size-sidebar-width)) * var(--glass-sidebar-reveal, 1));
       color: var(--glass-color-label);
       font-family: var(--glass-font-sans);

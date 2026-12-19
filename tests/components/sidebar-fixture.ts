@@ -11,6 +11,8 @@ const api = {
   resetConfig,
   defineAll: () => define(GlassSidebar, GlassSidebarItem, GlassDisclosureGroup),
   defineSidebar: () => define(GlassSidebar),
+  defineSidebarAndItems: () => define(GlassSidebar, GlassSidebarItem),
+  defineGroup: () => define(GlassDisclosureGroup),
   DragAndDrop,
   GlassSidebar,
   GlassSidebarItem,

@@ -1434,6 +1434,63 @@ test('S37-71 a fixed sidebar that collapses with the focus inside keeps the focu
   expect(await page.evaluate(() => document.getElementById('s')!.shadowRoot!.querySelector('nav')!.hasAttribute('tabindex'))).toBe(false);
 });
 
+test('S37-73 a drag that ends in a collapse gives the width back: opening again returns to the width the user had', async () => {
+  await mount(TREE.replace('id="s"', 'id="s" motion="none" width="300"'));
+  await drag(-260);
+  await settled(100);
+  expect(await sidebarState()).toMatchObject({ collapsed: true, box: 0, width: 300 });
+  await focusDivider();
+  await page.keyboard.press('Enter');
+  await settled(100);
+  expect(await sidebarState()).toMatchObject({ collapsed: false, width: 300, box: 300 });
+});
+
+test('S37-74 a group tag defined after the sidebar still becomes a tree item: role, level, no extra Tab stop, Up and Down reach it', async () => {
+  await page.evaluate(async (markup) => {
+    window.glassSidebar.defineSidebarAndItems();
+    document.body.innerHTML = markup;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    window.glassSidebar.defineGroup();
+    await customElements.whenDefined('glass-disclosure-group');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }, TREE);
+  await settled();
+  const summary = () =>
+    page.evaluate(() => {
+      const summary = document.getElementById('g')!.shadowRoot!.querySelector('summary')!;
+      return { role: summary.getAttribute('role'), level: summary.getAttribute('aria-level'), tabindex: summary.getAttribute('tabindex') };
+    });
+  expect(await summary()).toEqual({ role: 'treeitem', level: '1', tabindex: '-1' });
+  await focusItem('sent');
+  await page.keyboard.press('ArrowDown');
+  expect(await focused()).toBe('g>summary');
+  await page.keyboard.press('ArrowDown');
+  expect(await focused()).toBe('work');
+  await page.keyboard.press('ArrowUp');
+  expect(await focused()).toBe('g>summary');
+});
+
+test('S37-75 the group header is named by its own label, not by the items it owns', async () => {
+  // The accessibility tree is read with CDP: Chromium only.
+  if (engineName !== 'chromium') return;
+  await mount(TREE);
+  const client = await context.newCDPSession(page);
+  await client.send('Accessibility.enable');
+  const { nodes } = (await client.send('Accessibility.getFullAXTree')) as { nodes: { role?: { value: string }; name?: { value: string } }[] };
+  const names = nodes.filter((node) => node.role?.value === 'treeitem').map((node) => node.name?.value ?? '');
+  expect(names).toContain('Folders');
+  expect(names.filter((name) => name.includes('Work'))).toEqual(['Work']);
+});
+
+test('S37-76 a sidebar in a parent of auto height still has room for a few rows', async () => {
+  // The test page has no doctype (quirks mode resolves percentages through auto parents), so the default is read as a style.
+  await mount(TREE.replace('block-size: 400px', 'block-size: auto'));
+  const least = () => page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('s')!).minBlockSize));
+  expect(await least()).toBeGreaterThan(100);
+  await page.evaluate(() => document.getElementById('s')!.style.setProperty('min-block-size', '0'));
+  expect(await least()).toBe(0);
+});
+
 test('S37-72 a group header owns its content in tree mode; a plain disclosure and a group in links mode have no aria-owns', async () => {
   await mount(`<glass-disclosure-group id="plain" label="Plain" open></glass-disclosure-group>${TREE}`);
   const owns = (id: string) =>

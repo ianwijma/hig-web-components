@@ -185,6 +185,10 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
   readonly #treeGroups = new Set<GlassDisclosureBase>();
   #dropOwner: DragAndDrop | null = null;
   #syncQueued = false;
+  /** True while the sidebar waits for the group tag to be defined. */
+  #waitingGroups = false;
+  /** The width when the drag began: a drag that ends in a collapse gives it back, so opening again returns to it. */
+  #widthBeforeDrag: number | null = null;
   #controlSize: GlassControlSize | undefined;
   #dimmed = false;
   /** The element that had the focus when a fixed sidebar collapsed (the `<nav>` holds the focus meanwhile), and whether the `<nav>` got a `tabindex` for it. */
@@ -199,7 +203,10 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
     min: () => this.resolvedMinWidth,
     max: () => this.resolvedMaxWidth,
     setWidth: (width) => this.#setWidth(width),
-    onStart: () => this.setCustomState('resizing', true),
+    onStart: () => {
+      this.#widthBeforeDrag = this.width;
+      this.setCustomState('resizing', true);
+    },
     onMove: (wanted) => this.#dragTo(wanted),
     onEnd: (wanted) => this.#dragEnd(wanted),
     onCancel: () => this.setCustomState('resizing', false),
@@ -367,6 +374,14 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
   #syncTree(): void {
     const tree = !this.#links;
     const groups = this.#groups();
+    // A group tag that is not defined yet (its module loads later) is not a group yet: look again when it is defined.
+    if (!this.#waitingGroups && !customElements.get(GROUP_TAG) && this.querySelector(GROUP_TAG)) {
+      this.#waitingGroups = true;
+      void customElements.whenDefined(GROUP_TAG).then(() => {
+        this.#waitingGroups = false;
+        if (this.isConnected) this.sidebarItemChanged();
+      });
+    }
     // A group that left the sidebar is a plain disclosure again: no tree role, and no tabindex of the roving focus on its header.
     for (const group of this.#treeGroups) {
       if (groups.includes(group)) continue;
@@ -551,7 +566,12 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
   /** The pointer was released: below half of the minimum the sidebar collapses. */
   #dragEnd(wanted: number): void {
     this.setCustomState('resizing', false);
-    if (!this.collapsed && wanted < this.resolvedMinWidth / 2) this.#userCollapse(true);
+    if (!this.collapsed && wanted < this.resolvedMinWidth / 2) {
+      // The drag wrote the minimum on the way down: the width the user had comes back, so opening again returns to it.
+      this.width = this.#widthBeforeDrag;
+      this.#userCollapse(true);
+    }
+    this.#widthBeforeDrag = null;
   }
 
   readonly #onHandleKey = (event: KeyboardEvent): void => {
