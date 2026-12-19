@@ -33,9 +33,11 @@ import {
   GlassSegmentedControl,
   GlassSeparator,
   GlassSkeleton,
+  GlassSlider,
   GlassSpinner,
   GlassSplitPane,
   GlassSplitView,
+  GlassStepper,
   GlassSwitch,
   GlassSurface,
   GlassToggleButton,
@@ -55,8 +57,10 @@ import {
   type GlassScrollViewElement,
   type GlassSegmentedControlElement,
   type GlassSeparatorElement,
+  type GlassSliderElement,
   type GlassSplitPaneElement,
   type GlassSplitViewElement,
+  type GlassStepperElement,
   type GlassSwitchElement,
 } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
@@ -69,6 +73,8 @@ export const fine = (
       Save
     </GlassButton>
     <GlassSwitch defaultChecked checked={false} onChange={(e) => e.currentTarget.checked} onInput={() => {}} ref={(el: GlassSwitchElement | null) => void el?.checkValidity()} />
+    <GlassSlider min="0" max="10" step="any" defaultValue="4" value="5" onChange={(e) => e.currentTarget.value} onInput={() => {}} ref={(el: GlassSliderElement | null) => void el?.checkValidity()} />
+    <GlassStepper min="0" max="10" step="2" defaultValue="4" variant="glass" noAutorepeat onChange={(e) => e.currentTarget.value} onInput={() => {}} ref={(el: GlassStepperElement | null) => void el?.checkValidity()} />
     <GlassSurface radius="capsule" pressOrigin={{ x: 1, y: 2 }} under={null} />
     <GlassSpinner />
     <GlassBadge count={3} max={9} size="small" variant="plain" label="3 unread messages">

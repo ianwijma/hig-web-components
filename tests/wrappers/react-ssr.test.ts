@@ -39,9 +39,11 @@ import {
   GlassSeparator,
   GlassSheet,
   GlassSkeleton,
+  GlassSlider,
   GlassSpinner,
   GlassSplitPane,
   GlassSplitView,
+  GlassStepper,
   GlassSurface,
   GlassSwitch,
   GlassTablerIcon,
@@ -70,7 +72,7 @@ test('the server never registers an element (Lit gives the server a `customEleme
 });
 
 test('importing the package does not throw and exports the wrappers', () => {
-  for (const w of [GlassButton, GlassSheet, GlassSpinner, GlassSurface, GlassSwitch, GlassTablerIcon]) expect(typeof w).toBe('function');
+  for (const w of [GlassButton, GlassSheet, GlassSlider, GlassSpinner, GlassStepper, GlassSurface, GlassSwitch, GlassTablerIcon]) expect(typeof w).toBe('function');
   expect(GlassButton.displayName).toBe('GlassButton');
 });
 
@@ -103,6 +105,16 @@ test('GlassButton: gestures is an attribute-only boolean that is on by default: 
   expect(attrs(renderToString(createElement(GlassButton, { gestures: false })), 'glass-button').gestures).toBe('off');
   expect(attrs(renderToString(createElement(GlassButton, { gestures: true })), 'glass-button').gestures).toBe('');
   expect('gestures' in attrs(renderToString(createElement(GlassButton)), 'glass-button')).toBe(false);
+});
+
+test('GlassSlider: defaultValue is the value attribute, min, max and step are attributes', () => {
+  const html = renderToString(createElement(GlassSlider, { defaultValue: '4', min: '0', max: '10', step: 'any', name: 'v' }));
+  expect(attrs(html, 'glass-slider')).toEqual({ value: '4', min: '0', max: '10', step: 'any', name: 'v' });
+});
+
+test('GlassStepper: defaultValue is the value attribute, min, max, step and the autorepeat switch are attributes', () => {
+  const html = renderToString(createElement(GlassStepper, { defaultValue: '4', min: '0', max: '10', step: '2', name: 'q', noAutorepeat: true }));
+  expect(attrs(html, 'glass-stepper')).toEqual({ value: '4', min: '0', max: '10', step: '2', name: 'q', 'no-autorepeat': '' });
 });
 
 test('GlassSwitch: defaultChecked is the checked attribute, controlled checked prints the same', () => {

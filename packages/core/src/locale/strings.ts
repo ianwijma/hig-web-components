@@ -6,3 +6,9 @@
 
 /** The default accessible name of a close button (sheet close button, grabber, tip X). English, one constant. */
 export const DEFAULT_CLOSE_LABEL = 'Close';
+
+/** The default accessible name of the increase button of a stepper (S23-d). English, one constant. */
+export const DEFAULT_INCREASE_LABEL = 'Increase';
+
+/** The default accessible name of the decrease button of a stepper (S23-d). English, one constant. */
+export const DEFAULT_DECREASE_LABEL = 'Decrease';
