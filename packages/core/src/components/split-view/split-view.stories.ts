@@ -97,7 +97,8 @@ const stories: ComponentStories = {
     { name: 'right-to-left', attributes: { style: 'inline-size: 700px;', dir: 'rtl' } },
     { name: 'compact-pane="sidebar" (regular width: no effect)', attributes: { style: 'inline-size: 700px;', 'compact-pane': 'sidebar' } },
   ],
-  // The widths of the view, narrow to wide (the three columns of the grid fit the window): the panes shrink to their minimum.
+  // The widths of the view, narrow to wide (the three columns of the grid fit the window). Below the sum of the pane minimums (400 px)
+  // the view stacks like compact width.
   sizes: { attribute: 'style', values: ['inline-size: 260px;', 'inline-size: 340px;', 'inline-size: 420px;'] },
 };
 

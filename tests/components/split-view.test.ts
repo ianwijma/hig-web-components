@@ -72,7 +72,8 @@ const THREE =
   '<glass-split-pane id="b" name="content" label="Content">Content</glass-split-pane>' +
   '<glass-split-pane id="c" name="detail" label="Detail">Detail</glass-split-pane>' +
   '</glass-split-view>';
-const WITH_INSPECTOR = THREE.replace('</glass-split-view>', '<glass-inspector id="i" label="Inspector">Inspector</glass-inspector></glass-split-view>');
+// The first two panes are 200 px wide, so the row (1000 px) has room for all minimums and the inspector keeps its width.
+const WITH_INSPECTOR = THREE.replace('id="a"', 'id="a" width="200"').replace('id="b"', 'id="b" width="200"').replace('</glass-split-view>', '<glass-inspector id="i" label="Inspector">Inspector</glass-inspector></glass-split-view>');
 
 /** Defines the tags (through the view and its dependencies), sets the markup and waits until everything has rendered. */
 async function mount(markup: string) {
@@ -190,7 +191,7 @@ test('S36-3 regular width: the panes sit side by side, the last one fills the re
 test('S36-4 the divider carries the window splitter aria values; the last pane and a fixed pane have none', async () => {
   // Wide enough that the room (what the other panes leave) does not cut the maximum of the inspector.
   await page.setViewportSize({ width: 1300, height: 700 });
-  await mount(WITH_INSPECTOR.replace('id="b"', 'id="b" fixed'));
+  await mount(WITH_INSPECTOR.replace('id="a" width="200"', 'id="a"').replace('id="b" width="200"', 'id="b" fixed'));
   const result = await page.evaluate(() => {
     const divider = (id: string) => document.getElementById(id)!.shadowRoot!.querySelector('[part="divider"]');
     const first = divider('a')!;
@@ -362,11 +363,12 @@ test('S36-14 Alt+ArrowLeft goes back to the previous pane and updates compact-pa
   expect((await visibility()).map((pane) => pane.shown)).toEqual([false, true, false]);
   // The pane that had the focus is hidden: the focus is in the pane that is shown now, not on the page.
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('go-b');
-  await page.evaluate(() => document.getElementById('go-b')!.focus());
+  // No new focus() here: the key must work from where the view left the focus.
   await page.keyboard.press('Alt+ArrowLeft');
   await page.waitForFunction(() => document.getElementById('v')!.getAttribute('compact-pane') === 'sidebar');
   await settled(500);
   expect((await visibility()).map((pane) => pane.shown)).toEqual([true, false, false]);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('go-a');
 });
 
 test('S36-15 back to regular width: every pane shows again with the width it had', async () => {
@@ -905,6 +907,52 @@ test('S36-39 focus: closing an inspector that has the focus returns it to where 
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('inv');
 });
 
+test('S36-46 compact overlay: when the control that opened it is gone, closing moves the focus to a pane, not the page', async () => {
+  await page.setViewportSize({ width: 600, height: 700 });
+  await mount('<button id="inv">Invoker</button>' + WITH_INSPECTOR.replace('>Inspector<', '><button id="in-btn">Inside</button><').replace('>Detail<', '><button id="go-c">Go</button><'));
+  await settled(300);
+  await page.evaluate(() => document.getElementById('inv')!.focus());
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('in-btn');
+  await page.evaluate(() => {
+    document.getElementById('inv')!.remove();
+    (document.getElementById('i') as PaneEl).open = false;
+  });
+  await settled(500);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('go-c');
+});
+
+test('S36-47 two panes and an open inspector at 680 px: nothing is clipped, the inspector shrinks toward its minimum', async () => {
+  await page.setViewportSize({ width: 680, height: 700 });
+  await mount(
+    '<glass-split-view id="v" style="block-size: 300px"><glass-split-pane id="a" label="A">A</glass-split-pane><glass-split-pane id="c" label="C">C</glass-split-pane>' +
+      '<glass-inspector id="i" label="Inspector" open>Inspector</glass-inspector></glass-split-view>',
+  );
+  await settled(500);
+  const edges = await page.evaluate(() => {
+    const right = (id: string) => document.getElementById(id)!.getBoundingClientRect().right;
+    return { view: right('v'), pane: right('c'), inspector: right('i'), width: document.getElementById('i')!.getBoundingClientRect().width, compact: (document.getElementById('v') as HTMLElement & { matches(s: string): boolean }).matches(':state(size-class-horizontal-compact)') };
+  });
+  expect(edges.compact).toBe(false);
+  expect(edges.pane).toBeLessThanOrEqual(edges.view + 0.5);
+  expect(edges.inspector).toBeLessThanOrEqual(edges.view + 0.5);
+  expect(edges.width).toBeGreaterThanOrEqual(239.5);
+});
+
+test('S36-48 three panes and an open inspector below the sum of the minimums (840 px) stack like compact width; closing it goes back', async () => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  await mount(WITH_INSPECTOR.replace('<glass-inspector', '<glass-inspector open'));
+  await settled(500);
+  const state = () => page.evaluate(() => ({ compact: document.getElementById('v')!.matches(':state(size-class-horizontal-compact)'), stacked: document.getElementById('i')!.matches(':state(stacked)') }));
+  expect(await state()).toEqual({ compact: true, stacked: true });
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([false, false, true]);
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = false));
+  await settled(500);
+  expect(await state()).toEqual({ compact: false, stacked: false });
+  expect((await visibility()).map((pane) => pane.shown)).toEqual([true, true, true]);
+});
+
 test('S36-40 an inert the app set is kept: on a pane the view hides and shows, and on an inspector that closes and opens', async () => {
   await mount(THREE.replace('id="b"', 'id="b" inert').replace('</glass-split-view>', '<glass-inspector id="i" label="Inspector" inert open>Inspector</glass-inspector></glass-split-view>'));
   const inerts = () => page.evaluate(() => ['a', 'b', 'c', 'i'].map((id) => (document.getElementById(id) as HTMLElement).inert));
@@ -937,4 +985,101 @@ test('S36-41 on a touch screen the divider hit area is 44 px, centred on the lin
   expect(result.coarse).toBe(true);
   expect(result.hit).toBe(44);
   expect(result.off).toBeLessThan(0.1);
+});
+
+/** Two quick touch taps on the divider of a pane (synthetic pointer events: they work in every engine). */
+function doubleTap(id: string, options: { gapMs?: number; moveBetween?: number } = {}) {
+  return page.evaluate(
+    async ({ paneId, gapMs, moveBetween }) => {
+      const divider = (document.getElementById(paneId) as PaneEl).shadowRoot!.querySelector('[part="divider"]')!;
+      const rect = divider.getBoundingClientRect();
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      const fire = (type: string, dx = 0) =>
+        divider.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x + dx, clientY: y, bubbles: true, composed: true, cancelable: true }));
+      for (let tap = 0; tap < 2; tap++) {
+        fire('pointerdown');
+        fire('pointerup', tap === 0 ? 0 : moveBetween);
+        if (tap === 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
+      }
+    },
+    { paneId: id, gapMs: options.gapMs ?? 20, moveBetween: options.moveBetween ?? 0 },
+  );
+}
+
+test('S36-42 a double click on the divider resets the pane to its default width and updates aria-valuenow (S36-g)', async () => {
+  await mount(THREE);
+  await drag('a', 60);
+  expect(await paneState('a')).toMatchObject({ width: 380, now: '380' });
+  // A double click right after a drag ends belongs to that drag (S36-44); this one comes later.
+  await settled(700);
+  const { x, y } = await dividerCentre('a');
+  await page.mouse.dblclick(x, y);
+  await settled(50);
+  expect(await paneState('a')).toMatchObject({ width: 320, box: 320, now: '320' });
+  // The reset is clamped to the minimum and maximum of the pane.
+  await page.evaluate(() => ((document.getElementById('b') as PaneEl).minWidth = 400));
+  await settled(50);
+  const b = await dividerCentre('b');
+  await page.mouse.dblclick(b.x, b.y);
+  await settled(50);
+  expect(await paneState('b')).toMatchObject({ width: 400, now: '400' });
+});
+
+test('S36-43 a double tap on the divider resets the width; slow or spread taps do not', async () => {
+  await mount(THREE);
+  await focusDivider('a');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await paneState('a')).width).toBe(370);
+  await doubleTap('a', { gapMs: 450 });
+  expect((await paneState('a')).width).toBe(370);
+  await settled(400);
+  await doubleTap('a', { moveBetween: 60 });
+  expect((await paneState('a')).width).toBe(370);
+  await doubleTap('a');
+  await settled(50);
+  expect(await paneState('a')).toMatchObject({ width: 320, now: '320' });
+});
+
+test('S36-44 a drag does not reset the width, also not when it follows a click', async () => {
+  await mount(THREE);
+  // A click and then a drag: the browser may count the press as the second click of a double click.
+  const { x, y } = await dividerCentre('a');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 4 });
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.up();
+  await settled(50);
+  expect((await paneState('a')).width).toBe(380);
+  // A double click right after a drag ends is part of that gesture, not a reset.
+  await page.mouse.dblclick(x + 60, y);
+  await settled(50);
+  expect((await paneState('a')).width).toBe(380);
+  // A touch tap that moved past the slop is a drag, not a tap: two of them never reset.
+  await doubleTap('a', { moveBetween: 15 });
+  expect((await paneState('a')).width).toBe(380);
+});
+
+test('S36-45 a fixed pane ignores a double click and a double tap; the reset works with gestures off', async () => {
+  await mount(THREE.replace('id="a"', 'id="a" fixed width="400"'));
+  expect((await paneState('a')).width).toBe(400);
+  expect(await page.evaluate(() => (document.getElementById('a') as PaneEl).shadowRoot!.querySelector('[part="divider"]'))).toBe(null);
+  await page.mouse.dblclick(400, 100);
+  await settled(50);
+  expect((await paneState('a')).width).toBe(400);
+  await page.evaluate(() => window.glassSplit.configure({ gestures: false }));
+  await page.evaluate(() => ((document.getElementById('b') as PaneEl).width = 380));
+  await settled(50);
+  const { x, y } = await dividerCentre('b');
+  await page.mouse.dblclick(x, y);
+  await settled(50);
+  expect((await paneState('b')).width).toBe(320);
+  await page.evaluate(() => ((document.getElementById('b') as PaneEl).width = 380));
+  await settled(50);
+  await doubleTap('b');
+  await settled(50);
+  expect((await paneState('b')).width).toBe(320);
 });

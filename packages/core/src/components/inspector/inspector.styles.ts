@@ -10,9 +10,10 @@ import { css } from 'lit';
  */
 export const inspectorStyles = css`
   :host {
-    flex: 0 0 auto;
-    /* The room opens from nothing: no minimum while it reveals. */
-    min-inline-size: 0;
+    /* Like the panes, it shrinks toward its minimum when the row is narrow. */
+    flex: 0 1 auto;
+    /* The room opens from nothing: the minimum grows with the reveal. */
+    min-inline-size: calc(var(--_glass-pane-min-width) *var(--glass-inspector-reveal, 1));
     inline-size: calc(var(--_glass-pane-width) * var(--glass-inspector-reveal, 1));
     color: var(--glass-color-label);
     font-family: var(--glass-font-sans);
@@ -34,10 +35,14 @@ export const inspectorStyles = css`
   }
 
   /* Compact: the overlay. It sits in the split view (the view is its containing block), not in the window. */
-  :host(:state(size-class-horizontal-compact)) {
+  /* The view says so (the stacked state): it is compact by the size class, or the row is too narrow for its panes. */
+  :host(:state(stacked)) {
     position: absolute;
+    min-inline-size: 0;
     inset-inline: 0;
     inset-block-end: 0;
+    /* Keeps the content clear of the home indicator. */
+    padding-block-end: env(safe-area-inset-bottom);
     inline-size: auto;
     /* The height of a large sheet, of the view: a definite maximum, so the content scrolls inside it. */
     max-block-size: calc(100% - var(--glass-space-sheet-large-top));
@@ -49,11 +54,11 @@ export const inspectorStyles = css`
     z-index: 1;
   }
   /* A flex column, so the content takes what the maximum leaves and scrolls. (Not for a closed inspector: it is display: none.) */
-  :host(:state(size-class-horizontal-compact):not(:state(closed))) {
+  :host(:state(stacked):not(:state(closed))) {
     display: flex;
     flex-direction: column;
   }
-  :host(:state(size-class-horizontal-compact)) [part='base'] {
+  :host(:state(stacked)) [part='base'] {
     inline-size: auto;
     block-size: auto;
     flex: 0 1 auto;
@@ -63,7 +68,7 @@ export const inspectorStyles = css`
     overscroll-behavior: contain;
     border-inline-start: 0;
   }
-  :host(:state(size-class-horizontal-compact)) [part='divider'] {
+  :host(:state(stacked)) [part='divider'] {
     display: none;
   }
   @media (forced-colors: active) {

@@ -90,7 +90,7 @@ export class GlassInspector extends GlassPaneBase {
 
   /** Escape closes the overlay in compact width. Only for a key press that started inside the inspector and that nothing inside handled. */
   readonly #onEscape = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !this.open || !this.hasCustomState('size-class-horizontal-compact')) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !this.open || !this.hasCustomState('stacked')) return;
     event.preventDefault();
     this.open = false;
   };
@@ -117,7 +117,7 @@ export class GlassInspector extends GlassPaneBase {
   #focusIn(): void {
     const active = this.#deepActive();
     this.#invoker = active && !this.contains(active) && active !== document.body ? active : undefined;
-    if (this.hasCustomState('size-class-horizontal-compact')) this.focusContent();
+    if (this.hasCustomState('stacked')) this.focusContent();
   }
 
   /** Closing with the focus inside: it goes back to where it was, else to a pane of the view, never to the page. */
@@ -157,7 +157,7 @@ export class GlassInspector extends GlassPaneBase {
 
   /** The distance the column or the overlay travels, and the axis. */
   #travel(): { channel: 'x' | 'y'; distance: number } {
-    if (this.hasCustomState('size-class-horizontal-compact')) {
+    if (this.hasCustomState('stacked')) {
       return { channel: 'y', distance: Math.max(this.getBoundingClientRect().height, this.offsetHeight, 1) };
     }
     const rtl = getComputedStyle(this).direction === 'rtl';

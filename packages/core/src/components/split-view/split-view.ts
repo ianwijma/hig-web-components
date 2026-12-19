@@ -106,15 +106,38 @@ export class GlassSplitView extends GlassElement {
     // Both states are read again together, so they never disagree.
     queueMicrotask(() => {
       if (!this.isConnected) return;
-      const compact = this.horizontalSizeClass === 'compact';
-      super.setCustomState('size-class-horizontal-compact', compact);
-      super.setCustomState('size-class-horizontal-regular', !compact);
-      if (compact === this.#compact) return;
-      this.#compact = compact;
-      this.#layout();
-      this.#sync(false);
+      this.#sizeCompact = this.horizontalSizeClass === 'compact';
+      this.#updateCompact();
     });
   }
+
+  /** Whether the size class is compact (below 640 px). The view is also compact when the row is narrower than its panes' minimums. */
+  #sizeCompact = false;
+  #squeezed = false;
+  #resize: ResizeObserver | undefined;
+
+  #updateCompact(): void {
+    const compact = this.#sizeCompact || this.#squeezed;
+    super.setCustomState('size-class-horizontal-compact', compact);
+    super.setCustomState('size-class-horizontal-regular', !compact);
+    if (compact === this.#compact) return;
+    this.#compact = compact;
+    this.#layout();
+    this.#sync(false);
+  }
+
+  /** The row is narrower than the sum of the minimums of all panes and of an open inspector: nothing fits, so the view stacks. */
+  #measure(): void {
+    const width = this.clientWidth;
+    const inspectors = this.#inspectors().filter((inspector) => inspector.open);
+    const minimum = [...this.#panes(), ...inspectors].reduce((sum, pane) => sum + pane.resolvedMinWidth, 0);
+    const squeezed = width > 0 && minimum > width;
+    if (squeezed === this.#squeezed) return;
+    this.#squeezed = squeezed;
+    this.#updateCompact();
+  }
+
+  readonly #onToggle = (): void => this.#measure();
 
   #panes(): GlassSplitPane[] {
     return [...this.children].filter((child): child is GlassSplitPane => child.localName === GlassSplitPane.tagName);
@@ -268,10 +291,24 @@ export class GlassSplitView extends GlassElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.#layout();
+    // `toggle` of an inspector does not bubble: the capture phase sees it. Only an open inspector counts for the minimums.
+    this.addEventListener('toggle', this.#onToggle, true);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#resize = new ResizeObserver(() => this.#measure());
+      this.#resize.observe(this);
+    }
+  }
+
+  override disconnectedCallback(): void {
+    this.removeEventListener('toggle', this.#onToggle, true);
+    this.#resize?.disconnect();
+    this.#resize = undefined;
+    super.disconnectedCallback();
   }
 
   readonly #onSlotChange = (): void => {
     this.#warnPaneCount();
+    this.#measure();
     this.#layout();
     this.#sync(false);
   };
