@@ -698,13 +698,18 @@ test('a native range input keeps Left, Right, Home and End, and a radio input ke
       <input id="range" type="range" min="0" max="10" value="5" aria-label="Volume">
       <input id="r0" type="radio" name="mode" aria-label="One" checked><input id="r1" type="radio" name="mode" aria-label="Two">
       <glass-button id="b1" variant="glass">B</glass-button>
-    </glass-toolbar></div>`);
+    </glass-toolbar><input id="plain" type="range" min="0" max="10" value="5" aria-label="Plain"></div>`);
     const value = () => page().evaluate(() => (document.getElementById('range') as HTMLInputElement).value);
+    // The engine decides which way ArrowLeft moves a range in right-to-left text (WebKit lowers it, Chromium raises it): a range
+    // outside the bar shows the native result, and the one in the bar must give the same.
+    await page().focus('#plain');
+    await page().keyboard.press('ArrowLeft');
+    const native = await page().evaluate(() => (document.getElementById('plain') as HTMLInputElement).value);
+    expect(native).not.toBe('5');
     await page().focus('#range');
     await page().keyboard.press('ArrowLeft');
     expect(await active()).toBe('range');
-    // ArrowLeft lowers the value in left-to-right text and raises it in right-to-left text.
-    expect(await value()).toBe(dir === 'ltr' ? '4' : '6');
+    expect(await value()).toBe(native);
     await page().keyboard.press('Home');
     expect(await active()).toBe('range');
     expect(await value()).toBe('0');

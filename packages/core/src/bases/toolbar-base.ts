@@ -447,6 +447,19 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     });
   }
 
+  /**
+   * Lays out in the next frame, for a resize observer callback: a layout that changes the size of an observed box during the observer
+   * delivery makes WebKit report "ResizeObserver loop completed with undelivered notifications".
+   */
+  #scheduleLayoutInFrame(): void {
+    if (this.#layoutQueued) return;
+    this.#layoutQueued = true;
+    requestAnimationFrame(() => {
+      this.#layoutQueued = false;
+      if (this.isConnected) this.#layoutOverflow();
+    });
+  }
+
   /** The centre children that can overflow (a `hidden` one has no box and is not counted). */
   #centreItems(): HTMLElement[] {
     return this.#zone('centre').filter((element) => !element.hidden);
@@ -527,7 +540,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
           if (target.hasAttribute(OVERFLOWED) || target.hidden || known === undefined) continue;
           if (Math.abs(known - width) > 0.5) {
             this.#widthsStale = true;
-            this.#scheduleLayout();
+            this.#scheduleLayoutInFrame();
           }
         }
       });
@@ -752,7 +765,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
   #watchSize(): void {
     const box = this.renderRoot?.querySelector<HTMLElement>('.items');
     if (!box || this.#resizes) return;
-    this.#resizes = new ResizeObserver(() => this.#scheduleLayout());
+    this.#resizes = new ResizeObserver(() => this.#scheduleLayoutInFrame());
     this.#resizes.observe(box);
   }
 
