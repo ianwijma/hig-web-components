@@ -117,6 +117,13 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
             await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           }
           if (TOOLBAR_STORIES.test(story.id)) {
+            // A story taller than the window is cut off at the bottom, so a bar sees content scrolled under its edge. The full page
+            // picture then makes the window as tall as the page, the content no longer is under the bar and the edge channel fades
+            // out (a `scroll` motion) right while the picture is taken. So the window gets the height of the page first, and the
+            // wait below covers that fade.
+            const size = page.viewportSize();
+            const height = await page.evaluate(() => document.documentElement.scrollHeight);
+            if (size && height > size.height) await page.setViewportSize({ width: size.width, height });
             // The glass items of a bar merge and morph through the effect group and fade in: take the picture once every animation, also in
             // shadow roots, has ended and twenty frames have passed (the group redraws its merged shapes a frame later).
             await page.waitForFunction(() => {
