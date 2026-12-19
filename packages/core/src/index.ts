@@ -124,6 +124,7 @@ export type { GlassTabOwner } from './bases/tab-item-base';
 export { GlassTabBarItem } from './components/tab-bar-item/tab-bar-item';
 export { GlassTabAccessory } from './components/tab-accessory/tab-accessory';
 export { GlassTabBar } from './components/tab-bar/tab-bar';
+export { GlassSearchTab } from './components/search-tab/search-tab';
 export type { GlassTabBarActivation, GlassTabBarMinimise } from './components/tab-bar/tab-bar';
 export { GlassPaneBase } from './bases/pane-base';
 export type { GlassPaneEdge, GlassPaneMetrics } from './bases/pane-base';
@@ -139,6 +140,8 @@ export { GlassSegmentedControl } from './components/segmented-control/segmented-
 export { GlassSidebarItem } from './components/sidebar-item/sidebar-item';
 export type { GlassSidebarItemOwner } from './components/sidebar-item/sidebar-item';
 export { GlassSidebar } from './components/sidebar/sidebar';
+export { GlassTabView } from './components/tab-view/tab-view';
+export type { GlassTabViewActivation } from './components/tab-view/tab-view';
 export { webglRenderer } from './glass/renderer-webgl';
 export { registerRenderer } from './glass/registry';
 export { setGlassBackdrop, getGlassBackdrop } from './glass/backdrop';
