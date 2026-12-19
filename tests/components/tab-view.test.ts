@@ -619,3 +619,21 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(found).toEqual([]);
   });
 }
+
+// The Default story: one bare view, drawn on the page background of the story wrapper (`--glass-color-background`, black in dark). The row's
+// text is the label colour over the translucent track: without a page background under it, a dark story would be white on white.
+for (const platform of ['macos', 'ios'] as const) {
+  test(`TV-29 axe (dark, story page background, ${platform}): the unselected tabs of a bare view keep their contrast`, async () => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await mount(`<div id="storybook-root"><main>${VIEW().replace('platform="macos"', `platform="${platform}"`)}</main></div>`);
+    await page.evaluate(() => {
+      document.documentElement.lang = 'en';
+      document.title = 'tab view test';
+      document.documentElement.style.colorScheme = 'light dark';
+      // The story wrapper's background in dark: the token is `light-dark(white, black)`.
+      document.body.style.background = 'rgb(0 0 0)';
+    });
+    await settled();
+    expect(await axeViolations(page)).toEqual([]);
+  });
+}

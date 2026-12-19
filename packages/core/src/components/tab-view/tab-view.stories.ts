@@ -28,6 +28,8 @@ const stories: ComponentStories = {
   register: () => define(GlassTabView),
   args: { value: 'general', activation: 'automatic', 'aria-label': LABEL, style: WIDTH },
   content: CONTENT,
+  // The row is translucent (the segmented track) and the macOS box too: the Default story is drawn on the page background, as an app does.
+  page: true,
   states: [
     { name: 'first selected', attributes: { 'aria-label': LABEL, style: WIDTH, value: 'general' } },
     { name: 'last selected', attributes: { 'aria-label': LABEL, style: WIDTH, value: 'about' } },
