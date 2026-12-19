@@ -211,6 +211,7 @@ export class ResizeHandleController {
     this.#reset();
   };
 
+  /** Pointerdown of the handle: starts a press that may become a tap (S36-g). */
   readonly pointerdown = (event: PointerEvent): void => {
     this.#down = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     this.#dragged = false;
