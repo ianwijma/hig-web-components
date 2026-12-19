@@ -274,9 +274,10 @@ export abstract class GlassDisclosureBase extends GlassElement {
         role=${ifDefined(tree ? 'treeitem' : undefined)}
         aria-level=${ifDefined(tree ? String(level) : undefined)}
         aria-expanded=${ifDefined(tree ? String(this.open) : undefined)}
+        aria-owns=${ifDefined(tree ? 'tree-group' : undefined)}
         @click=${this.#onSummaryClick}
       >${this.renderSummary()}</summary>
-      <div part="content" role=${ifDefined(tree ? 'group' : undefined)}><div class="inner"><slot></slot></div></div>
+      <div part="content" id=${ifDefined(tree ? 'tree-group' : undefined)} role=${ifDefined(tree ? 'group' : undefined)}><div class="inner"><slot></slot></div></div>
     </details>`;
   }
 
@@ -285,8 +286,8 @@ export abstract class GlassDisclosureBase extends GlassElement {
 
   /**
    * Hook for a parent that is a tree (`glass-sidebar`, S37): `level` (1 or more) turns the disclosure into a tree item. The summary
-   * gets `role="treeitem"`, `aria-level` and `aria-expanded` (kept in step with `open`), the content gets `role="group"` and the
-   * `<details>` gets no role. `null` puts the normal disclosure back. The look and the motion do not change. Not part of the API for apps.
+   * gets `role="treeitem"`, `aria-level` and `aria-expanded` (kept in step with `open`), the content gets `role="group"` (owned by the summary with
+   * `aria-owns`) and the `<details>` gets no role. `null` puts the normal disclosure back. The look and the motion do not change. Not part of the API for apps.
    *
    * @internal
    */

@@ -153,7 +153,7 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
     items: () => this.listboxItems(this.#currentRows()),
     multiple: () => this.selection === 'multiple',
     // Single selection follows focus (P19: NSTableView, Finder); multiple does not.
-    selectionFollowsFocus: () => this.selection === 'single',
+    selectionFollowsFocus: () => this.listSelectionFollowsFocus,
     isDisabled: (item) => (item as Partial<GlassRowBase>).disabled === true || this.listFormDisabled,
     isSelectable: (item) => this.listItemSelectable(item),
     onSelectionChange: () => this.#selectionChanged(),
@@ -183,6 +183,11 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
   /** True when the rows are selected by the user. A subclass can say no for a mode (the sidebar of links). Default: `selection` is not `none`. */
   protected get listSelectable(): boolean {
     return this.selection !== 'none';
+  }
+
+  /** True when moving focus selects the focused row (P19: NSTableView, Finder). A subclass can say no for a moment (a keyboard drag). Default: `selection` is `single`. */
+  protected get listSelectionFollowsFocus(): boolean {
+    return this.selection === 'single';
   }
 
   /** True while the list is disabled (it is a form control and a fieldset or `disabled` says so). Default: never. */
