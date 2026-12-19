@@ -431,6 +431,27 @@ for (const attribute of ['disabled', 'hidden']) {
   });
 }
 
+test('TV-16d tabs without a value: removing the focused tab hands the focus to the selected tab (the ids shift, the element is what counts)', async () => {
+  const bare = ['A', 'B', 'C'].map((text) => `<glass-segment>${text}</glass-segment>`).join('');
+  await mount(VIEW('activation="manual"', bare));
+  await tab(0).focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await focusedInShadow()).toBe('tab-1');
+  await page.evaluate(() => document.querySelectorAll('glass-segment')[1]!.remove());
+  await settled();
+  expect(await focusedInShadow()).toBe('tab-0');
+});
+
+test('TV-16e the focus on the selected panel stays there when a tab is inserted before it (the ids shift)', async () => {
+  await mount(VIEW('value="b"'));
+  await page.evaluate(() => (document.querySelector('glass-tab-view')!.shadowRoot!.getElementById('panel-1') as HTMLElement).focus());
+  expect(await focusedInShadow()).toBe('panel-1');
+  await page.evaluate(() => document.querySelector('glass-tab-view')!.insertAdjacentHTML('afterbegin', '<glass-segment value="z">Z</glass-segment>'));
+  await settled();
+  expect(await value()).toBe('b');
+  expect(await focusedInShadow()).toBe('panel-2');
+});
+
 test('TV-30 forced colours: the box does not stop the forced colours of the pane (forced-color-adjust is not none inside it)', async () => {
   await page.emulateMedia({ forcedColors: 'active' });
   await mount(VIEW());

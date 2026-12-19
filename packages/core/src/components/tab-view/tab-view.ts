@@ -147,6 +147,8 @@ export class GlassTabView extends GlassElement {
   #signature = '';
   /** The focus was in the pane that the last change hid: the selected tab takes it after the render. */
   #refocus = false;
+  /** The tab element each drawn button and panel stands for (the id numbers shift when tabs come and go). */
+  readonly #owners = new WeakMap<Element, HTMLElement>();
 
   constructor() {
     super();
@@ -324,7 +326,9 @@ export class GlassTabView extends GlassElement {
     const active = (this.renderRoot as ShadowRoot | undefined)?.activeElement ?? null;
     const match = active?.id.match(/^(tab|panel)-(\d+)$/);
     if (active && match) {
-      const item = items.find((candidate) => candidate.index === Number(match[2]));
+      // The part is found by the tab it was drawn for: the numbers in the ids move when a tab comes or goes, the element does not.
+      const owner = this.#owners.get(active);
+      const item = items.find((candidate) => candidate.element === owner);
       return match[1] === 'tab' ? !item || item.disabled : !item || item.element !== selected?.element;
     }
     const panes = Array.from(this.children).filter((child) => child.getAttribute('slot') === 'panel');
@@ -365,7 +369,7 @@ export class GlassTabView extends GlassElement {
               tabindex=${isSelected ? '0' : '-1'}
               ?disabled=${item.disabled}
               @click=${() => this.#commit(position)}
-              ><slot ${ref((slot) => this.#assign(slot, item.element))}></slot
+              ><slot ${ref((slot) => this.#assign(slot, item.element, item.element))}></slot
               ><span class="sizer" aria-hidden="true">${item.element.textContent?.trim() ?? ''}</span></button
             >`;
           },
@@ -383,16 +387,17 @@ export class GlassTabView extends GlassElement {
               aria-labelledby="tab-${item.index}"
               tabindex="0"
               ?hidden=${position !== selectedPosition}
-              ><slot ${ref((slot) => this.#assign(slot, item.pane))}></slot
+              ><slot ${ref((slot) => this.#assign(slot, item.pane, item.element))}></slot
             ></div>`,
         )}</div
     ></div>`;
   }
 
   /** Puts one element (or none) in a slot: a tab's segment, a panel's pane. */
-  #assign(slot: Element | undefined, element: HTMLElement | undefined): void {
+  #assign(slot: Element | undefined, element: HTMLElement | undefined, owner: HTMLElement): void {
     const target = slot as HTMLSlotElement | undefined;
     if (!target) return;
+    if (target.parentElement) this.#owners.set(target.parentElement, owner);
     if (element) {
       if (target.assignedNodes()[0] !== element) target.assign(element);
     } else if (target.assignedNodes().length > 0) {

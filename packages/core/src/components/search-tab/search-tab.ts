@@ -204,13 +204,27 @@ export class GlassSearchTab extends GlassTabItemBase {
     // channel, so both are set again. A search tab that has not rendered yet has nothing to restore.
     if (this.hasUpdated) {
       this.requestUpdate();
-      if (this.expanded) {
-        owner?.tabSearch?.(this, 'restore');
-        const target = (owner as unknown as HTMLElement | null) ?? this;
-        this.#target = target;
-        if (!this.keepTabs) target.style.setProperty(EXPAND, '1');
-      }
+      if (this.expanded) this.#restore(owner);
+      // The morph that was running was cut off by the move (its end never comes): the bar must not stay "morphing" (it clips its overflow).
+      owner?.tabSearch?.(this, 'settled');
     }
+  }
+
+  /** The bar was found (or found again) while the tab is expanded: it is told, and the width channel moves to it. */
+  #restore(owner: GlassTabOwner | null): void {
+    owner?.tabSearch?.(this, 'restore');
+    const target = (owner as unknown as HTMLElement | null) ?? this;
+    // The channel a standalone tab wrote on itself does not stay when the bar takes over.
+    if (this.#target && this.#target !== target) this.#target.style.removeProperty(EXPAND);
+    this.#target = target;
+    if (!this.keepTabs) target.style.setProperty(EXPAND, '1');
+  }
+
+  /** @internal The bar was defined after this tab (it was drawn as a standalone one): an expanded tab is reported to the bar now. */
+  override _ownerChanged(): void {
+    super._ownerChanged();
+    const owner = this.#owner;
+    if (owner && this.hasUpdated && this.expanded) this.#restore(owner);
   }
 
   override disconnectedCallback(): void {

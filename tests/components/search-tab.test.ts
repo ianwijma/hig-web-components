@@ -869,6 +869,67 @@ test('ST-32 moved in the DOM while expanded (the search tab, then the whole bar)
   expect(await expanded()).toBe(true);
 });
 
+test('ST-38 an expanded search tab defined before its bar is reported to the bar once the bar is defined (no tab role, the bar takes the width channel)', async () => {
+  await page.evaluate(
+    async ([markup, helper]) => {
+      window.glassSearchTab.defineSearch();
+      document.body.innerHTML = markup!;
+      const settle = new Function(`${helper}; return settle;`)() as () => Promise<void>;
+      await settle();
+    },
+    [BAR('', 'expanded'), SETTLE],
+  );
+  const info = () =>
+    page.evaluate(() => {
+      const tab = document.querySelector('glass-search-tab') as TabEl;
+      const bar = document.querySelector('glass-tab-bar') as BarEl;
+      return {
+        standalone: tab.hasCustomState('standalone'),
+        role: tab.internals.role,
+        barOpen: bar.hasCustomState?.('search-expanded') ?? false,
+        barExpand: bar.style.getPropertyValue('--glass-tab-bar-expand'),
+        tabExpand: tab.style.getPropertyValue('--glass-tab-bar-expand'),
+      };
+    });
+  expect((await info()).standalone).toBe(true);
+  await page.evaluate(async (helper) => {
+    window.glassSearchTab.defineAll();
+    const settle = new Function(`${helper}; return settle;`)() as () => Promise<void>;
+    await settle();
+  }, SETTLE);
+  await settled();
+  expect(await info()).toEqual({ standalone: false, role: 'none', barOpen: true, barExpand: '1', tabExpand: '' });
+});
+
+test('ST-39 the bar is moved while the search tab morphs: the bar is not left "morphing" (it would clip its overflow for good)', async () => {
+  await mount(BAR());
+  await page.evaluate(() => ((document.querySelector('glass-search-tab') as TabEl).expanded = true));
+  await page.evaluate(() => (document.querySelector('glass-search-tab') as TabEl).updateComplete);
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).hasCustomState('search-morphing'))).toBe(true);
+  await page.evaluate(() => document.body.append(document.querySelector('glass-tab-bar')!));
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).hasCustomState('search-morphing'))).toBe(false);
+});
+
+test('ST-40 minimised bar: the arrow keys reach the search circle and back; Enter on the circle expands the search like a tap', async () => {
+  await mount(BAR());
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+  await settled();
+  await item('a').focus();
+  expect(await focused()).toBe('a');
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe('s');
+  expect(await value()).toBe('a');
+  await page.keyboard.press('ArrowLeft');
+  expect(await focused()).toBe('a');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await settled();
+  expect(await expanded()).toBe(true);
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).minimised)).toBe(false);
+  expect(await focused()).toBe('field');
+});
+
 test('ST-33 minimised set from code while the search tab is expanded is not kept', async () => {
   await mount(BAR());
   await search().click();
