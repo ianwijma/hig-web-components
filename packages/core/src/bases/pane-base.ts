@@ -5,6 +5,7 @@ import { GlassLabelController } from '../a11y/label';
 import { devWarn } from '../config/dev';
 import { GlassElement } from '../glass-element';
 import { DragTracker } from '../gestures/drag-tracker';
+import { DEFAULT_SLOP } from '../gestures/thresholds';
 import { FocusRingController, focusRingStyles } from '../interaction/focus-ring';
 import { MotionController } from '../motion/motion-controller';
 import type { MotionMap } from '../motion/motion-map';
@@ -12,6 +13,10 @@ import type { MotionMap } from '../motion/motion-map';
 /** px per arrow key press on the divider, and with Shift (APG window splitter, S36-d). */
 const KEY_STEP = 10;
 const KEY_STEP_LARGE = 50;
+
+/** Two taps on the divider within this time (ms) and this distance (px) are a double tap that resets the width (S36-g). */
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_SLOP = 30;
 
 /** The controls of the content that can take the focus when the pane has to give it somewhere (same list as the sheet). */
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
@@ -48,6 +53,9 @@ export interface GlassPaneMetrics {
  *   Arrow Left and Right change the width by 10 px (Shift: 50 px, towards the direction the divider moves, so it follows
  *   right-to-left text and the edge the divider is on), Home sets the minimum and End the maximum. The keys work when the
  *   `gestures` setting is off (P11). A pointer drag uses the drag tracker and is off with `gestures` off.
+ * - A double click (mouse) or double tap (touch, pen) on the divider resets `width` to the default token width, clamped to the
+ *   minimum and the room (S36-g, the pointer alternative to the drag, WCAG 2.5.7). It is not gated by `gestures`, does not fire
+ *   at the end of a drag and does nothing for a `fixed` pane.
  * - The width changes fire no event (S36-e): the app reads `width`.
  * - The pane does not scroll; it cuts its content. Put a `glass-scroll-view` in it for long content.
  *
@@ -124,6 +132,8 @@ export abstract class GlassPaneBase extends GlassElement {
         inline-size: var(--_glass-divider-hit);
         z-index: 1;
         cursor: col-resize;
+        /* A double tap resets the width, it must not zoom the page (also with the gestures setting off). */
+        touch-action: manipulation;
         user-select: none;
         -webkit-user-select: none;
       }
@@ -197,6 +207,11 @@ export abstract class GlassPaneBase extends GlassElement {
   /** The width the user last wrote: a `width` that differs was set by the app, and the pane may shrink again. */
   #userWidth: number | undefined;
   #resize: ResizeObserver | undefined;
+  /** The press on the divider in progress, the last tap, whether the press became a drag, and when the last drag ended (S36-g). */
+  #down: { x: number; y: number; time: number } | undefined;
+  #lastTap: { x: number; y: number; time: number } | undefined;
+  #dragged = false;
+  #dragEnd = Number.NEGATIVE_INFINITY;
 
   constructor() {
     super();
@@ -208,13 +223,18 @@ export abstract class GlassPaneBase extends GlassElement {
       target: () => this.renderRoot?.querySelector<HTMLElement>('[part="divider"]'),
       axis: 'x',
       onStart: () => {
+        this.#dragged = true;
+        this.#lastTap = undefined;
         // The drag starts from the size on screen (the pane may be narrower than its `width`), and the pane keeps what it has.
         this.#startWidth = this.#renderedWidth();
         this.#setWidth(this.#startWidth);
         this.setCustomState('resizing', true);
       },
       onMove: (state) => this.#setWidth(this.#startWidth + state.dx * this.#edgeSign()),
-      onEnd: () => this.setCustomState('resizing', false),
+      onEnd: () => {
+        this.#dragEnd = performance.now();
+        this.setCustomState('resizing', false);
+      },
       onCancel: () => this.setCustomState('resizing', false),
     });
   }
@@ -300,6 +320,16 @@ export abstract class GlassPaneBase extends GlassElement {
   }
 
   /**
+   * The width the pane cannot go below on screen, in px: its minimum, or for a pane the user resized (it does not shrink) the
+   * width it was given. The split view adds these up to see whether the row fits. Not part of the API.
+   *
+   * @internal
+   */
+  get unshrinkableWidth(): number {
+    return this.#sized ? this.resolvedWidth : this.resolvedMinWidth;
+  }
+
+  /**
    * Called by the split view: the pane is the flexible last one, and the view is stacked (compact width). Neither
    * has a divider. Not part of the API.
    *
@@ -381,7 +411,52 @@ export abstract class GlassPaneBase extends GlassElement {
     return !this.fixed && !this.#flexible && !this.#stacked;
   }
 
-  readonly #onKeyDown = (event: KeyboardEvent): void => {
+  /** Puts the pane back to its default width (the token), clamped like every user width. Nothing for a pane without a divider. */
+  #resetWidth(): void {
+    if (!this.hasDivider) return;
+    this.#lastTap = undefined;
+    this.#setWidth(this.#token(this.metrics.width, 0));
+  }
+
+  /** A double click with a mouse resets the width (S36-g). Not when it follows the end of a drag. */
+  readonly #onDoubleClick = (event: MouseEvent): void => {
+    if (this.#dragged || event.timeStamp - this.#dragEnd < DOUBLE_TAP_MS * 2) return;
+    this.#resetWidth();
+  };
+
+  readonly #onPointerDown = (event: PointerEvent): void => {
+    this.#down = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+    this.#dragged = false;
+  };
+
+  /**
+   * A double tap (touch or pen) resets the width (S36-g). Detected here because not every engine fires `dblclick` for a double tap.
+   * A press that moved past the slop, or became a drag, is no tap and cancels a pending first tap.
+   */
+  readonly #onPointerUp = (event: PointerEvent): void => {
+    const down = this.#down;
+    this.#down = undefined;
+    if (event.pointerType === 'mouse' || !down) return;
+    const tap = !this.#dragged && Math.hypot(event.clientX - down.x, event.clientY - down.y) <= DEFAULT_SLOP;
+    if (!tap) {
+      this.#lastTap = undefined;
+      return;
+    }
+    const last = this.#lastTap;
+    if (last && event.timeStamp - last.time <= DOUBLE_TAP_MS && Math.hypot(event.clientX - last.x, event.clientY - last.y) <= DOUBLE_TAP_SLOP) {
+      this.#resetWidth();
+      return;
+    }
+    this.#lastTap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+  };
+
+  /** A cancelled press (the browser took it for a scroll or a zoom) is no tap and ends a pending first tap. */
+  readonly #onPointerCancel = (): void => {
+    this.#down = undefined;
+    this.#lastTap = undefined;
+  };
+
+  readonly #onKeyDown =(event: KeyboardEvent): void => {
     // Alt+ArrowLeft is "back" of a navigation stack around the pane; the other modifiers belong to the browser.
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
@@ -449,6 +524,10 @@ export abstract class GlassPaneBase extends GlassElement {
         aria-valuemax=${max}
         tabindex="0"
         @keydown=${this.#onKeyDown}
+        @dblclick=${this.#onDoubleClick}
+        @pointerdown=${this.#onPointerDown}
+        @pointerup=${this.#onPointerUp}
+        @pointercancel=${this.#onPointerCancel}
       ></div>`;
     }
     return html`${this.renderPane(html`<slot></slot>`)}${divider}`;

@@ -90,7 +90,7 @@ export class GlassInspector extends GlassPaneBase {
 
   /** Escape closes the overlay in compact width. Only for a key press that started inside the inspector and that nothing inside handled. */
   readonly #onEscape = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !this.open || !this.hasCustomState('size-class-horizontal-compact')) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !this.open || !this.hasCustomState('stacked')) return;
     event.preventDefault();
     this.open = false;
   };
@@ -113,11 +113,34 @@ export class GlassInspector extends GlassPaneBase {
     return active;
   }
 
-  /** Opened by the user: remember where the focus was, and in compact width (the overlay, like a sheet) move it in. */
-  #focusIn(): void {
+  /** Opened by the user: remember where the focus was. */
+  #rememberInvoker(): void {
     const active = this.#deepActive();
     this.#invoker = active && !this.contains(active) && active !== document.body ? active : undefined;
-    if (this.hasCustomState('size-class-horizontal-compact')) this.focusContent();
+  }
+
+  /**
+   * In compact width (the overlay, like a sheet) the focus moves in. It waits for the view: opening can itself make the view
+   * stack (the row is too narrow for the panes and this inspector), and the view does that while the `toggle` event is handled.
+   */
+  async #focusIn(): Promise<void> {
+    const run = this.#run;
+    await this.updateComplete;
+    if (run !== this.#run || !this.open || !this.hasCustomState('stacked')) return;
+    this.focusContent();
+  }
+
+  /** Whether the view is stacked, as the view last said. The inspector keeps its own `stacked` state until its exit motion ends. */
+  #viewStacked = false;
+  /** The exit motion runs. */
+  #exiting = false;
+
+  /** @internal */
+  override applyLayout(flexible: boolean, stacked: boolean): void {
+    this.#viewStacked = stacked;
+    // The view un-stacks as soon as the inspector closes. The overlay stays an overlay until it has slid out.
+    if (!stacked && this.#exiting && this.hasCustomState('stacked')) return;
+    super.applyLayout(flexible, stacked);
   }
 
   /** Closing with the focus inside: it goes back to where it was, else to a pane of the view, never to the page. */
@@ -149,15 +172,25 @@ export class GlassInspector extends GlassPaneBase {
     if (first || !changed.has('open')) return;
     const was = changed.get('open') as boolean | undefined;
     if (was === undefined || was === this.open) return;
-    if (this.open) this.#focusIn();
-    else this.#focusOut();
+    if (this.open) this.#rememberInvoker();
+    // The way out is measured before the view reacts to `toggle` (it may un-stack): the exit leaves the way it came in.
+    const leave = this.open ? undefined : this.#travel();
+    // The view un-stacks on `toggle`; the inspector holds its `stacked` state until the exit has ended.
+    if (leave) this.#exiting = true;
     this.dispatchEvent(new ToggleEvent('toggle', { oldState: was ? 'open' : 'closed', newState: this.open ? 'open' : 'closed' }));
-    void (this.open ? this.#enter() : this.#exit());
+    if (leave) {
+      // After `toggle` too: the view has shown the panes again by now, so the focus can go back into one of them.
+      this.#focusOut();
+      void this.#exit(leave);
+    } else {
+      void this.#enter();
+      void this.#focusIn();
+    }
   }
 
   /** The distance the column or the overlay travels, and the axis. */
   #travel(): { channel: 'x' | 'y'; distance: number } {
-    if (this.hasCustomState('size-class-horizontal-compact')) {
+    if (this.hasCustomState('stacked')) {
       return { channel: 'y', distance: Math.max(this.getBoundingClientRect().height, this.offsetHeight, 1) };
     }
     const rtl = getComputedStyle(this).direction === 'rtl';
@@ -172,6 +205,11 @@ export class GlassInspector extends GlassPaneBase {
 
   async #enter(): Promise<void> {
     const run = ++this.#run;
+    this.#exiting = false;
+    this.applyLayout(false, this.#viewStacked);
+    // Opening can make the view stack (toggle is handled by the view just before): the overlay comes in from below, not from the side.
+    await this.updateComplete;
+    if (run !== this.#run) return;
     const { channel, distance } = this.#travel();
     this.#resetOtherAxis(channel);
     this.setCustomState('revealing', true);
@@ -181,9 +219,9 @@ export class GlassInspector extends GlassPaneBase {
     if (run === this.#run) this.setCustomState('revealing', false);
   }
 
-  async #exit(): Promise<void> {
+  async #exit({ channel, distance }: { channel: 'x' | 'y'; distance: number }): Promise<void> {
     const run = ++this.#run;
-    const { channel, distance } = this.#travel();
+    this.#exiting = true;
     this.#resetOtherAxis(channel);
     this.setCustomState('revealing', true);
     const to = { [channel]: distance, opacity: 0, ...(channel === 'x' ? { [REVEAL]: 0 } : {}) };
@@ -194,6 +232,8 @@ export class GlassInspector extends GlassPaneBase {
     this.setCustomState('revealing', false);
     this.setCustomState('closed', true);
     this.#setClosedInert(true);
+    this.#exiting = false;
+    this.applyLayout(false, this.#viewStacked);
   }
 
   protected override renderPane(content: TemplateResult): TemplateResult {
