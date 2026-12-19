@@ -30,7 +30,7 @@ export const tabBarItemStyles = css`
     display: none;
   }
   /* The minimised bar shows the selected item only. */
-  :host(:state(compact):not(:state(selected))) {
+  :host(:state(compact):not(:state(selected)):not(:state(recall))) {
     display: none;
   }
   :host(:state(disabled)) {
@@ -73,10 +73,12 @@ export const tabBarItemStyles = css`
   }
   /* Selected (or under a drag): the accent colour and the lighter capsule. The drag only shows the colour; its lens is the capsule. */
   :host(:state(selected)) .base,
+  :host(:state(recall)) .base,
   :host(:state(targeted)) .base {
     color: var(--glass-color-accent-text);
   }
-  :host(:state(selected)) .base {
+  :host(:state(selected)) .base,
+  :host(:state(recall)) .base {
     background: var(--glass-color-fill-secondary);
   }
   :host(:state(disabled)) .base {
@@ -104,7 +106,7 @@ export const tabBarItemStyles = css`
   /* Minimised: the label fades out with the bar, then it takes no room. */
   :host(:state(compact)) .label {
     position: absolute;
-    opacity: calc(1 - var(--glass-tab-bar-minimise, 0));
+    opacity: calc(1 - max(var(--glass-tab-bar-minimise, 0), var(--glass-tab-bar-expand, 0)));
     pointer-events: none;
   }
   :host(:state(compact)) .base {
@@ -145,7 +147,8 @@ export const tabBarItemStyles = css`
       forced-color-adjust: none;
       color: ButtonText;
     }
-    :host(:state(selected)) .base {
+    :host(:state(selected)) .base,
+    :host(:state(recall)) .base {
       background: Highlight;
       color: HighlightText;
     }

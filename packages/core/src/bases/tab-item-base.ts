@@ -3,6 +3,7 @@ import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { GlassBadge } from '../components/badge/badge';
 import { GlassTablerIcon } from '../components/tabler-icon/tabler-icon';
+import type { GlassElementClass } from '../define';
 import { GlassElement, type GlassPlatform } from '../glass-element';
 import type { TablerIconData } from '../icons/types';
 import { FocusRingController } from '../interaction/focus-ring';
@@ -22,6 +23,11 @@ export interface GlassTabOwner extends Element {
   tabConnected(item: GlassTabItemBase): void;
   /** An item changed `href`, `disabled` or `value`. The owner looks at its items again. */
   tabChanged(item: GlassTabItemBase): void;
+  /**
+   * A search tab (S35) tells its owner what it does: it `expanded` or `collapsed` (with whether the focus was inside it),
+   * the user asked to `user-collapse` it (Esc in an empty field), or its morph `settled`. Only the search tab calls it.
+   */
+  tabSearch?(item: GlassTabItemBase, action: 'expanded' | 'collapsed' | 'user-collapse' | 'settled', hadFocus?: boolean): void;
 }
 
 // Created on first use: nothing runs when the module is imported (D: Q24).
@@ -77,6 +83,7 @@ function isCount(text: string): boolean {
  * @cssstate disabled - The item is disabled.
  * @cssstate link - The bar is a `<nav>` of links.
  * @cssstate compact - The bar is minimised: only the selected item shows, as an icon.
+ * @cssstate recall - The search tab is expanded and this is the previous tab, shown as the small capsule.
  * @cssstate targeted - A drag across the bar is over the item: it shows as selected until the pointer is released.
  * @cssstate focus-ring-apple - The Apple focus ring is on (the `focusRing` setting).
  * @cssstate platform-ios - The resolved platform is iOS.
@@ -84,7 +91,7 @@ function isCount(text: string): boolean {
  */
 export abstract class GlassTabItemBase extends GlassElement {
   /** @internal The elements the template uses. `define()` registers them first (G26-e). */
-  static dependencies = [GlassTablerIcon, GlassBadge];
+  static dependencies: readonly GlassElementClass[] = [GlassTablerIcon, GlassBadge];
 
   /** The item itself is the focus target in a bar of tabs; nothing in the shadow tree should take its focus. */
   static override shadowRootOptions: ShadowRootInit = { ...GlassElement.shadowRootOptions, delegatesFocus: false };
@@ -97,6 +104,7 @@ export abstract class GlassTabItemBase extends GlassElement {
 
   readonly #motion = new MotionController(this);
   #owner: GlassTabOwner | null = null;
+  #role: 'tab' | 'button' | 'none' = 'tab';
 
   constructor() {
     super();
@@ -155,6 +163,25 @@ export abstract class GlassTabItemBase extends GlassElement {
     this.setCustomState('compact', compact);
   }
 
+  /** @internal Called by the owner while the search tab is expanded: this item is the one that stays as the small capsule of the previous tab. */
+  _setRecall(recall: boolean): void {
+    this.setCustomState('recall', recall);
+  }
+
+  /**
+   * @internal Called by the owner (and by a standalone search tab) while a search tab is expanded. The bar is then no tab list:
+   * the compact previous tab is a `button`, and the expanded search tab is `none` (it only holds the field).
+   * Back to `tab` when the search tab collapses. A link item ignores it.
+   */
+  _setRole(role: 'tab' | 'button' | 'none'): void {
+    if (role === this.#role) return;
+    this.#role = role;
+    this.#applyAria();
+  }
+
+  /** @internal Called by the owner after the user selected the item (or pressed the item that is already selected). The search tab expands here. */
+  _userSelected(): void {}
+
   /** @internal Called by the owner while a drag is over the item. */
   _setTargeted(targeted: boolean): void {
     this.setCustomState('targeted', targeted);
@@ -171,6 +198,8 @@ export abstract class GlassTabItemBase extends GlassElement {
     this.#owner = null;
     this._setCompact(false);
     this._setTargeted(false);
+    this._setRecall(false);
+    this._setRole('tab');
   }
 
   /** True when the item is a link in a bar of links. */
@@ -180,20 +209,31 @@ export abstract class GlassTabItemBase extends GlassElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    const link = this.#linkMode;
     this.setCustomState('selected', this.selected);
     this.setCustomState('disabled', this.disabled);
-    this.setCustomState('link', link);
+    this.setCustomState('link', this.#linkMode);
+    this.#applyAria();
+  }
+
+  /** The role and the ARIA state of the host: a tab, or what the owner asked for (`_setRole`). A link item is no tab. */
+  #applyAria(): void {
     const internals = this.internals;
-    if (link) {
+    if (this.#linkMode) {
       // The native link inside is the control; the host only sits in the `<nav>`.
       internals.role = 'none';
       internals.ariaSelected = null;
       internals.ariaDisabled = null;
       internals.ariaLabel = null;
+    } else if (this.#role === 'none') {
+      // The search tab while it is expanded: it holds the field and is no tab (a control may not sit inside a tab).
+      internals.role = 'none';
+      internals.ariaSelected = null;
+      internals.ariaDisabled = null;
+      internals.ariaLabel = null;
     } else {
-      internals.role = 'tab';
-      internals.ariaSelected = this.selected ? 'true' : 'false';
+      internals.role = this.#role;
+      // `aria-selected` belongs to a tab only: the compact previous tab beside an expanded search tab is a button.
+      internals.ariaSelected = this.#role === 'tab' ? (this.selected ? 'true' : 'false') : null;
       internals.ariaDisabled = this.disabled ? 'true' : null;
       internals.ariaLabel = this.label ? this.label : null;
     }

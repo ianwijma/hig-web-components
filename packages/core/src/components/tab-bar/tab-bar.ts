@@ -24,6 +24,9 @@ export type GlassTabBarMinimise = 'never' | 'scroll-down' | 'scroll-up';
 /** The motion channel of the minimise progress: 0 is the full bar, 1 the compact capsule. */
 const MINIMISE = '--glass-tab-bar-minimise';
 
+/** The motion channel of the search tab (S35): 0 is the full bar, 1 the compact capsule of the previous tab beside the expanded search capsule. The search tab writes it. */
+const EXPAND = '--glass-tab-bar-expand';
+
 /** Opacity the bar starts from when it minimises or restores under Reduce Motion: the width jumps and this fade remains. */
 const FADE_FROM = 0.4;
 
@@ -79,6 +82,14 @@ function viewportScroller(): Element {
       return root().scrollLeft;
     },
   } as unknown as Element;
+}
+
+/** The search tab (S35) as the bar sees it: an item that can expand. It lives in `slot="search"`. */
+type SearchTabLike = GlassTabItemBase & { isSearchTab?: boolean; expanded?: boolean; keepTabs?: boolean };
+
+/** True for a search tab: it never takes part in a drag and arrow keys do not select it. */
+function isSearchTab(item: GlassTabItemBase): item is SearchTabLike {
+  return (item as SearchTabLike).isSearchTab === true;
 }
 
 /** The accessory as the bar sees it: the bar tells it when it sits beside the compact bar. */
@@ -152,12 +163,16 @@ interface LensDrag {
  *
  * @slot - The `glass-tab-bar-item` elements.
  * @slot accessory - A `glass-tab-accessory`, shown above the bar (beside it while the bar is minimised).
+ * @slot search - A `glass-search-tab` (S35, D: P19 `Tab(role: .search)`): a glass circle at the inline end, apart from the capsule of the other tabs, still a tab of the tablist. The bar shrinks to the compact capsule of the previous tab while it is expanded.
  *
  * @csspart base - The capsule of the bar (the glass, the lens and the items).
  * @csspart surface - The glass surface of the bar.
  * @csspart items - The box that lays the items out.
  * @csspart lens - The glass highlight that follows the pointer while the user drags across the bar.
  * @csspart accessory - The wrapper of the accessory slot.
+ * @csspart tabs - The box that holds the capsule and the search circle (only with a search tab; it has the role `tablist`, and `group` while the search tab is expanded).
+ * @csspart search - The glass circle of the search tab slot (only with a search tab).
+ * @csspart search-surface - The glass surface of the search circle.
  *
  * @cssprop {<length>} [--glass-tab-bar-inline-size=100%] - Width of the bar when it is not minimised (a length or a percentage of the host).
  *
@@ -165,6 +180,10 @@ interface LensDrag {
  * @cssstate dragging - The user is dragging across the bar (the lens shows).
  * @cssstate links - The bar is a `<nav>` of links.
  * @cssstate has-accessory - The accessory slot has content.
+ * @cssstate has-search - A search tab is in the `search` slot.
+ * @cssstate search-expanded - The search tab is expanded.
+ * @cssstate search-keep - The expanded search tab has `keep-tabs`.
+ * @cssstate search-morphing - The bar is changing between the full bar and the expanded search tab.
  * @cssstate animating - The bar is changing between full and compact.
  * @cssstate platform-ios - The resolved platform is iOS.
  * @cssstate platform-macos - The resolved platform is macOS.
@@ -194,7 +213,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
 
   /** Roving focus over the items of a bar of tabs. The bar handles the keys itself, because a move also selects. */
   readonly #roving = new RovingFocusController(this, {
-    items: () => (this.tabsLinkMode ? [] : this.#items()),
+    // An expanded search tab is not a tab stop (S35): its field is, and the previous tab beside it is the active item.
+    items: () => (this.tabsLinkMode ? [] : this.#items().filter((item) => item !== this.#open)),
     orientation: 'horizontal',
     wrap: true,
     handleKeys: false,
@@ -205,7 +225,11 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     target: () => this.shadowRoot?.querySelector<HTMLElement>('.bar'),
     axis: 'x',
     shouldStart: (event) =>
-      !this.tabsLinkMode && !this.minimised && !fromNestedControl(event, this) && this.#items().filter((item) => !item.disabled).length > 1,
+      !this.tabsLinkMode &&
+      !this.minimised &&
+      this.#open === null &&
+      !fromNestedControl(event, this) &&
+      this.#items().filter((item) => !item.disabled && !isSearchTab(item)).length > 1,
     onStart: (state) => this.#onDragStart(state),
     onMove: (state) => this.#onDragMove(state),
     onEnd: (state) => this.#onDragEnd(state),
@@ -228,12 +252,16 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   #progress = 0;
   #runs = 0;
   #rendered = false;
+  /** The search tab that is expanded now, and the tab it returns to. Both stay `null` without a search tab. */
+  #open: SearchTabLike | null = null;
+  #previous: GlassTabItemBase | null = null;
+  #hadSearch = false;
 
   constructor() {
     super();
     registerTabOwner(this);
-    // The name of the bar (aria-label or aria-labelledby on the host) goes to the box of the items, which holds the role.
-    new GlassLabelController(this, () => this.renderRoot?.querySelector('.items'));
+    // The name of the bar (aria-label or aria-labelledby on the host) goes to the box that holds the role: `.tabs` when a search tab is there, else the box of the items.
+    new GlassLabelController(this, () => this.renderRoot?.querySelector('.tabs, .items'));
     this.addEventListener('keydown', this.#onKeyDown);
     this.addEventListener('click', this.#onClick);
   }
@@ -287,6 +315,53 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     this.#schedule();
   }
 
+  /** @internal Called by the search tab (S35) when it expands, collapses, is closed by the user or has finished its morph. */
+  tabSearch(item: GlassTabItemBase, action: 'expanded' | 'collapsed' | 'user-collapse' | 'settled', hadFocus = false): void {
+    const search = item as SearchTabLike;
+    if (action === 'settled') {
+      this.setCustomState('search-morphing', false);
+    } else if (action === 'expanded') {
+      // Only one search tab is open; an expanded bar is never minimised, and expanding restores a minimised one first.
+      if (this.#open && this.#open !== search) this.#open.expanded = false;
+      this.#open = search;
+      this.minimised = false;
+      this.setCustomState('search-morphing', true);
+      // The search tab is the selection while it is expanded. A silent change: the user's own select fired the events.
+      this.#apply(search);
+      this.#searchStates();
+    } else if (action === 'collapsed') {
+      if (this.#open === search) this.#open = null;
+      this.setCustomState('search-morphing', true);
+      // `expanded = false` from code (or the end of a collapse): the previous tab is selected again, without an event.
+      if (this.#selected === search) this.#apply(this.#back(search));
+      else this.#pushCompact();
+      this.#searchStates();
+      if (hadFocus) this.#selected?.focus();
+    } else {
+      const back = this.#back(search);
+      // A user collapse is a selection of the previous tab: `input` and `change` fire. Without a tab to go back to, it only collapses.
+      if (back && back !== this.#selected) this.#commit(back);
+      else search.expanded = false;
+    }
+  }
+
+  /** The tab an expanded search tab returns to: the one that was selected before it, else the first enabled one. */
+  #back(search: SearchTabLike): GlassTabItemBase | null {
+    const usable = (candidate: GlassTabItemBase | null): candidate is GlassTabItemBase =>
+      candidate !== null && candidate !== search && candidate.isConnected && !candidate.disabled && !isSearchTab(candidate);
+    if (usable(this.#previous) && this.#items().includes(this.#previous)) return this.#previous;
+    return this.#items().find(usable) ?? null;
+  }
+
+  /** Shows the search state on the host (the styles of the compact bar and of the keep-tabs layout read it). */
+  #searchStates(): void {
+    this.setCustomState('search-expanded', this.#open !== null);
+    this.setCustomState('search-keep', this.#open?.keepTabs === true);
+    // The roles of the box follow (the tab list is dropped while a search tab is expanded) and the search tab is a tab stop again or not.
+    this.requestUpdate();
+    this.#roving.sync();
+  }
+
   /** The items that belong to this bar, in order. */
   #items(): GlassTabItemBase[] {
     return Array.from(this.children).filter((child): child is GlassTabItemBase => child instanceof GlassTabItemBase);
@@ -314,6 +389,20 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     if (links !== this.#wasLinks) {
       this.#wasLinks = links;
       this.#syncMode(items);
+    }
+    // A search tab came or went: the shadow DOM changes between the plain bar and the one with a search circle.
+    const hasSearch = items.some((item) => item.slot === 'search');
+    if (hasSearch !== this.#hadSearch) {
+      this.#hadSearch = hasSearch;
+      this.requestUpdate();
+    }
+    // The expanded search tab left the bar: the bar is whole again.
+    if (this.#open && !items.includes(this.#open)) {
+      this.#open = null;
+      this.style.removeProperty(EXPAND);
+      this.setCustomState('search-morphing', false);
+      this.#searchStates();
+      this.#pushCompact(items);
     }
     let chosen: GlassTabItemBase | undefined;
     if (this.#pending !== null) {
@@ -347,21 +436,39 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
       if (item.selected !== want) item.selected = want;
     }
     this.#syncing = false;
+    // The tab a search tab returns to is the last one selected before it.
+    if (chosen && chosen !== this.#selected && this.#selected && !isSearchTab(this.#selected)) this.#previous = this.#selected;
     this.#selected = chosen;
+    // Selecting anything but the open search tab closes it (the tab itself tells the bar it collapsed, with whether it had the focus).
+    if (this.#open && chosen !== this.#open) {
+      const open = this.#open;
+      this.#open = null;
+      this.setCustomState('search-morphing', true);
+      this.#searchStates();
+      open.expanded = false;
+    }
     const key = chosen ? this.#key(chosen, items) : '';
     if (this.value !== key) this.value = key;
-    if (chosen && !this.tabsLinkMode) this.#roving.setActive(chosen);
+    // The expanded search tab is no tab stop: the roving focus rests on the previous tab beside it.
+    const rest = chosen !== null && chosen === this.#open ? this.#back(chosen) : chosen;
+    if (rest && !this.tabsLinkMode) this.#roving.setActive(rest);
     else this.#roving.sync();
     this.#pushCompact(items);
   }
 
   /** The user selects an item: the selection changes, then `input` and `change` fire, once. Nothing happens when it is already selected. */
   #commit(item: GlassTabItemBase): void {
-    if (item.disabled || item === this.#selected) return;
+    if (item.disabled) return;
+    if (item === this.#selected) {
+      // Nothing changed, but a search tab that is selected and collapsed expands when it is pressed.
+      item._userSelected();
+      return;
+    }
     this.#pending = null;
     this.#apply(item);
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     this.dispatchEvent(new Event('change', { bubbles: true }));
+    item._userSelected();
   }
 
   /** The item an event came from, found through the composed path. */
@@ -392,9 +499,12 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     }
     const action = navigationAction(event, 'horizontal', resolveDirection(this));
     if (action === 'previous' || action === 'next' || action === 'first' || action === 'last') {
+      // An expanded search tab (not `keep-tabs`) leaves only the previous tab, a button: there is no tab list to move in.
+      if (this.#open && this.#open.keepTabs !== true) return;
       event.preventDefault();
       const target = this.#roving.move(action) as GlassTabItemBase | null;
-      if (target && this.activation !== 'manual') this.#commit(target);
+      // The arrow keys only move focus onto a search tab: it is selected and expanded by Enter, Space or a click (S35-e).
+      if (target && this.activation !== 'manual' && !isSearchTab(target)) this.#commit(target);
     } else if (event.key === ' ' || event.key === 'Enter') {
       // The tab is a host, not a native button: Space and Enter select it, and a link is not followed (it is no link here).
       event.preventDefault();
@@ -431,7 +541,7 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     const lens = this.shadowRoot?.querySelector<HTMLElement>('.lens');
     if (!bar || !lens) return;
     const boxes = this.#items()
-      .filter((item) => !item.disabled)
+      .filter((item) => !item.disabled && !isSearchTab(item))
       .map((item) => {
         const rect = item.getBoundingClientRect();
         return { item, left: rect.left, right: rect.right };
@@ -549,6 +659,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     const stopHook = observeScrollMinimise(
       scroller,
       (forward) => {
+        // An expanded search tab keeps the bar as it is: the scroll does not minimise it (S35-c).
+        if (this.#open) return;
         this.#hookMinimised = down ? forward : !forward && scroller.scrollTop > 0;
         this.minimised = this.#hookMinimised;
       },
@@ -566,7 +678,20 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
 
   /** Tells the items and the accessory whether the bar is minimised. */
   #pushCompact(items: readonly GlassTabItemBase[] = this.#items()): void {
-    for (const item of items) item._setCompact(this.minimised);
+    // An expanded search tab (not `keep-tabs`) shrinks the bar to the compact capsule of the previous tab, like the minimised bar.
+    const open = this.#open;
+    const shrunk = open !== null && open.keepTabs !== true;
+    const recalled = shrunk ? this.#back(open) : null;
+    for (const item of items) {
+      // The search tab is never compact: the minimised bar keeps its circle beside the compact capsule (it is not the "selected only" one).
+      item._setCompact(!isSearchTab(item) && (this.minimised || shrunk));
+      item._setRecall(item === recalled);
+      // While a search tab is expanded the bar is no tab list (S35, accessibility): the compact previous tab is a button, the
+      // expanded search tab only holds the field and is not a tab, so no control sits inside a tab. Back to tabs on collapse.
+      item._setRole(item === open ? 'none' : shrunk ? 'button' : 'tab');
+      // The expanded search tab is not a tab stop: Tab goes from the previous tab (or the tabs) to the field inside it.
+      if (item === open) item.tabIndex = -1;
+    }
     const current = new Set(this.querySelectorAll<AccessoryEl>(':scope > [slot="accessory"]'));
     // An accessory that left the slot (its `slot` removed or changed) is no longer beside the compact bar.
     for (const gone of this.#accessories) if (!current.has(gone)) gone._setInline?.(false);
@@ -641,6 +766,7 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     const links = this.tabsLinkMode;
     this.setCustomState('links', links);
     this.setCustomState('minimised', this.minimised);
+    this.setCustomState('has-search', this.#items().some((item) => item.slot === 'search'));
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -666,6 +792,16 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     // No white space between the tags: the items are flex children and a text node would be one more thing to lay out.
     // The role sits on the box of the items, not on the host: the accessory is a sibling of that box, so it is not a child of the tablist.
     const links = this.tabsLinkMode;
+    if (this.#items().some((item) => item.slot === 'search')) {
+      // A search tab (S35): the tablist wraps the capsule of the tabs and the glass circle of the search tab, which sit apart.
+      // While it is expanded the box is no tablist, so no field sits inside a tab list: a named group when the previous tab is the
+      // only tab left (a button then), and with `keep-tabs` the tab list shrinks to the box of the items, the search is beside it.
+      const open = this.#open !== null && !links;
+      const keep = open && this.#open?.keepTabs === true;
+      const tabsRole = links ? 'navigation' : open ? 'group' : 'tablist';
+      const itemsRole = keep ? 'tablist' : undefined;
+      return html`<div class="tabs" part="tabs" role=${tabsRole} aria-orientation=${ifDefined(tabsRole === 'tablist' ? 'horizontal' : undefined)}><div class="bar" part="base"><glass-surface class="surface" part="surface" radius="capsule"></glass-surface><div class="items" part="items" role=${ifDefined(itemsRole)} aria-orientation=${ifDefined(keep ? 'horizontal' : undefined)}><span class="lens" part="lens" aria-hidden="true"></span><slot @slotchange=${this.#onItemsSlot}></slot></div></div><div class="search" part="search"><glass-surface class="search-surface" part="search-surface" radius="capsule"></glass-surface><slot name="search" @slotchange=${this.#onItemsSlot}></slot></div></div><div class="accessory" part="accessory"><slot name="accessory" @slotchange=${this.#onAccessorySlot}></slot></div>`;
+    }
     return html`<div class="bar" part="base"><glass-surface class="surface" part="surface" radius="capsule"></glass-surface><div class="items" part="items" role=${links ? 'navigation' : 'tablist'} aria-orientation=${ifDefined(links ? undefined : 'horizontal')}><span class="lens" part="lens" aria-hidden="true"></span><slot @slotchange=${this.#onItemsSlot}></slot></div></div><div class="accessory" part="accessory"><slot name="accessory" @slotchange=${this.#onAccessorySlot}></slot></div>`;
   }
 
