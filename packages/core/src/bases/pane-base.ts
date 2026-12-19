@@ -320,6 +320,16 @@ export abstract class GlassPaneBase extends GlassElement {
   }
 
   /**
+   * The width the pane cannot go below on screen, in px: its minimum, or for a pane the user resized (it does not shrink) the
+   * width it was given. The split view adds these up to see whether the row fits. Not part of the API.
+   *
+   * @internal
+   */
+  get unshrinkableWidth(): number {
+    return this.#sized ? this.resolvedWidth : this.resolvedMinWidth;
+  }
+
+  /**
    * Called by the split view: the pane is the flexible last one, and the view is stacked (compact width). Neither
    * has a divider. Not part of the API.
    *
@@ -440,7 +450,13 @@ export abstract class GlassPaneBase extends GlassElement {
     this.#lastTap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
   };
 
-  readonly #onKeyDown = (event: KeyboardEvent): void => {
+  /** A cancelled press (the browser took it for a scroll or a zoom) is no tap and ends a pending first tap. */
+  readonly #onPointerCancel = (): void => {
+    this.#down = undefined;
+    this.#lastTap = undefined;
+  };
+
+  readonly #onKeyDown =(event: KeyboardEvent): void => {
     // Alt+ArrowLeft is "back" of a navigation stack around the pane; the other modifiers belong to the browser.
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
@@ -511,6 +527,7 @@ export abstract class GlassPaneBase extends GlassElement {
         @dblclick=${this.#onDoubleClick}
         @pointerdown=${this.#onPointerDown}
         @pointerup=${this.#onPointerUp}
+        @pointercancel=${this.#onPointerCancel}
       ></div>`;
     }
     return html`${this.renderPane(html`<slot></slot>`)}${divider}`;

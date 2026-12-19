@@ -948,9 +948,109 @@ test('S36-48 three panes and an open inspector below the sum of the minimums (84
   expect(await state()).toEqual({ compact: true, stacked: true });
   expect((await visibility()).map((pane) => pane.shown)).toEqual([false, false, true]);
   await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = false));
-  await settled(500);
+  // The view is regular at once; the inspector keeps its overlay until it has slid out.
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  await settled(100);
   expect(await state()).toEqual({ compact: false, stacked: false });
   expect((await visibility()).map((pane) => pane.shown)).toEqual([true, true, true]);
+});
+
+test('S36-49 an inspector that stacks the view because of the width: opening moves the focus in, Escape closes and gives it back', async () => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  await mount('<button id="inv">Invoker</button>' + WITH_INSPECTOR.replace('>Sidebar<', '><button id="go-a">Go</button><').replace('>Inspector<', '><button id="in-btn">Inside</button><'));
+  await settled(300);
+  const view = () => page.evaluate(() => ({ compact: document.getElementById('v')!.matches(':state(size-class-horizontal-compact)'), stacked: document.getElementById('i')!.matches(':state(stacked)') }));
+  expect(await view()).toEqual({ compact: false, stacked: false });
+  await page.evaluate(() => document.getElementById('go-a')!.focus());
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(500);
+  expect(await view()).toEqual({ compact: true, stacked: true });
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('in-btn');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  await settled(100);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('go-a');
+  expect(await view()).toEqual({ compact: false, stacked: false });
+});
+
+test('S36-50 closing a stacked inspector keeps the overlay (y, stacked) until the exit motion ends, also when the view un-stacks at once', async () => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  await mount(WITH_INSPECTOR.replace('<glass-inspector', '<glass-inspector open'));
+  await settled(500);
+  expect(await page.evaluate(() => document.getElementById('i')!.matches(':state(stacked)'))).toBe(true);
+  const seen = await page.evaluate(async () => {
+    const inspector = document.getElementById('i') as PaneEl;
+    inspector.open = false;
+    const samples: { stacked: boolean; compact: boolean; transform: string }[] = [];
+    const view = document.getElementById('v')!;
+    for (let frame = 0; frame < 40 && getComputedStyle(inspector).display !== 'none'; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      samples.push({ stacked: inspector.matches(':state(stacked)'), compact: view.matches(':state(size-class-horizontal-compact)'), transform: getComputedStyle(inspector).transform });
+    }
+    return samples;
+  });
+  // The view is regular again at once, the inspector stays an overlay while it slides: no sideways movement.
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen[0]!.compact).toBe(false);
+  expect(seen[0]!.stacked).toBe(true);
+  for (const sample of seen) {
+    if (sample.transform === 'none') continue;
+    const matrix = new DOMMatrix(sample.transform);
+    expect(matrix.m41).toBe(0);
+  }
+  await settled(300);
+  expect(await page.evaluate(() => document.getElementById('i')!.matches(':state(stacked)'))).toBe(false);
+});
+
+test('S36-51 a pane the user resized counts with its width: an inspector that would clip stacks the view', async () => {
+  await page.setViewportSize({ width: 700, height: 700 });
+  await mount(
+    '<glass-split-view id="v" style="block-size: 300px"><glass-split-pane id="a" label="A">A</glass-split-pane><glass-split-pane id="c" label="C">C</glass-split-pane>' +
+      '<glass-inspector id="i" label="Inspector">Inspector</glass-inspector></glass-split-view>',
+  );
+  await settled(300);
+  const compact = () => page.evaluate(() => document.getElementById('v')!.matches(':state(size-class-horizontal-compact)'));
+  // Not resized: the minimums fit with the inspector, so it only shrinks the panes.
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(400);
+  expect(await compact()).toBe(false);
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = false));
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('i')!).display === 'none', undefined, { timeout: 5000 });
+  // The user widens the first pane; it cannot shrink back, so the inspector would clip.
+  await focusDivider('a');
+  await page.keyboard.press('End');
+  const wide = (await paneState('a')).width!;
+  expect(wide).toBeGreaterThan(300);
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = true));
+  await settled(500);
+  expect(await compact()).toBe(true);
+  await page.evaluate(() => ((document.getElementById('i') as PaneEl).open = false));
+  await settled(500);
+  expect(await compact()).toBe(false);
+  expect((await paneState('a')).width).toBe(wide);
+});
+
+test('S36-52 a cancelled touch press clears the first tap: tap, cancel, tap does not reset the width', async () => {
+  await mount(THREE);
+  await focusDivider('a');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect((await paneState('a')).width).toBe(370);
+  await page.evaluate(async () => {
+    const divider = document.getElementById('a')!.shadowRoot!.querySelector('[part="divider"]')!;
+    const rect = divider.getBoundingClientRect();
+    const fire = (type: string) =>
+      divider.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: rect.x + rect.width / 2, clientY: rect.y + 20, bubbles: true, composed: true, cancelable: true }));
+    fire('pointerdown');
+    fire('pointerup');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fire('pointerdown');
+    fire('pointercancel');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fire('pointerdown');
+    fire('pointerup');
+  });
+  await settled(50);
+  expect((await paneState('a')).width).toBe(370);
 });
 
 test('S36-40 an inert the app set is kept: on a pane the view hides and shows, and on an inspector that closes and opens', async () => {

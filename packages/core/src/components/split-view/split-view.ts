@@ -130,7 +130,7 @@ export class GlassSplitView extends GlassElement {
   #measure(): void {
     const width = this.clientWidth;
     const inspectors = this.#inspectors().filter((inspector) => inspector.open);
-    const minimum = [...this.#panes(), ...inspectors].reduce((sum, pane) => sum + pane.resolvedMinWidth, 0);
+    const minimum = [...this.#panes(), ...inspectors].reduce((sum, pane) => sum + pane.unshrinkableWidth, 0);
     const squeezed = width > 0 && minimum > width;
     if (squeezed === this.#squeezed) return;
     this.#squeezed = squeezed;
