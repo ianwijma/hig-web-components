@@ -162,6 +162,15 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
       ],
     },
   },
+  // The group header of a sidebar is a tree item (S37, APG tree view): the hook of `GlassDisclosureBase` gives its `<summary>` the role
+  // `treeitem` (with aria-level and aria-expanded) and its `<details>` no role, and the content the role `group`. ARIA in HTML permits no
+  // role on these two elements, so the best-practice rule `aria-allowed-role` flags them; browsers and screen readers do apply the
+  // roles. Only the details and the summary of a disclosure group in a sidebar, and only while a role is set (a tree): a plain disclosure,
+  // and a group in a sidebar of links, is still checked.
+  {
+    rule: 'aria-allowed-role',
+    selector: { fromShadowDom: ['glass-sidebar glass-disclosure-group', ':is(details, summary)[role]'] },
+  },
 ];
 
 /** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */

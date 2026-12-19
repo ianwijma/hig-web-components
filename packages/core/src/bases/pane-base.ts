@@ -4,19 +4,10 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { GlassLabelController } from '../a11y/label';
 import { devWarn } from '../config/dev';
 import { GlassElement } from '../glass-element';
-import { DragTracker } from '../gestures/drag-tracker';
-import { DEFAULT_SLOP } from '../gestures/thresholds';
 import { FocusRingController, focusRingStyles } from '../interaction/focus-ring';
+import { ResizeHandleController, resizeDividerStyles } from '../interaction/resize-handle';
 import { MotionController } from '../motion/motion-controller';
 import type { MotionMap } from '../motion/motion-map';
-
-/** px per arrow key press on the divider, and with Shift (APG window splitter, S36-d). */
-const KEY_STEP = 10;
-const KEY_STEP_LARGE = 50;
-
-/** Two taps on the divider within this time (ms) and this distance (px) are a double tap that resets the width (S36-g). */
-const DOUBLE_TAP_MS = 300;
-const DOUBLE_TAP_SLOP = 30;
 
 /** The controls of the content that can take the focus when the pane has to give it somewhere (same list as the sheet). */
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
@@ -84,9 +75,9 @@ export abstract class GlassPaneBase extends GlassElement {
 
   static override styles: CSSResultGroup = [
     focusRingStyles,
+    resizeDividerStyles,
     css`
       :host {
-        --_glass-divider-hit: var(--glass-size-split-divider-hit);
         display: block;
         position: relative;
         box-sizing: border-box;
@@ -126,52 +117,6 @@ export abstract class GlassPaneBase extends GlassElement {
       [part='base']:focus {
         outline: none;
       }
-      [part='divider'] {
-        position: absolute;
-        inset-block: 0;
-        inline-size: var(--_glass-divider-hit);
-        z-index: 1;
-        cursor: col-resize;
-        /* A double tap resets the width, it must not zoom the page (also with the gestures setting off). */
-        touch-action: manipulation;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      /* The visible line is the border of the pane; the divider shows an accent line while it is hot. */
-      [part='divider']::before {
-        content: '';
-        position: absolute;
-        inset-block: 0;
-        inset-inline-start: calc(50% - var(--glass-size-split-divider-width) / 2);
-        inline-size: var(--glass-size-split-divider-width);
-        background: transparent;
-      }
-      [part='divider']:hover::before,
-      [part='divider']:focus-visible::before,
-      :host(:state(resizing)) [part='divider']::before {
-        background: var(--glass-color-accent);
-      }
-      @media (pointer: coarse) {
-        :host {
-          --_glass-divider-hit: var(--glass-size-hit-target);
-        }
-      }
-      /* Forced colours: hover, focus and drag use the one system colour, so each has its own shape. Hover: the line. Focus: the
-         line and an outline around the hit area. Drag: a line three times as thick. */
-      @media (forced-colors: active) {
-        [part='divider']:hover::before,
-        [part='divider']:focus-visible::before,
-        :host(:state(resizing)) [part='divider']::before {
-          background: Highlight;
-        }
-        [part='divider']:focus-visible {
-          outline: 2px solid Highlight;
-        }
-        :host(:state(resizing)) [part='divider']::before {
-          inline-size: calc(var(--glass-size-split-divider-width) * 3);
-          inset-inline-start: calc(50% - var(--glass-size-split-divider-width) * 1.5);
-        }
-      }
     `,
   ];
 
@@ -200,44 +145,43 @@ export abstract class GlassPaneBase extends GlassElement {
 
   #flexible = false;
   #stacked = false;
-  #startWidth = 0;
   #warnedRange = false;
   /** The user resized the pane: it does not shrink any more (`sized`). */
   #sized = false;
   /** The width the user last wrote: a `width` that differs was set by the app, and the pane may shrink again. */
   #userWidth: number | undefined;
   #resize: ResizeObserver | undefined;
-  /** The press on the divider in progress, the last tap, whether the press became a drag, and when the last drag ended (S36-g). */
-  #down: { x: number; y: number; time: number } | undefined;
-  #lastTap: { x: number; y: number; time: number } | undefined;
-  #dragged = false;
-  #dragEnd = Number.NEGATIVE_INFINITY;
 
   constructor() {
     super();
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
     // `aria-label`, `aria-labelledby` and `aria-describedby` of the host name and describe the section; the `label` names it otherwise.
     new GlassLabelController(this, () => this.renderRoot?.querySelector('[part="base"]'), { fallbackName: () => this.label || null });
-    // A pointer drag on the divider. It sits in the shadow root and is not always there, so the target is looked up each time.
-    new DragTracker(this, {
-      target: () => this.renderRoot?.querySelector<HTMLElement>('[part="divider"]'),
-      axis: 'x',
-      onStart: () => {
-        this.#dragged = true;
-        this.#lastTap = undefined;
-        // The drag starts from the size on screen (the pane may be narrower than its `width`), and the pane keeps what it has.
-        this.#startWidth = this.#renderedWidth();
-        this.#setWidth(this.#startWidth);
-        this.setCustomState('resizing', true);
-      },
-      onMove: (state) => this.#setWidth(this.#startWidth + state.dx * this.#edgeSign()),
-      onEnd: () => {
-        this.#dragEnd = performance.now();
-        this.setCustomState('resizing', false);
-      },
-      onCancel: () => this.setCustomState('resizing', false),
-    });
   }
+
+  /**
+   * The pointer drag and the keys of the divider (the shared resize helper). The divider sits in the shadow root and is not always
+   * there, so it is looked up each time. A drag starts from the size on screen (the pane may be narrower than its `width`), and the
+   * pane keeps what it has.
+   */
+  readonly #splitter = new ResizeHandleController(this, {
+    handle: () => this.renderRoot?.querySelector<HTMLElement>('[part="divider"]'),
+    edge: () => this.edge,
+    width: () => this.#renderedWidth(),
+    min: () => this.#effectiveMin(),
+    max: () => this.#effectiveMax(),
+    setWidth: (width) => this.#setWidth(width),
+    // A double click or double tap resets the width (S36-g). Nothing for a pane without a divider.
+    reset: () => {
+      if (this.hasDivider) this.#setWidth(this.#token(this.metrics.width, 0));
+    },
+    onStart: () => {
+      this.#setWidth(this.#renderedWidth());
+      this.setCustomState('resizing', true);
+    },
+    onEnd: () => this.setCustomState('resizing', false),
+    onCancel: () => this.setCustomState('resizing', false),
+  });
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -353,12 +297,6 @@ export abstract class GlassPaneBase extends GlassElement {
     return Number.isFinite(value) ? value : fallback;
   }
 
-  /** +1 when a drag to the right (a larger x) widens the pane, -1 when it narrows it. The divider's edge and the direction decide. */
-  #edgeSign(): number {
-    const rtl = getComputedStyle(this).direction === 'rtl';
-    return (this.edge === 'trailing') !== rtl ? 1 : -1;
-  }
-
   /** Whether the pane takes part in the row now (a closed inspector and a hidden pane do not). */
   #inRow(): boolean {
     return this.isConnected && getComputedStyle(this).display !== 'none';
@@ -411,78 +349,6 @@ export abstract class GlassPaneBase extends GlassElement {
     return !this.fixed && !this.#flexible && !this.#stacked;
   }
 
-  /** Puts the pane back to its default width (the token), clamped like every user width. Nothing for a pane without a divider. */
-  #resetWidth(): void {
-    if (!this.hasDivider) return;
-    this.#lastTap = undefined;
-    this.#setWidth(this.#token(this.metrics.width, 0));
-  }
-
-  /** A double click with a mouse resets the width (S36-g). Not when it follows the end of a drag. */
-  readonly #onDoubleClick = (event: MouseEvent): void => {
-    if (this.#dragged || event.timeStamp - this.#dragEnd < DOUBLE_TAP_MS * 2) return;
-    this.#resetWidth();
-  };
-
-  readonly #onPointerDown = (event: PointerEvent): void => {
-    this.#down = { x: event.clientX, y: event.clientY, time: event.timeStamp };
-    this.#dragged = false;
-  };
-
-  /**
-   * A double tap (touch or pen) resets the width (S36-g). Detected here because not every engine fires `dblclick` for a double tap.
-   * A press that moved past the slop, or became a drag, is no tap and cancels a pending first tap.
-   */
-  readonly #onPointerUp = (event: PointerEvent): void => {
-    const down = this.#down;
-    this.#down = undefined;
-    if (event.pointerType === 'mouse' || !down) return;
-    const tap = !this.#dragged && Math.hypot(event.clientX - down.x, event.clientY - down.y) <= DEFAULT_SLOP;
-    if (!tap) {
-      this.#lastTap = undefined;
-      return;
-    }
-    const last = this.#lastTap;
-    if (last && event.timeStamp - last.time <= DOUBLE_TAP_MS && Math.hypot(event.clientX - last.x, event.clientY - last.y) <= DOUBLE_TAP_SLOP) {
-      this.#resetWidth();
-      return;
-    }
-    this.#lastTap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
-  };
-
-  /** A cancelled press (the browser took it for a scroll or a zoom) is no tap and ends a pending first tap. */
-  readonly #onPointerCancel = (): void => {
-    this.#down = undefined;
-    this.#lastTap = undefined;
-  };
-
-  readonly #onKeyDown =(event: KeyboardEvent): void => {
-    // Alt+ArrowLeft is "back" of a navigation stack around the pane; the other modifiers belong to the browser.
-    if (event.ctrlKey || event.altKey || event.metaKey) return;
-    const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
-    // From the size on screen: a pane that shrank below `width` moves from what the user sees.
-    const width = this.#renderedWidth();
-    let next: number;
-    switch (event.key) {
-      case 'ArrowRight':
-        next = width + step * this.#edgeSign();
-        break;
-      case 'ArrowLeft':
-        next = width - step * this.#edgeSign();
-        break;
-      case 'Home':
-        next = this.#effectiveMin();
-        break;
-      case 'End':
-        next = this.#effectiveMax();
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-    this.#setWidth(next);
-  };
-
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     // A `width` the app set (not the one the user's drag or key wrote) puts the pane back to the normal layout.
@@ -523,11 +389,11 @@ export abstract class GlassPaneBase extends GlassElement {
         aria-valuemin=${min}
         aria-valuemax=${max}
         tabindex="0"
-        @keydown=${this.#onKeyDown}
-        @dblclick=${this.#onDoubleClick}
-        @pointerdown=${this.#onPointerDown}
-        @pointerup=${this.#onPointerUp}
-        @pointercancel=${this.#onPointerCancel}
+        @keydown=${this.#splitter.keydown}
+        @dblclick=${this.#splitter.dblclick}
+        @pointerdown=${this.#splitter.pointerdown}
+        @pointerup=${this.#splitter.pointerup}
+        @pointercancel=${this.#splitter.pointercancel}
       ></div>`;
     }
     return html`${this.renderPane(html`<slot></slot>`)}${divider}`;
