@@ -316,10 +316,22 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   }
 
   /** @internal Called by the search tab (S35) when it expands, collapses, is closed by the user or has finished its morph. */
-  tabSearch(item: GlassTabItemBase, action: 'expanded' | 'collapsed' | 'user-collapse' | 'settled', hadFocus = false): void {
+  tabSearch(item: GlassTabItemBase, action: 'expanded' | 'collapsed' | 'user-collapse' | 'settled' | 'restore' | 'options', hadFocus = false): void {
     const search = item as SearchTabLike;
     if (action === 'settled') {
       this.setCustomState('search-morphing', false);
+    } else if (action === 'options') {
+      // `keep-tabs` changed while the search tab is expanded: the layout, the roles and the compact tabs follow.
+      if (this.#open === search) {
+        this.#searchStates();
+        this.#pushCompact();
+      }
+    } else if (action === 'restore') {
+      // The expanded search tab (or the bar) was moved in the DOM: its roles and compact tabs are given back.
+      if (this.#open && this.#open !== search) return;
+      this.#open = search;
+      this.#apply(search);
+      this.#searchStates();
     } else if (action === 'expanded') {
       // Only one search tab is open; an expanded bar is never minimised, and expanding restores a minimised one first.
       if (this.#open && this.#open !== search) this.#open.expanded = false;
@@ -333,10 +345,12 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
       if (this.#open === search) this.#open = null;
       this.setCustomState('search-morphing', true);
       // `expanded = false` from code (or the end of a collapse): the previous tab is selected again, without an event.
-      if (this.#selected === search) this.#apply(this.#back(search));
+      // With no usable tab to go back to, the search tab stays the selected one (collapsed), so the bar never has no selection.
+      const back = this.#back(search);
+      if (this.#selected === search && back) this.#apply(back);
       else this.#pushCompact();
       this.#searchStates();
-      if (hadFocus) this.#selected?.focus();
+      if (hadFocus) (this.#selected ?? search).focus();
     } else {
       const back = this.#back(search);
       // A user collapse is a selection of the previous tab: `input` and `change` fire. Without a tab to go back to, it only collapses.
@@ -348,7 +362,7 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
   /** The tab an expanded search tab returns to: the one that was selected before it, else the first enabled one. */
   #back(search: SearchTabLike): GlassTabItemBase | null {
     const usable = (candidate: GlassTabItemBase | null): candidate is GlassTabItemBase =>
-      candidate !== null && candidate !== search && candidate.isConnected && !candidate.disabled && !isSearchTab(candidate);
+      candidate !== null && candidate !== search && candidate.isConnected && !candidate.disabled && !candidate.hidden && !isSearchTab(candidate);
     if (usable(this.#previous) && this.#items().includes(this.#previous)) return this.#previous;
     return this.#items().find(usable) ?? null;
   }
@@ -729,6 +743,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     super.connectedCallback();
     this.#schedule();
     this.#observeScroll();
+    // A search tab defined before this bar was drawn as a standalone tab: it looks for its owner again.
+    for (const item of this.#items()) if (isSearchTab(item)) item._ownerChanged();
   }
 
   override disconnectedCallback(): void {
@@ -763,6 +779,8 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     // The first update also looks at the items. Done here and not in `firstUpdated`: a property set after an update
     // completed would schedule one more update (and Lit warns about it in development).
     if (valueSet || !this.hasUpdated) this.#reconcile();
+    // An expanded search tab keeps the bar whole: a `minimised` set from code is not kept while it is expanded.
+    if (this.#open && this.minimised) this.minimised = false;
     const links = this.tabsLinkMode;
     this.setCustomState('links', links);
     this.setCustomState('minimised', this.minimised);

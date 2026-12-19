@@ -25,9 +25,10 @@ export interface GlassTabOwner extends Element {
   tabChanged(item: GlassTabItemBase): void;
   /**
    * A search tab (S35) tells its owner what it does: it `expanded` or `collapsed` (with whether the focus was inside it),
-   * the user asked to `user-collapse` it (Esc in an empty field), or its morph `settled`. Only the search tab calls it.
+   * the user asked to `user-collapse` it (Esc in an empty field), its morph `settled`, it came back into the DOM still
+   * expanded (`restore`), or its `keep-tabs` changed while expanded (`options`). Only the search tab calls it.
    */
-  tabSearch?(item: GlassTabItemBase, action: 'expanded' | 'collapsed' | 'user-collapse' | 'settled', hadFocus?: boolean): void;
+  tabSearch?(item: GlassTabItemBase, action: 'expanded' | 'collapsed' | 'user-collapse' | 'settled' | 'restore' | 'options', hadFocus?: boolean): void;
 }
 
 // Created on first use: nothing runs when the module is imported (D: Q24).
@@ -155,6 +156,8 @@ export abstract class GlassTabItemBase extends GlassElement {
 
   /** @internal Called by the owner when its mode changed: the role and the markup follow. */
   _ownerChanged(): void {
+    // The bar may have been defined after this item: the owner found at connect time is then missing.
+    this.#owner ??= findTabOwner(this);
     this.requestUpdate();
   }
 
