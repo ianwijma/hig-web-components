@@ -414,8 +414,8 @@ Variants are separate tags; these rows share code through one base.
 | Disclosure base | C3-11, C3-12, C3-13 |
 | Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`). Users built so far: C4-01 (S09), C4-02 (S10). | C4-01, C4-02, C4-09, C4-10, C4-21 |
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. |
-| Toolbar base | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Tab item base | C5-08, C5-09. Built in S34: `GlassTabItemBase` in `packages/core/src/bases/tab-item-base.ts`; `glass-search-tab` (S35) extends it and adds the expanded state (D: S35-l). C5-16 `glass-tab-view` does not use `GlassSegmentedBase`: it reuses `glass-segment` and the segmented styles (D: S35-i). |
+| Toolbar base (`packages/core/src/bases/toolbar-base.ts`, `GlassToolbarBase`, extends `GlassEffectGroup`; hooks `scrollEdge` and the `static styles` of each bar). Users built so far: C5-01, C5-02, C5-03 (S32); C5-04 `glass-toolbar-group` extends the button group (C1-04), not this base. | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Pane base | C5-14, C5-15 |
 | App shell base | C5-23, C5-24 |
 | Progress base | C6-01, C6-02 |

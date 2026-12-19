@@ -1,5 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import type { GlassElementClass } from '../../define';
 import { GlassElement } from '../../glass-element';
 import { cancelFrame, requestFrame, type FrameClient } from '../../glass/frame-loop';
 import {
@@ -19,6 +20,7 @@ import {
   appearRect,
   type Cluster,
   clusterItems,
+  snapCluster,
   type ClusterItem,
   clusterReach,
   type LocalRect,
@@ -264,7 +266,7 @@ export class GlassEffectGroup extends GlassElement {
   static tagName = 'glass-effect-group';
 
   /** @internal The elements the group draws in its template. `define(GlassEffectGroup)` registers them first (G26-e). */
-  static dependencies = [GlassSurface];
+  static dependencies: readonly GlassElementClass[] = [GlassSurface];
 
   static override styles = effectGroupStyles;
 
@@ -286,6 +288,24 @@ export class GlassEffectGroup extends GlassElement {
 
   /** Marks this element as a group for the surfaces that look for one. */
   readonly [GROUP_MARK] = true;
+
+  /**
+   * Whether the merged shapes sit on whole device pixels. Off by default: a shape is drawn where its members are measured. A bar whose
+   * items are centred (a toolbar) lands on half pixels, where the shape is drawn one pixel off between runs, so it turns this on.
+   * @internal
+   */
+  protected get snapShapes(): boolean {
+    return false;
+  }
+
+  /**
+   * Whether the look of a member (`glass` against `glass-prominent`) is part of the merge key, so a filled item stays its own shape.
+   * Off by default: members merge whatever their look. Bars turn it on.
+   * @internal
+   */
+  protected get mergeByLook(): boolean {
+    return false;
+  }
 
   readonly #entries = new Map<GroupMember, Entry>();
   /** Members that were released since the last frame. A member that joins again in the same task did not leave. */
@@ -766,6 +786,7 @@ export class GlassEffectGroup extends GlassElement {
     const refreshLook = this.#stylesStale || this.#wasAnimating;
     this.#stylesStale = false;
 
+    const mergeByLook = this.mergeByLook;
     for (const entry of this.#entries.values()) {
       if (entry.scrollersStale) {
         entry.scrollersStale = false;
@@ -807,7 +828,7 @@ export class GlassEffectGroup extends GlassElement {
             h,
             r: Math.min(info.radius, w / 2, h / 2),
             // The opacity is part of the key: only members that fade the same way merge, and the shape surface gets that opacity.
-            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100)].join(SEP),
+            key: [info.renderer, info.level, info.tint ?? '', info.dark ? '1' : '0', String(Math.round(look.opacity * 100) / 100), ...(mergeByLook ? [info.look] : [])].join(SEP),
           };
         }
       }
@@ -984,7 +1005,8 @@ export class GlassEffectGroup extends GlassElement {
       refs.push(member);
     }
 
-    const clusters = clusterItems(items, frame.spacing);
+    const snap = this.snapShapes;
+    const clusters = clusterItems(items, frame.spacing).map((cluster) => (snap ? snapCluster(cluster, window.devicePixelRatio) : cluster));
     const changed = this.#reconcile(
       clusters,
       clusters.map((cluster) => cluster.items.map((index) => refs[index])),

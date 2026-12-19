@@ -252,6 +252,22 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'segmented-inline', ios: 6, macos: 10, ref: 'D10:99 / D10:331' },
   // Rating (S24): the gap between two stars. PROVISIONAL, Apple gives no number.
   { name: 'rating-star-gap', ios: 8, macos: 4, ref: 'S24 PROVISIONAL, no Apple number' },
+  // Toolbars (S32). The padding of the top bar is `bar-inline` on the sides and `toolbar-block-end` below (iOS 0/16/10/16, macOS
+  // 0/8/8/8, D10:154 / D10:367); a regular horizontal size class (the iPad bar, 0/10/10/10, D10:158) uses `toolbar-inline-regular`.
+  // The iPad has no platform value of its own, so its kit numbers follow the size class (S32 own mapping). The bottom bar is
+  // 4/28/32/28 on iPhone and 4/10/10/10 on iPad (D10:166, D10:167); macOS has no bottom bar in the kit, so its values are the
+  // macOS toolbar row padding (S32 PROVISIONAL). The window toolbar is a macOS bar: its values are the macOS ones on both
+  // platforms (D10:366, D10:367).
+  { name: 'toolbar-block-end', ios: 10, macos: 8, ref: 'D10:154 / D10:367' },
+  { name: 'toolbar-inline-regular', ios: 10, macos: 8, ref: 'D10:158 iPad / D10:367' },
+  { name: 'bottom-bar-block-start', ios: 4, macos: 4, ref: 'D10:166 / macOS S32 PROVISIONAL' },
+  { name: 'bottom-bar-block-end', ios: 32, macos: 8, ref: 'D10:166 / macOS S32 PROVISIONAL' },
+  { name: 'bottom-bar-inline', ios: 28, macos: 8, ref: 'D10:166 / macOS S32 PROVISIONAL' },
+  { name: 'bottom-bar-block-end-regular', ios: 10, macos: 8, ref: 'D10:167 iPad / macOS S32 PROVISIONAL' },
+  { name: 'bottom-bar-inline-regular', ios: 10, macos: 8, ref: 'D10:167 iPad / macOS S32 PROVISIONAL' },
+  { name: 'window-toolbar-inline', ios: 8, macos: 8, ref: 'D10:366 / D10:367' },
+  { name: 'window-toolbar-gap', ios: 8, macos: 8, ref: 'D10:367' },
+  { name: 'window-toolbar-title-gap', ios: 16, macos: 16, ref: 'D10:366' },
   // Sheet (S11, Apple kit): the grabber sits 6 from the top (a 10 high slot, padding-top 6); at a partial detent
   // the sheet floats 6 from the sides and the bottom (390 of 402 wide at medium, Q10). macOS uses the same values (Q13).
   { name: 'sheet-grabber-top', ios: 6, macos: 6, ref: 'S11 / kit hig/10 grabber slot' },
@@ -299,6 +315,9 @@ export const TARGET_GAPS: readonly FixedLength[] = Object.freeze([
   { name: 'target-gap-bezeled', value: 12, ref: 'D1:192' },
   { name: 'target-gap-unbezeled', value: 24, ref: 'D1:192' },
   { name: 'effect-group', value: 16, ref: 'S01-a' },
+  // The effect group spacing of a toolbar (S32 PROVISIONAL): below half the gap between its items (5 on iOS), so separate items stay
+  // separate shapes (the shapes merge from twice the spacing). A `glass-toolbar-group` merges its own items through its gap of 0.
+  { name: 'toolbar-effect-group', value: 2, ref: 'S32 PROVISIONAL' },
   // The gap between the buttons of a `glass-button-group` (S06-f): Apple groups toolbar items in one capsule, no gap, iOS and macOS the same.
   { name: 'button-group', value: 0, ref: 'S06-f' },
 ]);
@@ -571,6 +590,22 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // Shortcut tile (S46-k): width and height of the Spotlight App Shortcuts tile. Our own values, no Apple number.
   { name: 'shortcut-tile-width', ios: 160, macos: 150, ref: 'S46 PROVISIONAL, no Apple number' },
   { name: 'shortcut-tile-height', ios: 100, macos: 88, ref: 'S46 PROVISIONAL, no Apple number' },
+
+  // Toolbars (S32). The row of the top bar is as high as its items: 44 on iOS (D10:159), 36 (XL items) on macOS (D10:368), so the
+  // bar is row + `toolbar-block-end` = 54 / 44 (`bar-height`). The row of the bottom bar is 48 on iPhone (84 - 4 - 32, D10:166) and
+  // 44 on iPad (58 - 4 - 10, D10:167, a regular size class); macOS has the item row of the toolbar (S32 PROVISIONAL).
+  // The window toolbar (macOS look on both platforms): unified 52 (the kit's default toolbar style header, D10:372), XL items 36;
+  // compact 38 with Medium items 24 (S32 PROVISIONAL: the kit's compact header is 52 too, hig/10 D10:372); expanded: a title row
+  // 31 (D10:366) over a toolbar row 44 (D10:367).
+  { name: 'toolbar-item-height', ios: 44, macos: 36, ref: 'D10:159 / D10:368 XL' },
+  { name: 'bottom-bar-row', ios: 48, macos: 36, ref: 'D10:166 / macOS S32 PROVISIONAL' },
+  { name: 'bottom-bar-row-regular', ios: 44, macos: 36, ref: 'D10:167 iPad / macOS S32 PROVISIONAL' },
+  { name: 'window-toolbar-height', ios: 52, macos: 52, ref: 'D10:372 default toolbar style' },
+  { name: 'window-toolbar-height-compact', ios: 38, macos: 38, ref: 'S32 PROVISIONAL, no Apple number' },
+  { name: 'window-toolbar-item-height', ios: 36, macos: 36, ref: 'D10:368 XL' },
+  { name: 'window-toolbar-item-height-compact', ios: 24, macos: 24, ref: 'D10:368 Medium' },
+  { name: 'window-toolbar-title-height', ios: 31, macos: 31, ref: 'D10:366' },
+  { name: 'window-toolbar-row-height', ios: 44, macos: 44, ref: 'D10:367' },
 
   // Sheet (S11). Grabber capsule 60x4 (kit; the 36x5 of hig/06 is unverified and not used). The widest a bottom sheet
   // gets in a wide window is 640 (the compact size class breakpoint, Q12); macOS is the same bottom sheet (Q13).

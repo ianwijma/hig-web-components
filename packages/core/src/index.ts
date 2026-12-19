@@ -142,6 +142,12 @@ export type { GlassSidebarItemOwner } from './components/sidebar-item/sidebar-it
 export { GlassSidebar } from './components/sidebar/sidebar';
 export { GlassTabView } from './components/tab-view/tab-view';
 export type { GlassTabViewActivation } from './components/tab-view/tab-view';
+export { GlassToolbarBase, toolbarBaseStyles } from './bases/toolbar-base';
+export { GlassToolbar } from './components/toolbar/toolbar';
+export { GlassBottomToolbar } from './components/bottom-toolbar/bottom-toolbar';
+export { GlassWindowToolbar } from './components/window-toolbar/window-toolbar';
+export type { GlassWindowToolbarDragRegion, GlassWindowToolbarStyle } from './components/window-toolbar/window-toolbar';
+export { GlassToolbarGroup } from './components/toolbar-group/toolbar-group';
 export { webglRenderer } from './glass/renderer-webgl';
 export { registerRenderer } from './glass/registry';
 export { setGlassBackdrop, getGlassBackdrop } from './glass/backdrop';

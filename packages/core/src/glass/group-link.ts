@@ -58,6 +58,8 @@ export interface GroupMemberInfo {
   dark: boolean;
   /** The resolved renderer setting, before stepping down. */
   renderer: GlassRendererSetting;
+  /** The look drawn over the surface. Members with another look do not merge. Empty: none. */
+  look: string;
 }
 
 /** The surface side of the link. */
