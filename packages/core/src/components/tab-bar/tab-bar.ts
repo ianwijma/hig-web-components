@@ -376,6 +376,10 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     this.#roving.sync();
   }
 
+  #hasSearchTab(): boolean {
+    return this.#items().some(isSearchTab);
+  }
+
   /** The items that belong to this bar, in order. */
   #items(): GlassTabItemBase[] {
     return Array.from(this.children).filter((child): child is GlassTabItemBase => child instanceof GlassTabItemBase);
@@ -505,9 +509,18 @@ export class GlassTabBar extends GlassElement implements GlassTabOwner {
     if (this.minimised) {
       // The compact bar shows only the selected tab, so there is nothing to move to: Enter and Space restore it, like a tap (S34-o).
       // The arrow keys and Home and End do nothing until then (they would wrap onto the same tab).
+      // With a search tab its circle stays visible (S35-d): the keys reach it, and Enter and Space on it do what a tap does (S35-q).
+      const circle = isSearchTab(item);
       if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault();
-        this.minimised = false;
+        if (circle) this.#commit(item);
+        else this.minimised = false;
+      } else if (this.#hasSearchTab()) {
+        const action = navigationAction(event, 'horizontal', resolveDirection(this));
+        if (action === 'previous' || action === 'next' || action === 'first' || action === 'last') {
+          event.preventDefault();
+          this.#roving.move(action);
+        }
       }
       return;
     }
