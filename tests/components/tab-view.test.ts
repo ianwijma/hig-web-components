@@ -434,6 +434,9 @@ for (const attribute of ['disabled', 'hidden']) {
 test('TV-30 forced colours: the box does not stop the forced colours of the pane (forced-color-adjust is not none inside it)', async () => {
   await page.emulateMedia({ forcedColors: 'active' });
   await mount(VIEW());
+  // WebKit has no forced-color-adjust property: there is nothing to stop, so the check is for the engines that have it.
+  const supported = await page.evaluate(() => CSS.supports('forced-color-adjust', 'auto'));
+  if (!supported) return;
   const adjust = await page.evaluate(() => ({
     box: getComputedStyle(document.querySelector('glass-tab-view')!.shadowRoot!.querySelector('.box')!).forcedColorAdjust,
     pane: getComputedStyle(document.getElementById('pane-a')!).forcedColorAdjust,
@@ -678,6 +681,10 @@ for (const platform of ['macos', 'ios'] as const) {
       document.documentElement.style.colorScheme = 'light dark';
       // The story wrapper's background in dark: the token is `light-dark(white, black)`.
       document.body.style.background = 'rgb(0 0 0)';
+      // The buttons in the panes are the app's: WebKit draws a plain button in dark mode with a grey that fails contrast, so the page colours them.
+      const style = document.createElement('style');
+      style.textContent = 'button { color: CanvasText; background-color: Canvas; }';
+      document.head.append(style);
     });
     await settled();
     expect(await axeViolations(page)).toEqual([]);
