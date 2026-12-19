@@ -61,6 +61,11 @@ export interface DragSourceOptions {
 export interface DropTargetOptions {
   /** The name announced for this target. */
   label: () => string;
+  /**
+   * Only the keyboard path: the helper adds no native drag listeners, so it neither accepts nor cancels a native drop. For an
+   * element that handles the native events itself and lets the `drop` reach the app as it is. Default: false.
+   */
+  keyboardOnly?: boolean;
   /** Whether the target takes these data types. Default: all. */
   accept?(types: readonly string[]): boolean;
   /** Native `dropEffect` shown while over the target. */
@@ -196,7 +201,7 @@ export class DragAndDrop {
     element.addEventListener(
       'dragenter',
       (event) => {
-        if (!accepts(event)) return;
+        if (options.keyboardOnly || !accepts(event)) return;
         event.preventDefault();
         depth++;
         // A nested target took this event already: only the innermost target under the pointer is active.
@@ -219,7 +224,7 @@ export class DragAndDrop {
     element.addEventListener(
       'dragover',
       (event) => {
-        if (!accepts(event) || claimed().has(event)) return;
+        if (options.keyboardOnly || !accepts(event) || claimed().has(event)) return;
         claimed().add(event);
         event.preventDefault();
         if (options.dropEffect && event.dataTransfer) event.dataTransfer.dropEffect = options.dropEffect;
@@ -229,7 +234,7 @@ export class DragAndDrop {
     element.addEventListener(
       'dragleave',
       () => {
-        if (depth === 0) return;
+        if (options.keyboardOnly || depth === 0) return;
         depth--;
         if (depth === 0) leave();
       },
@@ -238,6 +243,7 @@ export class DragAndDrop {
     element.addEventListener(
       'drop',
       (event) => {
+        if (options.keyboardOnly) return;
         leave();
         // A nested target that took the drop has prevented the event already: only the innermost one gets it.
         if (event.defaultPrevented || !accepts(event)) return;

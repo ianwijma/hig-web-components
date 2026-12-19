@@ -264,10 +264,46 @@ export abstract class GlassDisclosureBase extends GlassElement {
     // The accessory comes before the details in the DOM: the content of a native `<details>` is hidden when it is closed, so
     // an accessory inside it would vanish, and one after it would come after the content controls in the Tab order.
     // Tab order: accessory, summary, content (the accessory is placed at the trailing edge of the header row by CSS).
-    return html`${this.renderAccessory()}<details part="base" name=${ifDefined(this.name || undefined)} @toggle=${this.#onToggle}>
-      <summary part="summary" @click=${this.#onSummaryClick}>${this.renderSummary()}</summary>
-      <div part="content"><div class="inner"><slot></slot></div></div>
+    // A parent that is a tree (the sidebar) turns the disclosure into a tree item: the summary is the `treeitem`, the content its
+    // `group`, and the `<details>` has no role of its own. The presentation and the motion are the same.
+    const level = this.#treeLevel;
+    const tree = level !== null;
+    return html`${this.renderAccessory()}<details part="base" role=${ifDefined(tree ? 'none' : undefined)} name=${ifDefined(this.name || undefined)} @toggle=${this.#onToggle}>
+      <summary
+        part="summary"
+        role=${ifDefined(tree ? 'treeitem' : undefined)}
+        aria-level=${ifDefined(tree ? String(level) : undefined)}
+        aria-expanded=${ifDefined(tree ? String(this.open) : undefined)}
+        aria-owns=${ifDefined(tree ? 'tree-group' : undefined)}
+        @click=${this.#onSummaryClick}
+      >${this.renderSummary()}</summary>
+      <div part="content" id=${ifDefined(tree ? 'tree-group' : undefined)} role=${ifDefined(tree ? 'group' : undefined)}><div class="inner"><slot></slot></div></div>
     </details>`;
+  }
+
+  /** The level of the disclosure in a tree, or `null` when it is a plain disclosure. */
+  #treeLevel: number | null = null;
+
+  /**
+   * Hook for a parent that is a tree (`glass-sidebar`, S37): `level` (1 or more) turns the disclosure into a tree item. The summary
+   * gets `role="treeitem"`, `aria-level` and `aria-expanded` (kept in step with `open`), the content gets `role="group"` (owned by the summary with
+   * `aria-owns`) and the `<details>` gets no role. `null` puts the normal disclosure back. The look and the motion do not change. Not part of the API for apps.
+   *
+   * @internal
+   */
+  _setTreeItem(level: number | null): void {
+    if (level === this.#treeLevel) return;
+    this.#treeLevel = level;
+    this.requestUpdate();
+  }
+
+  /**
+   * The summary element in the shadow root, once it has rendered. A tree moves the focus between these. Not part of the API for apps.
+   *
+   * @internal
+   */
+  get summaryElement(): HTMLElement | null {
+    return this.renderRoot?.querySelector<HTMLElement>('summary') ?? null;
   }
 
   /** Content beside the summary, outside it (a trailing `accessory` slot), before the details in the DOM. Nothing by default. */

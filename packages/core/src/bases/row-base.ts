@@ -225,12 +225,33 @@ export abstract class GlassRowBase extends GlassElement {
 
   /** The press highlight belongs to interactive rows only: options, and rows that are actions. */
   get #pressable(): boolean {
+    return this.pressable;
+  }
+
+  /**
+   * True when a pointer press shows the press highlight. Default: the row is an option of a selectable list, or an action row. A
+   * subclass that is interactive in another way (the sidebar item of a link) says so.
+   */
+  protected get pressable(): boolean {
     return this.#owner?.rowsSelectable === true || this.#actionable;
+  }
+
+  /** The owner of the row (its list), or `null` when the row is on its own. */
+  protected get owner(): GlassRowOwner | null {
+    return (this.#owner ??= findRowOwner(this));
+  }
+
+  /**
+   * The role of the row, set on its `ElementInternals`. Default: `option` in a selectable list, `listitem` otherwise (D: Q18, S13).
+   * A subclass that is an item of another widget (a `treeitem`) answers its own. `null` sets no role.
+   */
+  protected rowRole(selectable: boolean): string | null {
+    return selectable ? 'option' : 'listitem';
   }
 
   #applyRole(): void {
     this.#owner ??= findRowOwner(this);
-    this.internals.role = this.#owner?.rowsSelectable ? 'option' : 'listitem';
+    this.internals.role = this.rowRole(this.#owner?.rowsSelectable === true);
   }
 
   #enter(): void {
