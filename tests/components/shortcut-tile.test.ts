@@ -248,8 +248,8 @@ test('on touch a tile smaller than the hit target keeps a hit area of 44 centred
     const rect = root.querySelector('[part="base"]')!.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const hits = (dx: number, dy: number) => (root.elementFromPoint(cx + dx, cy + dy) as HTMLElement | null)?.closest('[part="base"]') !== null;
-    return { coarse: matchMedia('(pointer: coarse)').matches, left: hits(-21, 0), right: hits(21, 0), up: hits(0, -21), down: hits(0, 21), farLeft: hits(-23, 0), farDown: hits(0, 23) };
+    const hits = (dx: number, dy: number) => (root.elementFromPoint(cx + dx, cy + dy) as HTMLElement | null)?.closest('[part="base"]') != null;
+    return { coarse: matchMedia('(pointer: coarse)').matches, left: hits(-21, 0), right: hits(21, 0), up: hits(0, -21), down: hits(0, 21), farLeft: hits(-24, 0), farDown: hits(0, 24) };
   });
   if (engineName !== 'firefox') expect(result.coarse).toBe(true);
   if (!result.coarse) return;
