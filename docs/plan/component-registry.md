@@ -102,6 +102,8 @@ Scope: **Global** = set once at app top only. **Three levels** = global, `<glass
 | `editMenu` | `browser` native selection menu / `apple` custom | Global only | `browser` | browser default |
 | `share` | `web-share` (OS sheet) / `apple` (library sheet) | Three levels | `web-share` | browser default |
 | `gestures` | Sheet drag, back swipe, swipe actions, pull to refresh | Three levels | on, with keyboard alternatives | D: P11 |
+| `longPressDuration` (attribute `long-press-duration`) | Hold time of a long press, in ms (a number above 0) | Three levels | 500 (Apple `minimumPressDuration`) | D: S46-i |
+| `longPressMovement` (attribute `long-press-movement`) | How far the pointer may move during a long press, in px (0 or more) | Three levels | 10 (Apple `allowableMovement`) | D: S46-i |
 | `systemApis` | Use real browser features for system experiences (Web Notifications, PWA shortcuts) next to the look-alike | Global only | on where available | D: P10 |
 | `windowInactiveDim` | Dim controls when window loses focus (macOS) | Global only | off | browser default |
 | `haptics` | `navigator.vibrate` on Chromium Android | Global only | off | browser default |
@@ -350,7 +352,7 @@ In-page look-alike always; the real browser feature too where one exists (D: P10
 
 | ID | Group | Tag | HIG name | Purpose | Glass | Anim | Native | Form | Depends | Plat |
 |---|---|---|---|---|---|---|---|---|---|---|
-| C7-01 | Home screen | `glass-widget` | Widgets | Widget card in all families and modes | yes | enter/exit, state (content change) | `<article>` | no | C0-01, C0-05, G4 | iOS, macOS, watchOS, visionOS |
+| C7-01 | Home screen | `glass-widget` | Widgets | Widget card in all families and modes | yes | enter/exit, state (content change) | `<article>` (built in S46 on `GlassCardBase`; `family` and `rendering-mode` attributes, S46-a to S46-d) | no | C0-01, C0-05, G4 | iOS, macOS, watchOS, visionOS |
 | C7-02 | Live Activities | `glass-live-activity` | Live Activities | Lock screen activity card | yes | enter/exit, state | `<article>` | no | C7-01 base, C6-01 | iOS, watchOS |
 | C7-03 | Live Activities | `glass-dynamic-island` | Live Activities (Dynamic Island) | Compact, minimal, expanded island | no | morph, enter/exit | custom | no | G7, C7-02 | iOS |
 | C7-04 | Notifications | `glass-notification-banner` | Notifications (banner) | Banner that drops in from the top | yes | enter/exit, drag (dismiss), morph (expand) | live region; Web Notifications API too | no | C0-01, G16, G14 | all |
@@ -358,11 +360,11 @@ In-page look-alike always; the real browser feature too where one exists (D: P10
 | C7-06 | Notifications | `glass-notification-stack` | Notifications (grouped stack) | Stacked group that fans out | yes | morph, enter/exit | `<section>` | no | C7-05 | iOS, macOS |
 | C7-07 | System bars | `glass-control-tile` | Controls (Control Center) | Toggle or action tile | yes | press, state | `<button>` | yes (toggle) | C1-05 base, C0-01 | iOS, macOS, watchOS |
 | C7-08 | System bars | `glass-snippet` | Snippets | App Intents result card | yes | enter/exit | `<article>` | no | C0-01, C1-01 | iOS, macOS, watchOS, visionOS |
-| C7-09 | Home screen | `glass-shortcut-tile` | App Shortcuts | Shortcut tile in Spotlight style | optional | press | `<button>` | no | C1-01 base, C0-03 | iOS, macOS, watchOS |
+| C7-09 | Home screen | `glass-shortcut-tile` | App Shortcuts | Shortcut tile in Spotlight style | optional | press | `<button>` (built in S46: on `GlassButtonBase`, `type` defaults to `button`, no value, S46-j, S46-k) | no | C1-01 base, C0-03 | iOS, macOS, watchOS |
 | C7-10 | System bars | `glass-status-bar` | Status bars | Mock iOS status bar | no | state | custom | no | G17, C0-03 | iOS |
 | C7-11 | System bars | `glass-home-indicator` | Status bars / Layout (home indicator) | Mock home indicator bar | no | state | custom | no | G17 | iOS |
-| C7-12 | Home screen | `glass-quick-actions` | Home Screen quick actions | App icon long-press menu; PWA `shortcuts` too | yes | enter/exit, press | menu | no | C4-02, C7-13 | iOS |
-| C7-13 | Home screen | `glass-app-icon` | App icons (foundation) | Icon tile: default, dark, clear, tinted | optional | press, state | `<img>` | no | C0-01, G4 | all |
+| C7-12 | Home screen | `glass-quick-actions` | Home Screen quick actions | App icon long-press menu; PWA `shortcuts` too | yes | enter/exit, press | menu (built in S46: extends `glass-menu`; trigger by `for`; long press helper `interaction/long-press.ts`; at most 4 items; manifest `shortcuts` behind `systemApis`; S46-i, S46-l to S46-q) | no | C4-02, C7-13 | iOS |
+| C7-13 | Home screen | `glass-app-icon` | App icons (foundation) | Icon tile: default, dark, clear, tinted | optional | press, state | `<img>` (built in S46: `appearance` default, dark, clear, tinted; `size`; optional `label`, S46-e to S46-h) | no | C0-01, G4 | all |
 | C7-14 | Watch and TV | `glass-complication` | Complications | Circular, corner, rectangular, inline | no | state | custom | no | C6-04, C0-05 | watchOS |
 | C7-15 | Watch and TV | `glass-watch-face` | Watch faces | Face with complication slots | no | state | custom | no | C7-14 | watchOS |
 | C7-16 | Watch and TV | `glass-top-shelf` | Top shelf | tvOS top shelf banner and row | no | state (focus), scroll | custom | no | C9-01, G28 | tvOS |
@@ -419,7 +421,7 @@ Variants are separate tags; these rows share code through one base.
 | Progress base | C6-01, C6-02 |
 | Gauge base | C6-04, C6-05, C6-06 |
 | Message base | C6-10, C6-11, C7-04, C7-05 |
-| Card base | C7-01, C7-02, C7-08 |
+| Card base | C7-01, C7-02, C7-08. Built in S46: `GlassCardBase` in `bases/card-base.ts` (article, glass surface layer, label wiring, padding and radius tokens, `enter`/`exit`/`state` motion, `crossFade()`); `glass-widget` is the first user. |
 | Lockup base | C9-01 to C9-04 |
 | Window base | C8-01, C9-09 |
 

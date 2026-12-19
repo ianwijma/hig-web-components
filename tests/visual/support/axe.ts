@@ -26,6 +26,9 @@ function secondaryText(owner: string, slots: readonly string[]): string {
 /** An element that holds more than plain text: an element that is not a text element, a role, a tab stop, or a colour of its own (the test of `secondaryText`). */
 const NOT_PLAIN_CONTENT = `:has(:not(${TEXT_ELEMENTS}), [role], [tabindex], [style*="color"], [contenteditable])`;
 
+/** The tile colours (Apple's green, orange, indigo) whose white label S46-r accepts below 4.5:1; the accent is a tile without `color`. */
+const SHORTCUT_TILE_COLORS = ['#34c759', '#ff9500', '#5856d6'] as const;
+
 /**
  * The accepted axe findings, all in one place. Keep each one narrow: one rule, and the elements it is about,
  * never a whole story. Every entry is documented in docs/conventions.md.
@@ -137,6 +140,27 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
   {
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-tab-bar-item', 'glass-badge:not([variant="plain"])', '.badge'] },
+  },
+  // The subtitle of a quick actions item keeps Apple's secondary label grey on glass, about 3.4:1 in light mode (S46-s, like the
+  // menu section title above and S10-l); dark mode passes. Only plain text in the subtitle slot of an item of the quick actions
+  // (slotted light DOM): a link, a button, a glass control or text with its own colour is still checked.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: secondaryText('glass-quick-actions > glass-menu-item', ['subtitle']),
+  },
+  // The shortcut tile keeps the Spotlight look: a white label on the accent (3.5:1) or on the tile colours of the stories, Apple's
+  // green, orange and indigo, which are lower, as on Apple's tiles (S46-r, like the filled buttons above and G24b-s). Only the
+  // tile's own label (a path into its shadow root, so slotted content is still checked) and only those colours: a tile with any
+  // other colour (a white label on yellow, say) is still checked.
+  {
+    rule: 'color-contrast',
+    selector: {
+      fromShadowDom: [
+        `glass-shortcut-tile:is(:not([color]), [color=""], ${SHORTCUT_TILE_COLORS.map((color) => `[color="${color}"]`).join(', ')})`,
+        '.label',
+      ],
+    },
   },
 ];
 

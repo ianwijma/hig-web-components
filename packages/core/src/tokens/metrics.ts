@@ -11,6 +11,12 @@
  */
 
 /** The two metric sets (D: P3). `auto` is resolved to one of these before tokens are chosen. */
+/** Apple HIG Widgets page (sizes in the Specifications tables; read 2026-12-19 from its JSON). Source of the S46 widget refs. */
+const WIDGETS_HIG = 'https://developer.apple.com/design/human-interface-guidelines/widgets';
+
+/** Apple HIG App icons page (Specifications: 1024x1024 px layout size only). Source note of the S46 app icon refs. */
+const APP_ICONS_HIG = 'https://developer.apple.com/design/human-interface-guidelines/app-icons';
+
 export type MetricPlatform = 'ios' | 'macos';
 
 /** Metrics of one text style on one platform. */
@@ -257,6 +263,15 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   // Box (S18-m): the padding inside a `glass-box` and the gap between its title and the content. Our own values: the kit has no group box.
   { name: 'box-padding', ios: 12, macos: 12, ref: 'S18-m, own value' },
   { name: 'box-title-gap', ios: 8, macos: 6, ref: 'S18-m, own value' },
+  // Widget (S46-b): the standard content margin of a widget. iOS 16: HIG Widgets "Choosing margins and padding" ("16 points
+  // for most widgets", 11 when tighter). The page says Mac desktop and Lock Screen margins are smaller but gives no number.
+  { name: 'widget-padding', ios: 16, macos: 16, ref: 'iOS: ' + WIDGETS_HIG + ' margins; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-accessory-padding', ios: 8, macos: 8, ref: 'S46 PROVISIONAL, no Apple number' },
+  // App icon label (S46-f): the gap between the icon and its label.
+  { name: 'app-icon-label-gap', ios: 6, macos: 4, ref: 'S46 PROVISIONAL, no Apple number' },
+  // Shortcut tile (S46-k): the padding inside the tile and the gap between its icon and its label. Our own values.
+  { name: 'shortcut-tile-padding', ios: 12, macos: 10, ref: 'S46 PROVISIONAL, no Apple number' },
+  { name: 'shortcut-tile-gap', ios: 4, macos: 4, ref: 'S46 PROVISIONAL, no Apple number' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -310,6 +325,12 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   // iOS (D10:100). The macOS thumb radius 4 is PROVISIONAL (not in the kit): the track radius minus the padding (concentric).
   { name: 'segmented-track', ios: 1000, macos: 6, ref: 'D10:98 / D10:330' },
   { name: 'segmented-thumb', ios: 1000, macos: 4, ref: 'D10:100 / macOS PROVISIONAL, 6 - 2' },
+  // Widget (S46-b): the HIG Widgets page gives no radius (it says to use a SwiftUI container for the correct one), so
+  // 22 and 20 and the rectangular accessory 12 are PROVISIONAL.
+  { name: 'widget', ios: 22, macos: 20, ref: 'S46 PROVISIONAL, no Apple number (' + WIDGETS_HIG + ' gives none)' },
+  { name: 'widget-accessory', ios: 12, macos: 12, ref: 'S46 PROVISIONAL, no Apple number' },
+  // Shortcut tile (S46-k): the corner radius of the Spotlight App Shortcuts tile.
+  { name: 'shortcut-tile', ios: 16, macos: 12, ref: 'S46 PROVISIONAL, no Apple number' },
 ]);
 
 /** A radius derived from an outer radius and the padding inside it (concentric corners). */
@@ -513,6 +534,34 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // iOS 24 / macOS 16 symbol steps.
   { name: 'rating-star', ios: 24, macos: 16, ref: 'S24 PROVISIONAL, no Apple number' },
 
+  // Widget (S46-b). iOS: Apple's HIG Widgets page, "Specifications", iOS table, row 393x852 pt (iPhone 15/16, the
+  // iPhone class the iOS tokens assume; accessory sizes from the same row). Extra large exists only on iPad: iPad table,
+  // 820x1180 pt, Canvas row. macOS: the page lists no macOS sizes, so the macOS values stay PROVISIONAL.
+  { name: 'widget-small-width', ios: 158, macos: 170, ref: 'iOS: ' + WIDGETS_HIG + ' iOS 393x852; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-small-height', ios: 158, macos: 170, ref: 'iOS: ' + WIDGETS_HIG + ' iOS 393x852; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-medium-width', ios: 338, macos: 364, ref: 'iOS: ' + WIDGETS_HIG + ' iOS 393x852; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-medium-height', ios: 158, macos: 170, ref: 'iOS: ' + WIDGETS_HIG + ' iOS 393x852; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-large-width', ios: 338, macos: 364, ref: 'iOS: ' + WIDGETS_HIG + ' iOS 393x852; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-large-height', ios: 354, macos: 382, ref: 'iOS: ' + WIDGETS_HIG + ' iOS 393x852; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-extra-large-width', ios: 715.5, macos: 750, ref: 'iOS: ' + WIDGETS_HIG + ' iPad 820x1180 canvas; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-extra-large-height', ios: 342, macos: 382, ref: 'iOS: ' + WIDGETS_HIG + ' iPad 820x1180 canvas; macOS S46 PROVISIONAL, no Apple number' },
+  { name: 'widget-accessory-circular-size', ios: 72, macos: 72, ref: WIDGETS_HIG + ' iOS 393x852 (same on macOS: S46 PROVISIONAL, no Mac number)' },
+  { name: 'widget-accessory-rectangular-width', ios: 160, macos: 160, ref: WIDGETS_HIG + ' iOS 393x852 (same on macOS: S46 PROVISIONAL, no Mac number)' },
+  { name: 'widget-accessory-rectangular-height', ios: 72, macos: 72, ref: WIDGETS_HIG + ' iOS 393x852 (same on macOS: S46 PROVISIONAL, no Mac number)' },
+  { name: 'widget-accessory-inline-width', ios: 234, macos: 234, ref: WIDGETS_HIG + ' iOS 393x852 (same on macOS: S46 PROVISIONAL, no Mac number)' },
+  { name: 'widget-accessory-inline-height', ios: 26, macos: 26, ref: WIDGETS_HIG + ' iOS 393x852 (same on macOS: S46 PROVISIONAL, no Mac number)' },
+
+  // App icon (S46-f). Apple's App icons page gives only the 1024x1024 layout size (no point sizes, no corner radius), so
+  // every side here stays PROVISIONAL: 60 is the iOS Home Screen icon and 64 macOS medium (Apple asset catalog sizes,
+  // not on the HIG page); small and large are our own.
+  { name: 'app-icon-small', ios: 40, macos: 40, ref: 'S46 PROVISIONAL, no Apple number (' + APP_ICONS_HIG + ' gives 1024 px only)' },
+  { name: 'app-icon-medium', ios: 60, macos: 64, ref: 'S46 PROVISIONAL, Apple asset catalog size, not on ' + APP_ICONS_HIG },
+  { name: 'app-icon-large', ios: 76, macos: 76, ref: 'S46 PROVISIONAL, Apple iPad icon size, not on ' + APP_ICONS_HIG },
+
+  // Shortcut tile (S46-k): width and height of the Spotlight App Shortcuts tile. Our own values, no Apple number.
+  { name: 'shortcut-tile-width', ios: 160, macos: 150, ref: 'S46 PROVISIONAL, no Apple number' },
+  { name: 'shortcut-tile-height', ios: 100, macos: 88, ref: 'S46 PROVISIONAL, no Apple number' },
+
   // Sheet (S11). Grabber capsule 60x4 (kit; the 36x5 of hig/06 is unverified and not used). The widest a bottom sheet
   // gets in a wide window is 640 (the compact size class breakpoint, Q12); macOS is the same bottom sheet (Q13).
   { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },
@@ -660,6 +709,8 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-close-size', ios: '28px', macos: '20px', ref: 'PROVISIONAL, TipKit is not in the kit' },
+  // App icon (S46-f): the corner radius is this fraction of the side (a number, not a length). Apple's icon corner ratio.
+  { name: 'app-icon-radius-ratio', ios: '0.2237', macos: '0.2237', ref: 'S46 PROVISIONAL, the community figure for the icon mask; Apple publishes no ratio (' + APP_ICONS_HIG + ')' },
 ]);
 
 /**

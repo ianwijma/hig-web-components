@@ -199,7 +199,9 @@ describe('vue generator (real model)', () => {
     expect(call(source, 'GlassInlineTip')).not.toContain('serverAttributes');
     // The menu (S10) is on the same base and prints it too.
     expect(call(source, 'GlassMenu')).toContain("serverAttributes: { popover: 'auto' },");
-    expect(source.match(/serverAttributes:/g)?.length).toBe(4);
+    // The quick actions (S46) extend the menu and print it as well.
+    expect(call(source, 'GlassQuickActions')).toContain("serverAttributes: { popover: 'auto' },");
+    expect(source.match(/serverAttributes:/g)?.length).toBe(5);
   });
   test('every element has a wrapper and an element re-export', () => {
     const wrappers = source.match(/\/\* @__PURE__ \*\/ defineWrapper\(/g) ?? [];

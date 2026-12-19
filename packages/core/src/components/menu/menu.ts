@@ -15,6 +15,7 @@ import { GlassMenuItem, SUBMENU_HOVER_DELAY_MS } from '../menu-item/menu-item';
 import { GlassMenuSection } from '../menu-section/menu-section';
 import { GlassSurface } from '../surface/surface';
 import { GlassTablerIcon } from '../tabler-icon/tabler-icon';
+import { MENU_OWNER_SELECTOR } from '../../interaction/menu-owner';
 import { menuStyles } from './menu.styles';
 
 /** The `beforetoggle` event with its newer `source`. The TypeScript DOM lib does not have it yet. */
@@ -176,11 +177,11 @@ export class GlassMenu extends GlassPopoverBase {
 
   /** The items of this menu, in document order, in sections or not. The items of a submenu belong to that submenu. */
   #items(): GlassMenuItem[] {
-    return [...this.querySelectorAll<GlassMenuItem>('glass-menu-item')].filter((item) => item.closest('glass-menu') === this);
+    return [...this.querySelectorAll<GlassMenuItem>('glass-menu-item')].filter((item) => item.closest(MENU_OWNER_SELECTOR) === this);
   }
 
   #parentMenu(): GlassMenu | null {
-    const parent = this.#parentItem?.closest('glass-menu');
+    const parent = this.#parentItem?.closest(MENU_OWNER_SELECTOR);
     return parent instanceof GlassMenu ? parent : null;
   }
 
@@ -319,7 +320,7 @@ export class GlassMenu extends GlassPopoverBase {
   readonly #onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isComposing(event)) return;
     // A key from inside a nested submenu bubbles through its parent item: the submenu has handled it, this menu ignores it.
-    const innermost = event.composedPath().find((node) => node instanceof HTMLElement && node.localName === 'glass-menu');
+    const innermost = event.composedPath().find((node) => node instanceof HTMLElement && node.matches(MENU_OWNER_SELECTOR));
     if (innermost !== this) return;
     const current = this.#roving.itemFromEvent(event) as GlassMenuItem | null;
     // Not an item of this menu.
@@ -335,7 +336,7 @@ export class GlassMenu extends GlassPopoverBase {
     const direction = resolveDirection(this);
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const section = current.closest('glass-menu-section') as (HTMLElement & { _effectiveLayout?: string }) | null;
-      const row = section && section.closest('glass-menu') === this && section._effectiveLayout !== 'list' && section._effectiveLayout !== undefined;
+      const row = section && section.closest(MENU_OWNER_SELECTOR) === this && section._effectiveLayout !== 'list' && section._effectiveLayout !== undefined;
       if (row) {
         const action = navigationAction(event, 'horizontal', direction);
         if (action) {

@@ -352,6 +352,35 @@ test('keyStyle: default auto, global, area, component, invalid value falls throu
   expect(result).toEqual({ default: 'auto', global: 'pc', area: 'apple', component: 'auto', invalid: 'apple' });
 });
 
+test('long press: defaults 500 ms and 10 px, global, area, component, invalid values fall through (S46-i)', async () => {
+  await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
+  const result = await page.evaluate(() => {
+    const el = document.getElementById('el') as TestElement;
+    const area = document.getElementById('area')!;
+    const both = () => [el.resolve('longPressDuration'), el.resolve('longPressMovement')];
+    const out: Record<string, unknown> = { default: both() };
+    window.glassTest.configure({ longPressDuration: 800, longPressMovement: 20 });
+    out.global = both();
+    area.setAttribute('long-press-duration', '300');
+    area.setAttribute('long-press-movement', '5');
+    out.area = both();
+    el.setAttribute('long-press-duration', '1200');
+    el.setAttribute('long-press-movement', '0');
+    out.component = both();
+    el.setAttribute('long-press-duration', '0');
+    el.setAttribute('long-press-movement', '-3');
+    out.invalid = both(); // falls through to the area
+    return out;
+  });
+  expect(result).toEqual({
+    default: [500, 10],
+    global: [800, 20],
+    area: [300, 5],
+    component: [1200, 0],
+    invalid: [300, 5],
+  });
+});
+
 test('keyNames: global only, default empty, keeps known keys with text, ignores area and component attributes (S03-h)', async () => {
   await mount(`<glass-config id="area"><glass-config-test-element id="el"></glass-config-test-element></glass-config>`);
   const result = await page.evaluate(() => {

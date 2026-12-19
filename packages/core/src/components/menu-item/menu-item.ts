@@ -9,6 +9,7 @@ import type { MotionMap } from '../../motion/motion-map';
 import { upgradeProperties } from '../../mixins/upgrade-properties';
 import { GlassKbd } from '../kbd/kbd';
 import { GlassTablerIcon } from '../tabler-icon/tabler-icon';
+import { MENU_OWNER_SELECTOR } from '../../interaction/menu-owner';
 import { menuItemStyles } from './menu-item.styles';
 
 /** The kind of a menu item: a plain action, a toggle (`checkbox`) or one choice of a group (`radio`). */
@@ -217,7 +218,7 @@ export class GlassMenuItem extends GlassElement {
   override get resolvedPlatform(): GlassPlatform {
     const own = this.platform;
     if (own === 'ios' || own === 'macos') return own;
-    return (this.closest('glass-menu') as (HTMLElement & { resolvedPlatform?: GlassPlatform }) | null)?.resolvedPlatform ?? super.resolvedPlatform;
+    return (this.closest(MENU_OWNER_SELECTOR) as (HTMLElement & { resolvedPlatform?: GlassPlatform }) | null)?.resolvedPlatform ?? super.resolvedPlatform;
   }
 
   /** @internal The submenu of this item: a `glass-menu` child in the `submenu` slot, or `null`. */
@@ -279,13 +280,13 @@ export class GlassMenuItem extends GlassElement {
   }
 
   #owner(): MenuOwner | null {
-    return this.closest('glass-menu') as MenuOwner | null;
+    return this.closest(MENU_OWNER_SELECTOR) as MenuOwner | null;
   }
 
   #section(): SectionOwner | null {
     const section = this.closest('glass-menu-section') as SectionOwner | null;
     // A section of an outer menu (this item is in a submenu inside it) is not this item's section.
-    return section && section.closest('glass-menu') === this.closest('glass-menu') ? section : null;
+    return section && section.closest(MENU_OWNER_SELECTOR) === this.closest(MENU_OWNER_SELECTOR) ? section : null;
   }
 
   protected override willUpdate(changed: PropertyValues): void {
