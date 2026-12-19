@@ -133,8 +133,8 @@ export const tabViewStyles = css`
 
   /* Forced colours: the selected tab is Highlight, the others ButtonText; the box is Canvas with a CanvasText outline. */
   @media (forced-colors: active) {
+    /* No forced-color-adjust here: it is inherited, so the pane of the app would keep its own colours. */
     .box {
-      forced-color-adjust: none;
       background: Canvas;
       color: CanvasText;
       outline: var(--glass-width-separator) solid CanvasText;

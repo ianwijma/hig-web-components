@@ -32,7 +32,8 @@ const FADE_FROM = 0.4;
  * Put it in a `glass-tab-bar` with `slot="search"` (D: S35-d, P19 `Tab(role: .search)`): the bar draws it as its own glass
  * circle at the inline end, apart from the capsule of the other tabs, and it stays a tab of the bar's tablist. In the
  * default slot it works as a plain last item and a development build warns. Standalone, outside any bar, it draws its own
- * glass circle, expands in place on a click and collapses on Esc.
+ * glass circle, expands in place on a click and collapses on Esc. With no tab list around it, it is a `button` and a tab stop
+ * itself (a tab needs a tablist), and Esc leaves the focus on it.
  *
  * **Expand (D: S35-e).** The arrow keys move focus onto the search tab but never select or expand it, also with
  * `activation="automatic"`. A click or tap, Enter or Space selects it (the bar fires `input` then `change` as for any tab) and
@@ -116,6 +117,8 @@ export class GlassSearchTab extends GlassTabItemBase {
   #runs = 0;
   #warnedSlot = false;
   #warnedHref = false;
+  #keepChanged = false;
+  #refocus = false;
   /** The element the last morph wrote its channel on: the bar, or the tab itself. */
   #target: HTMLElement | null = null;
 
@@ -197,6 +200,17 @@ export class GlassSearchTab extends GlassTabItemBase {
       this.#warnedSlot = true;
       devWarn('<glass-search-tab> in the default slot of a <glass-tab-bar> is a plain last item. Use slot="search" for the search circle.');
     }
+    // Moved in the DOM (or inside a bar that was moved) while expanded: the disconnect gave back the roles and cleared the width
+    // channel, so both are set again. A search tab that has not rendered yet has nothing to restore.
+    if (this.hasUpdated) {
+      this.requestUpdate();
+      if (this.expanded) {
+        owner?.tabSearch?.(this, 'restore');
+        const target = (owner as unknown as HTMLElement | null) ?? this;
+        this.#target = target;
+        if (!this.keepTabs) target.style.setProperty(EXPAND, '1');
+      }
+    }
   }
 
   override disconnectedCallback(): void {
@@ -222,7 +236,16 @@ export class GlassSearchTab extends GlassTabItemBase {
     this.setCustomState('keep-tabs', this.keepTabs === true);
     this.setCustomState('standalone', this.#owner === null);
     // Expanded it only holds the field and is no tab (a control may not sit inside a tab). In a bar the bar sets the roles.
-    if (this.#owner === null) this._setRole(this.expanded ? 'none' : 'tab');
+    // Standalone there is no tab list, so it is a button (a tab needs a tablist), and it is a tab stop itself.
+    if (this.#owner === null) {
+      this._setRole(this.expanded ? 'none' : 'button');
+      this.tabIndex = this.expanded || this.disabled ? -1 : 0;
+    }
+    // `keep-tabs` changed while expanded: the bar and the width channel follow.
+    if (changed.has('keepTabs') && this.expanded && this.hasUpdated && !changed.has('expanded')) {
+      this.#owner?.tabSearch?.(this, 'options');
+      this.#keepChanged = true;
+    }
     if (!changed.has('expanded')) return;
     const before = changed.get('expanded') as boolean | undefined;
     // The first render only tells the bar and the styles where the tab is: nothing animates and nothing takes the focus.
@@ -233,13 +256,27 @@ export class GlassSearchTab extends GlassTabItemBase {
     if (this.expanded) {
       this.#owner?.tabSearch?.(this, 'expanded');
     } else {
-      this.#owner?.tabSearch?.(this, 'collapsed', this.matches(':focus-within'));
+      const hadFocus = this.matches(':focus-within');
+      this.#owner?.tabSearch?.(this, 'collapsed', hadFocus);
+      // Standalone nobody else takes the focus: it stays on the tab itself instead of falling to the page.
+      this.#refocus = hadFocus && this.#owner === null;
     }
     this.#pendingMorph = true;
   }
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    if (this.#keepChanged) {
+      this.#keepChanged = false;
+      const target = (this.#owner as unknown as HTMLElement | null) ?? this;
+      this.#target = target;
+      if (this.keepTabs) target.style.removeProperty(EXPAND);
+      else target.style.setProperty(EXPAND, '1');
+    }
+    if (this.#refocus) {
+      this.#refocus = false;
+      this.focus();
+    }
     if (!this.#pendingMorph) return;
     this.#pendingMorph = false;
     this.#animate(this.#first ? undefined : this.expanded ? 1 : 0);

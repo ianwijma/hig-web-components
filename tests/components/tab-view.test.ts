@@ -403,6 +403,44 @@ test('TV-16 value changed from code while the focus is inside the pane it hides:
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('field');
 });
 
+test('TV-16b focus on the panel wrapper itself (Tab from the tab): value set from code moves the focus to the selected tab, not to the page', async () => {
+  await mount(VIEW('value="a"'));
+  await page.evaluate(() => (document.querySelector('glass-tab-view')!.shadowRoot!.getElementById('panel-0') as HTMLElement).focus());
+  expect(await focusedInShadow()).toBe('panel-0');
+  await page.evaluate(() => ((document.querySelector('glass-tab-view') as ViewEl).value = 'c'));
+  await settled();
+  expect(await focusedInShadow()).toBe('tab-2');
+});
+
+for (const attribute of ['disabled', 'hidden']) {
+  test(`TV-16c a focused tab that becomes ${attribute} hands the focus to the selected tab, not to the page`, async () => {
+    await mount(VIEW('activation="manual"'));
+    await tab(0).focus();
+    await page.keyboard.press('ArrowRight');
+    expect(await focusedInShadow()).toBe('tab-1');
+    expect(await value()).toBe('a');
+    await page.evaluate((name) => document.querySelector('glass-segment[value="b"]')!.setAttribute(name, ''), attribute);
+    await settled();
+    expect(await focusedInShadow()).toBe('tab-0');
+    // The focus on a tab that stays valid is left alone.
+    await page.keyboard.press('ArrowRight');
+    expect(await focusedInShadow()).toBe('tab-2');
+    await page.evaluate(() => ((document.querySelector('glass-tab-view') as ViewEl).value = 'b'));
+    await settled();
+    expect(await focusedInShadow()).toBe('tab-2');
+  });
+}
+
+test('TV-30 forced colours: the box does not stop the forced colours of the pane (forced-color-adjust is not none inside it)', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(VIEW());
+  const adjust = await page.evaluate(() => ({
+    box: getComputedStyle(document.querySelector('glass-tab-view')!.shadowRoot!.querySelector('.box')!).forcedColorAdjust,
+    pane: getComputedStyle(document.getElementById('pane-a')!).forcedColorAdjust,
+  }));
+  expect(adjust).toEqual({ box: 'auto', pane: 'auto' });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Looks
 
@@ -571,18 +609,26 @@ test('TV-26 disconnect: the observer is released, and the view works again when 
     return view.isUpdatePending;
   });
   expect(pendingAfterChange).toBe(false);
-  // Back in the page: the disabled first tab is seen and the second is selected.
+  expect(errors).toEqual([]);
+});
+
+test('TV-26b changes made while the view was out of the DOM are seen when it comes back (the same element)', async () => {
+  await mount(VIEW());
   await page.evaluate(async () => {
-    const view = document.createElement('glass-tab-view') as ViewEl;
-    view.innerHTML = '<glass-segment value="a" disabled>A</glass-segment><glass-segment value="b">B</glass-segment><div slot="panel">a</div><div slot="panel">b</div>';
-    document.body.append(view);
-    await view.updateComplete;
+    const view = document.querySelector('glass-tab-view') as ViewEl;
     view.remove();
+    await view.updateComplete;
+    // Selected tab disabled, a tab hidden and a tab added, all while detached.
+    view.querySelector('glass-segment[value="a"]')!.setAttribute('disabled', '');
+    view.querySelector('glass-segment[value="c"]')!.setAttribute('hidden', '');
     document.body.append(view);
     await view.updateComplete;
   });
   await settled();
+  // Tab A is disabled, C is hidden: only A and B draw, and B is selected.
   expect(await selection()).toEqual([false, true]);
+  expect(await value()).toBe('b');
+  expect(await panelsHidden()).toEqual([true, false]);
   expect(errors).toEqual([]);
 });
 

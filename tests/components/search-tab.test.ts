@@ -668,7 +668,7 @@ test('ST-24 Reduce Motion: the width jumps (only the two end widths are seen) an
 const CONTRAST_PAGE = (barAttributes = '', searchAttributes = '') => `<div id="storybook-root"><main><h1>Tabs</h1>${BAR(barAttributes, searchAttributes)}</main></div>`;
 
 for (const mode of ['default', 'keep-tabs'] as const) {
-  test(`ST-25 axe (${mode}): the collapsed and the expanded search tab are clean in light and dark, with no exception at all`, async () => {
+  test(`ST-25 (${mode}): axe finds nothing (no exception) collapsed and expanded, and, because axe cannot see roles set through ElementInternals, no ancestor of the expanded field has the role tab`, async () => {
     await mount(CONTRAST_PAGE('', mode === 'keep-tabs' ? 'keep-tabs' : ''));
     await page.evaluate(() => {
       document.documentElement.lang = 'en';
@@ -686,6 +686,19 @@ for (const mode of ['default', 'keep-tabs'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       expect(await found()).toEqual([]);
     }
+    // Axe reads the role attribute, not ElementInternals, so the real check is here: the roles of the flat-tree ancestors of the field.
+    const tabAncestors = await page.evaluate(() => {
+      const found: string[] = [];
+      let node: Node | null = document.querySelector('glass-search-field');
+      while (node) {
+        const el = node as Element & { internals?: ElementInternals };
+        if (el.nodeType === 1 && (el.internals?.role === 'tab' || el.getAttribute('role') === 'tab')) found.push(el.localName);
+        const slot: Node | null = (node as Element).assignedSlot ?? null;
+        node = slot ?? node.parentNode ?? (node as ShadowRoot).host ?? null;
+      }
+      return found;
+    });
+    expect(tabAncestors).toEqual([]);
     await page.evaluate(() => ((document.querySelector('glass-search-tab') as TabEl).expanded = false));
     await settled();
     expect(await found()).toEqual([]);
@@ -809,14 +822,134 @@ test('ST-30 focus survives every transition: expand by click, Esc, expand by key
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
 });
 
-test('ST-31 a standalone expanded search tab is no tab either', async () => {
+test('ST-31 a standalone search tab is a button with a tab stop (a tab needs a tablist); expanded it is no tab either, and Esc keeps the focus on it', async () => {
   await mount('<glass-search-tab>Search<glass-search-field slot="field" aria-label="Find" clear-label="Clear"></glass-search-field></glass-search-tab>');
-  await search().click();
+  const info = () => page.evaluate(() => ({ role: (document.querySelector('glass-search-tab') as TabEl).internals.role, tabindex: document.querySelector('glass-search-tab')!.getAttribute('tabindex') }));
+  expect(await info()).toEqual({ role: 'button', tabindex: '0' });
+  const onHost = () => page.evaluate(() => document.activeElement === document.querySelector('glass-search-tab'));
+  await page.keyboard.press('Tab');
+  expect(await onHost()).toBe(true);
+  await page.keyboard.press('Enter');
   await settled();
-  expect(await page.evaluate(() => (document.querySelector('glass-search-tab') as TabEl).internals.role)).toBe('none');
+  expect(await expanded()).toBe(true);
+  expect(await focused()).toBe('field');
+  expect(await info()).toEqual({ role: 'none', tabindex: '-1' });
   await page.keyboard.press('Escape');
   await settled();
-  expect(await page.evaluate(() => (document.querySelector('glass-search-tab') as TabEl).internals.role)).toBe('tab');
+  expect(await expanded()).toBe(false);
+  expect(await info()).toEqual({ role: 'button', tabindex: '0' });
+  expect(await onHost()).toBe(true);
+});
+
+test('ST-32 moved in the DOM while expanded (the search tab, then the whole bar): the roles and the width of the field are given back', async () => {
+  await mount(BAR());
+  await search().click();
+  await settled();
+  const state = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('glass-tab-bar') as BarEl;
+      const tab = document.querySelector('glass-search-tab') as TabEl;
+      return {
+        expand: bar.style.getPropertyValue('--glass-tab-bar-expand'),
+        searchRole: tab.internals.role,
+        previousRole: (document.querySelector('glass-tab-bar-item[value="a"]') as TabEl).internals.role,
+        group: bar.shadowRoot!.querySelector('.tabs')!.getAttribute('role'),
+        field: Math.round(document.querySelector('glass-search-field')!.getBoundingClientRect().width),
+      };
+    });
+  const before = await state();
+  expect(before.expand).toBe('1');
+  expect(before.field).toBeGreaterThan(100);
+  await page.evaluate(() => document.querySelector('glass-tab-bar')!.append(document.querySelector('glass-search-tab')!));
+  await settled();
+  expect(await state()).toEqual(before);
+  await page.evaluate(() => document.body.append(document.querySelector('glass-tab-bar')!));
+  await settled();
+  expect(await state()).toEqual(before);
+  expect(await expanded()).toBe(true);
+});
+
+test('ST-33 minimised set from code while the search tab is expanded is not kept', async () => {
+  await mount(BAR());
+  await search().click();
+  await settled();
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar') as BarEl).minimised = true));
+  await settled();
+  expect(await page.evaluate(() => (document.querySelector('glass-tab-bar') as BarEl).minimised)).toBe(false);
+});
+
+test('ST-34 keep-tabs changed while expanded reaches the bar: the layout and the roles follow, both ways', async () => {
+  await mount(BAR());
+  await search().click();
+  await settled();
+  const state = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('glass-tab-bar') as BarEl;
+      return {
+        keep: bar.hasCustomState('search-keep'),
+        items: bar.shadowRoot!.querySelector('.items')!.getAttribute('role'),
+        a: (document.querySelector('glass-tab-bar-item[value="a"]') as TabEl).internals.role,
+        expand: bar.style.getPropertyValue('--glass-tab-bar-expand'),
+      };
+    });
+  const compact = await state();
+  expect(compact).toMatchObject({ keep: false, items: null, expand: '1', a: 'button' });
+  await page.evaluate(() => ((document.querySelector('glass-search-tab') as TabEl).keepTabs = true));
+  await settled();
+  const kept = await state();
+  expect(kept).toMatchObject({ keep: true, items: 'tablist', expand: '', a: 'tab' });
+  await page.evaluate(() => ((document.querySelector('glass-search-tab') as TabEl).keepTabs = false));
+  await settled();
+  expect(await state()).toMatchObject({ keep: false, items: null, expand: '1', a: 'button' });
+});
+
+test('ST-35 a hidden previous tab is not the tab the search returns to', async () => {
+  await mount(BAR('value="b"'));
+  await search().click();
+  await settled();
+  await page.evaluate(() => ((document.querySelector('glass-tab-bar-item[value="b"]') as HTMLElement).hidden = true));
+  await settled();
+  await page.evaluate(() => ((document.querySelector('glass-search-tab') as TabEl).expanded = false));
+  await settled();
+  expect(await value()).toBe('a');
+});
+
+test('ST-36 collapsing with no usable tab keeps the search tab selected and keeps the focus on it', async () => {
+  await mount(BAR());
+  await search().click();
+  await settled();
+  expect(await focused()).toBe('field');
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('glass-tab-bar-item')) (el as TabEl).disabled = true;
+  });
+  await settled();
+  await page.evaluate(() => ((document.querySelector('glass-search-tab') as TabEl).expanded = false));
+  await settled();
+  expect(await value()).toBe('s');
+  expect(await page.evaluate(() => (document.querySelector('glass-search-tab') as TabEl).selected)).toBe(true);
+  expect(await focused()).toBe('s');
+});
+
+test('ST-37 a search tab defined before its bar is drawn as part of the bar once the bar is defined', async () => {
+  await page.evaluate(async (helper) => {
+    window.glassSearchTab.defineSearch();
+    document.body.innerHTML =
+      '<glass-tab-bar platform="ios" aria-label="Sections" style="inline-size: 360px"><glass-tab-bar-item value="a">A</glass-tab-bar-item><glass-search-tab slot="search" value="s">Search<glass-search-field slot="field" aria-label="Find" clear-label="Clear"></glass-search-field></glass-search-tab></glass-tab-bar>';
+    const settle = new Function(`${helper}; return settle;`)() as () => Promise<void>;
+    await settle();
+  }, SETTLE);
+  const info = () =>
+    page.evaluate(() => {
+      const tab = document.querySelector('glass-search-tab') as TabEl;
+      return { standalone: tab.hasCustomState('standalone'), surface: !!tab.shadowRoot!.querySelector('glass-surface'), role: tab.internals.role };
+    });
+  expect(await info()).toEqual({ standalone: true, surface: true, role: 'button' });
+  await page.evaluate(async (helper) => {
+    window.glassSearchTab.defineAll();
+    const settle = new Function(`${helper}; return settle;`)() as () => Promise<void>;
+    await settle();
+  }, SETTLE);
+  expect(await info()).toEqual({ standalone: false, surface: false, role: 'tab' });
 });
 
 test('ST-26 axe contrast of the collapsed and the expanded search tab', async () => {

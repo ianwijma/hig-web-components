@@ -55,8 +55,8 @@ interface TabItem {
  * string without one); a `value` that matches nothing is kept and selects when its segment arrives; without a choice the
  * first enabled tab is selected. A disabled or removed selected tab hands the selection to the next enabled one, without an event.
  * A change by the user fires the native `input` (bubbles, composed) and then `change` (bubbles), once, only on a real change;
- * `value` set from code fires nothing. No custom events (P6). Not form-associated. If `value` is set from code while the focus
- * is inside the pane that is hidden by it, the focus moves to the selected tab.
+ * `value` set from code fires nothing. No custom events (P6). Not form-associated. If the focus is inside a pane or on a panel
+ * that a change hides, or on a tab that a change disables or hides, the focus moves to the selected tab.
  *
  * Keys (APG Tabs, horizontal): Left and Right (swapped in right-to-left text), Home, End; focus wraps and disabled tabs are
  * skipped; Up and Down do nothing. `activation="automatic"` (default, D: P19) selects with the focus; `manual` only moves the
@@ -269,6 +269,8 @@ export class GlassTabView extends GlassElement {
     // Before `super`: the first render reads the children, and the ones that arrive later are seen from here on.
     this.#observe();
     super.connectedCallback();
+    // Changes made while it was out of the DOM were not seen by the observer: draw again.
+    if (this.hasUpdated) this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
@@ -307,10 +309,29 @@ export class GlassTabView extends GlassElement {
     const { moreContrast, reducedTransparency } = this.#preferences.value;
     this.setCustomState('more-contrast', moreContrast);
     this.setCustomState('reduced-transparency', reducedTransparency);
-    const before = this.#selected;
     this.#reconcile();
-    // The focus is in the pane this change hides: the selected tab takes it after the render.
-    if (before && this.#selected && before.element !== this.#selected.element && before.pane?.matches(':focus-within')) this.#refocus = true;
+    // The focus is on something this change hides, disables or removes: the selected tab takes it after the render.
+    if (this.#selected && this.#focusLost()) this.#refocus = true;
+  }
+
+  /**
+   * True when the focus is on a part that the render is about to hide, disable or remove: a pane or the panel around it that is
+   * no longer selected, or a tab that is now disabled, hidden or gone. A focus that stays valid is left alone.
+   */
+  #focusLost(): boolean {
+    const selected = this.#selected;
+    const items = this.#items();
+    const active = (this.renderRoot as ShadowRoot | undefined)?.activeElement ?? null;
+    const match = active?.id.match(/^(tab|panel)-(\d+)$/);
+    if (active && match) {
+      const item = items.find((candidate) => candidate.index === Number(match[2]));
+      return match[1] === 'tab' ? !item || item.disabled : !item || item.element !== selected?.element;
+    }
+    const panes = Array.from(this.children).filter((child) => child.getAttribute('slot') === 'panel');
+    const focused = panes.find((pane) => pane.matches(':focus-within'));
+    if (!focused) return false;
+    const owner = items.find((candidate) => candidate.pane === focused);
+    return !owner || owner.element !== selected?.element;
   }
 
   /** The position of the selected tab among the visible ones, or -1. */
