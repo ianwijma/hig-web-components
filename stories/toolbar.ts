@@ -172,9 +172,14 @@ export async function openOverflow(root: HTMLElement): Promise<void> {
   for (const element of bars) await element.updateComplete;
   // The overflow is laid out in a microtask after the first render and once the bars are in the page.
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const frame = (): Promise<unknown> => new Promise((resolve) => requestAnimationFrame(resolve));
   for (const element of bars) {
     const button = element.shadowRoot?.querySelector<HTMLElement & { updateComplete: Promise<unknown> }>('.overflow');
-    if (!button || button.hidden) continue;
+    if (!button) continue;
+    // The bar measures its items once they have upgraded and laid out in a frame of its own, so a slow page shows the button later:
+    // wait for it (at most about two seconds of frames) instead of clicking a button that is not shown yet.
+    for (let frames = 0; button.hidden && frames < 120; frames++) await frame();
+    if (button.hidden) continue;
     await button.updateComplete;
     button.click();
   }
