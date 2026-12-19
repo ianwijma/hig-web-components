@@ -107,7 +107,7 @@ export const widgetStyles = css`
     pointer-events: none;
   }
 
-  /* Accented (the tinted Home Screen look): the glass takes the accent colour, the content is monochrome, [accent] keeps colour. */
+  /* Accented (the tinted Home Screen look): the glass takes the accent colour, the content is monochrome, [widget-accentable] keeps colour. */
   :host(:state(rendering-accented)) [part='background'],
   :host(:state(rendering-vibrant)) [part='background'] {
     display: none;
@@ -132,7 +132,7 @@ export const widgetStyles = css`
     filter: grayscale(1);
   }
   /* The accent tint: the accent colour lightened a little, so it reads on the dark glass. */
-  :host(:state(rendering-accented)) ::slotted([accent]) {
+  :host(:state(rendering-accented)) ::slotted([widget-accentable]) {
     /* glass-allow-value: the accent is lightened towards white to read on the dark tint */
     color: color-mix(in srgb, var(--glass-color-accent) 75%, white);
     filter: none;

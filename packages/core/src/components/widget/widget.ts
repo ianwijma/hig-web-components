@@ -40,7 +40,7 @@ export type GlassWidgetRenderingMode = (typeof WIDGET_RENDERING_MODES)[number];
  *
  * `rendering-mode` (Apple's `WidgetRenderingMode`): `full-color` (default) is the glass card with the content in full
  * colour. `accented` is the tinted Home Screen look: the glass is tinted with the accent colour (`accent` setting), the
- * content is monochrome, the elements that carry the attribute `accent` take the accent colour, and the `background` slot
+ * content is monochrome, the elements that carry the attribute `widget-accentable` (Apple's `widgetAccentable`) take the accent colour, and the `background` slot
  * is not shown (Apple removes the background there). `vibrant` is the Lock Screen look: clear glass, no background slot,
  * monochrome content. The accessory families use `vibrant` when `rendering-mode` is not set (by rule P19). Light and dark
  * follow the `color-scheme` setting.
@@ -55,7 +55,7 @@ export type GlassWidgetRenderingMode = (typeof WIDGET_RENDERING_MODES)[number];
  *
  * @example
  * // <glass-widget family="system-medium"><strong>Weather</strong><span>21°</span></glass-widget>
- * // <glass-widget family="system-small" rendering-mode="accented"><span accent>7</span> tasks</glass-widget>
+ * // <glass-widget family="system-small" rendering-mode="accented"><span widget-accentable>7</span> tasks</glass-widget>
  *
  * @tagname glass-widget
  *

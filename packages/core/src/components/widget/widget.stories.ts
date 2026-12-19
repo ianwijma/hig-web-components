@@ -12,11 +12,11 @@ const meta: Meta = {
 };
 export default meta;
 
-const CONTENT = '<strong>Tasks</strong><br /><span accent>7</span> left today';
+const CONTENT = '<strong>Tasks</strong><br /><span widget-accentable>7</span> left today';
 
 const DIM = 'opacity: 0.7';
 const SMALL = `<glass-text text-style="headline">Tasks</glass-text>
-<glass-text accent text-style="title-1" emphasized>7</glass-text>
+<glass-text widget-accentable text-style="title-1" emphasized>7</glass-text>
 <glass-text text-style="caption-1" style="${DIM}">left today</glass-text>`;
 const MEDIUM = `${SMALL}
 <glass-text text-style="caption-1" style="${DIM}">Next: Review at 3 PM</glass-text>`;
@@ -29,7 +29,7 @@ const FAMILY_CONTENT: Record<string, string> = {
   'system-medium': MEDIUM,
   'system-large': LARGE,
   'system-extra-large': LARGE,
-  'accessory-circular': `<glass-text accent text-style="title-2" emphasized>7</glass-text><glass-text text-style="caption-2">tasks</glass-text>`,
+  'accessory-circular': `<glass-text widget-accentable text-style="title-2" emphasized>7</glass-text><glass-text text-style="caption-2">tasks</glass-text>`,
   'accessory-rectangular': `<glass-text text-style="caption-1" emphasized>Tasks</glass-text>
 <glass-text text-style="caption-1">7 left today</glass-text>
 <glass-text text-style="caption-1" style="${DIM}">Next: 3 PM</glass-text>`,

@@ -1,5 +1,5 @@
 // glass-widget (S46 C7-01): families and their sizes, size overrides, radii, rendering modes (full-color, accented, vibrant),
-// the accessory default, the background slot, the accent attribute and the label.
+// the accessory default, the background slot, the widget-accentable attribute and the label.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
@@ -193,8 +193,8 @@ test('full-color shows the background slot and no tint', async () => {
   expect(await hasPart('surface')).toBe(true);
 });
 
-test('accented: the background slot is hidden, the glass is tinted, content is monochrome and [accent] keeps its colour', async () => {
-  await mount('<glass-widget platform="ios" rendering-mode="accented"><div slot="background"></div><p id="plain">Plain</p><p id="hot" accent>Hot</p></glass-widget>');
+test('accented: the background slot is hidden, the glass is tinted, content is monochrome and [widget-accentable] keeps its colour', async () => {
+  await mount('<glass-widget platform="ios" rendering-mode="accented"><div slot="background"></div><p id="plain">Plain</p><p id="hot" widget-accentable>Hot</p></glass-widget>');
   expect(await hasState('rendering-accented')).toBe(true);
   expect(await partStyle('background', 'display')).toBe('none');
   expect(await partStyle('tint', 'display')).toBe('block');
@@ -207,7 +207,7 @@ test('accented: the background slot is hidden, the glass is tinted, content is m
 });
 
 test('accented tint follows the accent setting (the accent lightened 25 percent towards white)', async () => {
-  await mount('<glass-widget platform="ios" rendering-mode="accented" accent="rgb(255, 0, 0)"><p id="hot" accent>Hot</p></glass-widget>');
+  await mount('<glass-widget platform="ios" rendering-mode="accented" accent="rgb(255, 0, 0)"><p id="hot" widget-accentable>Hot</p></glass-widget>');
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('hot')!).color)).toBe('color(srgb 1 0.25 0.25)');
 });
 
