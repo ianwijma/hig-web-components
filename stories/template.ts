@@ -16,6 +16,8 @@ export interface ComponentStories {
   states: { name: string; attributes: Record<string, string | boolean>; properties?: Record<string, unknown> }[];
   /** The size axis of the Sizes story columns. Default: the `control-size` attribute with every control size. */
   sizes?: { attribute: string; values: readonly string[] };
+  /** Draw the Default story on the page background (`wrapper()`), for a component whose own look is translucent and has no fill behind its text. */
+  page?: boolean;
 }
 
 /** Platforms shown as rows of the Sizes story. */
@@ -102,7 +104,11 @@ export function defaultStory(config: ComponentStories): StoryObj {
     render: (args) => {
       config.register?.();
       const { attributes, properties } = toAttributes(config.tag, args as Record<string, unknown>);
-      return renderComponent(config.tag, attributes, config.content, properties);
+      const element = renderComponent(config.tag, attributes, config.content, properties);
+      if (!config.page) return element;
+      const root = wrapper();
+      root.append(element);
+      return root;
     },
   };
 }
