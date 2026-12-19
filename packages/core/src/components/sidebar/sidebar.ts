@@ -187,6 +187,9 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
   #syncQueued = false;
   #controlSize: GlassControlSize | undefined;
   #dimmed = false;
+  /** The element that had the focus when a fixed sidebar collapsed (the `<nav>` holds the focus meanwhile), and whether the `<nav>` got a `tabindex` for it. */
+  #focusHolder: HTMLElement | null = null;
+  #navTabindex = false;
 
   /** The window splitter: the pointer drag and the arrow keys of the handle (the shared resize helper). */
   readonly #splitter = new ResizeHandleController(this, {
@@ -206,6 +209,9 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
     super();
     // `aria-label`, `aria-labelledby` and `aria-describedby` of the host name the `<nav>`; the `label` names it otherwise.
     new GlassLabelController(this, () => this.renderRoot?.querySelector('nav'), { fallbackName: () => this.label || null });
+    // The tree (not the plain box of a sidebar of links) and the resize handle are named the same way: `aria-label`, `aria-labelledby` or `label`.
+    new GlassLabelController(this, () => (this.#links ? null : this.renderRoot?.querySelector('[part="list"]')), { fallbackName: () => this.label || null });
+    new GlassLabelController(this, () => this.renderRoot?.querySelector('[part="divider"]'), { fallbackName: () => this.label || null });
     // Registered before the listbox listener of the base: a key the tree uses is not read as a selection key.
     this.addEventListener('keydown', this.#onTreeKeyDown);
     this.addEventListener('click', this.#onClick);
@@ -299,7 +305,13 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
   }
 
   protected override listItemSelectable(item: HTMLElement): boolean {
-    return item instanceof GlassSidebarItem;
+    // Without a selection the items take focus but nothing is selected: no click, key or `aria-selected`.
+    return item instanceof GlassSidebarItem && this.selection !== 'none';
+  }
+
+  /** Focus selects in a single sidebar, but not while a keyboard drag carries an item: moving to a drop target is not a choice. */
+  protected override get listSelectionFollowsFocus(): boolean {
+    return this.selection === 'single' && !this.dragAndDrop?.active;
   }
 
   protected override listRefreshed(): void {
@@ -483,8 +495,21 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
     if (!dnd) return;
     for (const item of wanted) {
       if (this.#drops.has(item)) continue;
-      this.#drops.set(item, dnd.target(item, { label: () => item.itemValue, onDrop: (data) => this.#keyboardDrop(item, data) }));
+      // The item handles the native drag events itself, so the `drop` reaches the app as the browser made it: the helper adds only the keyboard path.
+      this.#drops.set(
+        item,
+        dnd.target(item, { keyboardOnly: true, label: () => this.#itemLabel(item), onDrop: (data) => this.#keyboardDrop(item, data) }),
+      );
     }
+  }
+
+  /** The visible label of an item (the text of its default slot), else its `value`. This is what the drop announcement says. */
+  #itemLabel(item: GlassSidebarItem): string {
+    let text = '';
+    for (const node of item.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE || (node instanceof Element && !node.hasAttribute('slot'))) text += node.textContent ?? '';
+    }
+    return text.replace(/\s+/g, ' ').trim() || item.itemValue;
   }
 
   /**
@@ -557,8 +582,42 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
     if (!inside) return;
     const handle = this.renderRoot?.querySelector<HTMLElement>('[part="divider"]');
     if (active === handle) return;
-    if (handle) handle.focus();
-    else (active as HTMLElement).blur();
+    if (handle) {
+      handle.focus();
+      return;
+    }
+    // A fixed sidebar has no handle: the `<nav>` takes the focus (like a pane of the split view takes it on its base), so it does not fall
+    // to the page. The element that had it is remembered and gets it back when the sidebar opens again.
+    const nav = this.renderRoot?.querySelector<HTMLElement>('nav');
+    if (!nav) {
+      (active as HTMLElement).blur();
+      return;
+    }
+    this.#focusHolder = active as HTMLElement;
+    this.#navTabindex = !nav.hasAttribute('tabindex');
+    if (this.#navTabindex) nav.tabIndex = -1;
+    nav.focus({ preventScroll: true });
+  }
+
+  /** The sidebar opened again: the focus goes back to the element it left, if the `<nav>` still holds it (the user did not go elsewhere). */
+  #restoreFocus(): void {
+    const holder = this.#focusHolder;
+    this.#focusHolder = null;
+    const nav = this.renderRoot?.querySelector<HTMLElement>('nav');
+    const navHasFocus = !!nav && this.#deepActive() === nav;
+    const temporary = this.#navTabindex;
+    this.#navTabindex = false;
+    const done = (): void => {
+      if (temporary) nav?.removeAttribute('tabindex');
+    };
+    if (!holder || !navHasFocus) {
+      done();
+      return;
+    }
+    void this.updateComplete.then(() => {
+      if (!this.collapsed && holder.isConnected) holder.focus();
+      done();
+    });
   }
 
   async #enter(): Promise<void> {
@@ -653,6 +712,7 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
       this.dispatchEvent(new ToggleEvent('toggle', { oldState: was ? 'closed' : 'open', newState: this.collapsed ? 'closed' : 'open' }));
     }
     this.#user = false;
+    if (!this.collapsed) this.#restoreFocus();
     void (this.collapsed ? this.#exit() : this.#enter());
   }
 
@@ -668,7 +728,6 @@ export class GlassSidebar extends GlassListCore implements GlassSidebarItemOwner
         role="separator"
         aria-orientation="vertical"
         aria-controls=${NAV_ID}
-        aria-label=${ifDefined(this.label || undefined)}
         aria-valuenow=${now}
         aria-valuemin=${min}
         aria-valuemax=${max}

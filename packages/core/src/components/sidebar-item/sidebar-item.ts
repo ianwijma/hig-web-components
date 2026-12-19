@@ -26,7 +26,8 @@ export interface GlassSidebarItemOwner {
  *   host has no role. An item without `href` in such a sidebar renders a native `<button>`.
  * - `drop-target`: the item takes native drag and drop. `dragenter` and `dragover` call `preventDefault()` and show the
  *   `drop-active` look (an accent ring, a stronger one with Increase Contrast); `dragleave` and `drop` end it. The native `drop`
- *   event bubbles to the app untouched. The keyboard alternative is the `dragAndDrop` property of the sidebar.
+ *   event bubbles to the app untouched (not cancelled), also when the sidebar has a `dragAndDrop`: the helper is registered
+ *   for the keyboard path only. The keyboard alternative is the `dragAndDrop` property of the sidebar.
  *
  * Not form-associated, fires no event. The size follows the `control-size` setting of the sidebar (S37).
  *

@@ -463,13 +463,21 @@ test('S37-17 selection="multiple": Space toggles and the selection can hold seve
   expect(await selectedIds()).toEqual(['inbox', 'sent']);
 });
 
-test('S37-18 selection="none": the items take focus but nothing is selected', async () => {
+test('S37-18 selection="none": the items take focus but a click, Enter and Space select nothing, fire no event and set no aria-selected', async () => {
   await mount(TREE.replace('id="s"', 'id="s" selection="none"'));
   await focusItem('inbox');
   await page.keyboard.press('ArrowDown');
   expect(await focused()).toBe('sent');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await page.locator('#trash').click();
+  await page.locator('#work').click();
   expect(await selectedIds()).toEqual([]);
   expect(await events()).toEqual([]);
+  const aria = await page.evaluate(() =>
+    [...document.querySelectorAll('glass-sidebar-item')].map((item) => [item.id, item.hasAttribute('aria-selected'), (item as unknown as Internals).internals.ariaSelected]),
+  );
+  expect(aria.filter(([, attribute, internal]) => attribute || internal)).toEqual([]);
 });
 
 // S37-19: links.
@@ -1067,12 +1075,20 @@ test('S37-52 keyboard drop: pick up a source, move to a drop-target item, Enter 
   expect(await focused()).toBe('inbox');
   await page.keyboard.press('ArrowDown');
   expect(await focused()).toBe('sent');
-  const before = await events();
+  // Moving to the target while carrying an item is not a choice: nothing is selected and no event fires on the way.
+  expect(await selectedIds()).toEqual([]);
+  expect(await events()).toEqual([]);
   await page.keyboard.press('Enter');
   expect(await received()).toEqual(['sent:hello']);
-  // The key was the drop: it did not select again.
-  expect(await events()).toEqual(before);
-  await page.waitForFunction(() => document.querySelector('[data-glass-announcer]')?.textContent?.includes('dropped Source on sent') ?? false);
+  // The key was the drop: it did not select either.
+  expect(await selectedIds()).toEqual([]);
+  expect(await events()).toEqual([]);
+  // The announcement names the item by its visible label, not by its value.
+  await page.waitForFunction(() => document.querySelector('[data-glass-announcer]')?.textContent?.includes('dropped Source on Sent') ?? false);
+  // Carrying is over: the selection follows the focus again.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  expect(await selectedIds()).toEqual(['work']);
   expect(await page.evaluate(() => (window as unknown as { dnd: { active: HTMLElement | null } }).dnd.active)).toBeNull();
 });
 
@@ -1320,4 +1336,117 @@ test('S37-65 a value set before the tags are defined is not lost: collapsed, wid
     return { width: side.width, collapsed: side.collapsed, box: Math.round(side.getBoundingClientRect().width), dnd: side.dragAndDrop === marker, selected: sent.selected, attribute: side.hasAttribute('collapsed') };
   }, TREE);
   expect(result).toEqual({ width: 300, collapsed: true, box: 0, dnd: true, selected: true, attribute: true });
+});
+
+// Review findings (S37 round 2).
+test('S37-66 with a DragAndDrop on the sidebar the native drop still reaches the app uncancelled, and the drop look still works', async () => {
+  await mountKeyboardDrop();
+  await page.evaluate(() => {
+    (window as unknown as { drops: boolean[] }).drops = [];
+    document.getElementById('s')!.addEventListener('drop', (event) => (window as unknown as { drops: boolean[] }).drops.push(event.defaultPrevented));
+  });
+  expect(await dragEvent('sent', 'dragenter')).toBe(true);
+  expect(await dragEvent('sent', 'dragover')).toBe(true);
+  expect(await dropActive('sent')).toBe(true);
+  await dragEvent('sent', 'drop');
+  expect(await dropActive('sent')).toBe(false);
+  expect(await page.evaluate(() => (window as unknown as { drops: boolean[] }).drops)).toEqual([false]);
+  // The app's one listener got the native drop (no data in this synthetic one); the helper's keyboard callback made no second event.
+  expect(await received()).toEqual(['sent:']);
+});
+
+test('S37-67 the drop announcement says the visible label of the item, and its value when it has no text', async () => {
+  const markup = DROP_TREE.replace('<glass-sidebar-item id="sent" drop-target value="sent">Sent</glass-sidebar-item>', '<glass-sidebar-item id="sent" drop-target value="sent">Sent <b>mail</b></glass-sidebar-item><glass-sidebar-item id="star" drop-target value="starred"><span slot="icon">*</span></glass-sidebar-item>');
+  await mountKeyboardDrop(markup);
+  await page.evaluate(() => document.getElementById('src')!.focus());
+  await page.keyboard.press('Enter');
+  await focusItem('sent');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-glass-announcer]')?.textContent?.includes('dropped Source on Sent mail') ?? false);
+  await page.evaluate(() => document.getElementById('src')!.focus());
+  await page.keyboard.press('Enter');
+  await focusItem('star');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-glass-announcer]')?.textContent?.includes('dropped Source on starred') ?? false);
+});
+
+test('S37-68 the sidebar fills the height it is given by default, and block-size overrides it', async () => {
+  await mount(`<div style="display: flex; block-size: 300px">${TREE.replace(' style="block-size: 400px"', '')}</div>`);
+  expect(await page.evaluate(() => Math.round(document.getElementById('s')!.getBoundingClientRect().height))).toBe(300);
+  await page.evaluate(() => document.getElementById('s')!.style.setProperty('block-size', '200px'));
+  expect(await page.evaluate(() => Math.round(document.getElementById('s')!.getBoundingClientRect().height))).toBe(200);
+});
+
+test('S37-69 a sidebar narrower than its width keeps the icons at the leading edge in view', async () => {
+  const markup = TREE.replace(' style="block-size: 400px"', ' style="block-size: 400px; inline-size: 100px"').replace(
+    '<glass-sidebar-item id="inbox" value="inbox">',
+    '<glass-sidebar-item id="inbox" value="inbox"><span slot="icon" id="ico" style="display: inline-block; inline-size: 16px; block-size: 16px"></span>',
+  );
+  await mount(markup);
+  for (const dir of ['ltr', 'rtl']) {
+    await page.evaluate((d) => document.getElementById('s')!.setAttribute('dir', d), dir);
+    await settled(50);
+    const result = await page.evaluate(() => {
+      const side = document.getElementById('s')!.getBoundingClientRect();
+      const icon = document.getElementById('ico')!.getBoundingClientRect();
+      return { width: Math.round(side.width), inside: icon.left >= side.left - 0.5 && icon.right <= side.right + 0.5 };
+    });
+    expect(result).toEqual({ width: 100, inside: true });
+  }
+});
+
+test('S37-70 the tree and the handle are named by aria-label, aria-labelledby or label', async () => {
+  const names = () =>
+    page.evaluate(() => {
+      const root = document.getElementById('s')!.shadowRoot!;
+      const label = (element: Element) => element.getAttribute('aria-label') ?? ((element as HTMLElement & { ariaLabelledByElements?: Element[] }).ariaLabelledByElements ?? []).map((e) => e.textContent).join(' ');
+      return { tree: label(root.querySelector('[part="list"]')!), handle: label(root.querySelector('[part="divider"]')!) };
+    });
+  await mount(TREE);
+  expect(await names()).toEqual({ tree: 'Mail', handle: 'Mail' });
+  await mount(TREE.replace(' label="Mail"', ' aria-label="Boxes"'));
+  expect(await names()).toEqual({ tree: 'Boxes', handle: 'Boxes' });
+  await mount(`<h2 id="t">Places</h2>${TREE.replace(' label="Mail"', ' aria-labelledby="t"')}`);
+  expect(await names()).toEqual({ tree: 'Places', handle: 'Places' });
+  // A sidebar of links names its nav; the plain box has no role and no name of its own.
+  await mount(LINKS);
+  expect(await page.evaluate(() => document.getElementById('s')!.shadowRoot!.querySelector('[part="list"]')!.hasAttribute('aria-label'))).toBe(false);
+});
+
+test('S37-71 a fixed sidebar that collapses with the focus inside keeps the focus on itself, and gives it back when it opens', async () => {
+  await mount(TREE.replace('id="s"', 'id="s" fixed motion="none"'));
+  await focusItem('sent');
+  await page.evaluate(async () => {
+    const side = document.getElementById('s') as SideEl;
+    side.collapse();
+    await side.updateComplete;
+  });
+  await settled();
+  expect(await focused()).toBe('s>nav');
+  expect(await page.evaluate(() => document.getElementById('s')!.shadowRoot!.querySelector('nav')!.hasAttribute('tabindex'))).toBe(true);
+  await page.evaluate(async () => {
+    const side = document.getElementById('s') as SideEl;
+    side.expand();
+    await side.updateComplete;
+  });
+  await settled();
+  expect(await focused()).toBe('sent');
+  expect(await page.evaluate(() => document.getElementById('s')!.shadowRoot!.querySelector('nav')!.hasAttribute('tabindex'))).toBe(false);
+});
+
+test('S37-72 a group header owns its content in tree mode; a plain disclosure and a group in links mode have no aria-owns', async () => {
+  await mount(`<glass-disclosure-group id="plain" label="Plain" open></glass-disclosure-group>${TREE}`);
+  const owns = (id: string) =>
+    page.evaluate((groupId) => {
+      const root = document.getElementById(groupId)!.shadowRoot!;
+      const summary = root.querySelector('summary')!;
+      const target = summary.getAttribute('aria-owns');
+      return { owns: target, found: target ? root.getElementById(target)?.getAttribute('role') ?? null : null };
+    }, id);
+  const tree = await owns('g');
+  expect(tree.owns).not.toBeNull();
+  expect(tree.found).toBe('group');
+  expect(await owns('plain')).toEqual({ owns: null, found: null });
+  await mount(LINKS);
+  expect((await owns('g')).owns).toBeNull();
 });

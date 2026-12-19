@@ -21,6 +21,9 @@ export const sidebarStyles = [
       position: relative;
       box-sizing: border-box;
       flex: none;
+      /* The default height is the room that is there (the parent's height, or the row of a flex container); an author sets \`block-size\` to change it. */
+      block-size: 100%;
+      align-self: stretch;
       inline-size: calc(var(--_glass-sidebar-width, var(--glass-size-sidebar-width)) * var(--glass-sidebar-reveal, 1));
       color: var(--glass-color-label);
       font-family: var(--glass-font-sans);
@@ -28,6 +31,10 @@ export const sidebarStyles = [
     }
     :host([hidden]) {
       display: none;
+    }
+    /* A fixed sidebar that collapsed with the focus inside holds the focus on the nav (no handle): no ring on a box of no size. */
+    .nav:focus {
+      outline: none;
     }
     /*
      * What the groups take from the sidebar. A custom property is substituted where it is declared: the groups have their own
@@ -76,6 +83,13 @@ export const sidebarStyles = [
       inset-inline-end: 0;
       box-sizing: border-box;
       inline-size: var(--_glass-sidebar-width, var(--glass-size-sidebar-width));
+    }
+    /*
+     * At rest the content is as wide as the host, so a host that is narrower than its width (a page that squeezes it) lays the rows
+     * out in that room and the icons at the leading edge stay. Only the motion keeps the full width, anchored at the trailing edge.
+     */
+    :host(:not(:state(revealing))) .body {
+      inline-size: 100%;
     }
     /* The radius comes from the \`radius\` attribute of the surface (the sheet radius). */
     .surface {
