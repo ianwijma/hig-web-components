@@ -1043,6 +1043,7 @@ test('Reduce Motion fades the new rows and motion="none" shows them at once', as
 
 // --- Accessibility ---
 
+// 30 s: axe runs 3 analyses per call; WebKit needs about 2 s per analysis, so the 5 s default is too short.
 test('axe finds no violations in an open outline', async () => {
   // A page the way a story has it: a main landmark with a heading.
   await mount('selection="single"', { expanded: ['docs', 'reports'], wrapper: '<div id="storybook-root"><main><h1>Outline</h1>%</main></div>' });
@@ -1052,4 +1053,4 @@ test('axe finds no violations in an open outline', async () => {
     await outline.updateComplete;
   });
   expect(await axeViolations(page)).toEqual([]);
-});
+}, 30_000);

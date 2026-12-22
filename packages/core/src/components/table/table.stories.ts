@@ -108,13 +108,13 @@ export const AccessibilityIncreaseContrast: StoryObj = {
   },
 };
 
-/** A long table in a scroll view: the header sticks to the top. */
+/** A long table in a scroll view: the header sticks to the top. 60 rows are about ten times the height of the view; more only slow axe down (WebKit passed 30 s with 500). */
 export const LongTable: StoryObj = {
   tags: ['focusable'],
   render: () => {
     register();
     const rows: GlassTableRow[] = [];
-    for (let index = 0; index < 500; index += 1) {
+    for (let index = 0; index < 60; index += 1) {
       rows.push({ id: `row-${index}`, cells: { name: `Item ${index + 1}`, size: (index * 37) % 1000, kind: index % 3 === 0 ? 'Folder' : 'Document' } });
     }
     const table = document.createElement('glass-table') as GlassTable;

@@ -1578,6 +1578,7 @@ test('no warning for a normal table, and a duplicate row id warns once', async (
   expect(own().filter((text) => text.includes('same id'))).toHaveLength(1);
 });
 
+// 60 s: axe runs 3 analyses per call and two calls here; WebKit needs about 2 s per analysis (about 13 s), so the 5 s default is too short.
 test('axe finds no violations in a plain, a sorted and a selectable table', async () => {
   // A page the way a story has it: a main landmark with a heading.
   await mount('sort-key="name" sort-direction="ascending"', { wrapper: '<div id="storybook-root"><main><h1>Table</h1>%</main></div>' });
@@ -1589,4 +1590,4 @@ test('axe finds no violations in a plain, a sorted and a selectable table', asyn
   });
   await settled();
   expect(await axeViolations(page)).toEqual([]);
-});
+}, 60_000);

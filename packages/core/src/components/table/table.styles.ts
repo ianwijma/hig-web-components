@@ -51,6 +51,9 @@ export const tableStyles = [
       border-collapse: separate;
       border-spacing: 0;
       table-layout: fixed;
+      /* In quirks mode (a page without a doctype) a table does not inherit the font: it falls back to 16px and a normal line height, which
+         makes a 20px row 22px. The cells take the text style of the host in every mode, so a row is as high as its token. */
+      font: inherit;
     }
     th {
       position: sticky;
