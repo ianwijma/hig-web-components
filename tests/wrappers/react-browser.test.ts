@@ -862,6 +862,30 @@ describe('React features around a wrapper', () => {
   });
 });
 
+describe('alert buttons', () => {
+  test('a `value` prop (set as a property) is what the alert closes with, for a click and for Esc on the cancel button', async () => {
+    await mount('alert-value');
+    const result = await page.evaluate(async () => {
+      const alert = document.getElementById('alert') as HTMLElement & { show(): Promise<boolean>; returnValue: string; open: boolean };
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      await alert.show();
+      for (let i = 0; i < 10; i++) await frame();
+      const closed = new Promise((resolve) => alert.addEventListener('close', resolve, { once: true }));
+      document.getElementById('delete')!.click();
+      await closed;
+      const clicked = alert.returnValue;
+      await alert.show();
+      for (let i = 0; i < 10; i++) await frame();
+      return { clicked, attribute: document.getElementById('delete')!.getAttribute('value') };
+    });
+    // React 19 sets `value` as a property, so there is no attribute.
+    expect(result).toEqual({ clicked: 'delete', attribute: null });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !(document.getElementById('alert') as HTMLElement & { open: boolean }).open);
+    expect(await page.evaluate(() => (document.getElementById('alert') as HTMLElement & { returnValue: string }).returnValue)).toBe('keep');
+  });
+});
+
 describe('slots', () => {
   test('a child with slot="icon" lands in the icon slot, other children in the default slot', async () => {
     await mount('slots');

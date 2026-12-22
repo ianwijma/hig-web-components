@@ -31,3 +31,4 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 
 The S07 Toggles questions were answered on 2026-12-18 and moved to decisions.md (S07-a to S07-h).
 The S41 Progress questions were answered on 2026-12-18 and moved to decisions.md (S41-a to S41-i).
+The S12 Alert questions were answered on 2026-12-23 and moved to decisions.md (S12-a to S12-q).

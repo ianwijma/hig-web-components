@@ -91,6 +91,30 @@ test('importing GlassSheet registers nothing: no define call, no top-level work 
   expect(topLevelCalls).toEqual([]);
 });
 
+const ALERT_MARKERS = ['button-layout', '--glass-alert-from-scale'];
+
+test('importing GlassAlert and alert() ships the alert and the modal code, and no sheet, popover or invoker-popover code', async () => {
+  const code = await bundle('./tree-shake-alert.ts');
+  for (const marker of [...ALERT_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  expect(code).not.toContain('--glass-sheet-offset');
+  expect(code).not.toContain('--glass-popover-anchor-');
+  expect(code).not.toContain('position-anchor');
+});
+
+test('importing other parts of the package ships no alert code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  for (const marker of ALERT_MARKERS) expect(code).not.toContain(marker);
+});
+
+test('importing GlassAlert registers nothing: alert() defines the tags when it is called, not at load', async () => {
+  const code = await bundle('./tree-shake-alert.ts');
+  // `customElements.define` is in the code (the `define()` that alert() calls), but only inside functions.
+  const topLevelDefine = code.split('\n').filter((line) => /^(?:customElements|define)\b/.test(line));
+  expect(topLevelDefine).toEqual([]);
+  const topLevelCalls = code.split('\n').filter((line) => /^(?:document|window|globalThis|navigator)\./.test(line));
+  expect(topLevelCalls).toEqual([]);
+});
+
 test('importing the modal layer and announce() in Bun without a DOM does not throw', async () => {
   expect(typeof (globalThis as { document?: unknown }).document).toBe('undefined');
   const modal = await import('../../packages/core/src/overlay/modal');

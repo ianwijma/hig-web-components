@@ -41,6 +41,7 @@ export const colorTokenStyles = css`
   --glass-color-background-grouped-secondary: light-dark(rgb(255 255 255), rgb(28 28 30));
   --glass-color-background-grouped-tertiary: light-dark(rgb(242 242 247), rgb(44 44 46));
   --glass-color-scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.2));
+  --glass-color-alert-scrim: light-dark(rgb(41 41 58 / 0.23), rgb(41 41 58 / 0.23));
   --glass-color-sheet-grabber: light-dark(rgb(204 204 204), rgb(51 51 51));
   --glass-color-selection-inactive: light-dark(rgb(220 220 220), rgb(70 70 70));
   --glass-color-selection-text: light-dark(rgb(255 255 255), rgb(255 255 255));

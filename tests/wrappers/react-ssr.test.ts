@@ -38,6 +38,7 @@ import {
   GlassSegmentedControl,
   GlassSeparator,
   GlassSheet,
+  GlassAlert,
   GlassSkeleton,
   GlassSlider,
   GlassSpinner,
@@ -144,6 +145,20 @@ test('GlassSheet: primitives become attributes (closedby is lower case), the det
   expect(html).not.toContain('onglass');
   expect(html).not.toContain('[object');
   expect(customElements.get('glass-sheet')).toBeUndefined();
+});
+
+test('GlassAlert: heading, message and button-layout become attributes, the server registers nothing', () => {
+  const html = renderToString(
+    createElement(GlassAlert, { heading: 'Delete?', message: 'No undo.', buttonLayout: 'vertical', closedBy: 'any', open: true }, 'Buttons'),
+  );
+  const a = attrs(html, 'glass-alert');
+  expect(a.heading).toBe('Delete?');
+  expect(a.message).toBe('No undo.');
+  expect(a['button-layout']).toBe('vertical');
+  expect(a.closedby).toBe('any');
+  expect(a.open).toBe('');
+  expect(html).not.toContain('[object');
+  expect(customElements.get('glass-alert')).toBeUndefined();
 });
 
 test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {
