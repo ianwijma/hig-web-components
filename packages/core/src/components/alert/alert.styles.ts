@@ -186,9 +186,22 @@ export const alertStyles = css`
     color: var(--glass-color-background);
   }
 
-  /* The clear level draws a dark dim (G8b-d), and the surface turns the label tokens light for it (G24b-t). The fill and text shades of the buttons are light-dark() tokens, so the buttons resolve them as in dark mode while the dim is drawn (not under Reduce Transparency or Increase Contrast: \`glass-dimmed\` is off there). */
-  .surface:state(glass-dimmed) ::slotted(:is(glass-button, button)) {
+  /* The clear level draws a dark dim (G8b-d), and the surface turns the label tokens light for it (G24b-t); the buttons inherit them through the slot.
+     In light mode the other buttons (not primary) take the same light label as the heading and the message (D: S12-r), not the dark-blue and
+     dark-red text shades. In dark mode they keep the accent and red text shades. Their fills are light-dark() tokens, so they resolve as in dark
+     mode while the dim is drawn. A primary button keeps its filled look. Not under Reduce Transparency or Increase Contrast: \`glass-dimmed\` is off there.
+     The scheme is read here, before the buttons switch theirs to dark: \`color\` of the row is the light label in light mode and an empty colour
+     (\`none\` in every channel) in dark mode. A button mixes it over its own text shade, and an empty colour takes the channels of the shade. */
+  .surface:state(glass-dimmed) .buttons {
+    /* glass-allow-value: the empty colour (no channel) is the dark-mode side of a scheme switch, not a colour; it is never drawn */
+    color:light-dark(var(--glass-color-label), rgb(none none none / none));
+    --_accent-text: var(--glass-color-accent-text);
+    --_red-text: var(--glass-color-red-text);
+  }
+  .surface:state(glass-dimmed) ::slotted(:is(glass-button, button):not([button-role='primary'])) {
     color-scheme: dark;
+    --glass-color-accent-text: color-mix(in srgb, currentcolor 100%, var(--_accent-text));
+    --glass-color-red-text: color-mix(in srgb, currentcolor 100%, var(--_red-text));
   }
 
   /* Forced colours: system colours and a line around the alert. */

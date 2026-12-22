@@ -829,7 +829,7 @@ test('a native button without type in the alert gets type="button" (it must not 
 const NORMAL_BUTTONS = `<glass-button button-role="cancel">Cancel</glass-button><glass-button button-role="destructive">Delete</glass-button><button type="button">Native</button>`;
 
 /** The label colours (rgb) and fills of the slotted buttons: the inner base of a glass-button, the button itself for a native one. */
-async function buttonColours(): Promise<{ cancel: string; destructive: string; native: string; cancelFill: string }> {
+async function buttonColours(): Promise<{ cancel: string; destructive: string; native: string; cancelFill: string; heading: string }> {
   return page.evaluate(() => {
     const alert = document.getElementById('a')!;
     const base = (el: Element): HTMLElement => el.shadowRoot!.querySelector<HTMLElement>('[part="base"]')!;
@@ -839,6 +839,7 @@ async function buttonColours(): Promise<{ cancel: string; destructive: string; n
       destructive: getComputedStyle(base(destructive!)).color,
       native: getComputedStyle(alert.querySelector('button')!).color,
       cancelFill: getComputedStyle(cancel!.shadowRoot!.querySelector('.fill')!).backgroundColor,
+      heading: getComputedStyle(alert.shadowRoot!.querySelector('.heading')!).color,
     };
   });
 }
@@ -851,6 +852,12 @@ function contrastOverBlack(colour: string): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) / 0.05;
 }
 
+/** The red, green and blue of an `rgb()` or `color(srgb ...)` string, as whole bytes (a mixed colour is serialised as `color(srgb ...)`). */
+function bytes(colour: string): number[] {
+  const numbers = colour.match(/-?[\d.]+/g)!.map(Number).slice(0, 3);
+  return numbers.map((n) => Math.round(colour.startsWith('color(') ? n * 255 : n));
+}
+
 async function coloursFor(scheme: 'light' | 'dark', attributes: string, transparency = 'full'): Promise<Awaited<ReturnType<typeof buttonColours>>> {
   await openPage({ ...PHONE, colorScheme: scheme });
   // `transparency` is a global setting: it is read from `<html>`.
@@ -860,21 +867,25 @@ async function coloursFor(scheme: 'light' | 'dark', attributes: string, transpar
   return buttonColours();
 }
 
-test('clear level in light mode: the cancel, destructive and native button labels are the dark-mode colours and pass 4.5:1 over the dim', async () => {
+test('clear level in light mode: the cancel, destructive and native button labels are white, like the heading, with the dark-mode fill (S12-r)', async () => {
   const clearLight = await coloursFor('light', 'glass-level="clear"');
   const clearDark = await coloursFor('dark', 'glass-level="clear"');
   const regularLight = await coloursFor('light', 'glass-level="regular"');
-  expect(clearLight.cancel).toBe(clearDark.cancel);
-  expect(clearLight.destructive).toBe(clearDark.destructive);
-  expect(clearLight.native).toBe(clearDark.native);
-  expect(clearLight.cancelFill).toBe(clearDark.cancelFill);
-  // Not the dark-blue label of light mode.
+  const regularDark = await coloursFor('dark', 'glass-level="regular"');
+  // White: the same colour as the heading (contrast 21 over black), not the dark-blue and dark-red shades of light mode.
+  expect(contrastOverBlack(clearLight.heading)).toBeGreaterThanOrEqual(20.9);
+  for (const label of [clearLight.cancel, clearLight.destructive, clearLight.native]) expect(contrastOverBlack(label)).toBeGreaterThanOrEqual(20.9);
   expect(clearLight.cancel).not.toBe(regularLight.cancel);
   expect(clearLight.destructive).not.toBe(regularLight.destructive);
-  for (const label of [clearLight.cancel, clearLight.destructive, clearLight.native]) expect(contrastOverBlack(label)).toBeGreaterThanOrEqual(4.5);
+  // The fill is the dark-mode fill.
+  expect(clearLight.cancelFill).toBe(clearDark.cancelFill);
+  // Dark mode stays as it is: the accent text shade of dark mode.
+  expect(bytes(clearDark.cancel)).toEqual(bytes(regularDark.cancel));
+  expect(bytes(clearDark.native)).toEqual(bytes(regularDark.native));
+  expect(bytes(clearDark.cancel)).not.toEqual([255, 255, 255]);
 });
 
-test('clear level in light mode: the same dark-mode button colours with the svg and the webgl renderer', async () => {
+test('clear level in light mode: white button labels with the svg and the webgl renderer too', async () => {
   const css = await coloursFor('light', 'glass-level="clear"');
   for (const renderer of ['svg', 'webgl']) {
     const drawn = await coloursFor('light', `glass-level="clear" renderer="${renderer}"`);
@@ -882,6 +893,7 @@ test('clear level in light mode: the same dark-mode button colours with the svg 
     expect(drawn.destructive).toBe(css.destructive);
     expect(drawn.native).toBe(css.native);
     expect(drawn.cancelFill).toBe(css.cancelFill);
+    expect(contrastOverBlack(drawn.cancel)).toBeGreaterThanOrEqual(20.9);
   }
 });
 
