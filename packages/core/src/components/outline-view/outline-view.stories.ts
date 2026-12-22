@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { defaultStory, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import type { GlassTableColumn, GlassTableRow } from '../../bases/table-base';
@@ -89,6 +90,22 @@ export const Sorting: StoryObj = {
     outline.columns = COLUMNS;
     outline.rows = ROWS;
     outline.expandedIds = ['documents', 'reports', 'photos'];
+    return outline;
+  },
+};
+
+/** Increase Contrast: the stronger lines and the open rows with a selected row. The setting is global, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  render: () => {
+    register();
+    configure({ contrast: 'more' });
+    const outline = document.createElement('glass-outline-view') as GlassOutlineView;
+    outline.setAttribute('label', 'Increase Contrast');
+    outline.setAttribute('selection', 'single');
+    outline.columns = COLUMNS;
+    outline.rows = ROWS;
+    outline.expandedIds = ['documents'];
+    outline.selectedIds = ['documents'];
     return outline;
   },
 };

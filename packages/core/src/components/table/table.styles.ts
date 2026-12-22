@@ -8,8 +8,7 @@ import { resizeDividerStyles } from '../../interaction/resize-handle';
  * table does not have focus (S13-b, the same custom properties as `glass-list`). Only logical properties are used, so right-to-left text
  * needs no code.
  *
- * `content-visibility: auto` lets the browser skip the layout and paint of rows that are off screen (S13-g). Paint containment clips an
- * outside focus ring, so the ring is drawn inside the row.
+ * The focus ring of a row is drawn inside the row (a negative outline offset), so the cell edges do not clip it.
  */
 export const tableStyles = [
   resizeDividerStyles,
@@ -88,6 +87,7 @@ export const tableStyles = [
       text-overflow: ellipsis;
     }
     .sort {
+      position: relative;
       display: inline-flex;
       align-items: center;
       gap: var(--glass-space-disclosure-gap);
@@ -112,6 +112,20 @@ export const tableStyles = [
     }
     .sort:disabled {
       cursor: not-allowed;
+    }
+    /* A larger target on touch, centred on the button (the way the chip remove button does it); the look keeps its size. The block
+       size stops at the header height, so the target does not reach into the first row. The resize handle comes later in the cell and
+       is above it where they meet. */
+    @media (pointer: coarse) {
+      .sort::before {
+        content: '';
+        position: absolute;
+        inset: auto;
+        inset-inline-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
+        inset-block-start: calc(50% - max(100%, min(var(--glass-size-hit-target), var(--glass-size-table-header-height))) / 2);
+        inline-size: max(100%, var(--glass-size-hit-target));
+        block-size: max(100%, min(var(--glass-size-hit-target), var(--glass-size-table-header-height)));
+      }
     }
     .sort:focus-visible {
       outline: auto;
@@ -161,8 +175,6 @@ export const tableStyles = [
       transition: background-color var(--glass-motion-fade-duration) var(--glass-motion-fade-easing);
     }
     tbody > tr {
-      content-visibility: auto;
-      contain-intrinsic-block-size: auto var(--glass-size-table-row-height);
       outline-offset: calc(var(--glass-width-focus-ring) * -1);
       cursor: default;
     }

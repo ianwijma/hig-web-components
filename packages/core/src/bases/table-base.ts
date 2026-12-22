@@ -28,7 +28,7 @@ export interface GlassTableColumn {
   width?: number;
   /** The smallest width in px a drag or a key can give the column. Default: the `table-column-min` token. */
   minWidth?: number;
-  /** The largest width in px a drag or a key can give the column. Default: no limit (the handle has no `aria-valuemax` and End does nothing). */
+  /** The largest width in px a drag or a key can give the column. Default: no limit (End does nothing; `aria-valuemax` is the room the table has). */
   maxWidth?: number;
   /** The alignment of the text of the column. Default `start`. */
   align?: 'start' | 'center' | 'end';
@@ -126,10 +126,11 @@ interface SortedList {
  * nothing and the table sorts its rows (unless the last user sort was cancelled).
  *
  * **Resizing.** Each column except a column with `resizable: false` has a handle at its inline end: a focusable
- * `role="separator"` with `aria-valuenow` and `aria-valuemin` in px (and `aria-valuemax` when the column has a `maxWidth`). The handle is the shared resize helper
+ * `role="separator"` with `aria-valuenow`, `aria-valuemin` and `aria-valuemax` in px (the `maxWidth`, else the room the table has: its
+ * width minus the minimum of the other columns). In a disabled table the handles are out of the Tab order and `aria-disabled`. The handle is the shared resize helper
  * (S37-h): Left and Right change the width by 10 px (Shift: 50 px) towards the way the edge moves (mirrored in right-to-left text),
  * Home sets the smallest width, End the largest (the `maxWidth`; no limit without one), and a pointer drag follows the pointer. A double click or double tap resets the
- * width to the one of the column. The first resize gives every column its width in px (so a drag does not move the others), and
+ * width to the one of the column (a column without `width` goes back to the width it had at the first resize). The first resize gives every column its width in px (so a drag does not move the others), and
  * the table is then as wide as its columns. The widths changes fire no event, the `columns` you set are never changed, and
  * {@link columnWidths} reads the widths now.
  *
@@ -141,8 +142,6 @@ interface SortedList {
  * a macOS table. A click on a control inside a cell does not select (S13-m). A user change fires native `input` and then
  * `change`; setting `selectedIds` from code fires nothing. The selected row is the accent fill with white text, grey while the
  * table is not focused (S13-b).
- *
- * Long tables stay responsive: rows ask the browser to skip off-screen work (`content-visibility: auto`, S13-g).
  *
  * @cssstate selectable - The rows can be selected (`single` or `multiple`).
  * @cssstate resizing - A resize handle is being dragged.
@@ -229,6 +228,10 @@ export abstract class GlassTableCore extends GlassElement {
   readonly #resizers = new Map<string, ResizeHandleController>();
   /** The widths in px the user gave the columns (or the first resize froze). Never written into `columns`. */
   readonly #widths = new Map<string, number>();
+  /** The width in px of a column without `width`, as it was at the first resize: what a double click gives back. */
+  readonly #natural = new Map<string, number>();
+  /** Keeps `aria-valuemax` of the handles (the room the table has) in step with the width of the table. */
+  #sizeObserver: ResizeObserver | null = null;
   readonly #sorted = new WeakMap<readonly GlassTableRow[], SortedList>();
   #infos: readonly GlassTableRowInfo[] = [];
   /** False after a user sort that was cancelled: the app sorts the rows. */
@@ -323,6 +326,11 @@ export abstract class GlassTableCore extends GlassElement {
   protected cellText(row: GlassTableRow, column: GlassTableColumn): string {
     const value: unknown = row.cells[column.key];
     return value === undefined || value === null ? '' : String(value);
+  }
+
+  /** The ids of the rows the table has, which the selection may name. Default: the rows. A tree adds the rows below them. */
+  protected knownRowIds(): Set<string> {
+    return new Set(this.rows.map((row) => row.id));
   }
 
   /** A body row. A subclass wraps or replaces it; the keyboard needs `data-id` and the roving tabindex needs a `<tr>` in `<tbody>`. */
@@ -443,7 +451,15 @@ export abstract class GlassTableCore extends GlassElement {
       }
     }
     if (changed.has('columns')) this.#columnsChanged();
-    if (changed.has('rows')) this.#checkIds();
+    if (changed.has('rows')) {
+      this.#checkIds();
+      // Like `glass-list`: a row that is gone leaves the selection (no event: this is a change from code). Not at the first update,
+      // where rows may still come after the selection.
+      if (this.hasUpdated && this.selectedIds.length > 0) {
+        const known = this.knownRowIds();
+        if (this.selectedIds.some((id) => !known.has(id))) this.selectedIds = this.selectedIds.filter((id) => known.has(id));
+      }
+    }
     if ((changed.has('selectedIds') || changed.has('selection')) && this.selection === 'single' && this.selectedIds.length > 1) {
       this.selectedIds = this.selectedIds.slice(0, 1);
     }
@@ -458,10 +474,16 @@ export abstract class GlassTableCore extends GlassElement {
     super.connectedCallback();
     // The resize controllers were disposed at the disconnect: render again to make them.
     if (this.hasUpdated && this.#resizers.size === 0) this.requestUpdate();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#sizeObserver = new ResizeObserver(() => this.#syncHandles());
+      this.#sizeObserver.observe(this);
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#sizeObserver?.disconnect();
+    this.#sizeObserver = null;
     this.#disposeResizers(() => false);
   }
 
@@ -504,7 +526,8 @@ export abstract class GlassTableCore extends GlassElement {
           aria-orientation="vertical"
           aria-label=${`${this.resizeLabel || DEFAULT_RESIZE_LABEL} ${column.label}`}
           data-key=${column.key}
-          tabindex="0"
+          tabindex=${disabled ? '-1' : '0'}
+          aria-disabled=${ifDefined(disabled ? 'true' : undefined)}
           @keydown=${resizer.keydown}
           @dblclick=${resizer.dblclick}
           @pointerdown=${resizer.pointerdown}
@@ -540,6 +563,7 @@ export abstract class GlassTableCore extends GlassElement {
     if (signature === this.#columnSignature) return;
     this.#columnSignature = signature;
     this.#widths.clear();
+    this.#natural.clear();
   }
 
   /** Warns once when two rows share an id: the selection and the keyboard name rows by id. */
@@ -643,7 +667,10 @@ export abstract class GlassTableCore extends GlassElement {
     for (const column of this.columns) {
       if (this.#widths.has(column.key)) continue;
       const width = this.#measured(column.key) ?? column.width;
-      if (width !== undefined) this.#widths.set(column.key, width);
+      if (width === undefined) continue;
+      this.#widths.set(column.key, width);
+      // A column without `width` has nothing to go back to once the others are fixed: it goes back to what it had now.
+      if (column.width === undefined && !this.#natural.has(column.key)) this.#natural.set(column.key, Math.max(width, this.#minWidth(column.key)));
     }
   }
 
@@ -661,7 +688,9 @@ export abstract class GlassTableCore extends GlassElement {
   /** Back to the width of the column (a double click or double tap on the handle). */
   #resetWidth(key: string): void {
     if (this.tableFormDisabled) return;
-    this.#widths.delete(key);
+    const natural = this.#column(key)?.width === undefined ? this.#natural.get(key) : undefined;
+    if (natural !== undefined) this.#widths.set(key, natural);
+    else this.#widths.delete(key);
     this.#applyWidths();
     this.#syncHandles();
   }
@@ -696,11 +725,21 @@ export abstract class GlassTableCore extends GlassElement {
       const key = handle.dataset.key ?? '';
       handle.setAttribute('aria-valuenow', String(this.#currentWidth(key)));
       handle.setAttribute('aria-valuemin', String(this.#minWidth(key)));
-      const max = this.#maxWidth(key);
-      // No `maxWidth` means no limit: the handle has no maximum to tell.
-      if (Number.isFinite(max)) handle.setAttribute('aria-valuemax', String(max));
-      else handle.removeAttribute('aria-valuemax');
+      handle.setAttribute('aria-valuemax', String(this.#valueMax(key)));
     }
+  }
+
+  /**
+   * The largest width a screen reader is told, in px: the `maxWidth`, else the room the column has in the table (the width of the
+   * table minus the minimum of every other column, the way the split view tells the room that is left). Never below the width now:
+   * a key can grow a column past the table, and a value above the maximum is out of range.
+   */
+  #valueMax(key: string): number {
+    const max = this.#maxWidth(key);
+    if (Number.isFinite(max)) return max;
+    const others = this.columns.reduce((sum, column) => (column.key === key ? sum : sum + this.#minWidth(column.key)), 0);
+    const room = Math.floor(this.getBoundingClientRect().width) - others;
+    return Math.max(room, this.#currentWidth(key), this.#minWidth(key));
   }
 
   // --- Rows, focus and selection ---
@@ -776,7 +815,10 @@ export abstract class GlassTableBase extends FormAssociatedMixin(GlassTableCore)
   /** Called by the browser on `form.reset()`: back to the selection the table had when it first rendered. */
   override formResetCallback(): void {
     this.#whileApplying(() => super.formResetCallback());
-    this.selectedIds = [...(this.#initialIds ?? (this.defaultValue ? [this.defaultValue] : []))];
+    const initial = this.#initialIds ?? (this.defaultValue ? [this.defaultValue] : []);
+    // A row that is gone since is not selected again.
+    const known = this.hasUpdated ? this.knownRowIds() : null;
+    this.selectedIds = known ? initial.filter((id) => known.has(id)) : [...initial];
     this.tableChanged();
   }
 

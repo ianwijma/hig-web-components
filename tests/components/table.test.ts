@@ -1,5 +1,5 @@
 // glass-table (S16): native table semantics, sorting by click and keyboard, the glass-sort event, the announcement, column resize by
-// keyboard and pointer, selection (single and multiple) with input and change, the form value, long tables and axe.
+// keyboard and pointer, selection (single and multiple) with input and change, the form value, the touch targets and axe.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
@@ -369,9 +369,68 @@ test('a resize handle is a focusable vertical separator with px values and a nam
   // The Kind column is not resizable.
   expect(info).toHaveLength(2);
   expect(info[0]).toMatchObject({ role: 'separator', orientation: 'vertical', label: 'Resize Name', now: '160', min: '40', tab: 0 });
-  // No `maxWidth` on the column: no maximum (S16 spec).
-  expect(info[0]!.max).toBeNull();
+  // No `maxWidth` on the column: the maximum is the room the table has (below), never none, so a screen reader does not read it against 100.
+  expect(Number(info[0]!.max)).toBeGreaterThanOrEqual(160);
   expect(info[1]).toMatchObject({ label: 'Resize Size', now: '80' });
+});
+
+test('aria-valuemax without maxWidth is the room in the table (its width minus the minimum of the other columns), and never below the width now', async () => {
+  await mount('', { wrapper: '<div style="inline-size: 600px">%</div>' });
+  const max = () => handle('name').getAttribute('aria-valuemax');
+  // 600 minus the minimum (40) of the Size and Kind columns.
+  expect(await max()).toBe('520');
+  expect(await handle('size').getAttribute('aria-valuemax')).toBe('520');
+  // A column with a maxWidth tells it.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.columns = [{ key: 'name', label: 'Name', width: 160, maxWidth: 300 }, { key: 'size', label: 'Size', width: 80 }];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await max()).toBe('300');
+  // A column can grow past the table: the value now never goes above the maximum.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.columns = [{ key: 'name', label: 'Name', width: 160 }, { key: 'size', label: 'Size', width: 80 }];
+    await table.updateComplete;
+  });
+  await settled();
+  await handle('name').focus();
+  for (let index = 0; index < 12; index++) await page.keyboard.press('Shift+ArrowRight');
+  await settled();
+  expect(await handle('name').getAttribute('aria-valuenow')).toBe('760');
+  expect(await max()).toBe('760');
+  // The room follows the width of the table.
+  await page.evaluate(() => ((document.querySelector('glass-table')!.parentElement as HTMLElement).style.inlineSize = '1000px'));
+  await page.waitForFunction(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('[part="divider"]')!.getAttribute('aria-valuemax') !== '760');
+  expect(await max()).toBe('960');
+});
+
+test('a double click on a column without width gives back the width it had at the first resize, at least its minimum', async () => {
+  await mount('', {
+    wrapper: '<div style="inline-size: 400px">%</div>',
+    columns: `[{ key: 'a', label: 'A' }, { key: 'b', label: 'B', minWidth: 250 }]`,
+    rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+  });
+  // Without widths the columns share the table: 200 each.
+  expect(await widthsNow()).toEqual({ a: 200, b: 200 });
+  await handle('a').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await settled();
+  expect(await widthsNow()).toEqual({ a: 250, b: 200 });
+  await handle('a').dblclick();
+  await settled();
+  // Back to 200, not to "the space that is left" (the other column is fixed now).
+  expect(await widthsNow()).toEqual({ a: 200, b: 200 });
+  await handle('b').focus();
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  expect((await widthsNow()).b).toBe(250);
+  await handle('b').dblclick();
+  await settled();
+  // The width at the first resize (200) is below the minimum of the column: the minimum.
+  expect((await widthsNow()).b).toBe(250);
+  expect((await widthsNow()).a).toBe(200);
 });
 
 test('a column without maxWidth has no maximum: a key can grow it past the width of the table', async () => {
@@ -793,6 +852,48 @@ test('required makes an empty selection invalid (valueMissing) and a selection v
   expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).checkValidity())).toBe(true);
 });
 
+test('rows changing drops selected ids whose row is gone: selectedIds, value, form value and required follow, no event', async () => {
+  await mountForm('selection="multiple" required');
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selectedIds = ['a', 'c'];
+    await table.updateComplete;
+    const events: string[] = [];
+    (window as unknown as { events: string[] }).events = events;
+    for (const type of ['input', 'change']) table.addEventListener(type, () => events.push(type));
+    table.rows = table.rows.filter((item) => (item as { id: string }).id !== 'a');
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['c']);
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).value)).toBe('c');
+  expect(await entries()).toEqual([['files', 'c']]);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual([]);
+  expect(await entries()).toEqual([]);
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).validity.valueMissing)).toBe(true);
+  expect(await events()).toEqual([]);
+});
+
+test('a form reset does not select a row that is gone', async () => {
+  await mountForm('selection="single" value="c"');
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = table.rows.filter((item) => (item as { id: string }).id !== 'c');
+    await table.updateComplete;
+    document.querySelector('form')!.reset();
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual([]);
+  expect(await entries()).toEqual([]);
+});
+
 test('the selection is restored with the form state', async () => {
   await mountForm('selection="multiple"');
   await page.evaluate(() => (document.querySelector('glass-table') as TableEl).formStateRestoreCallback(JSON.stringify(['a', 'c']), 'restore'));
@@ -814,13 +915,77 @@ test('a disabled table sends nothing and does not sort or resize', async () => {
   expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('th button')!.hasAttribute('disabled'))).toBe(true);
 });
 
-// --- Misc ---
-
-test('long tables skip off-screen rows with content-visibility', async () => {
-  await mount();
-  const value = await page.evaluate(() => getComputedStyle(document.querySelector('glass-table')!.shadowRoot!.querySelector('tbody tr')!).contentVisibility);
-  expect(value).toBe('auto');
+test('on touch the sort button target is centred on the button and stops at the header: the first row keeps its clicks', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('platform="macos" selection="single"', { columns: `[{ key: 'n', label: 'N', sortable: true, width: 120 }]`, rows: `[{ id: 'x', cells: { n: 'X' } }, { id: 'y', cells: { n: 'Y' } }]` });
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    const button = root.querySelector('th button') as HTMLElement;
+    const rect = button.getBoundingClientRect();
+    const th = root.querySelector('th') as HTMLElement;
+    const thRect = th.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hit = getComputedStyle(button, '::before');
+    const is = (dx: number, dy: number) => (root.elementFromPoint(cx + dx, cy + dy) as HTMLElement | null)?.closest('button') === button;
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      token: parseFloat(getComputedStyle(button).getPropertyValue('--glass-size-hit-target')),
+      width: rect.width,
+      hitWidth: parseFloat(hit.width),
+      hitHeight: parseFloat(hit.height),
+      headerHeight: thRect.height,
+      left: is(-20, 0),
+      right: is(20, 0),
+      farLeft: is(-24, 0),
+      farRight: is(24, 0),
+      // Taller than the button, inside the header.
+      up: is(0, -(rect.height / 2 + 4)),
+      down: is(0, rect.height / 2 + 4),
+      // Just below the header is the first row, not the button.
+      firstRow: (root.elementFromPoint(cx, thRect.bottom + 2) as HTMLElement | null)?.closest('tr')?.dataset.id,
+    };
+  });
+  // Chromium emulates touch for sure; the other engines may not.
+  if (engineName === 'chromium') expect(result.coarse).toBe(true);
+  if (!result.coarse) return;
+  expect(result.width).toBeLessThan(result.token);
+  expect(result.hitWidth).toBeGreaterThanOrEqual(result.token);
+  expect(result.hitHeight).toBeLessThanOrEqual(result.headerHeight);
+  expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false, up: true, down: true, firstRow: 'x' });
 });
+
+test('the resize handles of a disabled table are out of the Tab order and aria-disabled; an enabled table has neither', async () => {
+  const read = () =>
+    page.evaluate(() =>
+      [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll<HTMLElement>('[part="divider"]')].map((handle) => ({ tab: handle.tabIndex, disabled: handle.getAttribute('aria-disabled') })),
+    );
+  await mount();
+  expect(await read()).toEqual([
+    { tab: 0, disabled: null },
+    { tab: 0, disabled: null },
+  ]);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.disabled = true;
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await read()).toEqual([
+    { tab: -1, disabled: 'true' },
+    { tab: -1, disabled: 'true' },
+  ]);
+  await handle('name').focus({ timeout: 500 }).catch(() => {});
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(160);
+});
+
+// --- Misc ---
 
 test('the header is sticky and the table does not scroll itself', async () => {
   await mount();
@@ -848,6 +1013,47 @@ test('the row height follows the control size and the platform', async () => {
   expect(await height('macos', 'medium')).toBe(24);
   expect(await height('macos', 'large')).toBe(28);
   expect(await height('ios', 'medium')).toBe(44);
+});
+
+test('control-size resolves in four steps: the component, the glass-config area, configure() and the default', async () => {
+  await page.evaluate(async () => {
+    window.glassTable.defineTable();
+    const table = (id: string, attributes: string) => `<glass-table id="${id}" label="${id}" platform="macos" ${attributes}></glass-table>`;
+    document.body.innerHTML = `${table('own', 'control-size="small"')}<glass-config control-size="large">${table('area', '')}</glass-config>${table('free', '')}`;
+    for (const element of document.querySelectorAll<TableEl>('glass-table')) {
+      element.columns = [{ key: 'name', label: 'Name' }];
+      element.rows = [{ id: 'a', cells: { name: 'A' } }];
+    }
+    await Promise.all([...document.querySelectorAll<TableEl>('glass-table')].map((element) => element.updateComplete));
+  });
+  const heights = () =>
+    page.evaluate(() => ['own', 'area', 'free'].map((id) => Math.round(document.getElementById(id)!.shadowRoot!.querySelector('tbody tr')!.getBoundingClientRect().height)));
+  // Component small 20, area large 28; the free one is the default, medium 24.
+  expect(await heights()).toEqual([20, 28, 24]);
+  await page.evaluate(() => window.glassTable.configure({ controlSize: 'small' }));
+  await page.waitForFunction(() => Math.round(document.getElementById('free')!.shadowRoot!.querySelector('tbody tr')!.getBoundingClientRect().height) === 20);
+  // The component and the area still win over the global setting.
+  expect(await heights()).toEqual([20, 28, 20]);
+  await page.evaluate(() => window.glassTable.resetConfig());
+});
+
+test('Increase Contrast: the lines are stronger (more-contrast state)', async () => {
+  await mount('selection="single"');
+  const read = () =>
+    page.evaluate(async () => {
+      const table = document.querySelector('glass-table') as TableEl;
+      await table.updateComplete;
+      const root = table.shadowRoot!;
+      return { state: table.matches(':state(more-contrast)'), header: getComputedStyle(root.querySelector('th')!).borderBlockEndColor, row: getComputedStyle(root.querySelector('td')!).borderBlockEndColor };
+    });
+  const normal = await read();
+  expect(normal.state).toBe(false);
+  await page.evaluate(() => window.glassTable.configure({ contrast: 'more' }));
+  await page.waitForFunction(() => (document.querySelector('glass-table') as HTMLElement).matches(':state(more-contrast)'));
+  const more = await read();
+  expect(more.header).not.toBe(normal.header);
+  expect(more.row).not.toBe(normal.row);
+  await page.evaluate(() => window.glassTable.resetConfig());
 });
 
 test('right-to-left: the cell text starts at the right', async () => {

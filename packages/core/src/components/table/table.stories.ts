@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { defaultStory, sizesStory, statesStory, type ComponentStories } from '../../../../../stories/template';
 import type { GlassTableColumn, GlassTableRow } from '../../bases/table-base';
@@ -90,7 +91,24 @@ export const Sorting: StoryObj = {
   },
 };
 
-/** A long table in a scroll view: the header sticks to the top and rows off screen skip their paint. */
+/** Increase Contrast: the stronger line under the header and the rows, with a sorted header and a selected row. The setting is global, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  render: () => {
+    register();
+    configure({ contrast: 'more' });
+    const table = document.createElement('glass-table') as GlassTable;
+    table.setAttribute('label', 'Increase Contrast');
+    table.setAttribute('selection', 'single');
+    table.setAttribute('sort-key', 'name');
+    table.setAttribute('sort-direction', 'ascending');
+    table.columns = COLUMNS;
+    table.rows = ROWS;
+    table.selectedIds = ['readme'];
+    return table;
+  },
+};
+
+/** A long table in a scroll view: the header sticks to the top. */
 export const LongTable: StoryObj = {
   tags: ['focusable'],
   render: () => {

@@ -68,9 +68,13 @@ export class GlassOutlineView extends GlassTableBase {
   readonly #motion = new MotionController(this);
   /** The parent id of every row that is on screen (`null` at the top level). */
   #parents = new Map<string, string | null>();
+  /** The ids of the rows on screen that are disabled. */
+  #disabled = new Set<string>();
   /** The ids that were on screen after the last update, to find the rows that a row opening brought. */
   #lastShown = new Set<string>();
   #hasShown = false;
+  /** True after a form reset until the next update has settled the selection it gave back. */
+  #resetPending = false;
   /** A row that was closed over the focus of one of its descendants: it takes the focus after the update. */
   #refocus: { id: string; focus: boolean } | null = null;
   /** Copies of the rows that a closing row takes away, to fade out after the update (`exit`). `after` is the id of the kept row they follow. */
@@ -107,10 +111,12 @@ export class GlassOutlineView extends GlassTableBase {
   #collapse(id: string, user: boolean): void {
     if (!this.expandedIds.includes(id)) return;
     const active = this.activeRowId;
-    if (active && this.#isBelow(active, id)) {
-      this.#refocus = { id, focus: this.#hasFocusOn(active) };
+    // A disabled row cannot hold the focus or the selection: the nearest row above it that is enabled does.
+    const target = this.#nearestEnabled(id);
+    if (active && this.#isBelow(active, id) && target !== null) {
+      this.#refocus = { id: target, focus: this.#hasFocusOn(active) };
     }
-    const next = this.#selectionWithout((row) => this.#isBelow(row, id), id);
+    const next = this.#selectionWithout((row) => this.#isBelow(row, id), target);
     // The state first, then the events: a listener of `input` or `change` sees the row closed.
     this.expandedIds = this.expandedIds.filter((open) => open !== id);
     if (!next) return;
@@ -118,10 +124,20 @@ export class GlassOutlineView extends GlassTableBase {
     else this.selectedIds = next;
   }
 
-  /** The selection without the rows that `hidden` names (a single outline selects `parent` instead), or `null` when none of them is selected. */
-  #selectionWithout(hidden: (id: string) => boolean, parent: string): string[] | null {
+  /**
+   * The selection without the rows that `hidden` names (a single outline selects `parent` instead, and nothing when there is no
+   * enabled row to take it), or `null` when none of them is selected.
+   */
+  #selectionWithout(hidden: (id: string) => boolean, parent: string | null): string[] | null {
     if (this.selection === 'none' || !this.selectedIds.some(hidden)) return null;
-    return this.selection === 'single' ? [parent] : this.selectedIds.filter((selected) => !hidden(selected));
+    if (this.selection === 'single') return parent === null ? [] : [parent];
+    return this.selectedIds.filter((selected) => !hidden(selected));
+  }
+
+  /** The row itself, else the nearest row above it that is not disabled, or `null` when there is none. Rows on screen only. */
+  #nearestEnabled(id: string): string | null {
+    for (let at: string | null | undefined = id; at; at = this.#parents.get(at)) if (!this.#disabled.has(at)) return at;
+    return null;
   }
 
   /** Opens a closed row and closes an open one. No event is fired. */
@@ -154,11 +170,15 @@ export class GlassOutlineView extends GlassTableBase {
   collapseAll(): void {
     const active = this.activeRowId;
     if (active && this.#parents.get(active)) {
-      this.#refocus = { id: this.#topOf(active), focus: this.#hasFocusOn(active) };
+      const top = this.#nearestEnabled(this.#topOf(active));
+      if (top !== null) this.#refocus = { id: top, focus: this.#hasFocusOn(active) };
     }
     if (this.selection === 'single') {
       const selected = this.selectedIds[0];
-      if (selected !== undefined && this.#parents.get(selected)) this.selectedIds = [this.#topOf(selected)];
+      if (selected !== undefined && this.#parents.get(selected)) {
+        const top = this.#nearestEnabled(this.#topOf(selected));
+        this.selectedIds = top === null ? [] : [top];
+      }
     } else if (this.selection === 'multiple') {
       this.selectedIds = this.selectedIds.filter((id) => !this.#parents.get(id));
     }
@@ -172,19 +192,35 @@ export class GlassOutlineView extends GlassTableBase {
     const open = new Set(this.expandedIds);
     const shown: GlassTableRowInfo[] = [];
     const parents = new Map<string, string | null>();
+    const disabled = new Set<string>();
     const walk = (list: readonly GlassTableRow[], level: number, parent: string | null): void => {
       const rows = this.sortSiblings(list);
       rows.forEach((row, index) => {
         const children = hasChildren(row);
         const expanded = children && open.has(row.id);
         parents.set(row.id, parent);
+        if (row.disabled) disabled.add(row.id);
         shown.push({ row, level, setSize: rows.length, position: index + 1, expanded: children ? expanded : undefined });
         if (expanded) walk(row.children ?? [], level + 1, row.id);
       });
     };
     walk(this.rows, 1, null);
     this.#parents = parents;
+    this.#disabled = disabled;
     return shown;
+  }
+
+  /** Every row of the tree, also the ones that are closed away. */
+  protected override knownRowIds(): Set<string> {
+    const ids = new Set<string>();
+    const walk = (rows: readonly GlassTableRow[]): void => {
+      for (const row of rows) {
+        ids.add(row.id);
+        walk(row.children ?? []);
+      }
+    };
+    walk(this.rows);
+    return ids;
   }
 
   /** The first cell: an indent of one step per level, then the triangle of a row with children (an empty slot of its size otherwise), then the text. */
@@ -257,6 +293,13 @@ export class GlassOutlineView extends GlassTableBase {
     if (this.#hasShown && changed.has('expandedIds') && !changed.has('rows')) this.#copyLeavingRows();
   }
 
+  /** A form reset gives the first selection back, which may be closed away by now: the next update settles it (S16-h). */
+  override formResetCallback(): void {
+    super.formResetCallback();
+    this.#resetPending = true;
+    this.requestUpdate();
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     for (const ghost of this.#ghosts.keys()) ghost.remove();
@@ -275,20 +318,26 @@ export class GlassOutlineView extends GlassTableBase {
       ghost.remove();
       this.#ghosts.delete(ghost);
     }
-    if (!changed.has('expandedIds') && !changed.has('rows')) return;
+    // Also when the selection mode changes (ids that stay while it is `none` come back with `single`), after a form reset (it gives
+    // the first selection back) and at the first update (a `value` set before the first render).
+    const reset = this.#resetPending;
+    this.#resetPending = false;
+    if (this.hasUpdated && !reset && !['expandedIds', 'rows', 'selection'].some((name) => changed.has(name))) return;
     const parents = new Map<string, string | null>();
+    const disabled = new Set<string>();
     const walk = (rows: readonly GlassTableRow[], parent: string | null): void => {
       for (const row of rows) {
         parents.set(row.id, parent);
+        if (row.disabled) disabled.add(row.id);
         walk(row.children ?? [], row.id);
       }
     };
     walk(this.rows, null);
     const hidden = (id: string): boolean => parents.has(id) && !shown.has(id);
-    /** The nearest row above that is on screen. */
+    /** The nearest row above that is on screen and not disabled (a disabled row refuses the focus), or `null`. */
     const visibleAbove = (id: string): string | null => {
       let at = parents.get(id) ?? null;
-      while (at !== null && !shown.has(at)) at = parents.get(at) ?? null;
+      while (at !== null && (!shown.has(at) || disabled.has(at))) at = parents.get(at) ?? null;
       return at;
     };
     if (this.selection !== 'none' && this.selectedIds.some(hidden)) {

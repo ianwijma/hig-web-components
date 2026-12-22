@@ -474,7 +474,8 @@ test('closing a row over a selected child: single selects the closed row, multip
 });
 
 test('the form value is one entry per selected id', async () => {
-  await mount('', { wrapper: '<form>%</form>' });
+  // The rows are open: a selected row that is closed away leaves the selection when the selection mode is set (S16-h).
+  await mount('', { expanded: ['docs', 'reports'], wrapper: '<form>%</form>' });
   await page.evaluate(async () => {
     const outline = document.querySelector('glass-outline-view') as OutlineEl;
     outline.setAttribute('name', 'files');
@@ -487,6 +488,245 @@ test('the form value is one entry per selected id', async () => {
     ['files', 'q1'],
     ['files', 'readme'],
   ]);
+});
+
+// --- S16-h, settled (A1 to A5 of the final round) ---
+
+test('a hidden selected row stays while the selection is none and is settled when it goes back to single or multiple', async () => {
+  await mount('selection="single"', { expanded: ['docs'] });
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.selectedIds = ['notes'];
+    await outline.updateComplete;
+    outline.selection = 'none';
+    await outline.updateComplete;
+    outline.expandedIds = [];
+    await outline.updateComplete;
+  });
+  // Like glass-list: the ids stay while the selection is none.
+  expect(await selectedIds()).toEqual(['notes']);
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.selection = 'single';
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['docs']);
+  expect(await row('docs').getAttribute('aria-selected')).toBe('true');
+  // Multiple: the hidden id leaves, the visible one stays.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.expandedIds = ['docs'];
+    outline.selection = 'none';
+    await outline.updateComplete;
+    outline.selectedIds = ['notes', 'readme'];
+    await outline.updateComplete;
+    outline.expandedIds = [];
+    await outline.updateComplete;
+    outline.selection = 'multiple';
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['readme']);
+  expect(await events()).toEqual([]);
+});
+
+// docs > reports (disabled) > q1, and `locked` (disabled) > inner
+const DISABLED_ROWS = `[
+  { id: 'docs', cells: { name: 'Docs', size: 1 }, children: [
+    { id: 'reports', cells: { name: 'Reports', size: 1 }, disabled: true, children: [{ id: 'q1', cells: { name: 'Q1', size: 1 } }] },
+  ] },
+  { id: 'locked', cells: { name: 'Locked', size: 1 }, disabled: true, children: [{ id: 'inner', cells: { name: 'Inner', size: 1 } }] },
+  { id: 'readme', cells: { name: 'Readme', size: 1 } },
+]`;
+
+test('a hidden selection moves to the nearest visible ancestor that is not disabled; with none it is cleared (code and user close)', async () => {
+  await mount('selection="single"', { rows: DISABLED_ROWS, expanded: ['docs', 'reports', 'locked'] });
+  // From code: expandedIds hides q1; its parent `reports` is disabled, so the selection goes on to `docs`.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.selectedIds = ['q1'];
+    await outline.updateComplete;
+    outline.expandedIds = ['docs', 'locked'];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['docs']);
+  // collapse(): the closed row is disabled, so the selection goes to `docs` as well.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.expandedIds = ['docs', 'reports', 'locked'];
+    await outline.updateComplete;
+    outline.selectedIds = ['q1'];
+    await outline.updateComplete;
+    outline.collapse('reports');
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['docs']);
+  // A disabled top level row has no ancestor: the selection is cleared, from expandedIds, collapse() and collapseAll().
+  const clears = ['outline.expandedIds = ["docs"]', 'outline.collapse("locked")', 'outline.collapseAll()'];
+  for (const action of clears) {
+    await page.evaluate(
+      async ({ run }) => {
+        const outline = document.querySelector('glass-outline-view') as OutlineEl;
+        outline.expandedIds = ['docs', 'locked'];
+        await outline.updateComplete;
+        outline.selectedIds = ['inner'];
+        await outline.updateComplete;
+        new Function('outline', run)(outline);
+        await outline.updateComplete;
+      },
+      { run: action },
+    );
+    await settled();
+    expect(await selectedIds()).toEqual([]);
+  }
+  expect(await events()).toEqual([]);
+});
+
+test('closing over the focus of a row below a disabled row moves the focus to the nearest enabled ancestor', async () => {
+  await mount('', { rows: DISABLED_ROWS, expanded: ['docs', 'reports'] });
+  await focusRow('q1');
+  expect(await focusedRow()).toBe('q1');
+  await page.evaluate(async () => {
+    (document.querySelector('glass-outline-view') as OutlineEl).collapse('reports');
+    await (document.querySelector('glass-outline-view') as OutlineEl).updateComplete;
+  });
+  await settled();
+  expect(await focusedRow()).toBe('docs');
+  expect(await row('docs').getAttribute('tabindex')).toBe('0');
+  // The same from expandedIds.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.expandedIds = ['docs', 'reports'];
+    await outline.updateComplete;
+  });
+  await settled();
+  // The key skips the disabled `reports` and moves to `q1`.
+  await page.keyboard.press('ArrowDown');
+  expect(await focusedRow()).toBe('q1');
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.expandedIds = ['docs'];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await focusedRow()).toBe('docs');
+  expect(await row('docs').getAttribute('tabindex')).toBe('0');
+});
+
+test('a form reset and a value set before the first render are settled when the row is hidden', async () => {
+  await mount('selection="single" name="files" value="notes"', { expanded: [], wrapper: '<form>%</form>' });
+  const entries = () => page.evaluate(() => [...new FormData(document.querySelector('form')!).entries()]);
+  // `notes` is closed away at the end of the first update: the selection is the nearest row on screen.
+  expect(await selectedIds()).toEqual(['docs']);
+  expect(await entries()).toEqual([['files', 'docs']]);
+  await row('readme').click();
+  await settled();
+  expect(await selectedIds()).toEqual(['readme']);
+  await page.evaluate(async () => {
+    document.querySelector('form')!.reset();
+    await (document.querySelector('glass-outline-view') as OutlineEl).updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['docs']);
+  expect(await entries()).toEqual([['files', 'docs']]);
+  expect(await page.evaluate(() => (document.querySelector('glass-outline-view') as OutlineEl).value)).toBe('docs');
+});
+
+test('rows changing drops selected ids that are not in the tree any more (also below closed rows): no event, value and required follow', async () => {
+  await mount('selection="multiple" required', { expanded: ['docs', 'reports'] });
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.selectedIds = ['q1', 'notes', 'readme'];
+    await outline.updateComplete;
+    // `q1` is deleted; `notes` and `readme` are still in the tree.
+    outline.rows = [
+      { id: 'docs', cells: { name: 'Docs', size: 1 }, children: [{ id: 'reports', cells: { name: 'Reports', size: 1 }, children: [{ id: 'q2', cells: { name: 'Q2', size: 1 } }] }, { id: 'notes', cells: { name: 'Notes', size: 1 } }] },
+      { id: 'readme', cells: { name: 'Readme', size: 1 } },
+    ];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['notes', 'readme']);
+  expect(await page.evaluate(() => (document.querySelector('glass-outline-view') as OutlineEl).value)).toBe('notes');
+  // Every selected row deleted: nothing is selected and `required` fails.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = [{ id: 'other', cells: { name: 'Other', size: 1 } }];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual([]);
+  expect(await page.evaluate(() => (document.querySelector('glass-outline-view') as unknown as { validity: ValidityState }).validity.valueMissing)).toBe(true);
+  expect(await events()).toEqual([]);
+});
+
+test('rows changing alone (expandedIds untouched) hides a selected row and the row with the focus: selection and focus go to the ancestor', async () => {
+  await mount('selection="single"', { expanded: ['docs', 'reports'] });
+  await row('q1').click();
+  await settled();
+  expect(await focusedRow()).toBe('q1');
+  await page.evaluate(() => (window as unknown as { events: string[] }).events.splice(0));
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    // `q1` is now inside `archive`, which is not open. `expandedIds` is not set.
+    outline.rows = [
+      { id: 'docs', cells: { name: 'Docs', size: 1 }, children: [{ id: 'notes', cells: { name: 'Notes', size: 1 } }] },
+      { id: 'archive', cells: { name: 'Archive', size: 1 }, children: [{ id: 'q1', cells: { name: 'Q1', size: 1 } }] },
+    ];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['archive']);
+  expect(await focusedRow()).toBe('archive');
+  expect(await row('archive').getAttribute('tabindex')).toBe('0');
+  expect(await events()).toEqual([]);
+});
+
+// --- Touch ---
+
+test('on touch the toggle target is centred on the toggle, and the targets of neighbouring rows do not overlap', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('platform="macos"', { expanded: ['docs'] });
+  const result = await page.evaluate(() => {
+    const root = document.querySelector('glass-outline-view')!.shadowRoot!;
+    // `reports` is at level 2: its toggle has room on both sides inside the cell.
+    const tr = root.querySelector('tbody tr[data-id="reports"]') as HTMLElement;
+    const toggle = tr.querySelector('.toggle') as HTMLElement;
+    const rect = toggle.getBoundingClientRect();
+    const cy = rect.top + rect.height / 2;
+    const cx = rect.left + rect.width / 2;
+    const hit = getComputedStyle(toggle, '::before');
+    const trRect = tr.getBoundingClientRect();
+    const at = (dx: number, y: number) => root.elementFromPoint(cx + dx, y) as HTMLElement | null;
+    const own = (dx: number) => at(dx, cy)?.closest('.toggle') === toggle;
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      width: rect.width,
+      token: parseFloat(getComputedStyle(toggle).getPropertyValue('--glass-size-hit-target')),
+      hitWidth: parseFloat(hit.width),
+      left: own(-20),
+      right: own(20),
+      farLeft: own(-24),
+      farRight: own(24),
+      // The target is clipped by its cell: just inside the row it is this row's, just below the row it is the next row's.
+      inside: at(0, trRect.bottom - 3)?.closest('tr')?.dataset.id,
+      below: at(0, trRect.bottom + 3)?.closest('tr')?.dataset.id,
+      rowAbove: at(0, trRect.top - 3)?.closest('tr')?.dataset.id,
+    };
+  });
+  // Chromium emulates touch for sure; the other engines may not.
+  if (engineName === 'chromium') expect(result.coarse).toBe(true);
+  if (!result.coarse) return;
+  expect(result.hitWidth).toBeGreaterThanOrEqual(result.token);
+  expect(result.width).toBeLessThan(result.token);
+  expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false, inside: 'reports', below: 'notes', rowAbove: 'docs' });
 });
 
 // --- Motion ---
