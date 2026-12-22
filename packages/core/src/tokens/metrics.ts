@@ -768,6 +768,27 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'sidebar-row-font-size', ios: 'var(--glass-font-body-size)', macos: TEXT_13, ref: 'S37, kit 1.14 body / 2.9' },
   { name: 'sidebar-row-line-height', ios: 'var(--glass-font-body-line-height)', macos: TEXT_16, ref: 'S37, kit 1.14 body / 2.9' },
   { name: 'sidebar-row-font-weight', ios: 'var(--glass-font-body-weight)', macos: '510', ref: 'S37, kit 1.14 body / 2.9' },
+  // Alert (S12). The box, its width and radius are `space-alert`, `size-alert-width` and `radius-alert`. iOS: the card has padding 14 (D10:209), the
+  // text block adds 8 / 8 / 24 / 8 (top, sides, bottom) and its two lines are 10 apart, the buttons are 48 high, 8 apart (D10:211, D10:212). macOS: padding
+  // 20 on top and 16 elsewhere (D10:408), the icon, the text and the buttons are 14 apart, the icon is 64 (D10:409), the buttons are 28 high, 6 apart (D10:411).
+  // The macOS gap between the two text lines is not in the kit: 4 is PROVISIONAL. The margin to the window edge is PROVISIONAL (not in the kit).
+  { name: 'alert-padding-top', ios: '14px', macos: '20px', ref: 'D10:209 / D10:408' },
+  { name: 'alert-gap', ios: '0px', macos: '14px', ref: 'iOS: the text block carries its own padding (D10:211) / D10:408' },
+  { name: 'alert-text-padding-top', ios: '8px', macos: '0px', ref: 'D10:211 / macOS: the card padding is the whole inset' },
+  { name: 'alert-text-padding-inline', ios: '8px', macos: '0px', ref: 'D10:211 / macOS: the card padding is the whole inset' },
+  { name: 'alert-text-padding-bottom', ios: '24px', macos: '0px', ref: 'D10:211 / macOS: the card padding is the whole inset' },
+  { name: 'alert-text-gap', ios: '10px', macos: '4px', ref: 'D10:211 / macOS PROVISIONAL, not in the kit' },
+  { name: 'alert-button-gap', ios: '8px', macos: '6px', ref: 'D10:212 / D10:411' },
+  { name: 'alert-button-height', ios: '48px', macos: '28px', ref: 'D10:212 / D10:411' },
+  { name: 'alert-icon-size', ios: '64px', macos: '64px', ref: 'macOS D10:409 (iOS alerts show no icon)' },
+  { name: 'alert-margin', ios: '16px', macos: '20px', ref: 'PROVISIONAL, not in the kit' },
+  // The alert appears larger than it ends and settles to its size (a scale, no length). Not in the kit: PROVISIONAL.
+  { name: 'alert-from-scale', ios: '1.08', macos: '1.08', ref: 'PROVISIONAL, not in the kit' },
+  // The message is the body style on iOS (17 / 400 lh 22, ls -0.43, D10:211) and the subheadline on macOS (11 / 400 lh 14, D10:410). The heading is the headline style.
+  { name: 'alert-message-font-size', ios: 'var(--glass-font-body-size)', macos: 'var(--glass-font-subheadline-size)', ref: 'D10:211 / D10:410' },
+  { name: 'alert-message-line-height', ios: 'var(--glass-font-body-line-height)', macos: 'var(--glass-font-subheadline-line-height)', ref: 'D10:211 / D10:410' },
+  { name: 'alert-message-font-weight', ios: 'var(--glass-font-body-weight)', macos: 'var(--glass-font-subheadline-weight)', ref: 'D10:211 / D10:410' },
+  { name: 'alert-message-tracking', ios: 'var(--glass-font-body-tracking)', macos: 'var(--glass-font-subheadline-tracking)', ref: 'D10:211 / D10:410' },
   { name: 'tip-padding', ios: '16px', macos: '12px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
