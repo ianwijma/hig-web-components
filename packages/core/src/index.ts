@@ -129,7 +129,7 @@ export { GlassListRow } from './components/list-row/list-row';
 export { GlassListSection } from './components/list-section/list-section';
 export { GlassList } from './components/list/list';
 export { GlassSwipeActions } from './components/swipe-actions/swipe-actions';
-export type { GlassSwipeEdge, GlassSwipeFull, GlassSwipeOpen } from './components/swipe-actions/swipe-actions';
+export type { GlassSwipeActionDetail, GlassSwipeEdge, GlassSwipeFull, GlassSwipeOpen, GlassSwipeToggleDetail } from './components/swipe-actions/swipe-actions';
 export { GlassFormRow } from './components/form-row/form-row';
 export { GlassTabItemBase, findTabOwner, registerTabOwner } from './bases/tab-item-base';
 export type { GlassTabOwner } from './bases/tab-item-base';

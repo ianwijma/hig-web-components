@@ -33,6 +33,16 @@
       "reason": "No native event reports that the sheet came to rest; the settle is a JS spring, so transitionend and animationend never fire."
     },
     {
+      "name": "glass-swipe-action",
+      "tag": "glass-swipe-actions",
+      "reason": "Owner exception to P6, 2026-12-23: the native click says a button was pressed, not which side it is on or that a full swipe did it. Fires after the click of the chosen action."
+    },
+    {
+      "name": "glass-swipe-toggle",
+      "tag": "glass-swipe-actions",
+      "reason": "No native event reports which side of a row is open: toggle (ToggleEvent) only knows open and closed and belongs to popovers and details. Fires once when open changes."
+    },
+    {
       "name": "glass-pop",
       "class": "NavigationStack",
       "file": "src/navigation/navigation-stack.ts",

@@ -376,13 +376,30 @@ export const wrongSelected = <GlassListRow selected="yes" />;
 // @ts-expect-error a section has no selection
 export const sectionSelection = <GlassListSection selection="single" />;
 
-// Swipe actions and the form row (S14): the swipe actions have no event of their own (the action is the native `click` of its button).
+// Swipe actions and the form row (S14): the action is a native `click` of its button, then `glass-swipe-action`; `glass-swipe-toggle` reports `open`.
 const swipeRef = createRef<GlassSwipeActionsElement>();
 export const swipeActions = (
   <GlassList>
     <GlassListRow>
       Message
-      <GlassSwipeActions ref={swipeRef} slot="swipe-actions" fullSwipe="trailing" open="" label="Actions">
+      <GlassSwipeActions
+        ref={swipeRef}
+        slot="swipe-actions"
+        fullSwipe="trailing"
+        open=""
+        label="Actions"
+        onGlassSwipeAction={(e) => {
+          const edge: 'leading' | 'trailing' = e.detail.edge;
+          const full: boolean = e.detail.fullSwipe;
+          const action: HTMLElement = e.detail.action;
+          return [edge, full, action];
+        }}
+        onGlassSwipeToggle={(e) => {
+          const open: '' | 'leading' | 'trailing' = e.detail.open;
+          const previous: '' | 'leading' | 'trailing' = e.detail.previous;
+          return [open, previous];
+        }}
+      >
         <GlassButton slot="leading">Unread</GlassButton>
         <GlassButton slot="trailing" buttonRole="destructive" onClick={() => {}}>
           Delete

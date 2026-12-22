@@ -1,11 +1,14 @@
 import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { findRowOwner, type GlassRowBase } from '../../bases/row-base';
+import { resolveSetting } from '../../config/resolve';
 import { devWarn } from '../../config/dev';
 import { DragTracker, type DragState } from '../../gestures/drag-tracker';
 import { flingTarget } from '../../gestures/fling';
 import { rubberBand } from '../../gestures/rubber-band';
+import { WHEEL_IDLE_MS, WHEEL_LINE_PX } from '../../gestures/scroll';
 import { project } from '../../gestures/thresholds';
+import { VelocityTracker } from '../../gestures/velocity';
 import { GlassElement, type GlassPlatform } from '../../glass-element';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
@@ -20,6 +23,19 @@ export type GlassSwipeOpen = '' | GlassSwipeEdge;
 
 /** Where a full swipe runs the outermost action: on both sides, on one, or nowhere. */
 export type GlassSwipeFull = 'both' | 'leading' | 'trailing' | 'none';
+
+/** What `glass-swipe-action` reports: the action that was chosen, its side, and whether a full swipe chose it. */
+export interface GlassSwipeActionDetail {
+  action: HTMLElement;
+  edge: GlassSwipeEdge;
+  fullSwipe: boolean;
+}
+
+/** What `glass-swipe-toggle` reports: the side that is open now (`''` is closed) and the one before. */
+export interface GlassSwipeToggleDetail {
+  open: GlassSwipeOpen;
+  previous: GlassSwipeOpen;
+}
 
 /** The motion channel of the offset of the row in logical px: positive reveals the leading side, negative the trailing side. */
 const OFFSET = '--glass-swipe-offset';
@@ -109,9 +125,21 @@ function startsOnOwnDrag(path: readonly EventTarget[], row: Element): boolean {
  * a selectable list the row is an `option`, whose name comes from its content and which holds no controls (APG), so there the
  * closed sides stay `inert` and only the revealed side is a named group; the keyboard path is the way in.
  *
- * Events: none of its own. The action is the native `click` of its button, and a full swipe calls `click()` on it, so the
- * swipe needs no `glass-swipe-action` event (P6, P17: the candidate was dropped after the native events were re-checked).
- * Which side is open is the `open` attribute. Nothing fires when it changes.
+ * Trackpad (macOS): a two-finger horizontal swipe is a stream of `wheel` events with `deltaX`. It swipes the row like the
+ * pointer (1:1, then the rest by position and velocity, full swipe included) when it is horizontal (|deltaX| > |deltaY|) and
+ * there is something to do (a side with actions in that direction, or an open row to close). Only those events are
+ * `preventDefault()`ed; vertical streams, rows without actions and `ctrl` + wheel (pinch) are left alone. A stream ends after a
+ * pause of `WHEEL_IDLE_MS` and the release uses the velocity of its last deltas. Lines and pages are converted to px. A shift +
+ * mouse wheel is also `deltaX` and works the same. The `gestures` setting turns it off with the pointer swipe; right-to-left
+ * text mirrors it; Reduce Motion rests with a jump, not a spring.
+ *
+ * Events: the action is a native `click` on its button, and a full swipe calls `click()` on it. After that click the element
+ * fires `glass-swipe-action` (owner exception to P6, 2026-12-23), once per chosen action, by tap, key or full swipe. It is not
+ * cancelable: the click has happened. `glass-swipe-toggle` fires once when `open` changes (also through `show()`, `close()`, a
+ * key or a swipe), never during a drag. `toggle` is not used: the native `ToggleEvent` has no place for the side.
+ *
+ * @fires glass-swipe-action - Owner exception to P6 (2026-12-23): the native click says that a button was pressed but not which side it is on or that a full swipe did it. Fires after the click of the chosen action. Detail: { action, edge, fullSwipe }.
+ * @fires glass-swipe-toggle - No native event reports which side of a row is open: toggle (ToggleEvent) only knows open and closed, and is for popovers and details. Fires once when open changes, not during a drag. Detail: { open, previous }.
  *
  * @example
  * // swipe.addEventListener('click', (event) => { if (event.target.matches('[slot=trailing]')) row.exit(); });
@@ -280,6 +308,10 @@ export class GlassSwipeActions extends GlassElement {
     this.#syncActionTabindex();
     this.#syncShortcuts();
     if (changed.has('open')) {
+      const previous = (changed.get('open') as GlassSwipeOpen | undefined) ?? '';
+      if (this.#ready && previous !== this.open) {
+        this.dispatchEvent(new CustomEvent<GlassSwipeToggleDetail>('glass-swipe-toggle', { detail: { open: this.open, previous }, bubbles: true, composed: true }));
+      }
       this.#watch(this.open !== '');
       if (this.open !== '') this.#closeOthers();
       if (!this.#dragging && !this.#committing) {
@@ -340,6 +372,7 @@ export class GlassSwipeActions extends GlassElement {
     row?.addEventListener('keydown', this.#onRowKey);
     row?.addEventListener('focusout', this.#onFocusOut);
     row?.addEventListener('focusin', this.#onRowFocusIn);
+    row?.addEventListener('wheel', this.#onWheel, { passive: false });
     // The tab stop and the shortcuts depend on the row: disabled, a disclosure, the tabindex the list sets, the direction.
     this.#rowObserver ??= new MutationObserver(() => this.#rowChanged());
     if (row) {
@@ -357,6 +390,9 @@ export class GlassSwipeActions extends GlassElement {
     row.removeEventListener('keydown', this.#onRowKey);
     row.removeEventListener('focusout', this.#onFocusOut);
     row.removeEventListener('focusin', this.#onRowFocusIn);
+    row.removeEventListener('wheel', this.#onWheel);
+    if (this.#wheel) clearTimeout(this.#wheel.timer);
+    this.#wheel = null;
     this.#watch(false);
     row._setSwipeOffset?.(null);
     if (this.#tabindexAdded && row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
@@ -644,10 +680,14 @@ export class GlassSwipeActions extends GlassElement {
   }
 
   #onDragEnd(state: DragState): void {
+    this.#release(state.vx * this.#sign);
+  }
+
+  /** The end of a pointer drag or of a wheel stream: the row rests where the position and the velocity (logical px/s) say. */
+  #release(velocity: number): void {
     if (!this.#dragging) return;
     this.#dragging = false;
     this.setCustomState('dragging', false);
-    const velocity = state.vx * this.#sign;
     const position = this.#pos;
     const projected = project(position, velocity);
     const limit = this.#threshold() * this.#rowWidth;
@@ -691,9 +731,14 @@ export class GlassSwipeActions extends GlassElement {
     const target = (edge === 'leading' ? 1 : -1) * this.#rowWidth;
     const done = this.#animate(target, velocity);
     this.#settled = done;
-    // A native click, like the one of a tap on the action. The app's handler may remove the row (`row.exit()`). It waits one task:
-    // the drag tracker swallows the click that follows the release of a drag until then, and that would be this one.
-    setTimeout(() => (outer.isConnected ? outer.click() : undefined), 0);
+    // A native click, like the one of a tap on the action, then `glass-swipe-action`. The app's handler may remove the row
+    // (`row.exit()`). It waits one task: the drag tracker swallows the click that follows the release of a drag until then, and
+    // that would be this one.
+    setTimeout(() => {
+      if (!outer.isConnected) return;
+      outer.click();
+      this.#fireAction(outer, edge, true);
+    }, 0);
     void done.then(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))).then(() => {
       this.#committing = false;
       if (!this.isConnected || !row.isConnected || this.#isLeaving(row)) return;
@@ -758,6 +803,77 @@ export class GlassSwipeActions extends GlassElement {
     for (const other of scope.querySelectorAll<GlassSwipeActions>(this.localName)) {
       if (other !== this && other.open !== '') void other.close();
     }
+  }
+
+  // --- Events. ---
+
+  /** `glass-swipe-action`: an action was chosen. Fired after the native click of the action. Not cancelable (the click is done). */
+  #fireAction(action: HTMLElement, edge: GlassSwipeEdge, fullSwipe: boolean): void {
+    this.dispatchEvent(new CustomEvent<GlassSwipeActionDetail>('glass-swipe-action', { detail: { action, edge, fullSwipe }, bubbles: true, composed: true }));
+  }
+
+  // --- The trackpad. ---
+
+  /** The wheel stream that is a swipe now: where it began, what it added up to, and its velocity. */
+  #wheel: { base: number; raw: number; timer: ReturnType<typeof setTimeout> | undefined; velocity: VelocityTracker } | null = null;
+
+  /**
+   * A two-finger trackpad swipe is a stream of `wheel` events with `deltaX`. A stream is ours from its first event when it is
+   * horizontal (|deltaX| > |deltaY|) and there is something to do: a side with actions in that direction, or an open row to
+   * close. Then every event is `preventDefault()`ed and moves the row 1:1 like the pointer; the stream ends after a pause
+   * (`WHEEL_IDLE_MS`) and the row rests as after a release, with the velocity of the last deltas. Anything else is left alone.
+   * A shift + mouse wheel is also `deltaX`, and is treated the same.
+   */
+  readonly #onWheel = (event: WheelEvent): void => {
+    const row = this.#row;
+    if (!row || event.ctrlKey || event.defaultPrevented || row.disabled || this.#committing) return;
+    if (!this.#hasLeading && !this.#hasTrailing) return;
+    if (!resolveSetting(this, 'gestures')) return;
+    const stream = this.#wheel;
+    if (!stream && this.#dragging) return;
+    const unitX = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? row.getBoundingClientRect().width : 1;
+    const unitY = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? row.getBoundingClientRect().height : 1;
+    const dx = event.deltaX * unitX;
+    const dy = event.deltaY * unitY;
+    if (!stream) {
+      if (Math.abs(dx) <= Math.abs(dy)) return;
+      this.#measure();
+      // The pointer moves opposite to the content: a positive deltaX is a swipe to the left.
+      const logical = -dx * this.#sign;
+      const side: GlassSwipeEdge = logical > 0 ? 'leading' : 'trailing';
+      if (this.open === '' && (side === 'leading' ? this.#widthLeading : this.#widthTrailing) === 0) return;
+      this.#wheel = { base: 0, raw: 0, timer: undefined, velocity: new VelocityTracker() };
+      this.#onDragStart({} as DragState);
+      this.#wheel.base = this.#base;
+    } else if (Math.abs(dx) === 0 && Math.abs(dy) > 0) {
+      // A vertical event inside a stream that we hold: it neither moves the row nor scrolls.
+      event.preventDefault();
+      this.#wheelTimer();
+      return;
+    }
+    const current = this.#wheel!;
+    event.preventDefault();
+    current.raw += -dx * this.#sign;
+    current.velocity.add(event.timeStamp, current.base + current.raw, 0);
+    const position = this.#constrain(current.base + current.raw);
+    this.#motion.track({ [OFFSET]: position });
+    this.#setPos(position);
+    this.#wheelTimer();
+  };
+
+  #wheelTimer(): void {
+    const stream = this.#wheel;
+    if (!stream) return;
+    clearTimeout(stream.timer);
+    stream.timer = setTimeout(() => this.#endWheel(), WHEEL_IDLE_MS);
+  }
+
+  #endWheel(): void {
+    const stream = this.#wheel;
+    if (!stream) return;
+    clearTimeout(stream.timer);
+    this.#wheel = null;
+    this.#release(stream.velocity.velocity().x);
   }
 
   // --- The keyboard. ---
@@ -861,9 +977,12 @@ export class GlassSwipeActions extends GlassElement {
     });
     // Activating an action fires its click first (the button's own listeners), then the row closes.
     this.addEventListener('click', (event) => {
-      if (this.#committing || this.open === '') return;
-      const action = event.composedPath().find((node) => node instanceof HTMLElement && node.parentElement === this);
+      if (this.#committing) return;
+      const action = event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement && node.parentElement === this);
       if (!action) return;
+      const edge = this.#edgeOf(action);
+      if (edge !== null) this.#fireAction(action, edge, false);
+      if (this.open === '') return;
       if (this.contains(document.activeElement)) this.#focusRow();
       void this.close();
     });

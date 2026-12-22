@@ -907,3 +907,237 @@ test('without a row the element warns once and does nothing', async () => {
   await mount('<glass-swipe-actions><glass-button slot="trailing">Delete</glass-button></glass-swipe-actions>');
   expect(warnings.filter((text) => text.includes('swipe-actions slot'))).toHaveLength(1);
 });
+
+// --- Events: glass-swipe-action and glass-swipe-toggle. ---
+
+/** Logs both events of the swipe actions (and the clicks) into `window.log`, in order. */
+async function logEvents() {
+  await page.evaluate(() => {
+    const log: string[] = ((window as unknown as { log: string[] }).log = []);
+    const swipe = document.querySelector('glass-swipe-actions')!;
+    swipe.addEventListener('click', () => log.push('click'), true);
+    swipe.addEventListener('glass-swipe-action', (event) => {
+      const { action, edge, fullSwipe } = (event as CustomEvent).detail;
+      log.push(`action:${action.textContent}:${edge}:${fullSwipe}`);
+    });
+    swipe.addEventListener('glass-swipe-toggle', (event) => log.push(`toggle:${(event as CustomEvent).detail.previous || '-'}>${(event as CustomEvent).detail.open || '-'}`));
+  });
+}
+const readLog = () => page.evaluate(() => (window as unknown as { log: string[] }).log);
+
+test('glass-swipe-action fires after the click of a tapped action, with the edge and fullSwipe false', async () => {
+  await mount(markup());
+  await logEvents();
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
+  await settle();
+  await page.locator('glass-button', { hasText: 'Flag' }).click();
+  await settle();
+  expect(await readLog()).toEqual(['toggle:->trailing', 'click', 'action:Flag:trailing:false', 'toggle:trailing>-']);
+});
+
+test('glass-swipe-action fires once for a keyboard activation', async () => {
+  await mount(markup());
+  await logEvents();
+  await page.locator('glass-list-row').first().focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await settle();
+  expect((await readLog()).filter((entry) => entry.startsWith('action:'))).toEqual(['action:Delete:trailing:false']);
+});
+
+test('glass-swipe-action after a full swipe: the native click first, fullSwipe true', async () => {
+  await mount(markup());
+  await logEvents();
+  const { row } = await widths();
+  await drag(-(row * 0.8));
+  await page.waitForFunction(() => (document.querySelector('glass-swipe-actions') as SwipeEl).open === '');
+  const log = await readLog();
+  expect(log.indexOf('click')).toBeGreaterThanOrEqual(0);
+  expect(log.filter((entry) => entry.startsWith('action:'))).toEqual(['action:Delete:trailing:true']);
+  expect(log.indexOf('click')).toBeLessThan(log.indexOf('action:Delete:trailing:true'));
+});
+
+test('glass-swipe-toggle fires once per change of open, also for show() and close(), never during a drag', async () => {
+  await mount(markup());
+  await logEvents();
+  const { trailing } = await widths();
+  await press(-(trailing * 0.8));
+  expect(await readLog()).toEqual([]);
+  await page.mouse.up();
+  await settle();
+  expect(await readLog()).toEqual(['toggle:->trailing']);
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
+  expect(await readLog()).toEqual(['toggle:->trailing']);
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('leading'));
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).close());
+  expect(await readLog()).toEqual(['toggle:->trailing', 'toggle:trailing>leading', 'toggle:leading>-']);
+});
+
+test('glass-swipe-toggle does not fire for the first render of an open attribute', async () => {
+  await page.evaluate(() => {
+    (window as unknown as { early: string[] }).early = [];
+    document.addEventListener('glass-swipe-toggle', () => (window as unknown as { early: string[] }).early.push('toggle'));
+  });
+  await mount(markup({ swipe: 'open="trailing"' }));
+  expect(await page.evaluate(() => (window as unknown as { early: string[] }).early)).toEqual([]);
+});
+
+// --- The trackpad: wheel events with deltaX. ---
+
+/** Dispatches a stream of wheel events on a row, 8 ms apart. Returns whether each one was `defaultPrevented`. */
+async function wheel(events: Array<{ dx?: number; dy?: number; mode?: number; ctrl?: boolean; wait?: number }>, options: { index?: number; end?: boolean } = {}) {
+  const { index = 0, end = true } = options;
+  const prevented = await page.evaluate(
+    async ({ events, index }) => {
+      const row = document.querySelectorAll('glass-list-row')[index] as HTMLElement;
+      const out: boolean[] = [];
+      for (const e of events) {
+        const event = new WheelEvent('wheel', { deltaX: e.dx ?? 0, deltaY: e.dy ?? 0, deltaMode: e.mode ?? 0, ctrlKey: e.ctrl ?? false, bubbles: true, cancelable: true, composed: true });
+        row.dispatchEvent(event);
+        out.push(event.defaultPrevented);
+        await new Promise((resolve) => setTimeout(resolve, e.wait ?? 8));
+      }
+      return out;
+    },
+    { events, index },
+  );
+  // The stream ends after a pause, then the row settles.
+  if (end) {
+    await page.waitForTimeout(220);
+    await settle(index);
+  }
+  return prevented;
+}
+
+/**
+ * A swipe of `total` px as many small deltas (positive `total` is a swipe to the left: deltaX positive). It ends with a few
+ * near-zero deltas, like a finger that stopped before it lifted, so the release has no velocity (the window is 100 ms).
+ */
+const stream = (total: number, steps = 12) => [...Array.from({ length: steps }, () => ({ dx: total / steps })), ...Array.from({ length: 5 }, () => ({ dx: Math.sign(total) * 0.01, wait: 35 }))];
+
+test('wheel: a horizontal stream to the left opens the trailing side, 1:1 while it runs', async () => {
+  await mount(markup());
+  const { trailing } = await widths();
+  const prevented = await wheel(stream(trailing * 0.5), { end: false });
+  expect(prevented.every(Boolean)).toBe(true);
+  expect(Math.abs((await offset()) + trailing * 0.5)).toBeLessThan(1);
+  await page.waitForTimeout(220);
+  await settle();
+  expect(['', 'trailing']).toContain(await openOf());
+  await mount(markup());
+  await wheel(stream(trailing * 0.9));
+  expect(await openOf()).toBe('trailing');
+  expect(Math.abs((await offset()) + trailing)).toBeLessThan(1.5);
+});
+
+test('wheel: a short fast flick opens the row (the velocity of the last deltas)', async () => {
+  await mount(markup());
+  await wheel([{ dx: 8 }, { dx: 8 }, { dx: 8 }, { dx: 8 }]);
+  expect(await openOf()).toBe('trailing');
+});
+
+test('wheel: a stream to the right opens the leading side, and a stream back closes it', async () => {
+  await mount(markup());
+  const { leading } = await widths();
+  await wheel(stream(-(leading * 0.9)));
+  expect(await openOf()).toBe('leading');
+  expect(Math.abs((await offset()) - leading)).toBeLessThan(1.5);
+  const prevented = await wheel(stream(leading * 0.9));
+  expect(prevented.every(Boolean)).toBe(true);
+  expect(await openOf()).toBe('');
+  expect(Math.abs(await offset())).toBeLessThan(0.5);
+});
+
+test('wheel: a long stream past the threshold is a full swipe and clicks the outermost action', async () => {
+  await mount(markup());
+  const { row } = await widths();
+  await wheel(stream(row * 0.8, 16));
+  expect(await page.evaluate(() => window.clicks)).toEqual(['Delete']);
+});
+
+test('wheel: a vertical stream is left alone (not prevented, row stays)', async () => {
+  await mount(markup());
+  const prevented = await wheel(Array.from({ length: 6 }, () => ({ dy: 30 })));
+  expect(prevented.some(Boolean)).toBe(false);
+  expect(await offset()).toBe(0);
+  const mixed = await wheel(Array.from({ length: 6 }, () => ({ dx: 3, dy: 30 })));
+  expect(mixed.some(Boolean)).toBe(false);
+});
+
+test('wheel: a side without actions (nothing open) and a row without swipe actions are not prevented', async () => {
+  await mount(markup({ actions: '<glass-swipe-actions slot="swipe-actions"><glass-button slot="trailing" type="button">Delete</glass-button></glass-swipe-actions>' }));
+  const none = await wheel(stream(-80));
+  expect(none.some(Boolean)).toBe(false);
+  expect(await offset()).toBe(0);
+  const plain = await wheel(stream(80), { index: 1 });
+  expect(plain.some(Boolean)).toBe(false);
+});
+
+test('wheel: ctrl + wheel (pinch) is ignored', async () => {
+  await mount(markup());
+  const prevented = await wheel(stream(100).map((e) => ({ ...e, ctrl: true })));
+  expect(prevented.some(Boolean)).toBe(false);
+  expect(await offset()).toBe(0);
+});
+
+test('wheel: lines and pages are converted to px', async () => {
+  await mount(markup());
+  const { trailing, row } = await widths();
+  // A line is 16 px: 3 lines to the left is 48 px.
+  await wheel([{ dx: 1, mode: 1 }, { dx: 1, mode: 1 }, { dx: 1, mode: 1 }], { end: false });
+  expect(Math.abs((await offset()) + 48)).toBeLessThan(1);
+  await page.waitForTimeout(220);
+  await settle();
+  await mount(markup());
+  // A page is the width of the row.
+  await wheel([{ dx: (trailing * 0.5) / row, mode: 2 }], { end: false });
+  expect(Math.abs((await offset()) + trailing * 0.5)).toBeLessThan(2);
+});
+
+test('wheel right-to-left: the sides are mirrored', async () => {
+  await mount(markup({ list: 'dir="rtl"' }));
+  const { leading, trailing } = await widths();
+  // A stream to the left (positive deltaX) reveals the leading side in right-to-left text.
+  await wheel(stream(leading * 0.9));
+  expect(await openOf()).toBe('leading');
+  await wheel(stream(-(leading * 0.9)));
+  expect(await openOf()).toBe('');
+  await wheel(stream(-(trailing * 0.9)));
+  expect(await openOf()).toBe('trailing');
+});
+
+test('wheel with Reduce Motion: the row follows 1:1 and rests without a bounce', async () => {
+  await page.evaluate(() => window.glassSwipe.configure({ motion: 'reduced' }));
+  await mount(markup());
+  const { trailing } = await widths();
+  await wheel(stream(trailing * 0.8), { end: false });
+  expect(Math.abs((await offset()) + trailing * 0.8)).toBeLessThan(1);
+  const samples = page.evaluate(async () => {
+    const row = document.querySelector('glass-list-row') as HTMLElement;
+    const read = () => (row.shadowRoot!.querySelector('.row') as HTMLElement).getBoundingClientRect().left - row.getBoundingClientRect().left;
+    const out: number[] = [];
+    for (let frame = 0; frame < 60; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      out.push(read());
+    }
+    return out;
+  });
+  const values = await samples;
+  expect(Math.min(...values)).toBeGreaterThanOrEqual(-trailing - 0.6);
+  expect(Math.abs(values.at(-1)! + trailing)).toBeLessThan(1);
+});
+
+test('wheel with gestures off: nothing is prevented and the row stays', async () => {
+  await page.evaluate(() => window.glassSwipe.configure({ gestures: false }));
+  await mount(markup());
+  const prevented = await wheel(stream(150));
+  expect(prevented.some(Boolean)).toBe(false);
+  expect(await offset()).toBe(0);
+});
+
+test('wheel on a disabled row is ignored', async () => {
+  await mount(markup({ row: 'disabled' }));
+  const prevented = await wheel(stream(150));
+  expect(prevented.some(Boolean)).toBe(false);
+  expect(await offset()).toBe(0);
+});
