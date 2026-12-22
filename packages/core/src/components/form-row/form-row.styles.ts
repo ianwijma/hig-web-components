@@ -8,12 +8,12 @@ import { css } from 'lit';
  */
 export const formRowStyles = css`
   /*
-   * The help text and the value of a native control are secondary text. Apple's secondary grey is 3.28:1 on the grouped
-   * background in light mode (S13-i), and here the text is the app's own (an input, a help line), so it takes a stronger mix of
-   * the label colour instead of an axe exception.
+   * The help text and the value of a native control are secondary text, in Apple's secondary label colour like the subtitle and
+   * the trailing text of a list row (S14-t). It is 3.28:1 on the grouped background in light mode (S13-i), so the help text has
+   * the same axe exception as the secondary text of a list (tests/visual/support/axe.ts).
    */
   :host {
-    --_glass-form-row-secondary: color-mix(in srgb, var(--glass-color-label) 70%, transparent);
+    --_glass-form-row-secondary: var(--glass-color-label-secondary);
   }
   .main {
     flex-direction: column;
@@ -49,11 +49,13 @@ export const formRowStyles = css`
   .control ::slotted(:is(input, select, textarea)) {
     font: inherit;
     letter-spacing: inherit;
-    color: inherit;
     text-align: end;
   }
-  /* A select paints its own field, and axe cannot mix the translucent secondary colour with it (dark mode): the label colour is solid. */
-  .control ::slotted(select) {
+  /*
+   * What the user types or picks is read as text, so it keeps the label colour (the secondary grey of the row, 3.28:1 in light mode,
+   * would fail the contrast check there: the axe exception covers the help text only, S14-t). A select also paints its own field.
+   */
+  .control ::slotted(:is(input, select, textarea)) {
     color: var(--glass-color-label);
   }
   /*

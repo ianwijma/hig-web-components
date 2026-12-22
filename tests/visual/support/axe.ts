@@ -106,6 +106,14 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     scheme: 'light',
     selector: `${secondaryText('glass-list-row', ['subtitle', 'trailing'])}, ${secondaryText('glass-list-section', ['header', 'footer'])}`,
   },
+  // The help text of a form row keeps Apple's secondary label grey, like the subtitle of a list row (S14-t, S13-i): 3.28:1 in light mode
+  // (measured: see the S14-t row of docs/decisions.md); dark mode passes. Only plain text in the `help` slot of a form row (the same test
+  // as the list text above: no link, button, glass control, role, tab stop or colour of its own); light mode only.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: secondaryText('glass-form-row', ['help']),
+  },
   // The title of a menu section keeps Apple's secondary label grey (#8a8a8e), 3.43:1 on white in light mode (S10-m, like the list
   // header, S13-i); dark mode passes. The title is `aria-hidden` (the section's `label` names the group). Only its own box (a path
   // into the shadow root of the section), light mode only.

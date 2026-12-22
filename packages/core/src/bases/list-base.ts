@@ -8,7 +8,7 @@ import { isControl } from '../interaction/inner-control';
 import type { RovingFocusController } from '../interaction/roving-focus';
 import { FormAssociatedMixin, type GlassFormValue } from '../mixins/form-associated';
 import { applySelectionValidity, parseSelectionState } from '../mixins/selection-form';
-import { findRowOwner, GlassRowBase, registerRowOwner, type GlassRowOwner } from './row-base';
+import { findRowOwner, GlassRowBase, registerRowOwner, rowKindTags, type GlassRowOwner } from './row-base';
 
 /** The list style. `automatic` is `inset-grouped` on iOS and `plain` on macOS (S13). */
 export type GlassListVariant = 'automatic' | 'plain' | 'grouped' | 'inset-grouped';
@@ -109,6 +109,11 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
   /** The rows the list has taken in: they know their list and their `selected` is part of the selection. */
   readonly #adopted = new WeakSet<GlassRowBase>();
   #rows: GlassRowBase[] = [];
+  /**
+   * Every row of the list in order, also the rows that are no options (a form row, S14-u). The list lays them out (platform, last
+   * visible row), but they are not in `rows`, the value, the selection or the keyboard. Without such rows it holds the same rows as `#rows`.
+   */
+  #all: GlassRowBase[] = [];
   #fresh: GlassRowBase[] = [];
   #dirty = true;
   #refreshQueued = false;
@@ -425,7 +430,8 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
     // The first time: sections that upgraded before this list did found no list, so they ask again (their role depends on it).
     if (this.#platform === undefined) queueMicrotask(() => this.#sectionsChanged());
     if (this.#platform !== undefined && this.#platform !== platform) {
-      for (const row of this.#currentRows()) row.requestUpdate();
+      this.#currentRows();
+      for (const row of this.#all) row.requestUpdate();
       for (const section of this.querySelectorAll<GlassElement>(this.sectionTagName)) section.requestUpdate();
       this.#updateSeparators();
     }
@@ -453,16 +459,22 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
 
   #recompute(): void {
     const rows: GlassRowBase[] = [];
-    for (const element of this.querySelectorAll(this.rowTagName)) {
+    const all: GlassRowBase[] = [];
+    // The rows that are no options (S14-u) register their tag when they connect; with none registered the selector is the old one.
+    const kinds = rowKindTags();
+    const selector = kinds.length === 0 ? this.rowTagName : `${this.rowTagName}, ${kinds.join(', ')}`;
+    for (const element of this.querySelectorAll(selector)) {
       // A row of a nested list belongs to that list. A row that is not upgraded yet counts when it is.
       if (!(element instanceof GlassRowBase) || element.closest(this.localName) !== this) continue;
-      rows.push(element);
+      all.push(element);
+      if (!kinds.includes(element.localName)) rows.push(element);
       if (!this.#known.has(element)) {
         this.#known.add(element);
         this.#fresh.push(element);
       }
     }
     this.#rows = rows;
+    this.#all = all;
     this.#dirty = false;
     if (this.#fresh.length > 0) this.#queueRefresh();
   }
@@ -511,11 +523,12 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
     const fresh = this.#fresh;
     this.#fresh = [];
     const selectable = this.listSelectable;
+    const kinds = rowKindTags();
     for (const row of fresh) {
       this.#adopted.add(row);
       row._ownerChanged();
-      // A row that says `selected` (or `aria-selected="true"`) is selected, whatever the listbox did to it before.
-      if (selectable && (row.selected || this.#isSelected(row))) {
+      // A row that says `selected` (or `aria-selected="true"`) is selected, whatever the listbox did to it before. A row that is no option is not.
+      if (selectable && !kinds.includes(row.localName) && (row.selected || this.#isSelected(row))) {
         row.setAttribute(SELECTED_ATTRIBUTE, 'true');
         if (!row.selected) row.selected = true;
       }
@@ -525,8 +538,8 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
       this.#applyPending(rows, final);
       this.#listbox.sync();
     }
-    if (rows.length > 0 && !this.#settled) this.#settled = true;
-    this.#updateLastVisible(rows);
+    if (this.#all.length > 0 && !this.#settled) this.#settled = true;
+    this.#updateLastVisible(this.#all);
     this.#afterSelectionChange();
     this.listRefreshed();
   }
@@ -569,6 +582,9 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
       }
       row._ownerChanged();
     }
+    // The rows that are no options take the new role too (a form row has none in a selectable list).
+    const kinds = rowKindTags();
+    if (kinds.length > 0) for (const row of this.#all) if (kinds.includes(row.localName)) row._ownerChanged();
     if (selectable && this.selection === 'single') this.#keepLastSelected(rows);
     if (selectable) this.#applyPending(rows, true);
     for (const section of this.querySelectorAll<GlassElement>(this.sectionTagName)) section.requestUpdate();

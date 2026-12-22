@@ -41,6 +41,23 @@ export function registerRowOwner(owner: Element): void {
   (owners ??= new WeakSet()).add(owner);
 }
 
+// Created on first use: nothing runs when the module is imported (D: Q24).
+let rowKinds: Set<string> | undefined;
+
+/**
+ * Tells the lists that a row tag is a row that is no option (S14-u): the list lays it out (platform, last visible row, the box of a
+ * section) but leaves it out of `rows`, the value, the selection and the keyboard. A row such as `glass-form-row` calls it when it
+ * connects, so a list does not have to import it (and its code does not end up in an app that has no form rows).
+ */
+export function registerRowKind(tagName: string): void {
+  (rowKinds ??= new Set()).add(tagName);
+}
+
+/** The tags of the rows that are no options, registered so far (S14-u). */
+export function rowKindTags(): readonly string[] {
+  return rowKinds ? [...rowKinds] : [];
+}
+
 /** The nearest ancestor that owns rows, or `null`. Rows and sections are light DOM children, so the walk is plain. */
 export function findRowOwner(from: Element): GlassRowOwner | null {
   if (!owners) return null;

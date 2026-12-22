@@ -547,6 +547,28 @@ test('a form row is no option: it takes no part in the selection of a selectable
   expect(await page.evaluate(() => (document.querySelector('glass-list') as HTMLElement & { value: string }).value)).toBe('x');
 });
 
+test('the list finds a form row without importing it: laid out (last-visible), but not in rows; a row added later is found too', async () => {
+  await mount(
+    `<div id="storybook-root"><glass-list platform="ios" aria-label="Form"><glass-list-row id="a">A</glass-list-row><glass-form-row id="f"><label slot="label">F</label><input></glass-form-row></glass-list></div>`,
+  );
+  await page.waitForTimeout(50);
+  const read = () =>
+    page.evaluate(() => ({
+      rows: (document.querySelector('glass-list') as HTMLElement & { rows: HTMLElement[] }).rows.map((row) => row.id),
+      last: [...document.querySelectorAll('glass-list-row, glass-form-row')].map((row) => row.matches(':state(last-visible)')),
+    }));
+  expect(await read()).toEqual({ rows: ['a'], last: [false, true] });
+  await page.evaluate(() => {
+    const row = document.createElement('glass-form-row');
+    row.id = 'g';
+    row.innerHTML = '<label slot="label">G</label><input>';
+    document.querySelector('glass-list')!.append(row);
+  });
+  await settled();
+  await page.waitForTimeout(50);
+  expect(await read()).toEqual({ rows: ['a'], last: [false, false, true] });
+});
+
 test('it has no swipe-actions slot: a slotted element is not drawn and the row never has the swipe state', async () => {
   await mount(IN_LIST('<glass-form-row><label slot="label">Name</label><input><div slot="swipe-actions" id="swipe">Delete</div></glass-form-row>'));
   const shadow = await page.evaluate(() => ({

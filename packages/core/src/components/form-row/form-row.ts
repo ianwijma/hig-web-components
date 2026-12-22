@@ -1,6 +1,6 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
-import { GlassRowBase, type GlassRowOwner } from '../../bases/row-base';
+import { GlassRowBase, registerRowKind, type GlassRowOwner } from '../../bases/row-base';
 import { devWarn } from '../../config/dev';
 import type { MotionMap } from '../../motion/motion-map';
 import { listRowStyles } from '../list-row/list-row.styles';
@@ -74,6 +74,10 @@ interface Written {
  * for native controls and for glass form-associated controls. The `error` slot is shown only while the row is invalid. The row
  * does not write the browser's `validationMessage` into the page: without an `error` element only the colour of the separator
  * and `aria-invalid` show the state. A `reset` of the form of the control clears the automatic state (not `invalid`). The error fades in and out.
+ *
+ * **In a list.** The list does not import the form row (S14-u). The row registers its tag with the row base when it connects, and
+ * the lists find it from then on: it gets the platform, the `last-visible` state and the box of a section like a list row, but it is
+ * not in `rows` of the list, not in its value or selection, and the keyboard of a selectable list skips it.
  *
  * `disabled` of the row dims it and disables the control (the row removes it again when the row is enabled, if it was the one that set it).
  *
@@ -156,6 +160,8 @@ export class GlassFormRow extends GlassRowBase {
   }
 
   override connectedCallback(): void {
+    // Before the list is told about this row: it finds the row by this tag (S14-u). Nothing runs when the module is imported.
+    registerRowKind(GlassFormRow.tagName);
     super.connectedCallback();
     this.#wire();
   }
