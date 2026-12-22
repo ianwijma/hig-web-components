@@ -1,6 +1,7 @@
 // glass-swipe-actions (S14): the drag follows the pointer 1:1, snaps open or closed by position and velocity, the full swipe clicks
-// the outermost action, rubber band, right-to-left, the keyboard alternative, inert closed actions, one open row per list, the
-// gestures setting, Reduce Motion, disabled rows and axe.
+// the outermost action, rubber band, right-to-left, the keyboard alternative, closed actions in the accessibility tree but out of the
+// Tab order, focus when a side closes, the tab stop and the shortcut hints that follow the row, the painted colour of a closed row,
+// one open row per list, the gestures setting, Reduce Motion, disabled rows and axe.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
@@ -299,18 +300,113 @@ test('a side without actions stretches a little and comes back', async () => {
   expect(await openOf()).toBe('');
 });
 
-test('the row has an opaque background while it has actions, so they do not show through', async () => {
-  await mount(markup());
-  const color = await page.evaluate(() => getComputedStyle(document.querySelector('glass-list-row')!.shadowRoot!.querySelector('.row')!).backgroundColor);
-  expect(color).not.toBe('rgba(0, 0, 0, 0)');
-  const plain = await page.evaluate(() => getComputedStyle(document.getElementById('plain')!.shadowRoot!.querySelector('.row')!).backgroundColor);
-  expect(plain).toBe('rgba(0, 0, 0, 0)');
+/**
+ * The colour a row paints behind its content: the first background that is not transparent, from the box of the row up through
+ * the flat tree (the box of a section, then the list). A row with actions paints its own; a plain row shows what is behind it.
+ */
+function painted(id: string) {
+  return page.evaluate((rowId) => {
+    const transparent = (value: string) => value === 'rgba(0, 0, 0, 0)' || value === 'transparent' || /\/\s*0\)$/.test(value);
+    let node: Element | null = document.getElementById(rowId)!.shadowRoot!.querySelector('.row');
+    while (node) {
+      const value = getComputedStyle(node).backgroundColor;
+      if (!transparent(value)) return value;
+      const root: Node = node.getRootNode();
+      node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    return 'none';
+  }, id);
+}
+
+/** The own box colour of a row (not what is behind it). */
+function boxColour(id: string) {
+  return page.evaluate((rowId) => getComputedStyle(document.getElementById(rowId)!.shadowRoot!.querySelector('.row')!).backgroundColor, id);
+}
+
+/** A plain row and a row with actions, directly in the list and in a section, for one list style and platform. */
+function paintMarkup(variant: string, platform: string): string {
+  const rows = (prefix: string) => `<glass-list-row id="${prefix}-plain">Plain</glass-list-row><glass-list-row id="${prefix}-swipe">Message${ACTIONS}</glass-list-row>`;
+  return `<glass-list aria-label="Inbox" variant="${variant}" platform="${platform}">${rows('direct')}<glass-list-section><span slot="header">Section</span>${rows('section')}</glass-list-section></glass-list>`;
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const platform of ['ios', 'macos'] as const) {
+    for (const variant of ['plain', 'grouped', 'inset-grouped', 'automatic']) {
+      test(`a closed row with actions paints the same colour as a plain row: ${variant} on ${platform}, ${scheme}`, async () => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await mount(paintMarkup(variant, platform));
+        await page.evaluate(() => {
+          document.documentElement.style.colorScheme = 'light dark';
+        });
+        const directPlain = await painted('direct-plain');
+        expect(directPlain).not.toBe('none');
+        expect(await painted('direct-swipe')).toBe(directPlain);
+        expect(await painted('section-swipe')).toBe(await painted('section-plain'));
+        // The row with actions paints its own opaque box, in the colour that the plain row shows from behind.
+        expect(await boxColour('direct-swipe')).toBe(directPlain);
+        expect(await boxColour('section-swipe')).toBe(await painted('section-plain'));
+        expect(await boxColour('direct-plain')).toBe('rgba(0, 0, 0, 0)');
+      });
+    }
+  }
+}
+
+test('the grouped box and the list differ, so the colour test can tell a row in a section from one in the list', async () => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await mount(paintMarkup('inset-grouped', 'ios'));
+  await page.evaluate(() => {
+    document.documentElement.style.colorScheme = 'light dark';
+  });
+  expect(await painted('direct-swipe')).not.toBe(await painted('section-swipe'));
 });
 
-test('closed actions are inert, the open side is not, and a revealed side is a named group', async () => {
+test('closed actions stay in the accessibility tree of a plain list but out of the Tab order; the sides are named groups', async () => {
+  await mount(markup() + '<button id="out">Outside</button>');
+  const sides = await page.evaluate(() =>
+    [...document.querySelector('glass-swipe-actions')!.shadowRoot!.querySelectorAll('.side')].map((side) => ({ inert: side.hasAttribute('inert'), role: side.getAttribute('role'), name: side.getAttribute('aria-label') })),
+  );
+  expect(sides).toEqual([
+    { inert: false, role: 'group', name: 'Message actions' },
+    { inert: false, role: 'group', name: 'Message actions' },
+  ]);
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-swipe-actions > glass-button')].map((button) => button.getAttribute('tabindex')))).toEqual(['-1', '-1', '-1']);
+  // Tab from the row skips the closed actions.
+  await page.locator('glass-list-row').first().focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('out');
+  if (engineName === 'chromium') {
+    const session = await context.newCDPSession(page);
+    const { nodes } = (await session.send('Accessibility.getFullAXTree')) as { nodes: { role?: { value: string }; name?: { value: string }; ignored?: boolean }[] };
+    const buttons = nodes.filter((node) => !node.ignored && node.role?.value === 'button').map((node) => node.name?.value);
+    expect(buttons).toEqual(expect.arrayContaining(['Unread', 'Delete', 'Flag']));
+  }
+});
+
+test('focus on a closed action (a screen reader moves it there) reveals its side; the opened side is in the Tab order again', async () => {
   await mount(markup());
-  const closed = await page.evaluate(() => [...document.querySelector('glass-swipe-actions')!.shadowRoot!.querySelectorAll('.side')].map((side) => side.hasAttribute('inert')));
-  expect(closed).toEqual([true, true]);
+  const { trailing } = await widths();
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions [slot=trailing]') as HTMLElement).focus());
+  await page.waitForFunction(() => (document.querySelector('glass-swipe-actions') as SwipeEl).open === 'trailing');
+  await settle();
+  expect(Math.abs((await offset()) + trailing)).toBeLessThan(1.5);
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-swipe-actions > glass-button')].map((button) => button.getAttribute('tabindex')))).toEqual(['-1', null, null]);
+  expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Delete');
+});
+
+test('a tabindex the app set on an action is not touched', async () => {
+  await mount(markup({ actions: ACTIONS.replace('<glass-button slot="leading"', '<glass-button tabindex="3" slot="leading"') }));
+  expect(await page.evaluate(() => document.querySelector('glass-swipe-actions > glass-button')!.getAttribute('tabindex'))).toBe('3');
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('leading'));
+  expect(await page.evaluate(() => document.querySelector('glass-swipe-actions > glass-button')!.getAttribute('tabindex'))).toBe('3');
+});
+
+test('in a selectable list the row is an option: closed sides are inert and the option name has no action text', async () => {
+  await mount(markup({ list: 'selection="single"' }));
+  const closed = await page.evaluate(() => [...document.querySelector('glass-swipe-actions')!.shadowRoot!.querySelectorAll('.side')].map((side) => ({ inert: side.hasAttribute('inert'), role: side.getAttribute('role') })));
+  expect(closed).toEqual([
+    { inert: true, role: null },
+    { inert: true, role: null },
+  ]);
   await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
   const open = await page.evaluate(() =>
     [...document.querySelector('glass-swipe-actions')!.shadowRoot!.querySelectorAll('.side')].map((side) => ({ inert: side.hasAttribute('inert'), role: side.getAttribute('role'), name: side.getAttribute('aria-label') })),
@@ -498,6 +594,204 @@ test('keyboard: a list with selection keeps its own roving focus, and its rows r
   expect(await openOf(1)).toBe('trailing');
 });
 
+// --- The row is defined after the swipe actions ---
+
+test('a row that is defined after the swipe actions can still be dragged', async () => {
+  await page.evaluate(async () => {
+    window.glassSwipe.defineSwipe();
+    window.clicks = [];
+    document.body.innerHTML = '<glass-list id="list" aria-label="Inbox" variant="plain" platform="ios">' + '<glass-list-row id="r0" tabindex="-1">Message 0<glass-swipe-actions slot="swipe-actions"><glass-button slot="trailing" type="button">Delete</glass-button></glass-swipe-actions></glass-list-row></glass-list>';
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Now the list and the row are defined: the swipe actions were connected before.
+    window.glassSwipe.defineRows();
+    const all = [...document.querySelectorAll('glass-list, glass-list-row, glass-swipe-actions, glass-button')] as SwipeEl[];
+    await Promise.all(all.map((el) => el.updateComplete));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  // The drag follows the pointer 1:1: the tracker found the row although it was defined later.
+  await press(-60);
+  expect(await offset()).toBe(-60);
+  await page.mouse.up();
+  await settle();
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).close());
+  const { trailing } = await widths();
+  await drag(-(trailing * 0.8));
+  expect(await openOf()).toBe('trailing');
+  expect(Math.abs((await offset()) + trailing)).toBeLessThan(1.5);
+});
+
+// --- Focus when a side closes ---
+
+/** Opens the trailing side of the first row with the keyboard, so that the focus is in the outermost action. */
+async function focusInAction(): Promise<void> {
+  await page.locator('glass-list-row').first().focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Delete');
+}
+
+const rowHasFocus = () => page.evaluate(() => document.activeElement?.id);
+
+for (const selectable of [false, true]) {
+  const list = selectable ? 'selection="single"' : '';
+  const kind = selectable ? 'option' : 'plain row';
+
+  test(`focus in an action goes to the row when a scroll closes it (${kind})`, async () => {
+    await mount(markup({ list, count: 2 }) + '<div style="block-size: 2000px"></div>');
+    await focusInAction();
+    await page.evaluate(() => window.scrollTo(0, 200));
+    await page.waitForFunction(() => (document.querySelector('glass-swipe-actions') as SwipeEl).open === '');
+    expect(await rowHasFocus()).toBe('r0');
+  });
+
+  test(`focus in an action goes to the row when close() is called (${kind})`, async () => {
+    await mount(markup({ list, count: 2 }));
+    await focusInAction();
+    await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).close());
+    expect(await openOf()).toBe('');
+    expect(await rowHasFocus()).toBe('r0');
+  });
+
+  test(`focus in an action goes to the row when another row opens (${kind})`, async () => {
+    await mount(markup({ list, count: 2 }));
+    await focusInAction();
+    await page.evaluate(() => (document.querySelectorAll('glass-swipe-actions')[1] as SwipeEl).show('leading'));
+    await page.waitForFunction(() => (document.querySelector('glass-swipe-actions') as SwipeEl).open === '');
+    expect(await openOf(1)).toBe('leading');
+    expect(await rowHasFocus()).toBe('r0');
+  });
+
+  test(`focus in an action goes to the row when the open side switches (${kind})`, async () => {
+    await mount(markup({ list }));
+    await focusInAction();
+    await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('leading'));
+    expect(await rowHasFocus()).toBe('r0');
+  });
+}
+
+test('focus that moved out of the row is left alone when the row closes', async () => {
+  await mount(markup() + '<button id="out">Outside</button>');
+  await focusInAction();
+  await page.focus('#out');
+  await page.waitForFunction(() => (document.querySelector('glass-swipe-actions') as SwipeEl).open === '');
+  expect(await rowHasFocus()).toBe('out');
+});
+
+// --- Hints for assistive technology ---
+
+const shortcuts = (id = 'r0') => page.evaluate((rowId) => document.getElementById(rowId)!.getAttribute('aria-keyshortcuts'), id);
+
+test('aria-keyshortcuts on the focused row names the keys that open a side that exists', async () => {
+  await mount(markup());
+  expect(await shortcuts()).toBe('ArrowLeft ArrowRight');
+  expect(await shortcuts('plain')).toBeNull();
+  await mount(markup({ actions: ACTIONS.replace('<glass-button slot="leading" type="button">Unread</glass-button>', '') }));
+  // Only the trailing side exists: the key of a swipe to the left.
+  expect(await shortcuts()).toBe('ArrowLeft');
+  await mount(markup({ actions: ACTIONS.replace(/<glass-button slot="trailing"[^>]*>[^<]*<\/glass-button>/g, '') }));
+  expect(await shortcuts()).toBe('ArrowRight');
+});
+
+test('aria-keyshortcuts is mirrored in right-to-left text, and the key it names does open that side', async () => {
+  await mount(markup({ list: 'dir="rtl"', actions: ACTIONS.replace(/<glass-button slot="trailing"[^>]*>[^<]*<\/glass-button>/g, '') }));
+  expect(await shortcuts()).toBe('ArrowLeft');
+  await page.locator('glass-list-row').first().focus();
+  await page.keyboard.press('ArrowLeft');
+  expect(await openOf()).toBe('leading');
+});
+
+test('aria-keyshortcuts follows the row: gone when it is disabled, an app value stays, and an action row carries it on its button', async () => {
+  await mount(markup());
+  await page.evaluate(() => (document.getElementById('r0') as HTMLElement & { disabled: boolean }).setAttribute('disabled', ''));
+  await page.waitForFunction(() => !document.getElementById('r0')!.hasAttribute('aria-keyshortcuts'));
+  await page.evaluate(() => document.getElementById('r0')!.removeAttribute('disabled'));
+  await page.waitForFunction(() => document.getElementById('r0')!.getAttribute('aria-keyshortcuts') === 'ArrowLeft ArrowRight');
+
+  await mount(markup({ row: 'aria-keyshortcuts="Alt+K"' }));
+  expect(await shortcuts()).toBe('Alt+K');
+
+  await mount(markup({ row: 'accessory="disclosure"' }));
+  expect(await shortcuts()).toBeNull();
+  expect(await page.evaluate(() => document.getElementById('r0')!.shadowRoot!.querySelector('.action')!.getAttribute('aria-keyshortcuts'))).toBe('ArrowLeft ArrowRight');
+  // The action row is a Tab stop already: the swipe actions give it no tabindex.
+  expect(await page.evaluate(() => document.getElementById('r0')!.hasAttribute('tabindex'))).toBe(false);
+  // The button of the action row is the focus target, and the arrows open the actions from it.
+  await page.evaluate(() => (document.getElementById('r0')!.shadowRoot!.querySelector('.action') as HTMLElement).focus());
+  await page.keyboard.press('ArrowLeft');
+  expect(await openOf()).toBe('trailing');
+});
+
+test('removing the actions takes the tabindex and the shortcuts away again', async () => {
+  await mount(markup());
+  await page.evaluate(() => document.querySelector('glass-swipe-actions')!.remove());
+  await page.waitForFunction(() => !document.getElementById('r0')!.hasAttribute('tabindex') && !document.getElementById('r0')!.hasAttribute('aria-keyshortcuts'));
+});
+
+// --- The tab stop follows the row ---
+
+const tabindexOf = (id = 'r0') => page.evaluate((rowId) => document.getElementById(rowId)!.getAttribute('tabindex'), id);
+
+test('the tab stop we added goes when the row becomes disabled, and comes back when it is enabled', async () => {
+  await mount(markup());
+  expect(await tabindexOf()).toBe('0');
+  await page.evaluate(() => document.getElementById('r0')!.setAttribute('disabled', ''));
+  await page.waitForFunction(() => !document.getElementById('r0')!.hasAttribute('tabindex'));
+  await page.evaluate(() => document.getElementById('r0')!.removeAttribute('disabled'));
+  await page.waitForFunction(() => document.getElementById('r0')!.getAttribute('tabindex') === '0');
+});
+
+test('the tab stop we added goes when a disclosure is added (the row is an action with its own Tab stop), and comes back', async () => {
+  await mount(markup());
+  await page.evaluate(() => document.getElementById('r0')!.setAttribute('accessory', 'disclosure'));
+  await page.waitForFunction(() => !document.getElementById('r0')!.hasAttribute('tabindex'));
+  expect(await page.evaluate(() => !!document.getElementById('r0')!.shadowRoot!.querySelector('button.action'))).toBe(true);
+  await page.evaluate(() => document.getElementById('r0')!.removeAttribute('accessory'));
+  await page.waitForFunction(() => document.getElementById('r0')!.getAttribute('tabindex') === '0');
+});
+
+test('a tabindex of the app is never removed', async () => {
+  await mount(markup({ row: 'tabindex="-1"' }));
+  expect(await tabindexOf()).toBe('-1');
+  await page.evaluate(() => document.getElementById('r0')!.setAttribute('disabled', ''));
+  await page.evaluate(() => document.getElementById('r0')!.removeAttribute('disabled'));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(await tabindexOf()).toBe('-1');
+  await page.evaluate(() => document.querySelector('glass-swipe-actions')!.remove());
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(await tabindexOf()).toBe('-1');
+});
+
+test('the list becomes selectable: the list owns the tab stops, one of them; plain again, the row has its tab stop back', async () => {
+  await mount(markup({ count: 2 }));
+  expect(await page.evaluate(() => [...document.querySelectorAll('glass-list-row')].map((row) => row.getAttribute('tabindex')))).toEqual(['0', '0', null]);
+  await page.evaluate(() => document.getElementById('list')!.setAttribute('selection', 'single'));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 80)));
+  const roving = await page.evaluate(() => [...document.querySelectorAll('glass-list-row')].map((row) => row.getAttribute('tabindex')));
+  expect(roving.filter((value) => value === '0')).toHaveLength(1);
+  expect(roving.every((value) => value !== null)).toBe(true);
+  // The list keeps its roving focus, and the arrows still open the actions of the row that has focus.
+  await page.locator('#r1').focus();
+  await page.keyboard.press('ArrowUp');
+  expect(await rowHasFocus()).toBe('r0');
+  await page.keyboard.press('ArrowLeft');
+  expect(await openOf(0)).toBe('trailing');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.getElementById('list')!.setAttribute('selection', 'none'));
+  await page.waitForFunction(() => document.getElementById('r0')!.getAttribute('tabindex') === '0' && document.getElementById('r1')!.getAttribute('tabindex') === '0', undefined, { timeout: 2000 });
+  expect(await tabindexOf('plain')).toBeNull();
+});
+
+test('only a list row takes swipe actions: another row built on the base renders no swipe-actions slot and the element warns', async () => {
+  await mount('<glass-sidebar><glass-sidebar-item id="s0">Inbox<glass-swipe-actions slot="swipe-actions"><glass-button slot="trailing">Delete</glass-button></glass-swipe-actions></glass-sidebar-item></glass-sidebar>');
+  await page.evaluate(() => window.glassSwipe.defineSidebar());
+  await page.evaluate(async () => {
+    const all = [...document.querySelectorAll('glass-sidebar, glass-sidebar-item, glass-swipe-actions')] as SwipeEl[];
+    await Promise.all(all.map((el) => el.updateComplete));
+  });
+  expect(await page.evaluate(() => document.getElementById('s0')!.shadowRoot!.querySelector('slot[name="swipe-actions"]'))).toBeNull();
+  expect(await page.evaluate(() => document.getElementById('s0')!.matches(':state(swipe-actions)'))).toBe(false);
+  expect(warnings.filter((text) => text.includes('swipe-actions slot'))).toHaveLength(1);
+});
+
 // --- Motion ---
 
 test('Reduce Motion: the drag still follows the pointer and the release settles without a bounce', async () => {
@@ -532,7 +826,7 @@ test('motion none: the release jumps to the rest position', async () => {
   expect(Math.abs((await offset()) + trailing)).toBeLessThan(1);
 });
 
-test('with the spring the release can pass the rest position and come back (a fast flick)', async () => {
+test('with the spring the release animates to the rest position: it is in between on the way, and ends there', async () => {
   await mount(markup());
   const { trailing } = await widths();
   const samples = page.evaluate(async () => {
@@ -548,6 +842,10 @@ test('with the spring the release can pass the rest position and come back (a fa
   await press(-(trailing * 0.6), { steps: 4, pause: 0 });
   await page.mouse.up();
   const values = await samples;
+  // Frames that are neither where the finger let go nor at rest (the spring may pass the rest and come back) prove the row was
+  // animated, not jumped.
+  const between = values.filter((value) => Math.abs(value + trailing * 0.6) > 8 && Math.abs(value + trailing) > 8);
+  expect(between.length).toBeGreaterThan(3);
   expect(Math.abs(values.at(-1)! + trailing)).toBeLessThan(1);
 });
 
@@ -595,7 +893,7 @@ test('axe: a selectable list is clean closed; open, only the buttons inside an o
   expect(await axe()).toEqual(['nested-interactive: #r0']);
 }, 60_000);
 
-test('the closed actions are not in the accessibility tree, and the name of a row does not hold their text', async () => {
+test('an option of a selectable list: the closed actions are not in the accessibility tree and the name of the option does not hold their text', async () => {
   if (engineName !== 'chromium') return;
   await mount(markup({ list: 'selection="single"' }));
   const session = await context.newCDPSession(page);

@@ -242,6 +242,8 @@ export const listRowStyles = css`
   :host(:state(swipe-actions)) .row {
     position: relative;
     background-color: var(--_glass-row-bg, var(--glass-color-background));
+    /* No fade in: while the box turned opaque the actions behind it would show through. */
+    transition: none;
   }
   :host(:state(swipe-actions):state(pressed)) .row {
     background-color: var(--_glass-row-bg, var(--glass-color-background));

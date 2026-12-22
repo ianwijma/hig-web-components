@@ -75,10 +75,6 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * `value` is what the row contributes to the form data and to the `value` of the list. Without it the text of the title
  * slot is used, trimmed.
  *
- * Swipe actions (S14): a `glass-swipe-actions` element in the `swipe-actions` slot sits behind the row (the styles of the row
- * place it over the whole box). The element moves the row sideways with `_setSwipeOffset` and reveals its actions. While the
- * slot is filled the row has the custom state `swipe-actions` and an opaque background, so the actions never show through.
- *
  * @csspart row - The box of the row: the press and selection fill.
  * @csspart leading - The wrapper of the leading slot.
  * @csspart content - The wrapper of the title and the subtitle.
@@ -93,9 +89,6 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * @slot subtitle - A second line under the title, in the secondary label colour.
  * @slot trailing - A detail value or a control after the title.
  * @slot accessory - Replaces the built-in accessory.
- * @slot swipe-actions - A `glass-swipe-actions` element: the actions that a swipe of the row reveals. It sits behind the row.
- *
- * @cssstate swipe-actions - The `swipe-actions` slot has an element: the row is opaque and can be moved sideways.
  * @cssstate selected - The row is selected (only in a selectable list).
  * @cssstate pressed - A pointer is pressing the row.
  * @cssstate disabled - The row is disabled.
@@ -197,6 +190,14 @@ export abstract class GlassRowBase extends GlassElement {
   /** @internal Called by the owner: marks the last row that is not `hidden` in its list or section (it has no line under it). */
   _setLastVisible(last: boolean): void {
     this.setCustomState('last-visible', last);
+  }
+
+  /**
+   * @internal True for a row that takes `glass-swipe-actions` (S14): it renders the `swipe-actions` slot and can be moved
+   * sideways. Only the list row does; every other row built on this base leaves it out.
+   */
+  get _supportsSwipeActions(): boolean {
+    return false;
   }
 
   /**
@@ -336,7 +337,7 @@ export abstract class GlassRowBase extends GlassElement {
     // and Enter and Space click it. The click reaches the host (native, composed), once. The trailing part and the accessory
     // sit beside the button, so a control in them (a switch) is not inside a button. The styles stretch the button over the
     // whole row, so a pointer anywhere on the row (but on such a control) activates it.
-    const swipe = html`<slot name="swipe-actions" @slotchange=${this.#onSwipeSlot}></slot>`;
+    const swipe = this._supportsSwipeActions ? html`<slot name="swipe-actions" @slotchange=${this.#onSwipeSlot}></slot>` : nothing;
     if (this.#actionable) {
       return html`${swipe}<div class="row" part="row"><button class="action" part="action" type="button" ?disabled=${this.disabled}><div class="leading" part="leading"><slot name="leading"></slot></div><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div></button><div class="tail"><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
     }

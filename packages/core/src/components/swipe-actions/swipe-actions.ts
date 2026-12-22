@@ -95,10 +95,19 @@ function startsOnOwnDrag(path: readonly EventTarget[], row: Element): boolean {
  * and ArrowLeft do what the same swipe would: ArrowLeft in left-to-right text reveals the trailing actions, ArrowRight the
  * leading ones (mirrored in right-to-left text), and focus moves to the outermost action. The opposite key closes the row. The
  * list uses only the vertical arrows, so these keys are free. Inside the actions Tab, Shift+Tab and the arrow keys move between
- * them, Enter and Space activate, Escape closes the row and returns focus to it, and focus leaving the row closes it. A static
- * row (no Tab stop of its own, a row of a list without selection and without a disclosure) that has actions gets `tabindex="0"`
- * so the keyboard can reach it; the element removes it again when the actions go. Closed actions are `inert`: no Tab stop and
- * hidden from assistive technology. The revealed side is a `group` named by `label`.
+ * them, Enter and Space activate, Escape closes the row and returns focus to it, and focus leaving the row closes it. When a
+ * row closes while focus is in one of its actions (a scroll, `close()`, another row opening), focus moves to the row first. A
+ * static row (no Tab stop of its own, a row of a list without selection, enabled and without a disclosure) that has actions gets
+ * `tabindex="0"` so the keyboard can reach it; the element takes it away again when the row is disabled, the list becomes
+ * selectable or a disclosure is added, and only when it added it. The element that takes focus (the row, or the button of an
+ * action row) gets `aria-keyshortcuts` with the keys that open a side that exists (ArrowRight and ArrowLeft, mirrored in
+ * right-to-left text).
+ *
+ * Assistive technology: the closed actions stay in the accessibility tree, so a touch screen reader can reach them. They are
+ * only out of the Tab order (`tabindex="-1"` on the actions, given back when the side opens) and behind the opaque row. Moving
+ * focus to a closed action, as a screen reader does, reveals its side. Both sides are a `group` named by `label`. Exception: in
+ * a selectable list the row is an `option`, whose name comes from its content and which holds no controls (APG), so there the
+ * closed sides stay `inert` and only the revealed side is a named group; the keyboard path is the way in.
  *
  * Events: none of its own. The action is the native `click` of its button, and a full swipe calls `click()` on it, so the
  * swipe needs no `glass-swipe-action` event (P6, P17: the candidate was dropped after the native events were re-checked).
@@ -178,6 +187,13 @@ export class GlassSwipeActions extends GlassElement {
   #watching = false;
   #warned = false;
   #tabindexAdded = false;
+  #waiting = false;
+  /** The element that carries our `aria-keyshortcuts`, and the value we wrote. */
+  #shortcutOn: Element | null = null;
+  #shortcutValue = '';
+  /** The actions that got `tabindex="-1"` from us while their side is closed. */
+  readonly #tabindexMinus = new WeakSet<Element>();
+  #rowObserver: MutationObserver | undefined;
   /** The velocity of a release, for the settle that the change of `open` starts. */
   #expect: { velocity: number } | null = null;
   #settled: Promise<void> = Promise.resolve();
@@ -216,6 +232,8 @@ export class GlassSwipeActions extends GlassElement {
     if (this.hasUpdated) {
       // Put back in the page (moved): the row starts at rest, so it is drawn open again if it was open.
       this.#observeSides();
+      // The tab stop and the shortcuts were taken away when it left the page.
+      this.requestUpdate();
       queueMicrotask(() => (this.isConnected ? this.#jumpToOpen() : undefined));
     }
   }
@@ -242,6 +260,12 @@ export class GlassSwipeActions extends GlassElement {
       devWarn(`<glass-swipe-actions> ignores open="${this.open}": use "leading", "trailing" or nothing.`);
       this.open = '';
     }
+    // A side that closes must not keep the focus: it would be dropped to the body when the side goes inert (or stay on a
+    // button that is behind the row). Done before the render, so before anything is inert.
+    if (changed.has('open')) {
+      const edge = this.#focusedEdge();
+      if (edge !== null && edge !== this.open) this.#focusRow();
+    }
   }
 
   protected override firstUpdated(changed: PropertyValues): void {
@@ -253,6 +277,8 @@ export class GlassSwipeActions extends GlassElement {
     super.updated(changed);
     this.#bindRow();
     this.#ensureFocusable();
+    this.#syncActionTabindex();
+    this.#syncShortcuts();
     if (changed.has('open')) {
       this.#watch(this.open !== '');
       if (this.open !== '') this.#closeOthers();
@@ -267,22 +293,43 @@ export class GlassSwipeActions extends GlassElement {
   }
 
   protected override render(): TemplateResult {
-    // The sides are inert while closed: no Tab stop, no pointer, and out of the accessibility tree. Only the revealed side is a named
-    // group (an inert group would still lend its name to a row that is named from its content).
-    const leading = this.open === 'leading';
-    const trailing = this.open === 'trailing';
-    return html`<div class="side leading" part="leading" role=${leading ? 'group' : nothing} aria-label=${leading ? this.label : nothing} ?hidden=${!this.#hasLeading} ?inert=${!leading}><div class="actions"><slot name="leading" @slotchange=${this.#onSlot}></slot></div></div><div class="side trailing" part="trailing" role=${trailing ? 'group' : nothing} aria-label=${trailing ? this.label : nothing} ?hidden=${!this.#hasTrailing} ?inert=${!trailing}><div class="actions"><slot name="trailing" @slotchange=${this.#onSlot}></slot></div></div>`;
+    // The closed sides stay in the accessibility tree, so a touch screen reader can reach them: they are behind the opaque row and
+    // out of the Tab order (`#syncActionTabindex`), and focusing one reveals its side. In a selectable list the row is an option:
+    // its name comes from its content and it holds no controls, so there the closed sides are `inert`, and only the revealed side
+    // is a named group (an inert group would still lend its name to the option).
+    const option = this.#isOption();
+    const side = (edge: GlassSwipeEdge): { inert: boolean; role: string | typeof nothing; label: string | typeof nothing } => {
+      const inert = option && this.open !== edge;
+      return { inert, role: inert ? nothing : 'group', label: inert ? nothing : this.label };
+    };
+    const leading = side('leading');
+    const trailing = side('trailing');
+    return html`<div class="side leading" part="leading" role=${leading.role} aria-label=${leading.label} ?hidden=${!this.#hasLeading} ?inert=${leading.inert}><div class="actions"><slot name="leading" @slotchange=${this.#onSlot}></slot></div></div><div class="side trailing" part="trailing" role=${trailing.role} aria-label=${trailing.label} ?hidden=${!this.#hasTrailing} ?inert=${trailing.inert}><div class="actions"><slot name="trailing" @slotchange=${this.#onSlot}></slot></div></div>`;
+  }
+
+  /** True when the row is an option of a selectable list. */
+  #isOption(): boolean {
+    const row = this.#row;
+    return row !== null && findRowOwner(row)?.rowsSelectable === true;
   }
 
   // --- The row. ---
 
   #bindRow(): void {
     const parent = this.parentElement as (HTMLElement & Partial<GlassRowBase>) | null;
-    const row = parent && typeof parent._setSwipeOffset === 'function' ? (parent as SwipeRow) : null;
+    const row = parent && typeof parent._setSwipeOffset === 'function' && parent._supportsSwipeActions === true ? (parent as SwipeRow) : null;
     this.#row = row;
     if (!row && parent && parent.localName.includes('-') && !customElements.get(parent.localName)) {
-      // The row is not defined yet: look again when it is.
-      void customElements.whenDefined(parent.localName).then(() => this.isConnected && this.requestUpdate());
+      // The row is not defined yet: bind it when it is (the drag tracker looks for the row on the next update).
+      if (!this.#waiting) {
+        this.#waiting = true;
+        void customElements.whenDefined(parent.localName).then(() => {
+          this.#waiting = false;
+          if (!this.isConnected) return;
+          this.#bindRow();
+          this.requestUpdate();
+        });
+      }
     } else if (!row && !this.#warned) {
       this.#warned = true;
       devWarn('<glass-swipe-actions> belongs in the swipe-actions slot of a glass-list-row. It does nothing elsewhere.');
@@ -292,37 +339,138 @@ export class GlassSwipeActions extends GlassElement {
     this.#boundRow = row;
     row?.addEventListener('keydown', this.#onRowKey);
     row?.addEventListener('focusout', this.#onFocusOut);
+    row?.addEventListener('focusin', this.#onRowFocusIn);
+    // The tab stop and the shortcuts depend on the row: disabled, a disclosure, the tabindex the list sets, the direction.
+    this.#rowObserver ??= new MutationObserver(() => this.#rowChanged());
+    if (row) {
+      this.#rowObserver.observe(row, { attributes: true, attributeFilter: ['disabled', 'accessory', 'tabindex', 'dir'] });
+      // The button of an action row exists once the row has rendered.
+      void row.updateComplete.then(() => (this.isConnected && this.#row === row ? this.#syncShortcuts() : undefined));
+    }
     if (this.open !== '') this.#watch(true);
   }
 
   #unbindRow(): void {
     const row = this.#boundRow;
+    this.#rowObserver?.disconnect();
     if (!row) return;
     row.removeEventListener('keydown', this.#onRowKey);
     row.removeEventListener('focusout', this.#onFocusOut);
+    row.removeEventListener('focusin', this.#onRowFocusIn);
     this.#watch(false);
     row._setSwipeOffset?.(null);
     if (this.#tabindexAdded && row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
     this.#tabindexAdded = false;
+    this.#removeShortcuts();
     this.#boundRow = null;
+  }
+
+  /** Something about the row changed that the tab stop, the shortcuts or the inert sides depend on. */
+  #rowChanged(): void {
+    const row = this.#row;
+    if (!row || !this.isConnected) return;
+    this.#ensureFocusable();
+    // The button of an action row is in the shadow tree of the row: wait for it.
+    void row.updateComplete.then(() => (this.isConnected && this.#row === row ? this.#syncShortcuts() : undefined));
+    // The list became selectable (or stopped being): the row is an option or not, and the sides are inert or not.
+    this.requestUpdate();
   }
 
   /**
    * A static row has no Tab stop (S13-h), so the keyboard could not reach its actions. It gets `tabindex="0"`, unless the list
    * roves the focus of its rows, the row already has a Tab stop (an attribute, or the button of a disclosure row) or it is disabled.
+   * It is re-checked when the row changes. Only a `tabindex` that we added is taken away again. A list that became selectable owns
+   * the attribute from then on (it writes the roving value), so it is left alone.
    */
   #ensureFocusable(): void {
     const row = this.#row;
     if (!row) return;
     const has = this.#hasLeading || this.#hasTrailing;
-    const free = findRowOwner(row)?.rowsSelectable !== true && !row.disabled && row.accessory !== 'disclosure';
+    if (findRowOwner(row)?.rowsSelectable === true) {
+      this.#tabindexAdded = false;
+      return;
+    }
+    const free = !row.disabled && row.accessory !== 'disclosure';
     if (has && free && !row.hasAttribute('tabindex')) {
       row.setAttribute('tabindex', '0');
       this.#tabindexAdded = true;
-    } else if (this.#tabindexAdded && (!has || !free) && row.getAttribute('tabindex') === '0') {
-      row.removeAttribute('tabindex');
+    } else if (this.#tabindexAdded && (!has || !free)) {
+      if (row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
       this.#tabindexAdded = false;
     }
+  }
+
+  /** The element that takes the focus of the row: the row, or the native button of an action row. */
+  #focusTarget(): HTMLElement | null {
+    const row = this.#row;
+    if (!row) return null;
+    if (row.hasAttribute('tabindex')) return row;
+    return row.shadowRoot?.querySelector<HTMLElement>('.action') ?? null;
+  }
+
+  /** `aria-keyshortcuts` on the focus target: the keys that open a side that exists (what a left or right swipe does, RTL-aware). */
+  #syncShortcuts(): void {
+    const row = this.#row;
+    const target = this.#focusTarget();
+    let value = '';
+    if (row && target && !row.disabled && (this.#hasLeading || this.#hasTrailing)) {
+      const rtl = getComputedStyle(row).direction === 'rtl';
+      const keys: string[] = [];
+      // In left-to-right text ArrowRight opens the leading side and ArrowLeft the trailing one; right-to-left mirrors it.
+      if (this.#hasLeading) keys.push(rtl ? 'ArrowLeft' : 'ArrowRight');
+      if (this.#hasTrailing) keys.push(rtl ? 'ArrowRight' : 'ArrowLeft');
+      value = keys.sort().join(' ');
+    }
+    if (this.#shortcutOn && (this.#shortcutOn !== target || value === '')) this.#removeShortcuts();
+    if (!target || value === '') return;
+    const current = target.getAttribute('aria-keyshortcuts');
+    // An `aria-keyshortcuts` of the app stays.
+    if (current !== null && !(this.#shortcutOn === target && current === this.#shortcutValue)) return;
+    if (current !== value) target.setAttribute('aria-keyshortcuts', value);
+    this.#shortcutOn = target;
+    this.#shortcutValue = value;
+  }
+
+  #removeShortcuts(): void {
+    const target = this.#shortcutOn;
+    if (target && target.getAttribute('aria-keyshortcuts') === this.#shortcutValue) target.removeAttribute('aria-keyshortcuts');
+    this.#shortcutOn = null;
+    this.#shortcutValue = '';
+  }
+
+  /** Closed actions are out of the Tab order (`tabindex="-1"`, only where the app set none); the revealed side gets it back. */
+  #syncActionTabindex(): void {
+    for (const edge of ['leading', 'trailing'] as const) {
+      const closed = this.open !== edge;
+      for (const action of this.#actions(edge)) {
+        if (closed) {
+          if (action.hasAttribute('tabindex')) continue;
+          action.setAttribute('tabindex', '-1');
+          this.#tabindexMinus.add(action);
+        } else if (this.#tabindexMinus.has(action)) {
+          if (action.getAttribute('tabindex') === '-1') action.removeAttribute('tabindex');
+          this.#tabindexMinus.delete(action);
+        }
+      }
+    }
+  }
+
+  /** The side of the action that holds the focus (or the element in it), or `null` when the focus is not in an action. */
+  #focusedEdge(): GlassSwipeEdge | null {
+    const root = this.getRootNode() as Document | ShadowRoot;
+    const active = root.activeElement;
+    return active ? this.#edgeOf(active) : null;
+  }
+
+  /** The side an element is in: it is an action or inside one. */
+  #edgeOf(node: Element): GlassSwipeEdge | null {
+    for (let current: Element | null = node; current; current = current.parentElement) {
+      if (current.parentElement === this) {
+        const slot = current.getAttribute('slot');
+        return slot === 'leading' || slot === 'trailing' ? slot : null;
+      }
+    }
+    return null;
   }
 
   #actions(edge: GlassSwipeEdge): HTMLElement[] {
@@ -674,6 +822,9 @@ export class GlassSwipeActions extends GlassElement {
     next?.focus({ preventScroll: true });
   }
 
+  /** Focus came to the row: the shortcuts are right for the direction as it is now (an ancestor may have changed it). */
+  readonly #onRowFocusIn = (): void => this.#syncShortcuts();
+
   /** Focus left the row: it closes. A focus that goes nowhere (a removed element, the window) leaves it open. */
   readonly #onFocusOut = (event: FocusEvent): void => {
     const row = this.#row;
@@ -701,6 +852,12 @@ export class GlassSwipeActions extends GlassElement {
       onMove: (state) => this.#onDragMove(state),
       onEnd: (state) => this.#onDragEnd(state),
       onCancel: () => this.#onDragCancel(),
+    });
+    // Focus on a closed action (a screen reader moves it there, a touch screen reader has no other way) reveals its side.
+    this.addEventListener('focusin', (event) => {
+      if (!(event.target instanceof Element) || this.#dragging || this.#committing || !this.#row || this.#row.disabled) return;
+      const edge = this.#edgeOf(event.target);
+      if (edge !== null && this.open !== edge) this.open = edge;
     });
     // Activating an action fires its click first (the button's own listeners), then the row closes.
     this.addEventListener('click', (event) => {
