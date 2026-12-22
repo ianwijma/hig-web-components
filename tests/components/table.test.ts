@@ -615,6 +615,108 @@ test('columnWidths before layout is the width within the limits of the column, n
   expect(widths).toEqual({ detached: { a: 150, b: 80 }, hidden: { a: 150, b: 80 } });
 });
 
+test('columnWidths of a detached table uses the default minimum (40) when the token cannot be read', async () => {
+  const widths = await page.evaluate(() => {
+    window.glassTable.defineTable();
+    const table = document.createElement('glass-table') as TableEl;
+    table.columns = [{ key: 'a', label: 'A', width: 10 }];
+    return table.columnWidths;
+  });
+  expect(widths).toEqual({ a: 40 });
+});
+
+/** Every column by its layout width (`offsetWidth`: transforms of ancestors do not change it) and the aria values of its handle. */
+const layoutWidths = () =>
+  page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    return Object.fromEntries(
+      // Resizable columns only: a column with `resizable: false` has no handle.
+      [...root.querySelectorAll<HTMLElement>('th[data-key]')].filter((th) => th.querySelector('[part="divider"]')).map((th) => {
+        const divider = th.querySelector<HTMLElement>('[part="divider"]')!;
+        const value = (name: string) => Number(divider.getAttribute(`aria-value${name}`));
+        return [th.dataset.key!, { width: th.offsetWidth, now: value('now'), min: value('min'), max: value('max') }];
+      }),
+    );
+  });
+
+for (const scale of ['scale: 0.9', 'transform: scale(0.5)']) {
+  test(`width model under a scaled ancestor (${scale}, as a popover opens): the room is the layout size, also once the scale is back to 1`, async () => {
+    await mount('', {
+      wrapper: `<div id="box" style="inline-size: 600px; transform-origin: 0 0; ${scale}">%</div>`,
+      columns: `[{ key: 'a', label: 'A', maxWidth: 290 }, { key: 'b', label: 'B', maxWidth: 290 }]`,
+      rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+    });
+    await frames();
+    const expected = { a: { width: 290, now: 290, min: 40, max: 290 }, b: { width: 290, now: 290, min: 40, max: 290 } };
+    expect(await layoutWidths()).toEqual(expected);
+    // The open animation ends. A transform does not change the layout size, so no ResizeObserver runs: the plan must be right already.
+    await page.evaluate(() => {
+      const box = document.getElementById('box')!;
+      box.style.scale = '';
+      box.style.transform = '';
+    });
+    await frames();
+    expect(await layoutWidths()).toEqual(expected);
+    expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('table')!.offsetWidth)).toBe(580);
+  });
+}
+
+test('aria-valuemax without maxWidth is the room of the content box: padding and a scaled ancestor do not change it', async () => {
+  await mount('style="padding-inline: 50px"', { wrapper: '<div style="inline-size: 600px; transform: scale(0.5)">%</div>' });
+  await frames();
+  // 600 minus the padding (100) minus the minimum (40) of the Size and Kind columns.
+  expect((await layoutWidths()).name!.max).toBe(420);
+});
+
+test('a drag under a scaled ancestor follows the pointer and keeps the limits', async () => {
+  await mount('', {
+    wrapper: '<div style="inline-size: 600px; transform: scale(0.5); transform-origin: 0 0">%</div>',
+    columns: `[{ key: 'a', label: 'A', width: 100, maxWidth: 200 }, { key: 'b', label: 'B', width: 100 }]`,
+    rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+  });
+  const drag = async (dx: number) => {
+    const box = (await handle('a').boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 4 });
+    await page.mouse.up();
+    await settled();
+  };
+  // 20 screen px are 40 layout px at half size: the edge stays under the pointer.
+  await drag(20);
+  expect((await layoutWidths()).a).toEqual({ width: 140, now: 140, min: 40, max: 200 });
+  await drag(400);
+  expect((await layoutWidths()).a).toEqual({ width: 200, now: 200, min: 40, max: 200 });
+});
+
+test('the first resize keeps the shared widths exact: after a reset the columns fill the box, not a px more', async () => {
+  await mount('', { wrapper: '<div style="inline-size: 301px">%</div>', columns: `[{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }]`, rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]` });
+  await handle('a').focus();
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  await handle('a').dblclick();
+  await settled();
+  const sizes = await page.evaluate(() => {
+    const host = document.querySelector('glass-table') as HTMLElement;
+    return { table: host.shadowRoot!.querySelector('table')!.getBoundingClientRect().width, box: host.getBoundingClientRect().width };
+  });
+  expect(sizes.table).toBeLessThanOrEqual(sizes.box + 0.01);
+});
+
+test('fractional limits: aria-valuemin, aria-valuenow and aria-valuemax are whole px and stay in order', async () => {
+  await mount('', {
+    wrapper: '<div style="inline-size: 600px">%</div>',
+    columns: `[{ key: 'a', label: 'A', width: 150.6, minWidth: 40.4, maxWidth: 150.6 }, { key: 'b', label: 'B', width: 100.4, minWidth: 100.4, maxWidth: 100.4 }]`,
+    rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+  });
+  for (const [key, column] of Object.entries(await layoutWidths())) {
+    expect({ key, whole: [column.min, column.now, column.max].every(Number.isInteger) }).toEqual({ key, whole: true });
+    expect({ key, inOrder: column.min <= column.now && column.now <= column.max }).toEqual({ key, inOrder: true });
+  }
+});
+
 test('a column without maxWidth has no maximum: a key can grow it past the width of the table', async () => {
   await mount();
   await handle('name').focus();
