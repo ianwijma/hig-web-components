@@ -1148,7 +1148,42 @@ test('wheel on a disabled row is ignored', async () => {
 // --- The trackpad: momentum, the axis, fields and scrollers, the leftovers of a swipe. ---
 
 /** The deltas of a flick on macOS: the fingers ramp up, then lift, and the wheel goes on with deltas that shrink (momentum), 8 ms apart. */
-const MOMENTUM = [25, 45, 60, 54, 48, 43, 39, 35, 31, 28, 25, 22, 20, 18, 16, 14, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((dx) => ({ dx }));
+const MOMENTUM = [25, 45, 60, ...Array.from({ length: 120 }, (_, k) => 60 * 0.97 ** (k + 1))].map((dx) => ({ dx }));
+
+/** Deltas that decay about 0.97 per event after the last finger delta, like the momentum of macOS (it runs for a second). */
+const momentumAfter = (last: number, count = 120) => Array.from({ length: count }, (_, k) => ({ dx: last * 0.97 ** (k + 1) }));
+
+test('wheel momentum: a finger that travelled only 120 px on a 350 px row and flicked is never a full swipe', async () => {
+  await mount(markup({ list: 'style="width:350px"' }));
+  await track();
+  const { trailing, row } = await widths();
+  const finger = [20, 30, 35, 35];
+  expect(finger.reduce((a, b) => a + b, 0)).toBe(120);
+  expect(120).toBeLessThan(row * 0.6);
+  const events = [...finger.map((dx) => ({ dx })), ...momentumAfter(35)];
+  expect(events.reduce((sum, e) => sum + e.dx, 0)).toBeGreaterThan(row * 0.6);
+  await wheel(events);
+  expect(await page.evaluate(() => window.log)).toEqual([]);
+  expect(await page.evaluate(() => window.clicks)).toEqual([]);
+  expect(['', 'trailing']).toContain(await openOf());
+  // It rests at a rest point of the finger (closed or open), never past the open width by the momentum.
+  expect(Math.abs(await offset())).toBeLessThanOrEqual(trailing + 1.5);
+});
+
+test('wheel of a mouse (notches of 100 px, lines, pages) never fires an action', async () => {
+  const cases: Array<{ name: string; events: Array<{ dx: number; mode?: number }> }> = [
+    { name: 'pixel notches', events: [{ dx: 100 }, { dx: 100 }, { dx: 100 }] },
+    { name: 'lines', events: [{ dx: 3, mode: 1 }, { dx: 3, mode: 1 }, { dx: 3, mode: 1 }] },
+    { name: 'pages', events: [{ dx: 1, mode: 2 }, { dx: 1, mode: 2 }] },
+  ];
+  for (const { name, events } of cases) {
+    await mount(markup({ list: 'style="width:350px"' }));
+    await track();
+    await wheel(events);
+    expect(await page.evaluate(() => window.log), name).toEqual([]);
+    expect(await page.evaluate(() => window.clicks), name).toEqual([]);
+  }
+});
 
 test('wheel momentum: the shrinking deltas are the lift, a short flick opens the row and is not a full swipe', async () => {
   await mount(markup());

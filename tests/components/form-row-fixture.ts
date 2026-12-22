@@ -5,12 +5,14 @@ import { GlassFormRow } from '../../packages/core/src/components/form-row/form-r
 import { GlassList } from '../../packages/core/src/components/list/list';
 import { GlassListRow } from '../../packages/core/src/components/list-row/list-row';
 import { GlassListSection } from '../../packages/core/src/components/list-section/list-section';
+import { GlassSidebar } from '../../packages/core/src/components/sidebar/sidebar';
 import { GlassSwitch } from '../../packages/core/src/components/switch/switch';
 import { GlassTextField } from '../../packages/core/src/components/text-field/text-field';
 
 const api = {
   defineAll: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow, GlassSwitch, GlassTextField),
   defineBase: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow),
+  defineSidebar: () => define(GlassSidebar),
   defineSwitch: () => define(GlassSwitch),
   GlassFormRow,
 };

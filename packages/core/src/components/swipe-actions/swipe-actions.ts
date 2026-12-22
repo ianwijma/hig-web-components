@@ -62,6 +62,9 @@ const MOMENTUM_GAP_MS = 32;
 const MOMENTUM_DECAY = 0.85;
 const MOMENTUM_EVENTS = 2;
 
+/** A wheel delta of at least this many px, repeated unchanged (or the first of a stream), is a mouse notch, not a trackpad. */
+const DISCRETE_STEP_PX = 50;
+
 /** A wheel that starts on one of these is theirs: text to edit (the horizontal scrollers are checked by `wheelScrolls`). */
 const WHEEL_OWN = 'input, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]';
 
@@ -927,6 +930,11 @@ export class GlassSwipeActions extends GlassElement {
     prev: number;
     time: number;
     decaying: number;
+    /** The last position (logical px) that the finger itself drove: momentum events after the peak never count. */
+    finger: number;
+    /** The size of the last delta, and whether the stream is a discrete wheel (lines, pages, big equal notches): it can reveal, never full swipe. */
+    lastDx: number;
+    discrete: boolean;
   } | null = null;
 
   /** Set while the rest of a swipe is swallowed (momentum after the finger lifted, a full swipe): until `WHEEL_IDLE_MS` of quiet. */
@@ -979,8 +987,13 @@ export class GlassSwipeActions extends GlassElement {
     }
     if (!stream) {
       this.#measure();
-      stream = this.#wheel = { claimed: false, sx: 0, sy: 0, base: 0, raw: 0, timer: undefined, velocity: new VelocityTracker(), peak: 0, peakVelocity: 0, prev: 0, time: event.timeStamp, decaying: 0 };
+      stream = this.#wheel = { claimed: false, sx: 0, sy: 0, base: 0, raw: 0, timer: undefined, velocity: new VelocityTracker(), peak: 0, peakVelocity: 0, prev: 0, time: event.timeStamp, decaying: 0, finger: this.#pos, lastDx: 0, discrete: false };
     }
+    // A mouse wheel: lines and pages, or pixel notches (big steps, equal one after the other, never a trackpad).
+    if (dx !== 0 && !stream.discrete) {
+      if (event.deltaMode !== 0 || (Math.abs(dx) >= DISCRETE_STEP_PX && (stream.lastDx === 0 || dx === stream.lastDx))) stream.discrete = true;
+    }
+    if (dx !== 0) stream.lastDx = dx;
     stream.sx += dx;
     stream.sy += dy;
     // The pointer moves opposite to the content: a positive deltaX is a swipe to the left.
@@ -1032,12 +1045,18 @@ export class GlassSwipeActions extends GlassElement {
         this.#wheel = null;
         this.#startSwallow();
         touchWheelScope(scope);
+        // The row goes back to where the finger left it: the momentum travel since then is not the user's.
+        this.#motion.track({ [OFFSET]: stream.finger });
+        this.#setPos(stream.finger);
         this.#release(stream.peakVelocity, false);
         return;
       }
     }
     event.preventDefault();
-    const position = this.#constrain(stream.base + stream.raw);
+    let position = this.#constrain(stream.base + stream.raw);
+    // A discrete wheel only reveals: it never reaches the open width by more than the actions.
+    if (stream.discrete) position = Math.min(this.#widthLeading, Math.max(-this.#widthTrailing, position));
+    if (stream.decaying === 0) stream.finger = position;
     this.#motion.track({ [OFFSET]: position });
     this.#setPos(position);
     touchWheelScope(scope);
@@ -1065,7 +1084,8 @@ export class GlassSwipeActions extends GlassElement {
     clearTimeout(stream.timer);
     this.#wheel = null;
     // A stream that never became a swipe (too short to tell) ends without a trace.
-    if (stream.claimed) this.#release(stream.velocity.velocity().x);
+    // Position only: a wheel stream never flings into a full swipe (a mouse has no finger speed to read).
+    if (stream.claimed) this.#release(stream.velocity.velocity().x, false);
   }
 
   // --- The keyboard. ---

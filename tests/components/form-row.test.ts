@@ -569,6 +569,30 @@ test('the list finds a form row without importing it: laid out (last-visible), b
   expect(await read()).toEqual({ rows: ['a'], last: [false, false, true] });
 });
 
+test('a glass-list with form rows inside a glass-sidebar: only the list owns and marks them, the sidebar leaves them alone', async () => {
+  await page.evaluate(() => window.glassFormRow.defineSidebar());
+  await mount(
+    `<glass-sidebar platform="macos" aria-label="Side"><glass-list platform="macos" aria-label="Form"><glass-form-row id="a"><label slot="label">A</label><input></glass-form-row><glass-form-row id="b"><label slot="label">B</label><input></glass-form-row></glass-list></glass-sidebar>`,
+  );
+  await page.waitForTimeout(50);
+  const calls = await page.evaluate(async () => {
+    const counts: Record<string, number> = { a: 0, b: 0 };
+    const proto = window.glassFormRow.GlassFormRow.prototype as unknown as { _setLastVisible(last: boolean): void };
+    const original = proto._setLastVisible;
+    proto._setLastVisible = function (this: HTMLElement, last: boolean) {
+      counts[this.id] = (counts[this.id] ?? 0) + 1;
+      return original.call(this, last);
+    };
+    // One change of the children: the owner of the rows marks them once, a second owner would mark them again.
+    document.getElementById('b')!.toggleAttribute('hidden', true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    proto._setLastVisible = original;
+    return { counts, last: ['a', 'b'].map((id) => document.getElementById(id)!.matches(':state(last-visible)')) };
+  });
+  expect(calls.counts.a).toBe(1);
+  expect(calls.last).toEqual([true, false]);
+});
+
 test('it has no swipe-actions slot: a slotted element is not drawn and the row never has the swipe state', async () => {
   await mount(IN_LIST('<glass-form-row><label slot="label">Name</label><input><div slot="swipe-actions" id="swipe">Delete</div></glass-form-row>'));
   const shadow = await page.evaluate(() => ({

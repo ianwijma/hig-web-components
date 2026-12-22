@@ -466,6 +466,8 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
     for (const element of this.querySelectorAll(selector)) {
       // A row of a nested list belongs to that list. A row that is not upgraded yet counts when it is.
       if (!(element instanceof GlassRowBase) || element.closest(this.localName) !== this) continue;
+      // The registered kinds apply to every list-like (a sidebar too): only the owner of the row marks it.
+      if (kinds.includes(element.localName) && findRowOwner(element) !== this) continue;
       all.push(element);
       if (!kinds.includes(element.localName)) rows.push(element);
       if (!this.#known.has(element)) {
