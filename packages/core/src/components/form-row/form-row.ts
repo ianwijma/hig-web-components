@@ -249,8 +249,14 @@ export class GlassFormRow extends GlassRowBase {
     this.setCustomState('invalid', this.#isInvalid);
     if (!control) return;
     // A glass control that is not defined yet is not form-associated yet: link again when it is.
-    if (control.localName.includes('-') && !customElements.get(control.localName)) {
-      void customElements.whenDefined(control.localName).then(() => (this.isConnected ? this.#wire() : undefined));
+    // The same for the wrapper of the control: a custom element inside it (`<div><glass-text-field>`) may be defined later.
+    const first = [...this.children].find((child) => !child.hasAttribute('slot'));
+    const undefinedTags = new Set<string>();
+    for (const element of [control, ...(first ? [first, ...first.querySelectorAll('*')] : [])]) {
+      if (element.localName.includes('-') && !customElements.get(element.localName)) undefinedTags.add(element.localName);
+    }
+    for (const tag of undefinedTags) {
+      void customElements.whenDefined(tag).then(() => (this.isConnected ? this.#wire() : undefined));
     }
     const label = this.#label;
     if (label) {

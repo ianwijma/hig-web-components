@@ -14,6 +14,7 @@ const api = {
   defineBase: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow),
   defineSidebar: () => define(GlassSidebar),
   defineSwitch: () => define(GlassSwitch),
+  defineTextField: () => define(GlassTextField),
   GlassFormRow,
 };
 

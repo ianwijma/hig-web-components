@@ -231,6 +231,35 @@ test('automatic: a glass form-associated control (text field) works too', async 
   expect(await attr('glass-text-field', 'aria-invalid')).toBe('true');
 });
 
+test('a glass control: the inner input is reported invalid (host aria-invalid is forwarded), and valid again', async () => {
+  await mount(IN_LIST('<glass-form-row invalid><label slot="label">Nick</label><glass-text-field></glass-text-field></glass-form-row>'));
+  const inner = () => page.evaluate(() => document.querySelector('glass-text-field')!.shadowRoot!.querySelector('input')!.getAttribute('aria-invalid'));
+  expect(await attr('glass-text-field', 'aria-invalid')).toBe('true');
+  expect(await inner()).toBe('true');
+  if (engineName === 'chromium') {
+    const session = await context.newCDPSession(page);
+    const { result } = await session.send('Runtime.evaluate', { expression: "document.querySelector('glass-text-field').shadowRoot.querySelector('input')" });
+    const { nodes } = await session.send('Accessibility.getPartialAXTree', { objectId: result.objectId!, fetchRelatives: false });
+    expect(nodes[0]!.properties?.find((property) => property.name === 'invalid')?.value.value).toBe('true');
+  }
+  await page.evaluate(() => document.querySelector('glass-form-row')!.removeAttribute('invalid'));
+  await settled();
+  await page.waitForTimeout(50);
+  expect(await inner()).toBeNull();
+});
+
+test('a wrapper around a glass control that is defined late: the row links again once the field is defined', async () => {
+  await mount(IN_LIST('<glass-form-row><label slot="label">Nick</label><div><glass-text-field></glass-text-field></div><span slot="help">Help</span></glass-form-row>'), 'base');
+  // Not defined yet: the row wired the div, which a label cannot name.
+  expect(await attr('label', 'for')).toBeNull();
+  await page.evaluate(() => window.glassFormRow.defineTextField());
+  await settled();
+  await page.waitForTimeout(50);
+  expect(await attr('glass-text-field', 'id')).toMatch(/^glass-form-row-\d+-control$/);
+  expect(await attr('label', 'for')).toBe(await attr('glass-text-field', 'id'));
+  expect(await attr('glass-text-field', 'aria-describedby')).toBe(await attr('span', 'id'));
+});
+
 test('the invalid state shows nothing extra without an error element and writes nothing into the light DOM', async () => {
   await mount(IN_LIST('<glass-form-row invalid><label slot="label">Name</label><input></glass-form-row>'));
   expect(await page.evaluate(() => document.querySelector('glass-form-row')!.children.length)).toBe(2);

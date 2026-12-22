@@ -2,7 +2,7 @@ import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { devWarn } from '../config/dev';
 import { type GlassAriaElementProperty, setAriaElements } from './aria';
 
-const OBSERVED_HOST_ATTRIBUTES = ['aria-label', 'aria-labelledby', 'aria-describedby', 'id'];
+const OBSERVED_HOST_ATTRIBUTES = ['aria-label', 'aria-labelledby', 'aria-describedby', 'aria-invalid', 'id'];
 
 /** The `<label>` elements of a root, by the id they point at (`for`), in document order. */
 type LabelIndex = Map<string, HTMLLabelElement[]>;
@@ -152,6 +152,10 @@ function warnOwnAria(control: Element): void {
  *
  * `aria-describedby` on the host is resolved and set the same way as the first source.
  *
+ * `aria-invalid` on the host (for example from a form row) is forwarded to the control, so the inner control reports the state.
+ * Without it on the host nothing is written, and an `aria-invalid` the component sets itself stays. The helper takes back only
+ * the value it forwarded.
+ *
  * The helper owns three properties of the control: `aria-label`, `aria-labelledby` (with
  * `ariaLabelledByElements`) and `aria-describedby` (with `ariaDescribedByElements`). On every update it
  * writes each one from the host only, or clears it when the host gives nothing. It never reads, saves or
@@ -213,6 +217,8 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
   let scheduled = false;
   let stopped = false;
   let root: Node | undefined;
+  /** True while the control carries an `aria-invalid` that this wiring forwarded from the host. */
+  let forwardedInvalid = false;
 
   warnOwnAria(control);
 
@@ -275,6 +281,14 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
     if (describing.length === 0) describing = [...(options.fallbackDescription?.() ?? [])];
     if (describing.length > 0) setAriaElements(control, 'ariaDescribedByElements', describing);
     else clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
+    const invalid = host.getAttribute('aria-invalid');
+    if (invalid !== null) {
+      control.setAttribute('aria-invalid', invalid);
+      forwardedInvalid = true;
+    } else if (forwardedInvalid) {
+      control.removeAttribute('aria-invalid');
+      forwardedInvalid = false;
+    }
   };
 
   const hostObserver = new MutationObserver(() => {
@@ -296,6 +310,8 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
       control.removeAttribute('aria-label');
       clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
       clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
+      if (forwardedInvalid) control.removeAttribute('aria-invalid');
+      forwardedInvalid = false;
     },
   };
 }
