@@ -188,12 +188,15 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     selector: secondaryText('glass-window-toolbar:state(window-inactive)', ['title']),
   },
   // The button labels of a clear alert in light mode are white, like its heading and message, because the 35% dark dim is drawn behind
-  // them (G8b-d, G24b-t). Axe cannot see the dim and reads the white label on the light page (D: S12-r). Only the label of a glass-button
-  // that is a direct child of an alert with glass level clear, light mode only; every other level, dark mode and the text of the alert are still checked.
+  // them (G8b-d, G24b-t). Axe cannot see the dim and reads the white label on the light page (D: S12-r). Only the label of a non-primary
+  // glass-button (the role the alert styles white; a primary button keeps its filled look and its own exception above) that is a direct child
+  // of an alert with glass level clear, light mode only; every other level, dark mode and the text of the alert are still checked.
   {
     rule: 'color-contrast',
     scheme: 'light',
-    selector: { fromShadowDom: [':is(glass-alert, glass-alert-preview)[glass-level="clear"] > glass-button', '.label'] },
+    selector: {
+      fromShadowDom: [':is(glass-alert, glass-alert-preview)[glass-level="clear"] > glass-button:not([button-role="primary"])', '.label'],
+    },
   },
 ];
 
