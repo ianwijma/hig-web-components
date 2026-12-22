@@ -1277,10 +1277,125 @@ test('wheel over a horizontal scroller that is at its end in that direction is a
 });
 
 test('wheel over a text field in the row is not a swipe', async () => {
-  await mount(markup({ actions: '<input id="field" type="text" value="some long text" style="width:80px">' + ACTIONS }));
-  const prevented = await wheel(stream(60).map((e) => ({ ...e, on: '#field' })));
+  // The field is in the trailing slot of the row (in the row, in front of the actions), not inside the actions behind it.
+  await mount(markup({ row: '', actions: ACTIONS }));
+  await page.evaluate(() => {
+    const row = document.getElementById('r0')!;
+    const field = document.createElement('input');
+    field.id = 'field';
+    field.type = 'text';
+    field.value = 'some long text';
+    field.slot = 'trailing';
+    field.style.width = '80px';
+    row.append(field);
+  });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // While the stream runs the row stays where it is and no event is taken (before any release could snap it back).
+  const prevented = await wheel(
+    stream(60).map((e) => ({ ...e, on: '#field' })),
+    { end: false },
+  );
   expect(prevented.some(Boolean)).toBe(false);
   expect(await offset()).toBe(0);
+  await page.waitForTimeout(220);
+  expect(await offset()).toBe(0);
+  expect(await openOf()).toBe('');
+});
+
+// --- A row that becomes disabled, `open` set by the app during a full swipe, and the attributes that are removed. ---
+
+const setDisabled = (value: boolean) => page.evaluate((v) => document.getElementById('r0')!.toggleAttribute('disabled', v), value);
+
+test('a row that is disabled in the middle of a drag goes back to rest and clicks nothing', async () => {
+  await mount(markup());
+  const { row } = await widths();
+  await press(-(row * 0.8));
+  expect(await offset()).toBeLessThan(-row * 0.7);
+  await setDisabled(true);
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  await settle();
+  expect(await offset()).toBe(0);
+  expect(await openOf()).toBe('');
+  expect(await page.evaluate(() => window.clicks)).toEqual([]);
+});
+
+test('a row that is disabled in the middle of a wheel stream goes back to rest', async () => {
+  await mount(markup());
+  const { trailing } = await widths();
+  await wheel(stream(trailing * 0.5), { end: false });
+  expect(await offset()).toBeLessThan(-10);
+  await setDisabled(true);
+  await page.waitForTimeout(250);
+  await settle();
+  expect(await offset()).toBe(0);
+  expect(await openOf()).toBe('');
+});
+
+test('an open row that becomes disabled closes, and its actions cannot be clicked', async () => {
+  await mount(markup());
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
+  await settle();
+  expect(await openOf()).toBe('trailing');
+  await setDisabled(true);
+  await page.waitForTimeout(100);
+  await settle();
+  expect(await openOf()).toBe('');
+  expect(await offset()).toBe(0);
+});
+
+test('Escape inside an open row still closes it', async () => {
+  await mount(markup());
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
+  await settle();
+  await page.locator('glass-button', { hasText: 'Delete' }).focus();
+  await page.keyboard.press('Escape');
+  await settle();
+  expect(await openOf()).toBe('');
+});
+
+test('a full swipe whose handler sets open="" settles back to rest, it does not stay slid out', async () => {
+  await mount(markup());
+  await page.evaluate(() => {
+    const swipe = document.querySelector('glass-swipe-actions') as SwipeEl;
+    document.querySelector('glass-button[button-role="destructive"]')!.addEventListener('click', () => {
+      swipe.open = '';
+    });
+  });
+  const { row } = await widths();
+  await drag(-(row * 0.8));
+  await page.waitForFunction(() => window.clicks.length > 0);
+  await page.waitForTimeout(150);
+  await settle();
+  expect(await openOf()).toBe('');
+  expect(await offset()).toBe(0);
+});
+
+test('removing full-swipe gives both again, removing label gives Actions', async () => {
+  await mount(markup({ swipe: 'full-swipe="none" label="Mail"' }));
+  const state = () =>
+    page.evaluate(() => {
+      const swipe = document.querySelector('glass-swipe-actions') as SwipeEl & { label: string };
+      return { full: swipe.fullSwipe, label: swipe.label };
+    });
+  expect(await state()).toEqual({ full: 'none', label: 'Mail' });
+  await page.evaluate(() => {
+    const swipe = document.querySelector('glass-swipe-actions')!;
+    swipe.removeAttribute('full-swipe');
+    swipe.removeAttribute('label');
+  });
+  expect(await state()).toEqual({ full: 'both', label: 'Actions' });
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
+  await settle();
+  const names = await page.evaluate(() => [...(document.querySelector('glass-swipe-actions') as SwipeEl).shadowRoot!.querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label')));
+  expect(names.every((n) => n === 'Actions')).toBe(true);
+  // Full swipe works again.
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).close());
+  await settle();
+  const { row } = await widths();
+  await drag(-(row * 0.8));
+  await page.waitForFunction(() => window.clicks.length > 0);
+  expect(await page.evaluate(() => window.clicks)).toEqual(['Delete']);
 });
 
 test('wheel: a stream on an open row closes it and clicks nothing; a pointer full swipe still works', async () => {

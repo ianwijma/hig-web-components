@@ -257,11 +257,11 @@ export class GlassSwipeActions extends GlassElement {
   accessor open: GlassSwipeOpen = '';
 
   /** Which sides run a full swipe: `both` (default), `leading`, `trailing` or `none`. */
-  @property({ attribute: 'full-swipe' })
+  @property({ attribute: 'full-swipe', converter: { fromAttribute: (value: string | null) => (value ?? 'both') as GlassSwipeFull } })
   accessor fullSwipe: GlassSwipeFull = 'both';
 
-  /** The accessible name of the group of revealed actions. */
-  @property()
+  /** The accessible name of the group of revealed actions. Without the attribute (or after it is removed): `Actions`. */
+  @property({ converter: { fromAttribute: (value: string | null) => value ?? 'Actions' } })
   accessor label = 'Actions';
 
   readonly #motion = new MotionController(this);
@@ -282,6 +282,7 @@ export class GlassSwipeActions extends GlassElement {
   #rowWidth = 0;
   #dragging = false;
   #committing = false;
+  #tracker: DragTracker | undefined;
   #pumping = false;
   #watching = false;
   #warned = false;
@@ -478,6 +479,12 @@ export class GlassSwipeActions extends GlassElement {
   #rowChanged(): void {
     const row = this.#row;
     if (!row || !this.isConnected) return;
+    // A row that gets disabled has no swipe: a drag or a wheel stream in progress ends without a click, an open row closes.
+    if (row.disabled) {
+      this.#tracker?.cancel();
+      this.#cancelWheel();
+      if (this.open !== '') void this.close();
+    }
     this.#ensureFocusable();
     // The button of an action row is in the shadow tree of the row: wait for it.
     void row.updateComplete.then(() => (this.isConnected && this.#row === row ? this.#syncShortcuts() : undefined));
@@ -775,6 +782,11 @@ export class GlassSwipeActions extends GlassElement {
     if (!this.#dragging) return;
     this.#dragging = false;
     this.setCustomState('dragging', false);
+    // The row was disabled while it was pulled (the observer has not run yet): it goes back to rest, nothing is clicked.
+    if (this.#row?.disabled) {
+      this.#settleToOpen(0);
+      return;
+    }
     const position = this.#pos;
     const projected = project(position, velocity);
     const limit = this.#threshold() * this.#rowWidth;
@@ -812,7 +824,7 @@ export class GlassSwipeActions extends GlassElement {
   #commit(edge: GlassSwipeEdge, velocity: number): void {
     const outer = this.#actions(edge)[0];
     const row = this.#row;
-    if (!outer || !row) return;
+    if (!outer || !row || row.disabled) return;
     this.#committing = true;
     this.open = edge;
     const target = (edge === 'leading' ? 1 : -1) * this.#rowWidth;
@@ -824,7 +836,7 @@ export class GlassSwipeActions extends GlassElement {
     // slide is over at once): the click listener of this element does not fire a second event, and the row does not close first.
     const clicked = new Promise<void>((resolve) => {
       setTimeout(() => {
-        if (outer.isConnected) {
+        if (outer.isConnected && !row.disabled) {
           outer.click();
           this.#fireAction(outer, edge, true);
         }
@@ -834,7 +846,10 @@ export class GlassSwipeActions extends GlassElement {
     void Promise.all([done, clicked]).then(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))).then(() => {
       this.#committing = false;
       if (!this.isConnected || !row.isConnected || this.#isLeaving(row)) return;
-      void this.close();
+      // A row that is still there rests where `open` says: closed, unless the app (or a controlled `open`) changed it meanwhile.
+      // `close()` would do nothing when `open` is already `''` while the row is still slid out.
+      if (this.open === edge) this.open = '';
+      else this.#settleToOpen();
     });
   }
 
@@ -1038,6 +1053,18 @@ export class GlassSwipeActions extends GlassElement {
     stream.timer = setTimeout(() => this.#endWheel(), WHEEL_IDLE_MS);
   }
 
+  /** Drops a wheel stream that is running (the row got disabled): the row goes back to rest, nothing is committed. */
+  #cancelWheel(): void {
+    const stream = this.#wheel;
+    if (!stream) return;
+    clearTimeout(stream.timer);
+    this.#wheel = null;
+    if (!stream.claimed || !this.#dragging) return;
+    this.#dragging = false;
+    this.setCustomState('dragging', false);
+    this.#settleToOpen(0);
+  }
+
   #endWheel(): void {
     const stream = this.#wheel;
     if (!stream) return;
@@ -1134,7 +1161,7 @@ export class GlassSwipeActions extends GlassElement {
   constructor() {
     super();
     // The drag listens on the row, not on this element: the row is the thing that moves under the finger. It registers itself with the host.
-    new DragTracker(this, {
+    this.#tracker = new DragTracker(this, {
       target: () => this.#row,
       axis: 'x',
       shouldStart: (event) => this.#shouldStart(event),
