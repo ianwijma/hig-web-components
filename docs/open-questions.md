@@ -19,6 +19,8 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S14-open-1 | S14: should a trackpad support full swipe? Today wheel input (trackpad or mouse) only reveals or closes the swipe actions (decisions S14-h3), because wheel events cannot separate momentum from finger travel. Doing a full swipe from a trackpad safely needs real trackpad traces (macOS Safari, Chrome and Firefox). | open, needs real traces |
 | S14-open-2 | S14: in a form row, what the user types or picks in a native control (`input`, `select`, `textarea`) keeps the label colour. A list row shows its trailing value in the secondary label colour. Should a form row do the same for native controls? | open, decide with the owner |
 | S36-open-1 | S36: should the split view divider have a keyboard way to reset the pane to its default width? Double-click and double-tap reset it for pointers; the keys can already resize with the arrows, Home and End. The APG window splitter suggests Enter for collapse and restore. Nothing is built for it. | open, decide with the owner |
+| S16-known-1 | Known limit (S16): in Firefox the touch target of a table's sort button grows in width but not in height on a coarse pointer; a taller button would clip its focus ring in the header cell. The height check in `tests/components/table.test.ts` is skipped in Firefox only. Both touch targets (sort button, outline disclosure) are capped at the header and row height in every browser, so they do not take taps from neighbouring rows. | open, decide with the owner |
+| S16-known-2 | Known limit (S16): a very long table has no off-screen skipping. `content-visibility: auto` does nothing on table rows and was removed; the table has no virtualisation. | open, decide with the owner |
 
 ## To be confirmed
 
