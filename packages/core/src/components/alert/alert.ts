@@ -36,7 +36,8 @@ const FIT_TOLERANCE = 1;
  *   the value of its `button-role="cancel"` button, or with an empty `returnValue` when it has none. A click on the page behind does not
  *   close it (`closedby` defaults to `closerequest`, like Apple).
  * - **Focus.** When it opens, focus goes to a slotted `[autofocus]` element, else the `primary` button, else the `cancel` button, else
- *   the first enabled button, else the dialog. It stays inside while the alert is open and returns to the opener afterwards.
+ *   the first enabled button that is not `destructive`, else the first enabled button, else the dialog (a destructive button never takes the
+ *   focus first while another enabled button exists). It stays inside while the alert is open and returns to the opener afterwards.
  * - **Buttons.** `button-layout="auto"` (default) puts up to two buttons side by side when every label fits on one line in its half, and
  *   stacks them otherwise (three buttons always stack). `horizontal` and `vertical` force it. Side by side the `cancel` button leads and the
  *   others keep their order; stacked it is last (CSS `order`: the light DOM is never moved, so the Tab order is the document order). A
@@ -128,6 +129,20 @@ export class GlassAlert extends GlassDialogBase {
   #buttons(): HTMLElement[] {
     const slot = this.renderRoot?.querySelector<HTMLSlotElement>('slot:not([name])');
     return (slot?.assignedElements({ flatten: true }) ?? []).filter((element): element is HTMLElement => element instanceof HTMLElement);
+  }
+
+  /** Watches the slotted content: text that is put into an empty `<span slot="heading">` later makes no `slotchange`. */
+  #mutations: MutationObserver | undefined;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#mutations ??= new MutationObserver(() => this.requestUpdate());
+    this.#mutations.observe(this, { childList: true, subtree: true, characterData: true });
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#mutations?.disconnect();
   }
 
   /** Whether a child with `slot="name"` holds something. A heading or message needs text or an element in it; an icon is any element. */
@@ -255,7 +270,10 @@ export class GlassAlert extends GlassDialogBase {
 
   override requestClose(returnValue?: string): Promise<boolean> {
     const explicit = returnValue !== undefined;
-    if (explicit) this.#explicitValue = true;
+    if (explicit) {
+      this.#explicitValue = true;
+      this.#chosen = returnValue;
+    }
     const closed = super.requestClose(returnValue);
     if (explicit) {
       void closed.finally(() => {
@@ -265,7 +283,13 @@ export class GlassAlert extends GlassDialogBase {
     return closed;
   }
 
+  override close(returnValue?: string): Promise<boolean> {
+    if (returnValue !== undefined) this.#chosen = returnValue;
+    return super.close(returnValue);
+  }
+
   protected override didOpen(): void {
+    this.#chosen = undefined;
     this.#prepareButtons();
     this.#warnContent();
     this.#measure();
@@ -278,17 +302,25 @@ export class GlassAlert extends GlassDialogBase {
   protected override didClose(): void {
     this.#observer?.disconnect();
     document.fonts?.removeEventListener('loadingdone', this.#onFonts);
+    // Once per open, on a close and on a removal (no `close` event then): the `alert()` helper settles from here.
+    const settle = settlers.get(this);
+    settlers.delete(this);
+    settle?.(this.#chosen ?? (this.returnValue !== '' ? this.returnValue : undefined));
   }
+
+  /** The value a `close(value)` or `requestClose(value)` chose; the exit motion may still run, so `returnValue` is not set yet. */
+  #chosen: string | undefined;
 
   readonly #onFonts = (): void => this.#measure();
 
-  /** The autofocus element, else the primary button, else the cancel button, else the first enabled button, else the dialog. */
+  /** The autofocus element, else primary, else cancel, else the first enabled button that is not destructive, else the first enabled button, else the dialog. */
   #focusInitial(): void {
     const buttons = this.#buttons().filter((button) => !isBlocked(button));
     const target =
       this.querySelector<HTMLElement>('[autofocus]') ??
       buttons.find((button) => roleOf(button) === 'primary') ??
       buttons.find((button) => roleOf(button) === 'cancel') ??
+      buttons.find((button) => roleOf(button) !== 'destructive') ??
       buttons[0] ??
       this.renderRoot.querySelector<HTMLElement>('dialog');
     target?.focus({ preventScroll: true });
@@ -386,8 +418,25 @@ const DEFAULT_ACTIONS: readonly GlassAlertAction[] = [{ label: 'OK', role: 'prim
  * if (answer === 'delete') remove();
  */
 export function alert(options: GlassAlertOptions): Promise<string | null> {
+  try {
+    return showAlert(options);
+  } catch (error) {
+    devWarn(`alert() could not show the alert: ${error instanceof Error ? error.message : String(error)}`);
+    return Promise.resolve(null);
+  }
+}
+
+/** The helper's `didClose()` callbacks, one per open alert. The alert calls and removes its own, with the value that was chosen, if any. */
+const settlers = new WeakMap<GlassAlert, (chosen: string | undefined) => void>();
+
+function showAlert(options: GlassAlertOptions): Promise<string | null> {
   const signal = options.signal;
   if (signal?.aborted) return Promise.resolve(null);
+  const container = options.container ?? document.body;
+  if (!container) {
+    devWarn('alert() has no container: document.body does not exist yet. Pass options.container or call it after the body is parsed.');
+    return Promise.resolve(null);
+  }
   const actions = options.actions ?? DEFAULT_ACTIONS;
   if (actions.length > MAX_BUTTONS) devWarn(`alert() got ${actions.length} actions. An alert has at most ${MAX_BUTTONS}; use an action sheet for more choices.`);
   define(GlassAlert);
@@ -405,26 +454,40 @@ export function alert(options: GlassAlertOptions): Promise<string | null> {
     for (const [name, value] of settings) button.setAttribute(name, value);
     element.append(button);
   }
+  // Nothing chosen (Esc, a removal): the value of the cancel action, else `null`.
+  const cancel = actions.find((action) => action.role === 'cancel');
+  const fallback = cancel ? (cancel.value ?? cancel.label) : null;
 
   return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const settle = (value: string | null, remove = true): void => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      settlers.delete(element);
+      resolve(value);
+      if (remove) element.remove();
+    };
     const onAbort = (): void => {
-      resolve(null);
+      // Resolve now; the alert fades out, then goes.
+      settle(null, false);
       void element.close().finally(() => element.remove());
     };
-    element.addEventListener('close', () => {
-      signal?.removeEventListener('abort', onAbort);
-      // Esc without a cancel action leaves the return value empty.
-      resolve(element.returnValue === '' ? null : element.returnValue);
-      element.remove();
-    });
+    settlers.set(element, (chosen) => settle(chosen !== undefined && chosen !== '' ? chosen : fallback));
     signal?.addEventListener('abort', onAbort, { once: true });
-    (options.container ?? document.body).append(element);
-    void element.show().then((opened) => {
-      if (opened) return;
-      signal?.removeEventListener('abort', onAbort);
-      element.remove();
-      resolve(null);
-    });
+    try {
+      container.append(element);
+    } catch (error) {
+      devWarn(`alert() could not add the alert: ${error instanceof Error ? error.message : String(error)}`);
+      settle(null);
+      return;
+    }
+    element.show().then(
+      (opened) => {
+        if (!opened) settle(null);
+      },
+      () => settle(null),
+    );
   });
 }
 

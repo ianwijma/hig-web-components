@@ -337,6 +337,30 @@ test('initial focus: autofocus, then primary, then cancel, then the first button
   expect(await active()).toBe('auto');
 });
 
+test('initial focus never lands on a destructive button while another enabled button exists', async () => {
+  await mount(alertMarkup('', '<glass-button button-role="destructive">Delete</glass-button><glass-button>Keep</glass-button>'));
+  await open();
+  expect(await active()).toBe('Keep');
+  await page.keyboard.press('Enter');
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('Keep');
+
+  await mount(alertMarkup('', '<glass-button button-role="destructive">Delete</glass-button><glass-button disabled>Keep</glass-button>'));
+  await open();
+  expect(await active()).toBe('Delete');
+});
+
+test('a heading slot that is filled after the alert opened shows and names the dialog', async () => {
+  await mount(`<glass-alert id="a" platform="ios"><span id="h" slot="heading"></span>${OK_CANCEL}</glass-alert>`);
+  await open();
+  expect(await onAlert((el) => el.shadowRoot!.querySelector<HTMLElement>('.heading')!.hidden)).toBe(true);
+  await page.evaluate(() => {
+    document.getElementById('h')!.textContent = 'Late heading';
+  });
+  await page.waitForFunction(() => !document.getElementById('a')!.shadowRoot!.querySelector<HTMLElement>('.heading')!.hidden);
+  await page.getByRole('alertdialog', { name: 'Late heading' }).waitFor();
+});
+
 test('Return presses the focused default button', async () => {
   await mount();
   await open();
@@ -616,6 +640,108 @@ test('alert(): abort closes it and resolves null; an aborted signal never opens;
       return [answer, document.querySelector('glass-alert') === null];
     }),
   ).toEqual([null, true]);
+});
+
+test('alert(): removed while open it settles with the cancel value, or null, and lets go of the abort listener', async () => {
+  const result = await page.evaluate(async () => {
+    const results: unknown[] = [];
+    for (const actions of [
+      [{ label: 'Stay', role: 'cancel' as const, value: 'stay' }, { label: 'Leave', role: 'primary' as const }],
+      [{ label: 'OK', role: 'primary' as const }],
+    ]) {
+      const controller = new AbortController();
+      const removed: string[] = [];
+      const original = controller.signal.removeEventListener.bind(controller.signal);
+      controller.signal.removeEventListener = ((type: string, ...rest: unknown[]) => {
+        removed.push(type);
+        return (original as (...args: unknown[]) => void)(type, ...rest);
+      }) as typeof controller.signal.removeEventListener;
+      const promise = window.glassAlert.alert({ heading: 'Gone', actions, signal: controller.signal });
+      while (!document.querySelector('glass-alert[open]')) await new Promise((r) => requestAnimationFrame(r));
+      document.querySelector('glass-alert')!.remove();
+      results.push([await promise, removed.includes('abort')]);
+    }
+    return results;
+  });
+  expect(result).toEqual([['stay', true], [null, true]]);
+});
+
+test('alert(): removed during the exit fade after a button click it resolves with that button', async () => {
+  await page.evaluate(() => {
+    (window as unknown as { __p: Promise<string | null> }).__p = window.glassAlert.alert({
+      heading: 'Delete?',
+      actions: [{ label: 'Cancel', role: 'cancel' }, { label: 'Delete', role: 'destructive', value: 'delete' }],
+    });
+  });
+  await page.waitForSelector('glass-alert[open]');
+  await rest2();
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('glass-button[value="delete"]')!.click();
+    document.querySelector('glass-alert')!.remove();
+  });
+  expect(await page.evaluate(() => (window as unknown as { __p: Promise<string | null> }).__p)).toBe('delete');
+});
+
+test('alert(): never throws or rejects without a body', async () => {
+  const answer = await page.evaluate(async () => {
+    Object.defineProperty(document, 'body', { configurable: true, get: () => null });
+    try {
+      return await window.glassAlert.alert({ heading: 'No body' });
+    } finally {
+      delete (document as unknown as { body?: unknown }).body;
+    }
+  });
+  expect(answer).toBeNull();
+  expect(warnings.some((w) => /no container/.test(w))).toBe(true);
+});
+
+test('alert(): a second alert opened from inside the first stacks on it (G15b-a); both promises settle', async () => {
+  const answers = await page.evaluate(async () => {
+    const first = window.glassAlert.alert({ heading: 'One', actions: [{ label: 'Stay', role: 'cancel', value: 'stay' }, { label: 'Go' }] });
+    while (!document.querySelector('glass-alert[open]')) await new Promise((r) => requestAnimationFrame(r));
+    // The focus is inside the first alert, so this call comes from inside it.
+    const second = window.glassAlert.alert({ heading: 'Two' });
+    while (document.querySelectorAll('glass-alert[open]').length < 2) await new Promise((r) => requestAnimationFrame(r));
+    const both = document.querySelectorAll('glass-alert').length;
+    document.querySelectorAll<HTMLElement>('glass-alert')[1]!.querySelector<HTMLElement>('glass-button')!.click();
+    const secondAnswer = await second;
+    const firstStillOpen = (document.querySelector('glass-alert') as GlassAlert).open;
+    document.querySelector('glass-alert')!.querySelector<HTMLElement>('glass-button[value="Go"]')!.click();
+    return [both, secondAnswer, firstStillOpen, await first];
+  });
+  expect(answers).toEqual([2, 'OK', true, 'Go']);
+});
+
+test('alert(): a second alert from outside the first asks it to close through cancel first (G15b-a)', async () => {
+  const answers = await page.evaluate(async () => {
+    const first = window.glassAlert.alert({ heading: 'One', actions: [{ label: 'Stay', role: 'cancel', value: 'stay' }, { label: 'Go' }] });
+    while (!document.querySelector('glass-alert[open]')) await new Promise((r) => requestAnimationFrame(r));
+    // Focus leaves the first alert, so the opener of the second is on the page behind.
+    (document.activeElement as HTMLElement | null)?.blur();
+    (document.querySelector('glass-alert')!.shadowRoot!.activeElement as HTMLElement | null)?.blur();
+    const second = window.glassAlert.alert({ heading: 'Two' });
+    const firstAnswer = await first;
+    while (!document.querySelector('glass-alert[open]')) await new Promise((r) => requestAnimationFrame(r));
+    const heading = document.querySelector('glass-alert')!.getAttribute('heading') ?? (document.querySelector('glass-alert') as GlassAlert).heading;
+    document.querySelector<HTMLElement>('glass-button')!.click();
+    return [firstAnswer, heading, await second, document.querySelectorAll('glass-alert').length];
+  });
+  expect(answers).toEqual(['stay', 'Two', 'OK', 0]);
+});
+
+test('alert(): a second alert whose first refuses to close stays closed and resolves null', async () => {
+  const guarded = await page.evaluate(async () => {
+    const first = window.glassAlert.alert({ heading: 'One' });
+    while (!document.querySelector('glass-alert[open]')) await new Promise((r) => requestAnimationFrame(r));
+    const one = document.querySelector('glass-alert')!;
+    (one.querySelector('glass-button') as HTMLElement).blur();
+    one.addEventListener('cancel', (event) => event.preventDefault());
+    const second = await window.glassAlert.alert({ heading: 'Two' });
+    const stillOpen = (one as GlassAlert).open;
+    one.querySelector<HTMLElement>('glass-button')!.click();
+    return [second, stillOpen, await first];
+  });
+  expect(guarded).toEqual([null, true, 'OK']);
 });
 
 test('alert(): more than three actions warns', async () => {
