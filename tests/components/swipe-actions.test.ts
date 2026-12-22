@@ -1051,12 +1051,40 @@ test('wheel: a stream to the right opens the leading side, and a stream back clo
   expect(Math.abs(await offset())).toBeLessThan(0.5);
 });
 
-test('wheel: a long stream past the threshold is a full swipe and clicks the outermost action', async () => {
+test('wheel: a long stream past the threshold only reveals: the travel stops at the open width and nothing is clicked', async () => {
   await mount(markup());
-  const { row } = await widths();
-  await wheel(stream(row * 0.8, 16));
-  expect(await page.evaluate(() => window.clicks)).toEqual(['Delete']);
+  const { row, trailing } = await widths();
+  await wheel(stream(row * 0.8, 16), { end: false });
+  // The row never goes past the open width by more than a small rubber band, and never arms the full swipe.
+  expect(Math.abs(await offset())).toBeLessThanOrEqual(trailing + 24);
+  expect(await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).matches(':state(full-swipe)'))).toBe(false);
+  await page.waitForTimeout(220);
+  await settle();
+  expect(await page.evaluate(() => window.clicks)).toEqual([]);
+  expect(await openOf()).toBe('trailing');
+  expect(Math.abs((await offset()) + trailing)).toBeLessThan(1.5);
 });
+
+test('wheel: glass-swipe-toggle fires once per change, never while the stream runs', async () => {
+  await mount(markup());
+  const { trailing, leading } = await widths();
+  await page.evaluate(() => {
+    window.toggles = [];
+    document.addEventListener('glass-swipe-toggle', (event) => window.toggles.push((event as CustomEvent<{ open: string }>).detail.open));
+  });
+  await wheel(stream(trailing * 0.9), { end: false });
+  expect(await page.evaluate(() => window.toggles)).toEqual([]);
+  await page.waitForTimeout(220);
+  await settle();
+  expect(await page.evaluate(() => window.toggles)).toEqual(['trailing']);
+  // A stream that closes it fires once more; a stream that ends where it began fires nothing.
+  await wheel(stream(-(trailing * 0.9)));
+  expect(await page.evaluate(() => window.toggles)).toEqual(['trailing', '']);
+  await wheel(stream(-(leading * 0.9)));
+  expect(await page.evaluate(() => window.toggles)).toEqual(['trailing', '', 'leading']);
+  await wheel(stream(leading * 0.9));
+  expect(await page.evaluate(() => window.toggles)).toEqual(['trailing', '', 'leading', '']);
+}, 20000);
 
 test('wheel: a vertical stream is left alone (not prevented, row stays)', async () => {
   await mount(markup());
@@ -1150,51 +1178,48 @@ test('wheel on a disabled row is ignored', async () => {
 /** The deltas of a flick on macOS: the fingers ramp up, then lift, and the wheel goes on with deltas that shrink (momentum), 8 ms apart. */
 const MOMENTUM = [25, 45, 60, ...Array.from({ length: 120 }, (_, k) => 60 * 0.97 ** (k + 1))].map((dx) => ({ dx }));
 
-/** Deltas that decay about 0.97 per event after the last finger delta, like the momentum of macOS (it runs for a second). */
-const momentumAfter = (last: number, count = 120) => Array.from({ length: count }, (_, k) => ({ dx: last * 0.97 ** (k + 1) }));
+/** Every shape of wheel stream, in the direction of a swipe to the left (positive deltaX); a negative factor mirrors it. */
+const SHAPES: Record<string, Array<{ dx: number; mode?: number }>> = {
+  constant: Array.from({ length: 60 }, () => ({ dx: 20 })),
+  'decaying 0.97 (macOS momentum)': MOMENTUM,
+  'merged big deltas': [{ dx: 250 }, { dx: 400 }, { dx: 400 }],
+  'lines (mouse wheel)': Array.from({ length: 6 }, () => ({ dx: 3, mode: 1 })),
+  'pages (mouse wheel)': [{ dx: 1, mode: 2 }, { dx: 1, mode: 2 }],
+  'tiny 40 px notches x10': Array.from({ length: 10 }, () => ({ dx: 40 })),
+};
 
-test('wheel momentum: a finger that travelled only 120 px on a 350 px row and flicked is never a full swipe', async () => {
-  await mount(markup({ list: 'style="width:350px"' }));
-  await track();
-  const { trailing, row } = await widths();
-  const finger = [20, 30, 35, 35];
-  expect(finger.reduce((a, b) => a + b, 0)).toBe(120);
-  expect(120).toBeLessThan(row * 0.6);
-  const events = [...finger.map((dx) => ({ dx })), ...momentumAfter(35)];
-  expect(events.reduce((sum, e) => sum + e.dx, 0)).toBeGreaterThan(row * 0.6);
-  await wheel(events);
-  expect(await page.evaluate(() => window.log)).toEqual([]);
-  expect(await page.evaluate(() => window.clicks)).toEqual([]);
-  expect(['', 'trailing']).toContain(await openOf());
-  // It rests at a rest point of the finger (closed or open), never past the open width by the momentum.
-  expect(Math.abs(await offset())).toBeLessThanOrEqual(trailing + 1.5);
-});
-
-test('wheel of a mouse (notches of 100 px, lines, pages) never fires an action', async () => {
-  const cases: Array<{ name: string; events: Array<{ dx: number; mode?: number }> }> = [
-    { name: 'pixel notches', events: [{ dx: 100 }, { dx: 100 }, { dx: 100 }] },
-    { name: 'lines', events: [{ dx: 3, mode: 1 }, { dx: 3, mode: 1 }, { dx: 3, mode: 1 }] },
-    { name: 'pages', events: [{ dx: 1, mode: 2 }, { dx: 1, mode: 2 }] },
-  ];
-  for (const { name, events } of cases) {
-    await mount(markup({ list: 'style="width:350px"' }));
-    await track();
-    await wheel(events);
-    expect(await page.evaluate(() => window.log), name).toEqual([]);
-    expect(await page.evaluate(() => window.clicks), name).toEqual([]);
+for (const [name, events] of Object.entries(SHAPES)) {
+  for (const [side, factor, dir] of [['trailing', 1, ''], ['leading', -1, ''], ['rtl trailing', -1, 'dir="rtl"'], ['rtl leading', 1, 'dir="rtl"']] as const) {
+    test(`wheel ${name} (${side}) never fires a click or glass-swipe-action, and the row only opens or closes`, async () => {
+      await mount(markup({ list: `style="width:350px" ${dir}` }));
+      await track();
+      const { trailing, leading } = await widths();
+      await wheel(events.map((e) => ({ ...e, dx: e.dx * factor })));
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.log)).toEqual([]);
+      expect(await page.evaluate(() => window.clicks)).toEqual([]);
+      const position = await offset();
+      // It rests closed or open: never past the open width of a side (right-to-left swaps the physical sides).
+      const [right, left] = dir ? [trailing, leading] : [leading, trailing];
+      expect(position).toBeLessThanOrEqual(right + 1.5);
+      expect(position).toBeGreaterThanOrEqual(-left - 1.5);
+      expect(['', 'leading', 'trailing']).toContain(await openOf());
+    });
   }
-});
+}
 
-test('wheel momentum: the shrinking deltas are the lift, a short flick opens the row and is not a full swipe', async () => {
+test('wheel: the leftovers after a release are swallowed until quiet, then the next stream is ours', async () => {
   await mount(markup());
-  const { trailing, row } = await widths();
-  // Together the deltas are far past the full swipe threshold, but the finger only travelled up to its peak.
-  expect(MOMENTUM.reduce((sum, e) => sum + e.dx, 0)).toBeGreaterThan(row * 0.6);
-  const prevented = await wheel(MOMENTUM);
-  expect(prevented.every(Boolean)).toBe(true);
-  expect(await page.evaluate(() => window.clicks)).toEqual([]);
+  const { trailing } = await widths();
+  await wheel(stream(trailing * 0.9), { end: false });
+  await page.waitForTimeout(150);
+  // The stream ended and the row settled; momentum events right after it are still the tail of that swipe.
+  const tail = await wheel(Array.from({ length: 4 }, () => ({ dx: 3 })), { end: false });
+  expect(tail.every(Boolean)).toBe(true);
+  await page.waitForTimeout(220);
+  await settle();
   expect(await openOf()).toBe('trailing');
-  expect(Math.abs((await offset()) + trailing)).toBeLessThan(1.5);
+  expect(await page.evaluate(() => window.clicks)).toEqual([]);
 });
 
 test('wheel: one drifting event does not turn a vertical stream into a swipe, across two rows, and none is prevented', async () => {
@@ -1258,31 +1283,17 @@ test('wheel over a text field in the row is not a swipe', async () => {
   expect(await offset()).toBe(0);
 });
 
-test('wheel during a full swipe is swallowed: the row does not reopen or drag, and it closes at the end', async () => {
+test('wheel: a stream on an open row closes it and clicks nothing; a pointer full swipe still works', async () => {
   await mount(markup());
-  const { row } = await widths();
-  await wheel(stream(row * 0.8, 16), { end: false });
-  // The stream ends after a pause, the full swipe starts; the leftover events come while it runs.
-  await page.waitForTimeout(130);
-  const prevented = await wheel(Array.from({ length: 8 }, () => ({ dx: 20 })), { end: false });
-  expect(prevented.every(Boolean)).toBe(true);
-  await page.waitForFunction(() => (document.querySelector('glass-swipe-actions') as SwipeEl).open === '');
-  await page.waitForTimeout(250);
+  const { trailing, row } = await widths();
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
   await settle();
-  expect(await page.evaluate(() => window.clicks)).toEqual(['Delete']);
+  await wheel(stream(-(trailing * 0.9)));
   expect(await openOf()).toBe('');
-  expect(Math.abs(await offset())).toBeLessThan(0.5);
-});
-
-test('wheel after a momentum release is swallowed until quiet', async () => {
-  await mount(markup());
-  await wheel(MOMENTUM, { end: false });
-  // The row is released already; more events right after it are still the tail of that swipe.
-  const tail = await wheel(Array.from({ length: 4 }, () => ({ dx: 3 })), { end: false });
-  expect(tail.every(Boolean)).toBe(true);
-  await page.waitForTimeout(220);
-  await settle();
-  expect(await openOf()).toBe('trailing');
+  expect(await page.evaluate(() => window.clicks)).toEqual([]);
+  await drag(-(row * 0.8));
+  await page.waitForFunction(() => window.clicks.length > 0);
+  expect(await page.evaluate(() => window.clicks)).toEqual(['Delete']);
 });
 
 // --- One glass-swipe-action per chosen action, after its click, in every motion mode. ---
@@ -1290,6 +1301,7 @@ test('wheel after a momentum release is swallowed until quiet', async () => {
 declare global {
   interface Window {
     log: string[];
+    toggles: string[];
   }
 }
 
@@ -1325,13 +1337,15 @@ for (const mode of ['default', 'reduced', 'none'] as const) {
     expect(await logged()).toEqual(['click:Delete', 'action:Delete:true']);
   });
 
-  test(`one action event per chosen action, after its click: wheel full swipe (motion ${mode})`, async () => {
+  test(`a long wheel stream fires no click and no action event (motion ${mode})`, async () => {
     await set();
     await mount(markup());
     await track();
     const { row } = await widths();
     await wheel(stream(row * 0.8, 16));
-    expect(await logged()).toEqual(['click:Delete', 'action:Delete:true']);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.log)).toEqual([]);
+    expect(await openOf()).toBe('trailing');
   });
 
   test(`one action event per chosen action, after its click: tap on an action (motion ${mode})`, async () => {

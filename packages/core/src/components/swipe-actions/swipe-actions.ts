@@ -55,15 +55,8 @@ const FADE_FROM = 0.4;
 /** The travel in px a wheel stream must add up to before it is called horizontal or vertical (the slop of `DragTracker`). */
 const WHEEL_SLOP = 10;
 
-/** Wheel events further apart than this in ms are a finger that paused, not the momentum of a flick (events come every 8 to 16 ms). */
-const MOMENTUM_GAP_MS = 32;
-
-/** Momentum: a delta this fraction of the peak, after at least `MOMENTUM_EVENTS` shrinking ones, means the finger has lifted. */
-const MOMENTUM_DECAY = 0.85;
-const MOMENTUM_EVENTS = 2;
-
-/** A wheel delta of at least this many px, repeated unchanged (or the first of a stream), is a mouse notch, not a trackpad. */
-const DISCRETE_STEP_PX = 50;
+/** The size in px that a wheel stream may stretch past the open width of a side (a rubber band; it never commits anything). */
+const WHEEL_STRETCH = 24;
 
 /** A wheel that starts on one of these is theirs: text to edit (the horizontal scrollers are checked by `wheelScrolls`). */
 const WHEEL_OWN = 'input, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]';
@@ -196,22 +189,23 @@ function startsOnOwnDrag(path: readonly EventTarget[], row: Element): boolean {
  * a selectable list the row is an `option`, whose name comes from its content and which holds no controls (APG), so there the
  * closed sides stay `inert` and only the revealed side is a named group; the keyboard path is the way in.
  *
- * Trackpad (macOS): a two-finger horizontal swipe is a stream of `wheel` events with `deltaX`. It swipes the row like the
- * pointer (1:1, then the rest by position and velocity, full swipe included) when its events add up to 10 px and the horizontal
- * part is the bigger one (|deltaX| > |deltaY|), and there is something to do (a side with actions in that direction, or an open
- * row to close). Only the events of such a stream are `preventDefault()`ed; a vertical stream is declined for the whole list
- * (no other row takes it when the cursor crosses rows) until 120 ms of quiet, and rows without actions, `ctrl` + wheel (pinch),
- * and a wheel over a field or a horizontal scroller in the row that can still move that way are left alone. macOS goes on
- * sending wheel events after the fingers lift (momentum): when the deltas shrink from their peak, the row is released there with
- * the velocity of the finger, only the travel of the finger can make a full swipe, and the rest of the stream is swallowed
- * (also while a full swipe runs) until 120 ms of quiet. Without momentum a stream ends after a pause of `WHEEL_IDLE_MS` and
- * the release uses the velocity of its last deltas. Lines and pages are converted to px. A shift + mouse wheel is also `deltaX`
- * and works the same. The `gestures` setting turns it off with the pointer swipe; right-to-left text mirrors it; Reduce Motion
- * rests like the pointer swipe (a jump and a fade, no spring).
+ * Trackpad and mouse wheel: wheel input (any `deltaMode`) can only reveal or close the actions. It never commits a full swipe
+ * and never fires an action: wheel events cannot tell the momentum of a flick from the travel of a finger, and a wrong guess
+ * would delete a row. A two-finger horizontal swipe is a stream of `wheel` events with `deltaX`. It moves the row 1:1 when its
+ * events add up to 10 px and the horizontal part is the bigger one (|deltaX| > |deltaY|), and there is something to do (a side
+ * with actions in that direction, or an open row to close). The travel is clamped at the open width of the side (a small rubber
+ * band past it), and the release settles to open or closed. Only the events of such a stream are `preventDefault()`ed; a
+ * vertical stream is declined for the whole list (no other row takes it when the cursor crosses rows) until 120 ms of quiet,
+ * and rows without actions, `ctrl` + wheel (pinch), and a wheel over a field or a horizontal scroller in the row that can still
+ * move that way are left alone. A stream ends after a pause of `WHEEL_IDLE_MS`; the horizontal wheel events that follow the
+ * release (momentum) are swallowed until 120 ms of quiet. Lines and pages are converted to px. A shift + mouse wheel is also
+ * `deltaX` and works the same. The `gestures` setting turns it off with the pointer swipe; right-to-left text mirrors it; Reduce
+ * Motion rests like the pointer swipe (a jump and a fade, no spring). The full swipe stays for a touch or pointer drag and the
+ * keyboard is unchanged.
  *
- * Events: the action is a native `click` on its button, and a full swipe calls `click()` on it. After that click the element
- * fires `glass-swipe-action` (owner exception to P6, 2026-12-23), once per chosen action, by tap, key or full swipe. It is not
- * cancelable: the click has happened. `glass-swipe-toggle` fires once when `open` changes (also through `show()`, `close()`, a
+ * Events: the action is a native `click` on its button, and a full swipe (pointer drag only) calls `click()` on it. After that
+ * click the element fires `glass-swipe-action` (owner exception to P6, 2026-12-23), once per chosen action, by tap, key or
+ * pointer full swipe. It is not cancelable: the click has happened. `glass-swipe-toggle` fires once when `open` changes (also through `show()`, `close()`, a
  * key or a swipe), never during a drag. `toggle` is not used: the native `ToggleEvent` has no place for the side.
  *
  * @fires glass-swipe-action - Owner exception to P6 (2026-12-23): the native click says that a button was pressed but not which side it is on or that a full swipe did it. Fires after the click of the chosen action. Detail: { action, edge, fullSwipe }.
@@ -775,9 +769,9 @@ export class GlassSwipeActions extends GlassElement {
 
   /**
    * The end of a pointer drag or of a wheel stream: the row rests where the position and the velocity (logical px/s) say.
-   * `fling` false (the release of momentum): only the travel of the finger can arm a full swipe, not the speed.
+   * `full` false (the end of a wheel stream): the row can only open or close, a full swipe is never committed.
    */
-  #release(velocity: number, fling = true): void {
+  #release(velocity: number, full = true): void {
     if (!this.#dragging) return;
     this.#dragging = false;
     this.setCustomState('dragging', false);
@@ -785,11 +779,11 @@ export class GlassSwipeActions extends GlassElement {
     const projected = project(position, velocity);
     const limit = this.#threshold() * this.#rowWidth;
     // A full swipe: pulled past the threshold, or past the open width and flung far enough.
-    for (const edge of ['leading', 'trailing'] as const) {
+    for (const edge of full ? (['leading', 'trailing'] as const) : []) {
       const direction = edge === 'leading' ? 1 : -1;
       const open = edge === 'leading' ? this.#widthLeading : this.#widthTrailing;
       if (!this.#fullAllowed(edge) || this.#rowWidth <= 0) continue;
-      if (position * direction >= limit || (fling && position * direction > open && projected * direction >= limit)) {
+      if (position * direction >= limit || (position * direction > open && projected * direction >= limit)) {
         this.#commit(edge, velocity);
         return;
       }
@@ -913,8 +907,8 @@ export class GlassSwipeActions extends GlassElement {
   // --- The trackpad. ---
 
   /**
-   * The wheel stream now: what its events added up to (px, physical), the logical travel of the finger, its velocity, and what
-   * the momentum check follows. It is `claimed` once it is a swipe of this row; before that it only counts.
+   * The wheel stream now: what its events added up to (px, physical), the logical travel and its velocity. It is `claimed`
+   * once it is a swipe of this row; before that it only counts.
    */
   #wheel: {
     claimed: boolean;
@@ -924,20 +918,9 @@ export class GlassSwipeActions extends GlassElement {
     raw: number;
     timer: ReturnType<typeof setTimeout> | undefined;
     velocity: VelocityTracker;
-    /** The biggest delta of the last rise, the velocity measured there, the size and time of the last delta, the shrinking ones since the peak. */
-    peak: number;
-    peakVelocity: number;
-    prev: number;
-    time: number;
-    decaying: number;
-    /** The last position (logical px) that the finger itself drove: momentum events after the peak never count. */
-    finger: number;
-    /** The size of the last delta, and whether the stream is a discrete wheel (lines, pages, big equal notches): it can reveal, never full swipe. */
-    lastDx: number;
-    discrete: boolean;
   } | null = null;
 
-  /** Set while the rest of a swipe is swallowed (momentum after the finger lifted, a full swipe): until `WHEEL_IDLE_MS` of quiet. */
+  /** Set while the rest of a swipe is swallowed (the momentum after a release, a full swipe that runs): until `WHEEL_IDLE_MS` of quiet. */
   #swallow: ReturnType<typeof setTimeout> | undefined;
 
   /**
@@ -946,13 +929,13 @@ export class GlassSwipeActions extends GlassElement {
    * way, or an open row to close), it is ours; the events before that are the travel it starts with. A vertical stream is
    * declined, for the whole list until `WHEEL_IDLE_MS` of quiet, so no other row takes it when the cursor crosses rows, and a
    * declined event is never `preventDefault()`ed. A wheel over a field or a horizontal scroller that can still move that way is
-   * theirs, as a press is. Once ours every event is `preventDefault()`ed and moves the row 1:1 like the pointer.
+   * theirs, as a press is. Once ours every event is `preventDefault()`ed and moves the row 1:1 like the pointer, clamped at the
+   * open width of the side (a small rubber band past it).
    *
-   * macOS keeps the wheel running after the fingers lift (momentum): the deltas shrink from their peak. That is the lift: the
-   * row is released there with the velocity of the finger (measured at the peak), only its travel can make a full swipe, and the
-   * rest of the stream is swallowed until quiet. The same happens after a full swipe, so leftover momentum never drags the row
-   * open again. Without momentum the stream ends after a pause and the row rests with the velocity of the last deltas. A
-   * shift + mouse wheel is also `deltaX`, and is treated the same.
+   * Wheel input only reveals or closes: it never commits a full swipe and never fires an action, because wheel events cannot
+   * separate momentum from finger travel. The stream ends after a pause of `WHEEL_IDLE_MS` and the row settles to open or
+   * closed; the horizontal events that come after that are swallowed until quiet, so momentum never drags it open again.
+   * A shift + mouse wheel is also `deltaX`, and is treated the same.
    */
   readonly #onWheel = (event: WheelEvent): void => {
     const row = this.#row;
@@ -987,13 +970,8 @@ export class GlassSwipeActions extends GlassElement {
     }
     if (!stream) {
       this.#measure();
-      stream = this.#wheel = { claimed: false, sx: 0, sy: 0, base: 0, raw: 0, timer: undefined, velocity: new VelocityTracker(), peak: 0, peakVelocity: 0, prev: 0, time: event.timeStamp, decaying: 0, finger: this.#pos, lastDx: 0, discrete: false };
+      stream = this.#wheel = { claimed: false, sx: 0, sy: 0, base: 0, raw: 0, timer: undefined, velocity: new VelocityTracker() };
     }
-    // A mouse wheel: lines and pages, or pixel notches (big steps, equal one after the other, never a trackpad).
-    if (dx !== 0 && !stream.discrete) {
-      if (event.deltaMode !== 0 || (Math.abs(dx) >= DISCRETE_STEP_PX && (stream.lastDx === 0 || dx === stream.lastDx))) stream.discrete = true;
-    }
-    if (dx !== 0) stream.lastDx = dx;
     stream.sx += dx;
     stream.sy += dy;
     // The pointer moves opposite to the content: a positive deltaX is a swipe to the left.
@@ -1018,50 +996,32 @@ export class GlassSwipeActions extends GlassElement {
       scope.holder = this;
       this.#onDragStart({} as DragState);
       stream.base = this.#base;
-      stream.time = event.timeStamp;
-      stream.peak = stream.prev = Math.abs(dx);
-      stream.peakVelocity = stream.velocity.velocity().x;
     } else if (dx === 0) {
       // A vertical event inside a stream that we hold: it neither moves the row nor scrolls.
       event.preventDefault();
       touchWheelScope(scope);
       this.#wheelTimer();
       return;
-    } else {
-      // Momentum: the deltas shrink from their peak, one after the other, with no pause between them.
-      const size = Math.abs(dx);
-      if (event.timeStamp - stream.time > MOMENTUM_GAP_MS || size > stream.prev) {
-        stream.peak = size;
-        stream.peakVelocity = stream.velocity.velocity().x;
-        stream.decaying = 0;
-      } else if (size < stream.prev) {
-        stream.decaying += 1;
-      }
-      stream.prev = size;
-      stream.time = event.timeStamp;
-      if (stream.decaying >= MOMENTUM_EVENTS && size < stream.peak * MOMENTUM_DECAY) {
-        event.preventDefault();
-        clearTimeout(stream.timer);
-        this.#wheel = null;
-        this.#startSwallow();
-        touchWheelScope(scope);
-        // The row goes back to where the finger left it: the momentum travel since then is not the user's.
-        this.#motion.track({ [OFFSET]: stream.finger });
-        this.#setPos(stream.finger);
-        this.#release(stream.peakVelocity, false);
-        return;
-      }
     }
     event.preventDefault();
-    let position = this.#constrain(stream.base + stream.raw);
-    // A discrete wheel only reveals: it never reaches the open width by more than the actions.
-    if (stream.discrete) position = Math.min(this.#widthLeading, Math.max(-this.#widthTrailing, position));
-    if (stream.decaying === 0) stream.finger = position;
+    // Wheel input only reveals or closes: the travel stops at the open width of the side (a small rubber band past it).
+    const position = this.#clampWheel(stream.base + stream.raw);
     this.#motion.track({ [OFFSET]: position });
     this.#setPos(position);
     touchWheelScope(scope);
     this.#wheelTimer();
   };
+
+  /** The offset of a wheel stream: 1:1 up to the open width of a side, a short rubber band past it (and past a side without actions). */
+  #clampWheel(raw: number): number {
+    const lead = this.#widthLeading;
+    const trail = this.#widthTrailing;
+    // Never as far as the full swipe arms (the row then would show the outermost action grown): one px short of it.
+    const limit = Math.max(0, this.#threshold() * this.#rowWidth - 1);
+    if (raw > lead) return Math.min(lead + rubberBand(raw - lead, WHEEL_STRETCH), Math.max(lead, limit));
+    if (raw < -trail) return -Math.min(trail + rubberBand(-trail - raw, WHEEL_STRETCH), Math.max(trail, limit));
+    return raw;
+  }
 
   /** Swallows the horizontal wheel events of this row until `WHEEL_IDLE_MS` have passed without one. */
   #startSwallow(): void {
@@ -1084,8 +1044,10 @@ export class GlassSwipeActions extends GlassElement {
     clearTimeout(stream.timer);
     this.#wheel = null;
     // A stream that never became a swipe (too short to tell) ends without a trace.
-    // Position only: a wheel stream never flings into a full swipe (a mouse has no finger speed to read).
-    if (stream.claimed) this.#release(stream.velocity.velocity().x, false);
+    if (!stream.claimed) return;
+    // What follows the release (momentum) is swallowed until quiet; the release itself can only open or close.
+    this.#startSwallow();
+    this.#release(stream.velocity.velocity().x, false);
   }
 
   // --- The keyboard. ---
