@@ -410,7 +410,7 @@ Variants are separate tags; these rows share code through one base.
 | Date base (Intl, min/max, value format) | C2-06, C2-07, C2-08, C2-09, C2-10, C2-11 |
 | Segmented base | C2-03, C5-18. Built in S24: `GlassSegmentedBase` in `packages/core/src/bases/segmented-base.ts` (radios in its own shadow root, manual slot assignment, thumb and drag); segments are child `glass-segment` elements (`components/segment/`, S24-a), reused by C5-16 and C5-18. |
 | List base | C3-01, C3-09, C5-11 |
-| Row base | C3-03, C3-18, C5-12 |
+| Row base (`packages/core/src/bases/row-base.ts`, `GlassRowBase`). Built in S13 for C3-03; S14 adds the `swipe-actions` slot (behind the row box, with the internal `_setSwipeOffset` hook) for C3-04 `glass-swipe-actions` (a child element of the row, not a row) and C3-18 `glass-form-row` extends it. | C3-03, C3-18, C5-12 |
 | Disclosure base | C3-11, C3-12, C3-13 |
 | Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`). Users built so far: C4-01 (S09), C4-02 (S10). | C4-01, C4-02, C4-09, C4-10, C4-21 |
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. Built in S12: `glass-alert` (C4-16, `components/alert/`) is the second user (`alertdialog`, label and description from the heading and message) and the `alert()` / `glassAlert` helper; see conventions section 44. |
