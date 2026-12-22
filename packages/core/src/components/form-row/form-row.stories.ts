@@ -97,6 +97,17 @@ function nameRows(): HTMLElement[] {
   ];
 }
 
+/** The same rows with Arabic copy, for the right-to-left stories. */
+function nameRowsArabic(): HTMLElement[] {
+  return [
+    formRow('الاسم', input({ id: uid('ar'), name: 'name', value: 'أحمد علي' }), { help: 'كما هو مكتوب في جواز السفر.' }),
+    formRow('البريد الإلكتروني', input({ id: uid('ar'), name: 'email', type: 'email', value: 'ahmad@' }), {
+      attributes: { invalid: true },
+      error: 'أدخل عنوان بريد إلكتروني صالحًا.',
+    }),
+  ];
+}
+
 /** The simplest row: a label and a text input. Edit the attributes in the controls. */
 export const Default: StoryObj = {
   args: { invalid: false, disabled: false },
@@ -131,7 +142,7 @@ export const States: StoryObj = {
         ]),
       },
       { name: 'macos', element: list({ platform: 'macos', variant: 'plain' }, nameRows()) },
-      { name: 'ios RTL', element: list({ platform: 'ios', dir: 'rtl' }, nameRows()) },
+      { name: 'ios RTL', element: list({ platform: 'ios', dir: 'rtl', lang: 'ar' }, nameRowsArabic()) },
     ]),
 };
 
@@ -219,7 +230,10 @@ export const Narrow: StoryObj = {
 export const RightToLeft: StoryObj = {
   render: () =>
     grid([
-      { name: 'ios RTL', element: list({ platform: 'ios', dir: 'rtl' }, [...nameRows(), formRow('Notifications', el('glass-switch', { id: uid('r') }))]) },
-      { name: 'macos RTL', element: list({ platform: 'macos', variant: 'plain', dir: 'rtl' }, nameRows()) },
+      {
+        name: 'ios RTL',
+        element: list({ platform: 'ios', dir: 'rtl', lang: 'ar' }, [...nameRowsArabic(), formRow('الإشعارات', el('glass-switch', { id: uid('r') }))]),
+      },
+      { name: 'macos RTL', element: list({ platform: 'macos', variant: 'plain', dir: 'rtl', lang: 'ar' }, nameRowsArabic()) },
     ]),
 };

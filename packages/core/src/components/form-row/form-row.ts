@@ -73,7 +73,7 @@ interface Written {
  * `invalid` event (a form submit, `reportValidity()`), the row is invalid while `control.validity.valid` is `false`. That works
  * for native controls and for glass form-associated controls. The `error` slot is shown only while the row is invalid. The row
  * does not write the browser's `validationMessage` into the page: without an `error` element only the colour of the separator
- * and `aria-invalid` show the state.
+ * and `aria-invalid` show the state. A `reset` of the form of the control clears the automatic state (not `invalid`). The error fades in and out.
  *
  * `disabled` of the row dims it and disables the control (the row removes it again when the row is enabled, if it was the one that set it).
  *
@@ -125,6 +125,8 @@ export class GlassFormRow extends GlassRowBase {
   /** The control that the row linked. */
   #control: HTMLElement | null = null;
   #written: Written = { tokens: [], labelFor: null, ariaInvalid: null, disabled: null };
+  /** The form of the control, whose `reset` clears the automatic invalid state. */
+  #form: HTMLFormElement | null = null;
 
   constructor() {
     super();
@@ -161,6 +163,7 @@ export class GlassFormRow extends GlassRowBase {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#unwire();
+    this.#bindForm(null);
     this.#control = null;
   }
 
@@ -232,6 +235,7 @@ export class GlassFormRow extends GlassRowBase {
     this.#unwire();
     const control = this.#findControl();
     this.#control = control;
+    this.#bindForm(control);
     const helps = [...this.querySelectorAll<HTMLElement>(':scope > [slot="help"]')];
     const errors = [...this.querySelectorAll<HTMLElement>(':scope > [slot="error"]')];
     this.setCustomState('has-help', helps.length > 0);
@@ -267,6 +271,22 @@ export class GlassFormRow extends GlassRowBase {
       control.setAttribute('disabled', '');
       this.#written.disabled = control;
     }
+  };
+
+  /** Listens for `reset` on the form of the control (or stops listening: `null`). */
+  #bindForm(control: HTMLElement | null): void {
+    const form = control ? ((control as { form?: HTMLFormElement | null }).form ?? control.closest('form')) : null;
+    if (form === this.#form) return;
+    this.#form?.removeEventListener('reset', this.#onReset);
+    this.#form = form;
+    form?.addEventListener('reset', this.#onReset);
+  }
+
+  /** A form reset: the user has not used the control any more, so the automatic invalid state goes. `invalid` of the app stays. */
+  readonly #onReset = (): void => {
+    if (!this.#auto) return;
+    this.#auto = false;
+    this.#wire();
   };
 
   /** A click on the label of a control that a `<label for>` cannot reach: the row moves focus to the control. */

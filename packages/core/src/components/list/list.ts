@@ -1,4 +1,6 @@
 import { GlassListBase } from '../../bases/list-base';
+import type { GlassRowBase } from '../../bases/row-base';
+import { GlassFormRow } from '../form-row/form-row';
 import { GlassListRow } from '../list-row/list-row';
 import { GlassListSection } from '../list-section/list-section';
 import { listStyles } from './list.styles';
@@ -38,8 +40,14 @@ export class GlassList extends GlassListBase {
 
   static override styles = [listStyles];
 
+  /** The rows of the list: list rows, and form rows (S14), which the list marks as last visible and tells their platform. */
   protected override get rowTagName(): string {
-    return GlassListRow.tagName;
+    return `${GlassListRow.tagName}, ${GlassFormRow.tagName}`;
+  }
+
+  /** A form row is no option: the keyboard and the selection of a selectable list skip it. */
+  protected override listboxItems(rows: readonly GlassRowBase[]): HTMLElement[] {
+    return super.listboxItems(rows.filter((row) => !(row instanceof GlassFormRow)));
   }
 
   protected override get sectionTagName(): string {

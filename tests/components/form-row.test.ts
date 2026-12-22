@@ -298,12 +298,263 @@ test('roles: listitem in a list, none on its own, none (and one warning) in a se
 
 test('no press highlight and no Tab stop on the row itself, also in a list', async () => {
   await mount(IN_LIST(NAME_ROW));
+  const rowBackground = () => page.evaluate(() => getComputedStyle(document.querySelector('glass-form-row')!.shadowRoot!.querySelector('.row')!).backgroundColor);
+  const before = await rowBackground();
   const box = await page.locator('glass-form-row').boundingBox();
   await page.mouse.move(box!.x + 4, box!.y + 4);
   await page.mouse.down();
+  await settled();
   expect(await hasState('glass-form-row', 'pressed')).toBe(false);
+  expect(await rowBackground()).toBe(before);
   await page.mouse.up();
   expect(await page.evaluate(() => document.querySelector('glass-form-row')!.hasAttribute('tabindex'))).toBe(false);
+  // The first Tab stop is the control, not the row.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.localName)).toBe('input');
+});
+
+test('a form reset clears the automatic invalid state, and keeps the invalid attribute of the app', async () => {
+  await mount(
+    `<div id="storybook-root"><form><glass-list platform="ios" aria-label="Form">${NAME_ROW}` +
+      `<glass-form-row id="server" invalid><label slot="label">Email</label><input id="email" name="email"><span slot="error" id="email-error">Taken.</span></glass-form-row>` +
+      `</glass-list></form></div>`,
+  );
+  await page.evaluate(() => document.querySelector('form')!.reportValidity());
+  await settled();
+  const name = 'glass-form-row:first-of-type';
+  expect(await hasState(name, 'invalid')).toBe(true);
+  expect(await attr('input[name=name]', 'aria-invalid')).toBe('true');
+  await page.evaluate(() => document.querySelector<HTMLFormElement>('form')!.reset());
+  await settled();
+  expect(await hasState(name, 'invalid')).toBe(false);
+  expect(await attr('input[name=name]', 'aria-invalid')).toBeNull();
+  expect(await attr('input[name=name]', 'aria-describedby')).not.toContain('-error');
+  // The error is no longer drawn (after its fade out).
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('glass-form-row')!.shadowRoot!.querySelector('.error')!).display === 'none');
+  // The app said `invalid`: a reset does not take that back.
+  expect(await hasState('#server', 'invalid')).toBe(true);
+  expect(await attr('#email', 'aria-invalid')).toBe('true');
+  // After the reset the row works again: bad input is invalid again.
+  await page.evaluate(() => document.querySelector('form')!.reportValidity());
+  await settled();
+  expect(await hasState(name, 'invalid')).toBe(true);
+});
+
+test('the error fades in and out (a transition on opacity), also with Reduce Motion', async () => {
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await mount(IN_LIST(NAME_ROW));
+    const error = () => page.evaluate(() => {
+      const element = document.querySelector('glass-form-row')!.shadowRoot!.querySelector('.error')!;
+      const style = getComputedStyle(element);
+      return {
+        display: style.display,
+        opacity: Number(style.opacity),
+        fading: element.getAnimations().some((animation) => (animation as CSSTransition).transitionProperty === 'opacity'),
+        duration: style.transitionDuration,
+      };
+    });
+    expect(await error()).toMatchObject({ display: 'none', opacity: 0 });
+    // In: the box is there at once and the opacity runs from 0 to 1.
+    await page.evaluate(() => document.querySelector('glass-form-row')!.setAttribute('invalid', ''));
+    await page.evaluate(() => (document.querySelector('glass-form-row') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+    const entering = await error();
+    expect(entering.display).toBe('block');
+    expect(entering.fading).toBe(true);
+    expect(entering.duration).not.toMatch(/^0s/);
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('glass-form-row')!.shadowRoot!.querySelector('.error')!).opacity) === 1);
+    // Out: the box stays (display block) while the opacity falls, then it is gone.
+    await page.evaluate(() => document.querySelector('glass-form-row')!.removeAttribute('invalid'));
+    await page.evaluate(() => (document.querySelector('glass-form-row') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete);
+    const leaving = await error();
+    // Firefox has no transitions of `display` yet (`allow-discrete`): there the error is gone at once, without the fade out.
+    if (engineName !== 'firefox') {
+      expect(leaving.display).toBe('block');
+      expect(leaving.fading).toBe(true);
+    }
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('glass-form-row')!.shadowRoot!.querySelector('.error')!).display === 'none');
+    expect(await error()).toMatchObject({ display: 'none', opacity: 0 });
+  }
+});
+
+test('the control fills the control area: glass text field and native inputs, on both platforms; a switch keeps its size', async () => {
+  for (const platform of ['ios', 'macos'] as const) {
+    await mount(
+      `<div id="storybook-root"><glass-list platform="${platform}" aria-label="Form" style="inline-size: 400px">` +
+        '<glass-form-row><label slot="label">Nick</label><glass-text-field name="nick"></glass-text-field></glass-form-row>' +
+        '<glass-form-row><label slot="label">Name</label><input name="name"></glass-form-row>' +
+        '<glass-form-row><label slot="label">City</label><select><option>A</option></select></glass-form-row>' +
+        '<glass-form-row><label slot="label">Wi-Fi</label><glass-switch></glass-switch></glass-form-row>' +
+        '</glass-list></div>',
+    );
+    const sizes = await page.evaluate(() =>
+      [...document.querySelectorAll('glass-form-row')].map((row) => {
+        const control = row.shadowRoot!.querySelector('.control')!.getBoundingClientRect();
+        const element = row.querySelector(':scope > :not([slot])')!.getBoundingClientRect();
+        return { area: control.width, width: element.width, height: element.height, end: control.right - element.right };
+      }),
+    );
+    const [field, input, select, toggle] = sizes as [(typeof sizes)[number], (typeof sizes)[number], (typeof sizes)[number], (typeof sizes)[number]];
+    // The area is about half the row: the label keeps the rest.
+    for (const entry of [field, input, select]) {
+      expect(entry.area).toBeGreaterThan(120);
+      expect(entry.width).toBeGreaterThanOrEqual(entry.area - 1);
+      expect(Math.abs(entry.end)).toBeLessThanOrEqual(1);
+    }
+    // A glass text field is not a sliver: it has the height of its own platform too.
+    expect(field.height).toBeGreaterThan(20);
+    expect(toggle.width).toBeLessThan(toggle.area / 2);
+    expect(Math.abs(toggle.end)).toBeLessThanOrEqual(1);
+  }
+});
+
+test('a number input has no spin buttons that push the value off the inline end', async () => {
+  await mount(IN_LIST('<glass-form-row><label slot="label">Age</label><input type="number" value="36" style="border: 0; padding: 0"></glass-form-row>'));
+  const { appearance, gap } = await page.evaluate(() => {
+    const input = document.querySelector('input')!;
+    const control = document.querySelector('glass-form-row')!.shadowRoot!.querySelector('.control')!.getBoundingClientRect();
+    return { appearance: getComputedStyle(input).appearance, gap: control.right - input.getBoundingClientRect().right };
+  });
+  expect(appearance).toBe('textfield');
+  expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+});
+
+test('right-to-left: an invalid row has the red line, like left-to-right', async () => {
+  // `dir` on the list (as the stories do) and on a parent; the invalid row is not the last one, so its line is drawn.
+  const line = async (where: 'ltr' | 'parent' | 'list') => {
+    const parent = where === 'parent' ? ' dir="rtl"' : '';
+    const own = where === 'list' ? ' dir="rtl"' : '';
+    await mount(
+      `<div id="storybook-root"${parent}><glass-list platform="ios" aria-label="Form"${own}>` +
+        `<glass-form-row invalid><label slot="label">Name</label><input></glass-form-row>` +
+        `<glass-form-row><label slot="label">City</label><input></glass-form-row></glass-list></div>`,
+    );
+    await settled();
+    return page.evaluate(() => {
+      const rows = [...document.querySelectorAll('glass-form-row')];
+      const main = (row: Element) => getComputedStyle(row.shadowRoot!.querySelector('.main')!);
+      return {
+        invalid: main(rows[0]!).borderBlockEndColor,
+        valid: main(rows[1]!).borderBlockEndColor,
+        width: main(rows[0]!).borderBlockEndWidth,
+        dir: getComputedStyle(rows[0]!).direction,
+      };
+    });
+  };
+  const ltr = await line('ltr');
+  expect(ltr.width).not.toBe('0px');
+  expect(ltr.invalid).not.toBe(ltr.valid);
+  for (const where of ['parent', 'list'] as const) {
+    const rtl = await line(where);
+    expect(rtl.dir).toBe('rtl');
+    expect({ ...rtl, dir: '' }).toEqual({ ...ltr, dir: '' });
+  }
+});
+
+test('the platform of the list reaches the form row: the row height of each platform', async () => {
+  const heights = async (platform: 'ios' | 'macos') => {
+    await mount(
+      `<div id="storybook-root"><glass-list platform="${platform}" variant="plain" aria-label="Form">` +
+        '<glass-list-row>Plain row</glass-list-row>' +
+        '<glass-form-row><label slot="label">Name</label><input></glass-form-row>' +
+        '<glass-form-row><label slot="label">Nick</label><glass-text-field></glass-text-field></glass-form-row>' +
+        '</glass-list></div>',
+    );
+    await page.waitForTimeout(50);
+    return page.evaluate(() => {
+      const rows = [...document.querySelectorAll('glass-list-row, glass-form-row')] as HTMLElement[];
+      return {
+        heights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+        states: rows.map((row) => (row.matches(':state(platform-macos)') ? 'macos' : row.matches(':state(platform-ios)') ? 'ios' : 'none')),
+        control: Math.round(rows[2]!.querySelector('glass-text-field')!.getBoundingClientRect().height),
+      };
+    });
+  };
+  const ios = await heights('ios');
+  const macos = await heights('macos');
+  expect(ios.states).toEqual(['ios', 'ios', 'ios']);
+  expect(macos.states).toEqual(['macos', 'macos', 'macos']);
+  // A form row is as high as a list row of its platform, when the control fits in it.
+  expect(ios.heights[1]).toBe(ios.heights[0]!);
+  expect(macos.heights[1]).toBe(macos.heights[0]!);
+  expect(macos.heights[0]!).toBeLessThan(ios.heights[0]!);
+  expect(macos.heights[2]!).toBeLessThan(ios.heights[2]!);
+});
+
+test('a platform on the row itself wins over the list', async () => {
+  await mount(`<div id="storybook-root"><glass-list platform="ios" aria-label="Form"><glass-form-row platform="macos"><label slot="label">Name</label><input></glass-form-row></glass-list></div>`);
+  expect(await hasState('glass-form-row', 'platform-macos')).toBe(true);
+  expect(await page.evaluate(() => Math.round(document.querySelector('glass-form-row')!.getBoundingClientRect().height))).toBeLessThan(40);
+});
+
+test('in an inset grouped list a form row is a tile like a list row: rounded box, inset, no line under the last row', async () => {
+  const probe = (rowTag: string) =>
+    `<div id="storybook-root"><glass-list platform="ios" variant="inset-grouped" aria-label="Form"><glass-list-section>` +
+    (rowTag === 'form'
+      ? '<glass-form-row><label slot="label">A</label><input></glass-form-row><glass-form-row><label slot="label">B</label><input></glass-form-row>'
+      : '<glass-list-row>A</glass-list-row><glass-list-row>B</glass-list-row>') +
+    '</glass-list-section></glass-list></div>';
+  const read = async (kind: string) => {
+    await mount(probe(kind));
+    await page.waitForTimeout(50);
+    return page.evaluate(() => {
+      const rows = [...document.querySelectorAll('glass-list-row, glass-form-row')] as HTMLElement[];
+      const section = document.querySelector('glass-list-section')!;
+      const box = section.shadowRoot!.querySelector('.rows')!;
+      const line = (row: HTMLElement) => getComputedStyle(row.shadowRoot!.querySelector('.main')!).borderBlockEndWidth;
+      return {
+        radius: getComputedStyle(box).borderTopLeftRadius,
+        inset: getComputedStyle(section).paddingInlineStart,
+        last: rows.map((row) => row.matches(':state(last-visible)')),
+        lines: rows.map(line),
+        tile: Math.round(rows[0]!.getBoundingClientRect().left - document.querySelector('glass-list')!.getBoundingClientRect().left),
+      };
+    });
+  };
+  const list = await read('list');
+  const form = await read('form');
+  expect(form.radius).not.toBe('0px');
+  expect(form.last).toEqual([false, true]);
+  expect(form.lines[0]).not.toBe('0px');
+  expect(form.lines[1]).toBe('0px');
+  expect(form).toEqual(list);
+});
+
+test('a form row between list rows: only the last visible row of the section has no line; a hidden last row passes it on', async () => {
+  await mount(
+    `<div id="storybook-root"><glass-list platform="ios" variant="inset-grouped" aria-label="Form"><glass-list-section>` +
+      '<glass-list-row>One</glass-list-row><glass-form-row id="a"><label slot="label">A</label><input></glass-form-row>' +
+      '<glass-form-row id="b"><label slot="label">B</label><input></glass-form-row></glass-list-section></glass-list></div>',
+  );
+  await page.waitForTimeout(50);
+  expect(await hasState('#b', 'last-visible')).toBe(true);
+  expect(await hasState('#a', 'last-visible')).toBe(false);
+  await page.evaluate(() => document.querySelector('#b')!.setAttribute('hidden', ''));
+  await page.waitForTimeout(50);
+  expect(await hasState('#a', 'last-visible')).toBe(true);
+});
+
+test('a form row is no option: it takes no part in the selection of a selectable list', async () => {
+  await mount(
+    `<div id="storybook-root"><glass-list platform="ios" selection="single" aria-label="Pick"><glass-list-row value="x">X</glass-list-row>` +
+      `<glass-form-row id="f"><label slot="label">A</label><input></glass-form-row></glass-list></div>`,
+  );
+  await page.locator('#f input').click();
+  await page.locator('glass-list-row').click();
+  await settled();
+  expect(await page.evaluate(() => (document.querySelector('#f') as HTMLElement & { selected: boolean }).selected)).toBe(false);
+  expect(await page.evaluate(() => (document.querySelector('glass-list') as HTMLElement & { value: string }).value)).toBe('x');
+});
+
+test('it has no swipe-actions slot: a slotted element is not drawn and the row never has the swipe state', async () => {
+  await mount(IN_LIST('<glass-form-row><label slot="label">Name</label><input><div slot="swipe-actions" id="swipe">Delete</div></glass-form-row>'));
+  const shadow = await page.evaluate(() => ({
+    slot: !!document.querySelector('glass-form-row')!.shadowRoot!.querySelector('slot[name="swipe-actions"]'),
+    drawn: document.querySelector('#swipe')!.getClientRects().length,
+  }));
+  expect(shadow).toEqual({ slot: false, drawn: 0 });
+  expect(await hasState('glass-form-row', 'swipe-actions')).toBe(false);
 });
 
 test('accessible name and description of the control come from the label, help and (while invalid) the error', async () => {
@@ -342,15 +593,34 @@ test('a long label wraps; a narrow row puts the control under the label', async 
   expect(boxes.control.top).toBeGreaterThanOrEqual(boxes.label.bottom - 1);
 });
 
-test('the error is red text and the help is secondary text', async () => {
-  await mount(IN_LIST(NAME_ROW.replace('<glass-form-row>', '<glass-form-row invalid>')));
+test('the error is red text, the help is quieter than the label, and an invalid row has a red line', async () => {
+  await mount(IN_LIST(NAME_ROW + NAME_ROW.replace('<glass-form-row>', '<glass-form-row invalid>')));
   const colors = await page.evaluate(() => {
-    const root = document.querySelector('glass-form-row')!.shadowRoot!;
-    const red = getComputedStyle(root.querySelector('.error')!).color;
-    const help = getComputedStyle(root.querySelector('.help')!).color;
-    return { red, help };
+    const [plain, invalid] = [...document.querySelectorAll('glass-form-row')].map((row) => row.shadowRoot!);
+    // Resolved through a probe element: the engines serialise a computed colour differently.
+    const rgb = (color: string) => {
+      const probe = document.createElement('canvas').getContext('2d')!;
+      probe.fillStyle = '#000';
+      probe.fillStyle = color;
+      probe.fillRect(0, 0, 1, 1);
+      return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 4);
+    };
+    const color = (root: ShadowRoot, selector: string) => getComputedStyle(root.querySelector(selector)!).color;
+    return {
+      error: rgb(color(invalid!, '.error')),
+      help: color(plain!, '.help'),
+      label: color(plain!, '.title, .label'),
+      line: rgb(getComputedStyle(invalid!.querySelector('.main')!).borderBlockEndColor),
+      plainLine: getComputedStyle(plain!.querySelector('.main')!).borderBlockEndColor,
+      invalidLine: getComputedStyle(invalid!.querySelector('.main')!).borderBlockEndColor,
+    };
   });
-  expect(colors.red).not.toBe(colors.help);
+  const [r, g, b] = colors.error as [number, number, number];
+  expect(r).toBeGreaterThan(g + 60);
+  expect(r).toBeGreaterThan(b + 60);
+  expect(colors.help).not.toBe(colors.label);
+  expect(colors.invalidLine).not.toBe(colors.plainLine);
+  expect(colors.line[0]!).toBeGreaterThan(colors.line[1]! + 60);
 });
 
 test('no event of its own: the native events of the control bubble through the row', async () => {
@@ -376,7 +646,10 @@ for (const scheme of ['light', 'dark'] as const) {
         NAME_ROW +
           NAME_ROW.replace('<glass-form-row>', '<glass-form-row invalid>').replace('Name', 'Surname').replace('name="name"', 'name="surname"') +
           '<glass-form-row disabled><label slot="label">Email</label><input type="email"></glass-form-row>' +
-          '<glass-form-row><label slot="label">Wi-Fi</label><glass-switch></glass-switch></glass-form-row>',
+          '<glass-form-row><label slot="label">Wi-Fi</label><glass-switch></glass-switch></glass-form-row>' +
+          '<glass-form-row><label slot="label">Country</label><select><option>Netherlands</option></select></glass-form-row>' +
+          '<glass-form-row><label slot="label">Age</label><input type="number" value="36"></glass-form-row>' +
+          '<glass-form-row><label slot="label">Nick</label><glass-text-field></glass-text-field><span slot="help">Optional.</span></glass-form-row>',
       ),
     );
     await page.evaluate(() => {

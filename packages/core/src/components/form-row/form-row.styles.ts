@@ -52,6 +52,32 @@ export const formRowStyles = css`
     color: inherit;
     text-align: end;
   }
+  /* A select paints its own field, and axe cannot mix the translucent secondary colour with it (dark mode): the label colour is solid. */
+  .control ::slotted(select) {
+    color: var(--glass-color-label);
+  }
+  /*
+   * Controls that take text fill the control area: a glass text field (an inline-flex box with no width of its own) and a native
+   * text input would otherwise shrink to nothing. A switch, a stepper or a checkbox keeps its own size at the inline end. The
+   * basis is the intrinsic width (a floor for the wrap of a narrow row); the area is shared with the label, so the control
+   * grows to the rest.
+   */
+  .control ::slotted(
+      :is(
+          glass-text-field,
+          glass-slider,
+          select,
+          textarea,
+          input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='reset'], [type='image'], [type='color'], [type='file'], [type='hidden'])
+        )
+    ) {
+    flex: 1 1 auto;
+  }
+  /* A number input without spin buttons: they reserve room at the inline end, so the value would not sit flush with it. */
+  .control ::slotted(input[type='number']) {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
   .help,
   .error {
     display: none;
@@ -63,19 +89,24 @@ export const formRowStyles = css`
   .help {
     color: var(--_glass-form-row-secondary);
   }
+  /*
+   * The error is drawn only while the row is invalid. It fades in and out, also with Reduce Motion. The transition sits on the
+   * closed state too: a transition takes its timing from the state it goes to, so the fade out (and the delay of \`display: none\`
+   * until it ends) needs it here.
+   */
   .error {
     color: var(--glass-color-red-text);
+    opacity: 0;
+    transition:
+      opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing),
+      display var(--glass-motion-fade-duration) allow-discrete;
   }
   :host(:state(has-help)) .help {
     display: block;
   }
-  /* The error is drawn only while the row is invalid. It fades in (and out), also with Reduce Motion. */
   :host(:state(has-error):state(invalid)) .error {
     display: block;
     opacity: 1;
-    transition:
-      opacity var(--glass-motion-fade-duration) var(--glass-motion-fade-easing),
-      display var(--glass-motion-fade-duration) allow-discrete;
   }
   @starting-style {
     :host(:state(has-error):state(invalid)) .error {
@@ -84,6 +115,14 @@ export const formRowStyles = css`
   }
   /* The indicator of an invalid row: the line under it takes the system red. */
   :host(:state(invalid)) .main {
+    border-block-end-color: var(--glass-color-red-text);
+  }
+  /* The red line is the indicator, so it stays under the last row of a list too (the grey line of a valid last row does not). */
+  :host(:state(invalid):state(last-visible)) {
+    --_glass-row-sep-main: var(--glass-width-separator);
+  }
+  /* A list whose line runs under the whole row (macOS plain) draws the line on the row box, not under the main part. */
+  :host(:state(invalid)) .row {
     border-block-end-color: var(--glass-color-red-text);
   }
   @media (forced-colors: active) {

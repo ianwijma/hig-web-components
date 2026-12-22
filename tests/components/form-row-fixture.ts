@@ -3,12 +3,14 @@
 import { define } from '../../packages/core/src/index';
 import { GlassFormRow } from '../../packages/core/src/components/form-row/form-row';
 import { GlassList } from '../../packages/core/src/components/list/list';
+import { GlassListRow } from '../../packages/core/src/components/list-row/list-row';
+import { GlassListSection } from '../../packages/core/src/components/list-section/list-section';
 import { GlassSwitch } from '../../packages/core/src/components/switch/switch';
 import { GlassTextField } from '../../packages/core/src/components/text-field/text-field';
 
 const api = {
-  defineAll: () => define(GlassList, GlassFormRow, GlassSwitch, GlassTextField),
-  defineBase: () => define(GlassList, GlassFormRow),
+  defineAll: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow, GlassSwitch, GlassTextField),
+  defineBase: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow),
   defineSwitch: () => define(GlassSwitch),
   GlassFormRow,
 };
