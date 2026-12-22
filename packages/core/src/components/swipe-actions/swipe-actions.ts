@@ -1,0 +1,714 @@
+import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { property } from 'lit/decorators.js';
+import { findRowOwner, type GlassRowBase } from '../../bases/row-base';
+import { devWarn } from '../../config/dev';
+import { DragTracker, type DragState } from '../../gestures/drag-tracker';
+import { flingTarget } from '../../gestures/fling';
+import { rubberBand } from '../../gestures/rubber-band';
+import { project } from '../../gestures/thresholds';
+import { GlassElement, type GlassPlatform } from '../../glass-element';
+import { MotionController } from '../../motion/motion-controller';
+import type { MotionMap } from '../../motion/motion-map';
+import { GlassButton } from '../button/button';
+import { swipeActionsStyles } from './swipe-actions.styles';
+
+/** The side of the row an action is on: `leading` is the inline start, `trailing` the inline end. */
+export type GlassSwipeEdge = 'leading' | 'trailing';
+
+/** Which side is revealed: none, or the leading or the trailing actions. */
+export type GlassSwipeOpen = '' | GlassSwipeEdge;
+
+/** Where a full swipe runs the outermost action: on both sides, on one, or nowhere. */
+export type GlassSwipeFull = 'both' | 'leading' | 'trailing' | 'none';
+
+/** The motion channel of the offset of the row in logical px: positive reveals the leading side, negative the trailing side. */
+const OFFSET = '--glass-swipe-offset';
+
+/** The fraction of the row width that arms a full swipe, when the token cannot be read (its value, S14). */
+const FALLBACK_THRESHOLD = 0.6;
+
+/** The size in px of the area in which a drag towards a side without actions stretches. */
+const EMPTY_SIDE_BAND = 120;
+
+/** The size in px a side with actions stretches over when a full swipe is off. */
+const STRETCH_MAX = 160;
+
+/** A press that starts on one of these is theirs: a field to type in, or a control that is dragged itself. */
+const OWN_DRAG = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="switch"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="combobox"]';
+const OWN_DRAG_ROLES: readonly string[] = ['slider', 'switch', 'spinbutton', 'textbox', 'searchbox', 'combobox'];
+
+/** What the swipe actions need of the row they sit in (the row base, S13 and S14). */
+type SwipeRow = GlassRowBase;
+
+/** True when the press started on something that handles its own drag or typing, on the way from the target to the row. */
+function startsOnOwnDrag(path: readonly EventTarget[], row: Element): boolean {
+  for (const node of path) {
+    if (node === row) return false;
+    if (!(node instanceof Element)) continue;
+    if (node.matches(OWN_DRAG)) return true;
+    // The role of a glass element is on its `ElementInternals`, unless the author gave one.
+    const role = (node as unknown as { internals?: ElementInternals }).internals?.role;
+    if (node.localName.startsWith('glass-') && role != null && OWN_DRAG_ROLES.includes(role)) return true;
+  }
+  return false;
+}
+
+/**
+ * Swipe actions (C3-04): the buttons a swipe of a list row reveals, like the SwiftUI `.swipeActions` modifier. Put one
+ * `glass-swipe-actions` in the `swipe-actions` slot of a `glass-list-row`. Its children are the actions: `glass-button` (or a
+ * native `<button>`) with `slot="leading"` for the inline-start side and `slot="trailing"` for the inline-end side. The first
+ * action of a side is the outermost, next to the edge of the row, like SwiftUI.
+ *
+ * ```html
+ * <glass-list-row>
+ *   Inbox message
+ *   <glass-swipe-actions slot="swipe-actions">
+ *     <glass-button slot="leading">Unread</glass-button>
+ *     <glass-button slot="trailing" button-role="destructive">Delete</glass-button>
+ *     <glass-button slot="trailing">Flag</glass-button>
+ *   </glass-swipe-actions>
+ * </glass-list-row>
+ * ```
+ *
+ * Pointer: the row follows the pointer 1:1 along the inline axis (touch, pen or mouse; vertical scrolling keeps working).
+ * Up to the width of the actions it is 1:1. Past it, a side that allows a full swipe stays 1:1 up to the width of the row;
+ * other sides stretch with resistance (a rubber band), and a side without actions stretches a little and comes back. In
+ * right-to-left text the sides are mirrored: `leading` is on the right. On release the row rests where the position and the
+ * velocity say: closed, open (the width of the actions), or, with a full swipe, out. The rest is a spring (`spring.snappy`).
+ * Reduce Motion: the drag still follows the pointer, the spring has no bounce. The `gestures` setting turns the pointer swipe
+ * off; the keyboard and `show()` still work. A disabled row has no swipe. A press that starts on a field or a slider inside
+ * the row is theirs and does not swipe.
+ *
+ * Full swipe (`full-swipe`, default `both`, like Apple's `allowsFullSwipe`): past `--glass-size-swipe-full-threshold` of the
+ * row width (0.6, our own value), or released with a fast fling past the open width, the outermost action fills the revealed
+ * width (custom state `full-swipe`). On release the element calls `click()` on that action, so it is a native click like any
+ * other, and the row slides out. The app removes the row in its click handler (for example with `row.exit()`). A row that is
+ * still in the page after the slide settles closes again. An action that is disabled makes that side a normal swipe.
+ *
+ * Open: `open` (`leading` or `trailing`, reflected) tells which side is revealed. Set it, or call `show(edge)` and `close()`
+ * (they return a promise that resolves when the row has settled). Only one row of a list is open: opening one closes the
+ * others of the same list. A press outside the row, a scroll of an ancestor, the focus leaving the row or a tap on the content
+ * of the open row closes it (that tap does not activate the row). Activating an action, by pointer or keyboard, fires its
+ * native click and then closes the row.
+ *
+ * Keyboard (P11): with focus on the row (or on something in its content that does not use the arrow keys itself), ArrowRight
+ * and ArrowLeft do what the same swipe would: ArrowLeft in left-to-right text reveals the trailing actions, ArrowRight the
+ * leading ones (mirrored in right-to-left text), and focus moves to the outermost action. The opposite key closes the row. The
+ * list uses only the vertical arrows, so these keys are free. Inside the actions Tab, Shift+Tab and the arrow keys move between
+ * them, Enter and Space activate, Escape closes the row and returns focus to it, and focus leaving the row closes it. A static
+ * row (no Tab stop of its own, a row of a list without selection and without a disclosure) that has actions gets `tabindex="0"`
+ * so the keyboard can reach it; the element removes it again when the actions go. Closed actions are `inert`: no Tab stop and
+ * hidden from assistive technology. The revealed side is a `group` named by `label`.
+ *
+ * Events: none of its own. The action is the native `click` of its button, and a full swipe calls `click()` on it, so the
+ * swipe needs no `glass-swipe-action` event (P6, P17: the candidate was dropped after the native events were re-checked).
+ * Which side is open is the `open` attribute. Nothing fires when it changes.
+ *
+ * @example
+ * // swipe.addEventListener('click', (event) => { if (event.target.matches('[slot=trailing]')) row.exit(); });
+ *
+ * @tagname glass-swipe-actions
+ *
+ * @slot leading - Actions revealed on the inline-start side. The first one is next to the edge.
+ * @slot trailing - Actions revealed on the inline-end side. The first one is next to the edge.
+ *
+ * @csspart leading - The group of the leading actions.
+ * @csspart trailing - The group of the trailing actions.
+ *
+ * @cssstate dragging - A pointer is dragging the row.
+ * @cssstate full-swipe - The row is pulled past the full swipe threshold: the outermost action fills the revealed width.
+ * @cssstate platform-ios - The resolved platform is iOS (the one of the row).
+ * @cssstate platform-macos - The resolved platform is macOS (the one of the row).
+ *
+ * @attr {boolean} gestures - `off` turns the pointer swipe off (setting). The keyboard still works.
+ * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
+ * @attr {string} motion-drag - Motion override of the settle after a drag (setting).
+ */
+export class GlassSwipeActions extends GlassElement {
+  static tagName = 'glass-swipe-actions';
+
+  /** @internal The elements the actions are made of. `define()` registers them first (G26-e). */
+  static dependencies = [GlassButton];
+
+  static override styles = [swipeActionsStyles];
+
+  /** Nothing in the shadow tree takes focus; the actions are light DOM children with their own focus. */
+  static override shadowRootOptions: ShadowRootInit = { ...GlassElement.shadowRootOptions, delegatesFocus: false };
+
+  /**
+   * `drag` is the settle after a pointer release, with the velocity of the finger. `state` is the settle after `show()`,
+   * `close()`, a key or a change of `open`. The offset is movement: under Reduce Motion `state` jumps and `drag` has no bounce.
+   */
+  static motion: MotionMap = {
+    drag: { token: 'spring.snappy', movement: [OFFSET] },
+    state: { token: 'spring.snappy', interruptible: true, movement: [OFFSET] },
+  };
+
+  /** Which side is revealed: `''` (closed), `leading` or `trailing`. */
+  @property({ reflect: true, converter: { fromAttribute: (value: string | null) => value ?? '', toAttribute: (value: string) => value || null } })
+  accessor open: GlassSwipeOpen = '';
+
+  /** Which sides run a full swipe: `both` (default), `leading`, `trailing` or `none`. */
+  @property({ attribute: 'full-swipe' })
+  accessor fullSwipe: GlassSwipeFull = 'both';
+
+  /** The accessible name of the group of revealed actions. */
+  @property()
+  accessor label = 'Actions';
+
+  readonly #motion = new MotionController(this);
+
+  #row: SwipeRow | null = null;
+  #boundRow: SwipeRow | null = null;
+  #ready = false;
+  #hasLeading = false;
+  #hasTrailing = false;
+  /** The offset now, in logical px: positive reveals the leading side. */
+  #pos = 0;
+  /** The offset when the drag began. */
+  #base = 0;
+  /** -1 in right-to-left text, else 1. Read when an interaction starts. */
+  #sign = 1;
+  #widthLeading = 0;
+  #widthTrailing = 0;
+  #rowWidth = 0;
+  #dragging = false;
+  #committing = false;
+  #pumping = false;
+  #watching = false;
+  #warned = false;
+  #tabindexAdded = false;
+  /** The velocity of a release, for the settle that the change of `open` starts. */
+  #expect: { velocity: number } | null = null;
+  #settled: Promise<void> = Promise.resolve();
+  #observer: ResizeObserver | undefined;
+
+  /** The platform in use: the one of the row (which takes its list's). */
+  override get resolvedPlatform(): GlassPlatform {
+    const own = this.platform;
+    if (own === 'ios' || own === 'macos') return own;
+    return this.#row?.resolvedPlatform ?? super.resolvedPlatform;
+  }
+
+  /**
+   * Reveals the actions of a side. Resolves when the row has settled. Nothing happens when the side has no actions.
+   *
+   * @param edge - `leading` or `trailing`.
+   */
+  async show(edge: GlassSwipeEdge): Promise<void> {
+    if (this.#actions(edge).length === 0) return;
+    this.open = edge;
+    await this.updateComplete;
+    await this.#settled;
+  }
+
+  /** Closes the row. Resolves when the row has settled. */
+  async close(): Promise<void> {
+    this.open = '';
+    await this.updateComplete;
+    await this.#settled;
+  }
+
+  override connectedCallback(): void {
+    this.#bindRow();
+    super.connectedCallback();
+    this.#observer = new ResizeObserver(() => this.#remeasure());
+    if (this.hasUpdated) {
+      // Put back in the page (moved): the row starts at rest, so it is drawn open again if it was open.
+      this.#observeSides();
+      queueMicrotask(() => (this.isConnected ? this.#jumpToOpen() : undefined));
+    }
+  }
+
+  #observeSides(): void {
+    for (const side of this.renderRoot.querySelectorAll('.side')) this.#observer?.observe(side);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#observer?.disconnect();
+    this.#observer = undefined;
+    this.#watch(false);
+    this.#unbindRow();
+    this.#ready = false;
+    this.#dragging = false;
+    this.#committing = false;
+    this.#pumping = false;
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    if (changed.has('open') && this.open !== '' && this.open !== 'leading' && this.open !== 'trailing') {
+      devWarn(`<glass-swipe-actions> ignores open="${this.open}": use "leading", "trailing" or nothing.`);
+      this.open = '';
+    }
+  }
+
+  protected override firstUpdated(changed: PropertyValues): void {
+    super.firstUpdated(changed);
+    this.#observeSides();
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    this.#bindRow();
+    this.#ensureFocusable();
+    if (changed.has('open')) {
+      this.#watch(this.open !== '');
+      if (this.open !== '') this.#closeOthers();
+      if (!this.#dragging && !this.#committing) {
+        const expect = this.#expect;
+        this.#expect = null;
+        if (this.#ready) this.#settleToOpen(expect?.velocity);
+        else this.#jumpToOpen();
+      }
+    }
+    this.#ready = true;
+  }
+
+  protected override render(): TemplateResult {
+    // The sides are inert while closed: no Tab stop, no pointer, and out of the accessibility tree. Only the revealed side is a named
+    // group (an inert group would still lend its name to a row that is named from its content).
+    const leading = this.open === 'leading';
+    const trailing = this.open === 'trailing';
+    return html`<div class="side leading" part="leading" role=${leading ? 'group' : nothing} aria-label=${leading ? this.label : nothing} ?hidden=${!this.#hasLeading} ?inert=${!leading}><div class="actions"><slot name="leading" @slotchange=${this.#onSlot}></slot></div></div><div class="side trailing" part="trailing" role=${trailing ? 'group' : nothing} aria-label=${trailing ? this.label : nothing} ?hidden=${!this.#hasTrailing} ?inert=${!trailing}><div class="actions"><slot name="trailing" @slotchange=${this.#onSlot}></slot></div></div>`;
+  }
+
+  // --- The row. ---
+
+  #bindRow(): void {
+    const parent = this.parentElement as (HTMLElement & Partial<GlassRowBase>) | null;
+    const row = parent && typeof parent._setSwipeOffset === 'function' ? (parent as SwipeRow) : null;
+    this.#row = row;
+    if (!row && parent && parent.localName.includes('-') && !customElements.get(parent.localName)) {
+      // The row is not defined yet: look again when it is.
+      void customElements.whenDefined(parent.localName).then(() => this.isConnected && this.requestUpdate());
+    } else if (!row && !this.#warned) {
+      this.#warned = true;
+      devWarn('<glass-swipe-actions> belongs in the swipe-actions slot of a glass-list-row. It does nothing elsewhere.');
+    }
+    if (row === this.#boundRow) return;
+    this.#unbindRow();
+    this.#boundRow = row;
+    row?.addEventListener('keydown', this.#onRowKey);
+    row?.addEventListener('focusout', this.#onFocusOut);
+    if (this.open !== '') this.#watch(true);
+  }
+
+  #unbindRow(): void {
+    const row = this.#boundRow;
+    if (!row) return;
+    row.removeEventListener('keydown', this.#onRowKey);
+    row.removeEventListener('focusout', this.#onFocusOut);
+    this.#watch(false);
+    row._setSwipeOffset?.(null);
+    if (this.#tabindexAdded && row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
+    this.#tabindexAdded = false;
+    this.#boundRow = null;
+  }
+
+  /**
+   * A static row has no Tab stop (S13-h), so the keyboard could not reach its actions. It gets `tabindex="0"`, unless the list
+   * roves the focus of its rows, the row already has a Tab stop (an attribute, or the button of a disclosure row) or it is disabled.
+   */
+  #ensureFocusable(): void {
+    const row = this.#row;
+    if (!row) return;
+    const has = this.#hasLeading || this.#hasTrailing;
+    const free = findRowOwner(row)?.rowsSelectable !== true && !row.disabled && row.accessory !== 'disclosure';
+    if (has && free && !row.hasAttribute('tabindex')) {
+      row.setAttribute('tabindex', '0');
+      this.#tabindexAdded = true;
+    } else if (this.#tabindexAdded && (!has || !free) && row.getAttribute('tabindex') === '0') {
+      row.removeAttribute('tabindex');
+      this.#tabindexAdded = false;
+    }
+  }
+
+  #actions(edge: GlassSwipeEdge): HTMLElement[] {
+    return Array.from(this.children).filter((child): child is HTMLElement => child instanceof HTMLElement && child.getAttribute('slot') === edge);
+  }
+
+  readonly #onSlot = (): void => {
+    this.#hasLeading = this.#actions('leading').length > 0;
+    this.#hasTrailing = this.#actions('trailing').length > 0;
+    this.requestUpdate();
+    void this.updateComplete.then(() => this.#remeasure());
+  };
+
+  // --- Measuring and drawing. ---
+
+  /** Reads the widths of the sides and of the row, and the direction. Call it before an interaction. */
+  #measure(): void {
+    const row = this.#row;
+    const leading = this.renderRoot.querySelector<HTMLElement>('.leading');
+    const trailing = this.renderRoot.querySelector<HTMLElement>('.trailing');
+    // The widths are the natural ones: the stretch of a long swipe is taken off for the moment.
+    const stretch = [this.style.getPropertyValue('--_reveal-leading'), this.style.getPropertyValue('--_reveal-trailing')];
+    this.style.removeProperty('--_reveal-leading');
+    this.style.removeProperty('--_reveal-trailing');
+    this.#widthLeading = this.#actions('leading').length > 0 && leading ? leading.getBoundingClientRect().width : 0;
+    this.#widthTrailing = this.#actions('trailing').length > 0 && trailing ? trailing.getBoundingClientRect().width : 0;
+    if (stretch[0]) this.style.setProperty('--_reveal-leading', stretch[0]);
+    if (stretch[1]) this.style.setProperty('--_reveal-trailing', stretch[1]);
+    this.#rowWidth = row?.getBoundingClientRect().width ?? 0;
+    this.#sign = row && getComputedStyle(row).direction === 'rtl' ? -1 : 1;
+  }
+
+  /** The actions changed size while the row rests: it keeps showing them whole. */
+  #remeasure(): void {
+    if (this.#dragging || this.#committing || this.#motion.isRunning() || !this.isConnected) return;
+    this.#measure();
+    const target = this.#restOffset(this.open);
+    if (Math.abs(target - this.#pos) > 0.5) this.#jump(target);
+  }
+
+  /** Where the row rests for an `open` value, in logical px. */
+  #restOffset(open: GlassSwipeOpen): number {
+    if (open === 'leading') return this.#widthLeading;
+    if (open === 'trailing') return -this.#widthTrailing;
+    return 0;
+  }
+
+  /** Draws the row at a logical offset. */
+  #setPos(position: number): void {
+    this.#pos = position;
+    this.#row?._setSwipeOffset(position * this.#sign);
+    // glass-allow-value: the width that the swipe has revealed so far, measured from the pointer, not a design value
+    this.style.setProperty('--_reveal-leading', `${Math.max(position, 0)}px`);
+    // glass-allow-value: the width that the swipe has revealed so far, measured from the pointer, not a design value
+    this.style.setProperty('--_reveal-trailing', `${Math.max(-position, 0)}px`);
+    this.setCustomState('full-swipe', this.#armed(position) !== null);
+  }
+
+  /** The side whose full swipe is armed at this offset, or `null`. */
+  #armed(position: number): GlassSwipeEdge | null {
+    const limit = this.#threshold() * this.#rowWidth;
+    if (this.#rowWidth <= 0) return null;
+    if (position > 0 && position >= limit && this.#fullAllowed('leading')) return 'leading';
+    if (position < 0 && -position >= limit && this.#fullAllowed('trailing')) return 'trailing';
+    return null;
+  }
+
+  #threshold(): number {
+    const value = parseFloat(getComputedStyle(this).getPropertyValue('--glass-size-swipe-full-threshold'));
+    return Number.isFinite(value) && value > 0 && value <= 1 ? value : FALLBACK_THRESHOLD;
+  }
+
+  /** True when a full swipe may run on this side: `full-swipe` allows it, there is an action and it is not disabled. */
+  #fullAllowed(edge: GlassSwipeEdge): boolean {
+    if (this.fullSwipe !== 'both' && this.fullSwipe !== edge) return false;
+    const outer = this.#actions(edge)[0] as (HTMLElement & { disabled?: boolean }) | undefined;
+    return outer !== undefined && outer.disabled !== true && !outer.hasAttribute('disabled');
+  }
+
+  /** The offset a pointer position gives: 1:1 inside the range, a rubber band past it. */
+  #constrain(raw: number): number {
+    const row = this.#rowWidth;
+    const lead = this.#widthLeading > 0 ? (this.#fullAllowed('leading') ? row : this.#widthLeading) : 0;
+    const trail = this.#widthTrailing > 0 ? (this.#fullAllowed('trailing') ? row : this.#widthTrailing) : 0;
+    if (raw > lead) return lead + rubberBand(raw - lead, this.#widthLeading > 0 ? Math.min(row, lead === row ? row : STRETCH_MAX) : Math.min(row, EMPTY_SIDE_BAND));
+    if (raw < -trail) return -trail - rubberBand(-trail - raw, this.#widthTrailing > 0 ? Math.min(row, trail === row ? row : STRETCH_MAX) : Math.min(row, EMPTY_SIDE_BAND));
+    return raw;
+  }
+
+  // --- Settling. ---
+
+  /** Moves the row to an offset without animation. */
+  #jump(position: number): void {
+    this.#motion.track({ [OFFSET]: position });
+    this.#setPos(position);
+  }
+
+  #jumpToOpen(): void {
+    this.#measure();
+    this.#jump(this.#restOffset(this.open));
+  }
+
+  #settleToOpen(velocity?: number): void {
+    this.#measure();
+    const target = this.#restOffset(this.open);
+    if (Math.abs(target - this.#currentPos()) < 0.5 && !this.#motion.isRunning()) {
+      this.#jump(target);
+      return;
+    }
+    this.#settled = this.#animate(target, velocity);
+  }
+
+  #currentPos(): number {
+    return this.#motion.current(OFFSET) ?? this.#pos;
+  }
+
+  /** Springs the row to an offset. A velocity (px/s, logical) is the release of a drag, else it is a plain settle. */
+  #animate(target: number, velocity?: number): Promise<void> {
+    const done =
+      velocity === undefined
+        ? this.#motion.run('state', { [OFFSET]: target })
+        : this.#motion.release({ [OFFSET]: target }, { [OFFSET]: velocity });
+    this.#setPos(this.#currentPos());
+    this.#pump();
+    return done.then(() => {
+      if (this.isConnected) this.#setPos(this.#currentPos());
+    });
+  }
+
+  /** Copies the animated offset to the row on every frame while the motion runs. */
+  #pump(): void {
+    if (this.#pumping) return;
+    this.#pumping = true;
+    const tick = (): void => {
+      if (!this.isConnected) {
+        this.#pumping = false;
+        return;
+      }
+      this.#setPos(this.#currentPos());
+      if (this.#motion.isRunning()) requestAnimationFrame(tick);
+      else this.#pumping = false;
+    };
+    requestAnimationFrame(tick);
+  }
+
+  // --- The pointer. ---
+
+  #shouldStart(event: PointerEvent): boolean {
+    const row = this.#row;
+    if (!row || row.disabled || this.#committing) return false;
+    if (!this.#hasLeading && !this.#hasTrailing) return false;
+    const path = event.composedPath();
+    // A press on a revealed action is a press on a button. Fields and sliders in the row keep their own drag.
+    if (path.includes(this)) return false;
+    return !startsOnOwnDrag(path, row);
+  }
+
+  #onDragStart(_state: DragState): void {
+    this.#dragging = true;
+    this.setCustomState('dragging', true);
+    this.#measure();
+    // A settle that is still running hands over where it is.
+    this.#base = this.#currentPos();
+  }
+
+  #onDragMove(state: DragState): void {
+    if (!this.#dragging) return;
+    const position = this.#constrain(this.#base + state.dx * this.#sign);
+    this.#motion.track({ [OFFSET]: position });
+    this.#setPos(position);
+  }
+
+  #onDragEnd(state: DragState): void {
+    if (!this.#dragging) return;
+    this.#dragging = false;
+    this.setCustomState('dragging', false);
+    const velocity = state.vx * this.#sign;
+    const position = this.#pos;
+    const projected = project(position, velocity);
+    const limit = this.#threshold() * this.#rowWidth;
+    // A full swipe: pulled past the threshold, or past the open width and flung far enough.
+    for (const edge of ['leading', 'trailing'] as const) {
+      const direction = edge === 'leading' ? 1 : -1;
+      const open = edge === 'leading' ? this.#widthLeading : this.#widthTrailing;
+      if (!this.#fullAllowed(edge) || this.#rowWidth <= 0) continue;
+      if (position * direction >= limit || (position * direction > open && projected * direction >= limit)) {
+        this.#commit(edge, velocity);
+        return;
+      }
+    }
+    const points: number[] = [0];
+    if (this.#widthLeading > 0) points.push(this.#widthLeading);
+    if (this.#widthTrailing > 0) points.push(-this.#widthTrailing);
+    const target = flingTarget(position, velocity, { snapPoints: points });
+    const open: GlassSwipeOpen = target > 0 ? 'leading' : target < 0 ? 'trailing' : '';
+    if (open === this.open) {
+      this.#settled = this.#animate(target, velocity);
+    } else {
+      this.#expect = { velocity };
+      this.open = open;
+    }
+  }
+
+  #onDragCancel(): void {
+    if (!this.#dragging) return;
+    this.#dragging = false;
+    this.setCustomState('dragging', false);
+    this.#settleToOpen(0);
+  }
+
+  /** A full swipe: the outermost action is clicked and the row slides out. A row that is still there afterwards closes again. */
+  #commit(edge: GlassSwipeEdge, velocity: number): void {
+    const outer = this.#actions(edge)[0];
+    const row = this.#row;
+    if (!outer || !row) return;
+    this.#committing = true;
+    this.open = edge;
+    const target = (edge === 'leading' ? 1 : -1) * this.#rowWidth;
+    const done = this.#animate(target, velocity);
+    this.#settled = done;
+    // A native click, like the one of a tap on the action. The app's handler may remove the row (`row.exit()`). It waits one task:
+    // the drag tracker swallows the click that follows the release of a drag until then, and that would be this one.
+    setTimeout(() => (outer.isConnected ? outer.click() : undefined), 0);
+    void done.then(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))).then(() => {
+      this.#committing = false;
+      if (!this.isConnected || !row.isConnected || this.#isLeaving(row)) return;
+      void this.close();
+    });
+  }
+
+  /** True while the row is exiting (`row.exit()` fades and shrinks it): it must not slide back. */
+  #isLeaving(row: Element): boolean {
+    try {
+      return row.matches(':state(revealing)');
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Closing. ---
+
+  /** While open: a press outside, a scroll of an ancestor and a tap on the row close it. */
+  #watch(on: boolean): void {
+    if (on === this.#watching) return;
+    this.#watching = on;
+    const row = this.#boundRow ?? this.#row;
+    if (on) {
+      document.addEventListener('pointerdown', this.#onDocumentDown, true);
+      document.addEventListener('scroll', this.#onScroll, true);
+      row?.addEventListener('click', this.#onRowClick as EventListener, true);
+    } else {
+      document.removeEventListener('pointerdown', this.#onDocumentDown, true);
+      document.removeEventListener('scroll', this.#onScroll, true);
+      row?.removeEventListener('click', this.#onRowClick as EventListener, true);
+    }
+  }
+
+  readonly #onDocumentDown = (event: PointerEvent): void => {
+    const row = this.#row;
+    if (!row || this.#committing || event.composedPath().includes(row)) return;
+    void this.close();
+  };
+
+  readonly #onScroll = (event: Event): void => {
+    const row = this.#row;
+    if (!row || this.#dragging || this.#committing) return;
+    const target = event.target;
+    if (target === document || (target instanceof Node && target.contains(row))) void this.close();
+  };
+
+  /** A tap on the content of the open row closes it and does not activate the row. */
+  readonly #onRowClick = (event: MouseEvent): void => {
+    if (this.open === '' || this.#committing || event.composedPath().includes(this)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void this.close();
+  };
+
+  /** Closes the other open swipe actions of the same list. */
+  #closeOthers(): void {
+    const row = this.#row;
+    if (!row) return;
+    const scope = findRowOwner(row) ?? row.parentElement;
+    if (!scope) return;
+    for (const other of scope.querySelectorAll<GlassSwipeActions>(this.localName)) {
+      if (other !== this && other.open !== '') void other.close();
+    }
+  }
+
+  // --- The keyboard. ---
+
+  readonly #onRowKey = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return;
+    const row = this.#row;
+    if (!row || row.disabled) return;
+    const path = event.composedPath();
+    if (path.includes(this)) {
+      this.#onActionKey(event);
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (this.open === '') return;
+      event.preventDefault();
+      void this.close();
+      return;
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (startsOnOwnDrag(path, row)) return;
+    // The edge the same swipe reveals: a swipe to the right reveals the leading side in left-to-right text.
+    this.#measure();
+    const towardsRight = event.key === 'ArrowRight';
+    const edge: GlassSwipeEdge = towardsRight === (this.#sign === 1) ? 'leading' : 'trailing';
+    if (this.open !== '' && this.open !== edge) {
+      event.preventDefault();
+      void this.close();
+      return;
+    }
+    if (this.#actions(edge).length === 0) return;
+    event.preventDefault();
+    void this.#openByKey(edge);
+  };
+
+  async #openByKey(edge: GlassSwipeEdge): Promise<void> {
+    this.open = edge;
+    // The side is inert until it has rendered as open.
+    await this.updateComplete;
+    this.#actions(edge)[0]?.focus({ preventScroll: true });
+  }
+
+  /** A key inside the actions: the arrows move between them, Escape closes and gives the focus back. */
+  #onActionKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.#focusRow();
+      void this.close();
+      return;
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const edge = this.open;
+    if (edge === '') return;
+    const actions = this.#actions(edge).filter((action) => !action.hasAttribute('disabled'));
+    const current = actions.findIndex((action) => action === event.target || action.contains(event.target as Node));
+    if (current < 0) return;
+    // In order on the screen, from the left.
+    const visual = actions.slice().sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    const index = visual.indexOf(actions[current]!);
+    const next = visual[index + (event.key === 'ArrowRight' ? 1 : -1)];
+    event.preventDefault();
+    next?.focus({ preventScroll: true });
+  }
+
+  /** Focus left the row: it closes. A focus that goes nowhere (a removed element, the window) leaves it open. */
+  readonly #onFocusOut = (event: FocusEvent): void => {
+    const row = this.#row;
+    const to = event.relatedTarget;
+    if (this.open === '' || !row || this.#committing || !(to instanceof Node) || row.contains(to)) return;
+    void this.close();
+  };
+
+  /** Gives the focus back to the row: the row itself, or the button of a row that is an action. */
+  #focusRow(): void {
+    const row = this.#row;
+    if (!row) return;
+    if (row.hasAttribute('tabindex')) row.focus({ preventScroll: true });
+    else row.shadowRoot?.querySelector<HTMLElement>('.action')?.focus({ preventScroll: true });
+  }
+
+  constructor() {
+    super();
+    // The drag listens on the row, not on this element: the row is the thing that moves under the finger. It registers itself with the host.
+    new DragTracker(this, {
+      target: () => this.#row,
+      axis: 'x',
+      shouldStart: (event) => this.#shouldStart(event),
+      onStart: (state) => this.#onDragStart(state),
+      onMove: (state) => this.#onDragMove(state),
+      onEnd: (state) => this.#onDragEnd(state),
+      onCancel: () => this.#onDragCancel(),
+    });
+    // Activating an action fires its click first (the button's own listeners), then the row closes.
+    this.addEventListener('click', (event) => {
+      if (this.#committing || this.open === '') return;
+      const action = event.composedPath().find((node) => node instanceof HTMLElement && node.parentElement === this);
+      if (!action) return;
+      if (this.contains(document.activeElement)) this.#focusRow();
+      void this.close();
+    });
+  }
+}

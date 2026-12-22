@@ -224,11 +224,39 @@ export const listRowStyles = css`
     inset-inline: calc((min(100%, var(--glass-size-hit-target)) - var(--glass-size-hit-target)) / 2);
     inset-block: calc((min(100%, var(--glass-size-hit-target)) - var(--glass-size-hit-target)) / 2);
   }
+  /*
+   * Swipe actions (S14): the slotted \`glass-swipe-actions\` fills the box of the row and sits behind it. The row moves aside to
+   * show it, so the row box is opaque while there are actions (the list sets the fill of its rows). Without the state nothing
+   * here applies.
+   */
+  :host(:state(swipe-actions)) {
+    position: relative;
+  }
+  :host(:state(swipe-actions)) slot[name='swipe-actions'] {
+    display: block;
+    position: absolute;
+    inset: 0;
+  }
+  :host(:state(swipe-actions)) .row {
+    position: relative;
+    background-color: var(--_glass-row-bg, var(--glass-color-background));
+  }
+  :host(:state(swipe-actions):state(pressed)) .row {
+    background-color: var(--_glass-row-bg, var(--glass-color-background));
+    background-image: linear-gradient(var(--glass-color-fill-tertiary), var(--glass-color-fill-tertiary));
+  }
   /* Press (S13): the row is lit while the pointer is down. */
   :host(:state(pressed)) .row {
     background-color: var(--glass-color-fill-tertiary);
   }
   :host(:state(disabled)) .row {
+    opacity: var(--glass-opacity-disabled);
+  }
+  /* A row with swipe actions stays opaque when disabled (the actions are behind it): its content is dimmed instead. */
+  :host(:state(swipe-actions):state(disabled)) .row {
+    opacity: 1;
+  }
+  :host(:state(swipe-actions):state(disabled)) .row > * {
     opacity: var(--glass-opacity-disabled);
   }
   /* macOS selection: an accent fill with white text, grey while the list or the window is not active (the list sets the colours). */

@@ -16,6 +16,8 @@ export const listStyles = css`
   :host {
     --_glass-list-bg: var(--glass-color-background);
     --_glass-list-box-bg: transparent;
+    /* The opaque fill behind a row: a row with swipe actions paints it, so the actions do not show through (S14). */
+    --_glass-row-bg: var(--_glass-list-bg);
     --_glass-list-box-radius: 0;
     --_glass-list-box-inset: 0;
     --_glass-list-box-border: 0;
@@ -62,6 +64,7 @@ export const listStyles = css`
   :host(:state(grouped)) {
     --_glass-list-bg: var(--glass-color-background-grouped);
     --_glass-list-box-bg: var(--glass-color-background-grouped-secondary);
+    --_glass-row-bg: var(--glass-color-background-grouped-secondary);
     --_glass-list-section-gap: var(--glass-space-content);
     --_glass-list-header-position: static;
     --_glass-list-header-bg: transparent;

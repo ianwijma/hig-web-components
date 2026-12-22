@@ -196,6 +196,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   // List row (S13): space above and below a two-line row, and between the leading, content, trailing and accessory parts. Own values.
   { name: 'row-block', ios: 8, macos: 4, ref: 'S13, own value' },
   { name: 'row-gap', ios: 12, macos: 8, ref: 'S13, own value' },
+  // Swipe action (S14): space left and right of the label, and between the icon and the label. Own values, PROVISIONAL.
+  { name: 'swipe-action-inline', ios: 16, macos: 12, ref: 'S14, PROVISIONAL, no Apple number' },
+  { name: 'swipe-action-gap', ios: 4, macos: 2, ref: 'S14, PROVISIONAL, no Apple number' },
   { name: 'bar-inline', ios: 16, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'bar-gap', ios: 5, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'content', ios: 16, macos: 20, ref: 'D10:203 sheet content top / D10:375 content area' },
@@ -647,6 +650,10 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'sidebar-row-radius-small', ios: 1000, macos: 5, ref: 'S37, kit 1.14 (r 100) / 2.9' },
   { name: 'sidebar-row-radius-medium', ios: 1000, macos: 5, ref: 'S37, kit 1.14 (r 100) / 2.9' },
   { name: 'sidebar-row-radius-large', ios: 1000, macos: 8, ref: 'S37, kit 1.14 (r 100) / 2.9' },
+
+  // Swipe actions (S14). The least width of one action: the kit has no swipe action, so both are our own values, PROVISIONAL
+  // (iOS Mail actions are about 74 wide). An action grows with its label; the height is the height of the row.
+  { name: 'swipe-action-min-width', ios: 74, macos: 64, ref: 'S14, PROVISIONAL, no Apple number' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
@@ -667,6 +674,15 @@ export const SHEET_VALUES: readonly SharedValue[] = Object.freeze([
   // The kit's 62 is the iPhone safe area top. Without a safe area (desktop, most mobile browsers) a 10px gap remains (Q11).
   { name: '--glass-space-sheet-large-top', value: 'max(var(--glass-space-safe-area-top, 0px), 10px)', ref: 'S11 Q11' },
   { name: '--glass-radius-sheet-grabber', value: 'var(--glass-radius-capsule)', ref: 'kit r100' },
+]);
+
+/**
+ * Swipe action values that are no plain px length (S14).
+ * `--glass-size-swipe-full-threshold`: a full swipe commits when the row is pulled past this fraction of its width. Own value (0.6),
+ * PROVISIONAL, no Apple number.
+ */
+export const SWIPE_VALUES: readonly SharedValue[] = Object.freeze([
+  { name: '--glass-size-swipe-full-threshold', value: '0.6', ref: 'S14, PROVISIONAL, no Apple number' },
 ]);
 
 /**
