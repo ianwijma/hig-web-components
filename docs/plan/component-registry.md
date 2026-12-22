@@ -260,7 +260,7 @@ Columns:
 | C3-02 | Lists | `glass-list-section` | Lists and tables (section) | Header, footer, rows group | no | enter/exit | `<li role=group>` | no | C3-01 | all |
 | C3-03 | Lists | `glass-list-row` | Lists and tables (row) | Row with leading, trailing, accessory | no | press, state | `<li>` | no | C3-01, C0-12, C0-03 | all |
 | C3-04 | Lists | `glass-swipe-actions` | Lists (swipe actions) | Leading and trailing swipe buttons | no | drag, enter/exit | custom (gesture) | no | C3-03, G16, C1-01 | iOS, watchOS |
-| C3-05 | Grids | `glass-collection` | Collections | Grid or row of items, reorder | no | enter/exit, drag, morph (reorder) | `role=grid` | optional | G12, G16, C0-07 | all |
+| C3-05 | Grids | `glass-collection` | Collections | Grid or row of items, reorder (built in S15: child tag `glass-collection-item`; ARIA grid with manual slot rows, reorder by menu, Alt+Arrow and pointer drag, cancelable `glass-reorder`; conventions section 44) | no | enter/exit, drag, morph (reorder) | `role=grid` | optional | G12, G16, C0-07 | all |
 | C3-06 | Tables and trees | `glass-table` | Lists and tables (columns) | Sortable, resizable multi-column table | no | state (sort), drag (resize) | `<table>` | optional | C3-01, G12 | macOS (iPad) |
 | C3-07 | Tables and trees | `glass-outline-view` | Outline views | Tree table with disclosure | no | state, enter/exit (expand) | `role=treegrid` | optional | C3-06, C0-11 | macOS |
 | C3-08 | Tables and trees | `glass-column-view` | Column views | Finder-style column browser | no | enter/exit (column slide) | composed listboxes | optional | C3-01, G12 | macOS |
@@ -270,7 +270,7 @@ Columns:
 | C3-12 | Boxes | `glass-disclosure-button` | Disclosure controls (button) | Chevron button that reveals nearby content | no | press, state, enter/exit | `<details>` / `<button aria-expanded>` | no | C0-12, G7 | macOS |
 | C3-13 | Boxes | `glass-accordion` | extra | Group of disclosure groups, one open | no | state, enter/exit | `<details name>` | no | C3-11 | all |
 | C3-14 | Boxes | `glass-card` | extra | Rounded content container | no | press, enter/exit | `<article>` | no | G4 | all |
-| C3-15 | Grids | `glass-carousel` | extra | Horizontal shelf of cards, snap scroll | no | scroll, drag | scroll snap | no | C0-07, G16 | all |
+| C3-15 | Grids | `glass-carousel` | extra | Horizontal shelf of cards, snap scroll (built in S15: `snap`, `controls` automatic, always or none; conventions section 44) | no | scroll, drag | scroll snap | no | C0-07, G16 | all |
 | C3-16 | Content | `glass-web-view` | Web views | Embedded page with load state | no | enter/exit (load), loop | `<iframe>` | no | C6-01 | iOS, macOS, visionOS |
 | C3-17 | Content | `glass-chart` (tags per chart type after G29) | Charts / Charting data | Themed accessible animated charts | no | enter/exit (draw), state | custom SVG with D3 maths (D: G29) | no | G29, G4, G7, G14 | all |
 | C3-18 | Lists | `glass-form-row` | extra | Label left, control right, help text | no | state (validation) | `<label>` | no | C3-03 base | all |

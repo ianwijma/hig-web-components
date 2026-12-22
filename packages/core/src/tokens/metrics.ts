@@ -298,6 +298,11 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'sidebar-indent', ios: 20, macos: 12, ref: 'S37, kit 1.14 / 2.9' },
   { name: 'sidebar-row-inline', ios: 10, macos: 8, ref: 'S37, kit 1.14; macOS own value' },
   { name: 'sidebar-row-gap', ios: 8, macos: 4, ref: 'S37, kit 1.14 / 2.9' },
+  // Collection (S15): the gap between items (iOS 2 like Photos' grid, macOS 12 like Finder icon view) and the carousel's gap
+  // between slides and inset at the ends (aligns with content margins, the App Store shelf). Apple gives no numbers.
+  { name: 'collection-gap', ios: 2, macos: 12, ref: 'S15 PROVISIONAL, no Apple number' },
+  { name: 'carousel-gap', ios: 12, macos: 16, ref: 'S15 PROVISIONAL, no Apple number' },
+  { name: 'carousel-inset', ios: 20, macos: 20, ref: 'S15 PROVISIONAL, no Apple number' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -422,6 +427,11 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'scrollbar-thin', ios: 8, macos: 8, ref: 'S04-g, no kit value' },
   // Disclosure button (S18-d): kit macOS 24x24 (D10 section 2.1, 4346:6468); iOS has no kit value, the same size is used.
   { name: 'disclosure-button', ios: 24, macos: 24, ref: 'S18-d, kit macOS 4346:6468; iOS not in kit' },
+  // Collection and carousel (S15): minimum item size of the auto-fill grid (iOS about a Photos thumbnail on a phone, macOS a Finder
+  // icon), carousel slide inline size (App Store card shelf) and the round prev / next button. Apple gives no numbers.
+  { name: 'collection-item-min-size', ios: 96, macos: 96, ref: 'S15 PROVISIONAL, no Apple number' },
+  { name: 'carousel-item-size', ios: 280, macos: 320, ref: 'S15 PROVISIONAL, no Apple number' },
+  { name: 'carousel-button-size', ios: 32, macos: 32, ref: 'S15 PROVISIONAL, no Apple number' },
 
   // Switch (G6, decisions G24b-j). Track: iOS 64x28 is the kit (D10:59); iOS small 44x20 and large 80x36 are
   // owner sizes (G24b-j, the kit's macOS Small / XL boxes, D10:302); macOS 44x20 / 54x24 / 64x28 are kit boxes.
@@ -772,6 +782,10 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'tip-gap', ios: '12px', macos: '8px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-icon-size', ios: '34px', macos: '24px', ref: 'PROVISIONAL, TipKit is not in the kit' },
   { name: 'tip-close-size', ios: '28px', macos: '20px', ref: 'PROVISIONAL, TipKit is not in the kit' },
+  // Collection item lifted for a reorder (S15): the scale (a number) and the shadow. Apple gives no numbers (UIKit lifts a cell
+  // with a system default); the shadow reuses the form of the sheet shadow, smaller.
+  { name: 'collection-lift-scale', ios: '1.05', macos: '1.03', ref: 'S15 PROVISIONAL, no Apple number' },
+  { name: 'shadow-collection-lift', ios: '0 8px 24px rgb(0 0 0 / 0.25)', macos: '0 6px 18px rgb(0 0 0 / 0.25)', ref: 'S15 PROVISIONAL, no Apple number' },
   // App icon (S46-f): the corner radius is this fraction of the side (a number, not a length). Apple's icon corner ratio.
   { name: 'app-icon-radius-ratio', ios: '0.2237', macos: '0.2237', ref: 'S46 PROVISIONAL, the community figure for the icon mask; Apple publishes no ratio (' + APP_ICONS_HIG + ')' },
 ]);

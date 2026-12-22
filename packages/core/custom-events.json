@@ -7,6 +7,11 @@
       "reason": "No native event reports that a user asked to remove an item (the remove button or Delete and Backspace). The chip never removes itself (S07-e)."
     },
     {
+      "name": "glass-reorder",
+      "tag": "glass-collection",
+      "reason": "No native event reports a changed item order: change means the selection and has no from or to, and drop fires only for native drag and drop, not for the keyboard, the menu or the pointer drag."
+    },
+    {
       "name": "glass-refresh",
       "tag": "glass-refresh-control",
       "reason": "No native event says that the user asked for fresh data: scroll and scrollend report a position, and there is no pull event. It carries waitUntil(promise) so the control knows when the refresh ends (S41-h)."

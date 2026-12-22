@@ -10,6 +10,9 @@ import {
   GlassCheckbox,
   GlassChip,
   GlassCard,
+  GlassCarousel,
+  GlassCollection,
+  GlassCollectionItem,
   GlassAccordion,
   GlassDisclosureButton,
   GlassDisclosureChevron,
@@ -48,6 +51,7 @@ import {
   type GlassDisclosureGroupElement,
   type GlassButtonElement,
   type GlassBoxElement,
+  type GlassCollectionElement,
   type GlassButtonGroupElement,
   type GlassCardElement,
   type GlassEffectGroupElement,
@@ -170,6 +174,41 @@ export const wrongPressed = <GlassToggleButton pressed="yes" />;
 
 // @ts-expect-error `value` is a number
 export const wrongProgressValue = <GlassProgressBar value="half" />;
+
+// S15: the collection takes its settings and labels as props and `onGlassReorder` as a cancelable custom event; the carousel takes `controls` and `snap`.
+export const collection = (
+  <GlassCollection
+    ref={createRef<GlassCollectionElement>()}
+    label="Photos"
+    layout="grid"
+    selection="multiple"
+    reorderable
+    moreButton="always"
+    moveEarlierLabel="Earlier"
+    name="photos"
+    required
+    onGlassReorder={(e) => e.preventDefault()}
+    onChange={(e) => e.currentTarget.values}
+  >
+    <GlassCollectionItem value="a" selected>
+      A
+    </GlassCollectionItem>
+    <GlassCollectionItem value="b" disabled>
+      B
+    </GlassCollectionItem>
+  </GlassCollection>
+);
+export const carousel = (
+  <GlassCarousel label="Featured" controls="always" snap="center" previousLabel="Back" nextLabel="Forward" slideLabel="{index} of {count}">
+    <div>One</div>
+  </GlassCarousel>
+);
+
+// @ts-expect-error a collection layout that does not exist
+export const wrongCollectionLayout = <GlassCollection layout="masonry" />;
+
+// @ts-expect-error a carousel snap that does not exist
+export const wrongCarouselSnap = <GlassCarousel snap="end" />;
 
 // @ts-expect-error a skeleton shape that does not exist
 export const wrongSkeletonShape = <GlassSkeleton shape="triangle" />;
