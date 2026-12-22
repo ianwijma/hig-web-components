@@ -350,6 +350,26 @@ test('the buttons: native, named, controlling the scroller, disabled at the ends
   expect((await buttons()).map((entry) => entry.disabled)).toEqual([false, false]);
 });
 
+test('the buttons take a press up to the hit target (44 on a touch screen, 28 with a mouse) around the round shape', async () => {
+  await mount(carousel('platform="ios" controls="always" motion="none"'));
+  const hit = await page.evaluate(() => {
+    const root = document.querySelector('glass-carousel')!.shadowRoot!;
+    const button = root.querySelector('[part="next"]') as HTMLElement;
+    const box = button.getBoundingClientRect();
+    const token = parseFloat(getComputedStyle(button).getPropertyValue('--glass-size-hit-target'));
+    // The press area is the larger of the circle and the hit target (the border box minus the 1px border: 30 here).
+    const after = parseFloat(getComputedStyle(button, '::after').width);
+    // A point just outside the circle but inside the target takes the press when the target is larger than the circle.
+    const reach = (token - box.height) / 2;
+    const probe = reach > 1 ? root.elementFromPoint(box.left + box.width / 2, box.top - Math.min(reach - 1, 5)) : button;
+    return { token, size: box.width, after, probe: probe === button };
+  });
+  expect(hit.token).toBeGreaterThan(0);
+  expect(hit.after).toBeGreaterThanOrEqual(Math.min(hit.token, hit.size - 2));
+  expect(hit.after).toBe(Math.max(hit.size - 2, hit.token));
+  expect(hit.probe).toBe(true);
+});
+
 test('Shift+Tab walks the same stops as Tab through slides and buttons', async () => {
   await mount(`<button id="before">Before</button>${carousel('platform="macos" controls="always" motion="none"', slides(8, links))}<button id="after">After</button>`);
   const stop = () =>

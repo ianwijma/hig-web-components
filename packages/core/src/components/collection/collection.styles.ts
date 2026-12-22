@@ -62,6 +62,12 @@ export const collectionStyles = css`
   .row {
     display: contents;
   }
+  /* A finger lifts an item after a long press: the browser's own callout and text selection would open at the same time and cancel the pointer. */
+  :host(:state(reorderable)) ::slotted(glass-collection-item) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
   /* The row layout: one line of items of the minimum size, scrolled inline by the scroll view. */
   :host(:state(layout-row)) .grid {
     grid-template-columns: none;

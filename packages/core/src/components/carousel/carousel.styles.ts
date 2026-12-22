@@ -121,6 +121,17 @@ export const carouselStyles = css`
   }
   /* ---------------------------------------- end of the BUTTON LOOK block ---------------------------------------- */
 
+  /* The round button is smaller than the hit target (44 on iOS): ::after grows the area that takes the press. The button is
+     positioned (below), so the box is centred with auto margins, in either text direction. */
+  .button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    inline-size: max(100%, var(--glass-size-hit-target));
+    block-size: max(100%, var(--glass-size-hit-target));
+  }
+
   /* Where the buttons sit: centred on the block axis, over the first and last slide, half an inset in from the edge. */
   .button {
     position: absolute;

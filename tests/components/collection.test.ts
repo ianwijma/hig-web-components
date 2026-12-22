@@ -1450,6 +1450,172 @@ test('restore with selection off and reorderable restores the order, never a pen
   expect(await selectedValues()).toEqual([]);
 });
 
+test('an app that cancels the event and moves the focused node keeps the focus on it', async () => {
+  await mount(collection(4, 'reorderable'));
+  await recordReorders(true);
+  await focusItem(1);
+  await page.keyboard.press('Alt+ArrowRight');
+  expect(await order()).toEqual(['a', 'b', 'c', 'd']);
+  // The app moves the focused node itself (a framework render): the browser drops the focus while the node moves.
+  await page.evaluate(async () => {
+    const host = document.querySelector('glass-collection')!;
+    host.insertBefore(host.children[1]!, host.children[3]!);
+  });
+  expect(await order()).toEqual(['a', 'c', 'b', 'd']);
+  await page.waitForFunction(() => document.activeElement?.getAttribute('value') === 'b');
+  expect(await focusedValue()).toBe('b');
+});
+
+test('a touch press on an item of a reorderable collection does not open the browser menu; a mouse press and a plain collection are left alone', async () => {
+  await mount(collection(3, 'reorderable'));
+  const prevented = (pointerType: string) =>
+    page.evaluate((type) => {
+      const first = document.querySelector('glass-collection-item')!;
+      first.dispatchEvent(new PointerEvent('pointerdown', { pointerType: type, pointerId: 7, isPrimary: true, bubbles: true, composed: true, cancelable: true }));
+      const menu = new Event('contextmenu', { bubbles: true, composed: true, cancelable: true });
+      first.dispatchEvent(menu);
+      return menu.defaultPrevented;
+    }, pointerType);
+  expect(await prevented('touch')).toBe(true);
+  expect(await prevented('mouse')).toBe(false);
+  // The items take no text selection (and, in WebKit, no callout) while they can be lifted.
+  const userSelect = () => page.evaluate(() => getComputedStyle(document.querySelector('glass-collection-item')!).userSelect);
+  expect(await userSelect()).toBe('none');
+  await page.evaluate(() => document.querySelector('glass-collection')!.removeAttribute('reorderable'));
+  await settled();
+  expect(await userSelect()).toBe('auto');
+  expect(await prevented('touch')).toBe(false);
+});
+
+test('a collection in a disabled fieldset is no Tab stop; it is one again when the fieldset is enabled', async () => {
+  await mount(`<fieldset>${collection(3, 'reorderable')}</fieldset>`);
+  const tabindexes = () => page.evaluate(() => [...document.querySelectorAll('glass-collection-item')].map((el) => el.getAttribute('tabindex')));
+  expect(await tabindexes()).toEqual(['0', '-1', '-1']);
+  await page.evaluate(() => (document.querySelector('fieldset')!.disabled = true));
+  await settled();
+  expect(await tabindexes()).toEqual(['-1', '-1', '-1']);
+  await page.evaluate(() => (document.querySelector('fieldset')!.disabled = false));
+  await settled();
+  expect((await tabindexes()).filter((value) => value === '0').length).toBe(1);
+});
+
+test('items with a control: after F2 into it, Tab reaches the "more" button; Escape puts the item back as the Tab stop', async () => {
+  await mount(collection(3, 'reorderable', () => '', (i) => `<a href="#${i}">link</a>`));
+  const moreTabindex = () => item(0).evaluate((el) => el.shadowRoot!.querySelector('.more-button')!.getAttribute('tabindex'));
+  await focusItem(0);
+  expect(await moreTabindex()).toBe('-1');
+  await page.keyboard.press('F2');
+  expect(await page.evaluate(() => document.activeElement?.localName)).toBe('a');
+  expect(await moreTabindex()).toBe('0');
+  await page.keyboard.press('Tab');
+  expect(await item(0).evaluate((el) => el.shadowRoot!.activeElement?.classList.contains('more-button') ?? false)).toBe(true);
+  await page.keyboard.press('Escape');
+  expect(await focusedValue()).toBe('a');
+  expect(await moreTabindex()).toBe('-1');
+  // Focus that leaves the item for good takes the button out of the Tab order again.
+  await page.keyboard.press('F2');
+  expect(await moreTabindex()).toBe('0');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.waitForFunction(() => document.querySelector('glass-collection-item')!.shadowRoot!.querySelector('.more-button')!.getAttribute('tabindex') === '-1');
+});
+
+test('values set before define() is applied when the collection is defined', async () => {
+  await page.evaluate(async () => {
+    document.body.innerHTML = '<glass-collection selection="multiple" label="Photos"><glass-collection-item value="a">a</glass-collection-item><glass-collection-item value="b">b</glass-collection-item><glass-collection-item value="c">c</glass-collection-item></glass-collection>';
+    (document.querySelector('glass-collection') as CollectionEl).values = ['b', 'c'];
+    window.glassCollection.defineAll();
+    const all = [...document.querySelectorAll('glass-collection, glass-collection-item')] as CollectionEl[];
+    for (let i = 0; i < 3; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.all(all.map((el) => el.updateComplete));
+    }
+  });
+  expect(await selectedValues()).toEqual(['b', 'c']);
+});
+
+test('the glass of the more button and the menu follows a live switch of the renderer (css, svg, webgl) and the state stays', async () => {
+  await mount(collection(4, 'reorderable selection="multiple" more-button="always"'));
+  await page.evaluate(() => {
+    window.glassCollection.registerRenderer(window.glassCollection.webglRenderer);
+    window.glassCollection.configure({ renderer: 'css' });
+  });
+  await focusItem(1);
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.waitForFunction(() => document.querySelectorAll('glass-collection-item')[2]!.getAttribute('value') === 'b');
+  await item(2).click({ position: { x: 10, y: 30 } });
+  await item(2).locator('[part="more"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('glass-collection-item')[2]!.shadowRoot!.querySelector('glass-menu')?.matches(':popover-open'));
+  const snapshot = () =>
+    page.evaluate(() => {
+      const host = document.querySelector('glass-collection') as CollectionEl;
+      const found = new Set<string>();
+      const walk = (root: ParentNode) => {
+        for (const el of root.querySelectorAll('*')) {
+          if ('activeRenderer' in el) found.add(String((el as unknown as { activeRenderer: unknown }).activeRenderer));
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
+      walk(host);
+      const items = [...host.querySelectorAll('glass-collection-item')];
+      return {
+        renderers: [...found],
+        order: items.map((el) => el.getAttribute('value')),
+        selected: host.values,
+        menuOpen: items[2]!.shadowRoot!.querySelector('glass-menu')!.matches(':popover-open'),
+        buttons: items.filter((el) => el.shadowRoot!.querySelector('[part="more"]')).length,
+      };
+    });
+  const before = await snapshot();
+  expect(before.renderers).toEqual(['css']);
+  expect(before.order).toEqual(['a', 'c', 'b', 'd']);
+  expect(before.selected).toEqual(['b']);
+  expect(before.menuOpen).toBe(true);
+  expect(before.buttons).toBe(4);
+  for (const renderer of ['svg', 'webgl', 'css']) {
+    await page.evaluate((name) => window.glassCollection.configure({ renderer: name as 'css' }), renderer);
+    await page.waitForFunction((name) => {
+      const names = new Set<string>();
+      const walk = (root: ParentNode) => {
+        for (const el of root.querySelectorAll('*')) {
+          if ('activeRenderer' in el) names.add(String((el as unknown as { activeRenderer: unknown }).activeRenderer));
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
+      walk(document.querySelector('glass-collection')!);
+      return names.size === 1 && names.has(name);
+    }, renderer);
+    const after = await snapshot();
+    expect(after.renderers).toEqual([renderer]);
+    expect({ ...after, renderers: [] }).toEqual({ ...before, renderers: [] });
+  }
+  await page.evaluate(() => window.glassCollection.resetConfig());
+}, 30000);
+
+test('the gestures setting is read at the four steps: default, global, glass-config area, the collection\'s own attribute', async () => {
+  const lifts = async (markup: string) => {
+    await mount(markup);
+    const a = await centre(0);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 30, a.y, { steps: 4 });
+    const lifted = await isLifted(0);
+    await page.mouse.up();
+    return lifted;
+  };
+  // Default: on.
+  expect(await lifts(collection(3, 'reorderable'))).toBe(true);
+  // Global: off.
+  await page.evaluate(() => window.glassCollection.configure({ gestures: false }));
+  expect(await lifts(collection(3, 'reorderable'))).toBe(false);
+  // The area beats the global setting.
+  expect(await lifts(`<glass-config gestures="true">${collection(3, 'reorderable')}</glass-config>`)).toBe(true);
+  // The collection's own attribute beats the area; the other way round too.
+  expect(await lifts(`<glass-config gestures="true">${collection(3, 'reorderable gestures="false"')}</glass-config>`)).toBe(false);
+  await page.evaluate(() => window.glassCollection.resetConfig());
+  expect(await lifts(`<glass-config gestures="false">${collection(3, 'reorderable gestures="true"')}</glass-config>`)).toBe(true);
+  expect(await lifts(`<glass-config gestures="false">${collection(3, 'reorderable')}</glass-config>`)).toBe(false);
+});
+
 test('define(GlassCollection) lists the item as a dependency', async () => {
   expect(await page.evaluate(() => (window.glassCollection.GlassCollection as unknown as { dependencies: unknown[] }).dependencies.includes(window.glassCollection.GlassCollectionItem))).toBe(true);
 });

@@ -176,6 +176,12 @@ export class GlassCollectionItem extends GlassElement {
     return true;
   }
 
+  /** @internal Puts the "more" button in the Tab order of the item (focus is in its controls) or takes it out again. */
+  _setMoreTabbable(on: boolean): void {
+    const button = this.renderRoot.querySelector<HTMLElement>('.more-button');
+    if (button) button.tabIndex = on ? 0 : -1;
+  }
+
   /** True once the menu was asked for: it is made then, not before (a long collection has no menu per item until one is used). */
   #menuWanted = false;
   /** True when the press that is ending was on an open menu's button: light dismiss closed the menu, the click must not open it again. */

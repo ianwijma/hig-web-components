@@ -324,9 +324,20 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     onKeyDown: (event, item) => this.#onKey(event, item as GlassCollectionItem),
   });
 
+  /** The item that held focus when the app was asked to move it (a cancelled `glass-reorder`): focus returns to it after the move. */
+  #refocus: GlassCollectionItem | null = null;
+  /** The item whose "more" button is in the Tab order now (F2 into its controls, APG cell with widgets). */
+  #widgetItem: GlassCollectionItem | null = null;
+
   constructor() {
     super();
     registerCollectionOwner(this);
+    // `values` set before `define()` is an own property that hides the accessor: keep it, and set it through the accessor.
+    if (Object.hasOwn(this, 'values')) {
+      const early = (this as { values?: readonly string[] }).values;
+      delete (this as { values?: unknown }).values;
+      if (early) this.values = early;
+    }
   }
 
   // --- What the items ask for ---
@@ -534,6 +545,11 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     }
     this.#grid.sync();
     this.#reflow();
+    // The app moved the focused item after it cancelled `glass-reorder`: focus is on the body now, so it goes back to the item.
+    const refocus = this.#refocus;
+    this.#refocus = null;
+    const root = this.getRootNode() as Document | ShadowRoot;
+    if (refocus && refocus.parentElement === this && (!root.activeElement || root.activeElement === this.ownerDocument.body)) this.#grid.focusItem(refocus);
     // An item that is lifted and left the collection ends the drag: nothing may keep listening for it.
     if (this.#drag && this.#drag.item.parentElement !== this) this.#abortDrag();
     this.#morphChange(items);
@@ -864,6 +880,7 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
       const popoverOpen = event.composedPath().some((node) => node instanceof Element && node.matches(':popover-open'));
       if (event.key === 'Escape' && !event.defaultPrevented && !popoverOpen) {
         event.preventDefault();
+        this.#leaveWidgets();
         this.#grid.focusItem(item);
       }
       return true;
@@ -901,7 +918,7 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
         // An item with a control inside: Enter goes into it. Without one, Enter is the click of the item.
         const control = firstFocusableControl(item);
         event.preventDefault();
-        if (control) control.focus();
+        if (control) this.#enterWidgets(item, control);
         else if (!this.#isDisabled(item) && !event.repeat) this.#click(item);
         return true;
       }
@@ -910,7 +927,7 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
         const control = firstFocusableControl(item);
         if (!control && !item._focusMore()) return;
         event.preventDefault();
-        control?.focus();
+        if (control) this.#enterWidgets(item, control);
         return true;
       }
     }
@@ -926,6 +943,36 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
       return true;
     }
   }
+
+  /**
+   * Focus goes into the item's controls (APG grid, cell with several widgets). The "more" button joins the Tab order of the item
+   * for as long as focus stays inside it, so Tab reaches it after the last control. Escape or focus leaving the item ends it.
+   */
+  #enterWidgets(item: GlassCollectionItem, control: HTMLElement): void {
+    this.#leaveWidgets();
+    this.#widgetItem = item;
+    item._setMoreTabbable(true);
+    control.focus();
+  }
+
+  #leaveWidgets(): void {
+    this.#widgetItem?._setMoreTabbable(false);
+    this.#widgetItem = null;
+  }
+
+  readonly #onFocusOut = (): void => {
+    const item = this.#widgetItem;
+    if (!item) return;
+    // Focus is on its way to the next element: look again when it has arrived.
+    setTimeout(() => {
+      if (this.#widgetItem === item && !item.matches(':focus-within')) this.#leaveWidgets();
+    }, 0);
+  };
+
+  /** A touch press that may lift an item must not open the browser's own menu at the long press (it would cancel the pointer). */
+  readonly #onContextMenu = (event: Event): void => {
+    if (this.#pressTouch && (this.#pressItem !== null || this.#drag !== null)) event.preventDefault();
+  };
 
   /** Clicks the item with the keyboard: a native `click` the app can listen to. It does not change a multiple selection. */
   #click(item: GlassCollectionItem): void {
@@ -1047,7 +1094,12 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     const from = items.indexOf(item);
     const target = Math.min(Math.max(to, 0), items.length - 1);
     if (from < 0 || target === from) return;
-    if (this.#fire(item, from, target, keyboard)) this.#applyMove(item, target);
+    // An app that cancels the event and moves the node itself drops the focus (the node leaves the DOM for a moment): remember where it was.
+    const focused = items.find((candidate) => candidate.matches(':focus-within')) ?? null;
+    if (this.#fire(item, from, target, keyboard)) {
+      this.#refocus = null;
+      this.#applyMove(item, target);
+    } else this.#refocus = focused;
     // Said also when the app cancelled the event to render the new order itself: the user has moved the item either way.
     announce(fillTemplate((this.moveLabel ?? '').trim() || DEFAULT_MOVE_LABEL, { item: this.#labelOf(item), index: target + 1, count: items.length }));
     item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -1526,6 +1578,8 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     this.addEventListener('pointerdown', this.#onPointerDown);
     this.addEventListener('pointerdown', this.#onPressCapture, true);
     this.addEventListener('click', this.#onClick);
+    this.addEventListener('contextmenu', this.#onContextMenu);
+    this.addEventListener('focusout', this.#onFocusOut);
     // A finger lifts an item after a long press (a swipe still scrolls); the tracker takes it from there.
     this.#stopLongPress = attachLongPress(this, {
       onLongPress: (event) => {
@@ -1561,6 +1615,9 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     this.removeEventListener('pointerdown', this.#onPointerDown);
     this.removeEventListener('pointerdown', this.#onPressCapture, true);
     this.removeEventListener('click', this.#onClick);
+    this.removeEventListener('contextmenu', this.#onContextMenu);
+    this.removeEventListener('focusout', this.#onFocusOut);
+    this.#leaveWidgets();
     super.disconnectedCallback();
   }
 
@@ -1572,6 +1629,7 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     const mode = this.#mode;
     this.setCustomState('selectable', mode !== 'none');
     this.setCustomState('layout-row', this.layout === 'row');
+    this.setCustomState('reorderable', this.reorderable && !this.formDisabled);
     this.internals.role = 'grid';
     this.internals.ariaMultiSelectable = mode === 'multiple' ? 'true' : null;
     this.internals.ariaLabel = (this.label ?? '').trim() || null;
@@ -1614,6 +1672,8 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     const disabled = this.formDisabled;
     const disabledChanged = this.#wasDisabled !== undefined && this.#wasDisabled !== disabled;
     this.#wasDisabled = disabled;
+    // Every item is disabled now (or none is any more): the roving Tab stop follows, so a disabled collection is no Tab stop.
+    if (disabledChanged) this.#grid.sync();
     if (disabledChanged || ['reorderable', 'moreButton', 'moreLabel', 'moveEarlierLabel', 'moveLaterLabel', 'moveToStartLabel', 'moveToEndLabel'].some((name) => changed.has(name))) {
       for (const item of this.#items()) item._ownerChanged();
     }
