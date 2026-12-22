@@ -188,6 +188,7 @@ export const States = framesStory([
   { name: 'long message', attributes: { message: 'You can’t undo this. The photo is removed from this device and from every device that is signed in with the same account.' }, buttons: CANCEL_PRIMARY },
   { name: 'disabled button', buttons: '<glass-button button-role="cancel">Cancel</glass-button><glass-button button-role="primary" disabled>Delete</glass-button>' },
   ...GLASS_LEVELS.map((level): Frame => ({ name: `glass level ${level}`, attributes: { 'glass-level': level }, buttons: CANCEL_PRIMARY })),
+  { name: 'glass level clear destructive', attributes: { 'glass-level': 'clear' }, buttons: CANCEL_DESTRUCTIVE },
   { name: 'RTL two buttons', attributes: { dir: 'rtl' }, buttons: CANCEL_PRIMARY },
   { name: 'RTL three buttons', attributes: { dir: 'rtl' }, buttons: THREE },
 ]);

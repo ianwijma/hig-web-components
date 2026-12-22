@@ -785,6 +785,64 @@ test('alert(): more than three actions warns', async () => {
   expect(warnings.some((w) => /4 actions/.test(w))).toBe(true);
 });
 
+// Clear level (G8b-d, G24b-t): the 35% dark dim is drawn, so the slotted buttons resolve their colours as in dark mode.
+
+const NORMAL_BUTTONS = `<glass-button button-role="cancel">Cancel</glass-button><glass-button button-role="destructive">Delete</glass-button><button type="button">Native</button>`;
+
+/** The label colours (rgb) and fills of the slotted buttons: the inner base of a glass-button, the button itself for a native one. */
+async function buttonColours(): Promise<{ cancel: string; destructive: string; native: string; cancelFill: string }> {
+  return page.evaluate(() => {
+    const alert = document.getElementById('a')!;
+    const base = (el: Element): HTMLElement => el.shadowRoot!.querySelector<HTMLElement>('[part="base"]')!;
+    const [cancel, destructive] = [...alert.querySelectorAll('glass-button')];
+    return {
+      cancel: getComputedStyle(base(cancel!)).color,
+      destructive: getComputedStyle(base(destructive!)).color,
+      native: getComputedStyle(alert.querySelector('button')!).color,
+      cancelFill: getComputedStyle(cancel!.shadowRoot!.querySelector('.fill')!).backgroundColor,
+    };
+  });
+}
+
+/** WCAG contrast of an `rgb()` or `color(srgb ...)` string over black. */
+function contrastOverBlack(colour: string): number {
+  const numbers = colour.match(/-?[\d.]+/g)!.map(Number);
+  const srgb = colour.startsWith('color(') ? numbers.slice(0, 3) : numbers.slice(0, 3).map((n) => n / 255);
+  const [r, g, b] = srgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) / 0.05;
+}
+
+async function coloursFor(scheme: 'light' | 'dark', attributes: string, transparency = 'full'): Promise<Awaited<ReturnType<typeof buttonColours>>> {
+  await openPage({ ...PHONE, colorScheme: scheme });
+  // `transparency` is a global setting: it is read from `<html>`.
+  await page.evaluate((value) => document.documentElement.setAttribute('transparency', value), transparency);
+  await mount(alertMarkup(attributes, NORMAL_BUTTONS));
+  await open();
+  return buttonColours();
+}
+
+test('clear level in light mode: the cancel, destructive and native button labels are the dark-mode colours and pass 4.5:1 over the dim', async () => {
+  const clearLight = await coloursFor('light', 'glass-level="clear"');
+  const clearDark = await coloursFor('dark', 'glass-level="clear"');
+  const regularLight = await coloursFor('light', 'glass-level="regular"');
+  expect(clearLight.cancel).toBe(clearDark.cancel);
+  expect(clearLight.destructive).toBe(clearDark.destructive);
+  expect(clearLight.native).toBe(clearDark.native);
+  expect(clearLight.cancelFill).toBe(clearDark.cancelFill);
+  // Not the dark-blue label of light mode.
+  expect(clearLight.cancel).not.toBe(regularLight.cancel);
+  expect(clearLight.destructive).not.toBe(regularLight.destructive);
+  for (const label of [clearLight.cancel, clearLight.destructive, clearLight.native]) expect(contrastOverBlack(label)).toBeGreaterThanOrEqual(4.5);
+});
+
+test('clear level under Reduce Transparency (no dim): the buttons keep their light-mode colours', async () => {
+  const reduced = await coloursFor('light', 'glass-level="clear"', 'reduced');
+  const regular = await coloursFor('light', 'glass-level="regular"');
+  expect(reduced.cancel).toBe(regular.cancel);
+  expect(reduced.destructive).toBe(regular.destructive);
+  expect(reduced.native).toBe(regular.native);
+});
+
 // Accessibility
 
 test('axe finds nothing', async () => {

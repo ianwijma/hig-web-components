@@ -187,6 +187,11 @@ export const alertStyles = css`
     color: var(--glass-color-background);
   }
 
+  /* The clear level draws a dark dim (G8b-d), and the surface turns the label tokens light for it (G24b-t). The fill and text shades of the buttons are light-dark() tokens, so the buttons resolve them as in dark mode while the dim is drawn (not under Reduce Transparency or Increase Contrast: \`glass-dimmed\` is off there). */
+  .surface:state(glass-dimmed) ::slotted(:is(glass-button, button)) {
+    color-scheme: dark;
+  }
+
   /* Forced colours: system colours and a line around the alert. */
   @media (forced-colors: active) {
     dialog[part='dialog'] {
