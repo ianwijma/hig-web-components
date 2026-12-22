@@ -231,6 +231,8 @@ export const listRowStyles = css`
    */
   :host(:state(swipe-actions)) {
     position: relative;
+    /* The row box moves outside the host while it is swiped: the row clips it, as the cell of a table view does. */
+    overflow: clip;
   }
   :host(:state(swipe-actions)) slot[name='swipe-actions'] {
     display: block;

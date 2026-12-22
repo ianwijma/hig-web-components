@@ -46,9 +46,13 @@ interface Cell {
 }
 
 /** A list of two rows; the first has actions on both sides: Unread (leading), Delete and Flag (trailing, Delete outermost). */
-function swipeList(cell: Cell): HTMLElement {
+function swipeList(cell: Cell, deferOpen: boolean): HTMLElement {
   const list = el('glass-list', { style: WIDTH, 'aria-label': 'Inbox', variant: 'plain', ...cell.list });
-  const swipe = el('glass-swipe-actions', { slot: 'swipe-actions', label: 'Message actions', ...cell.swipe });
+  const { open, ...rest } = cell.swipe ?? {};
+  // A held drag sends a pointerdown that the document sees: an open row elsewhere on the page would close ("a press outside closes").
+  // So when the story holds drags, the open rows are opened after them (`show()`, see `grid`).
+  const swipe = el('glass-swipe-actions', { slot: 'swipe-actions', label: 'Message actions', ...(deferOpen ? rest : cell.swipe) });
+  if (deferOpen && open) swipe.dataset.openAfter = String(open);
   const platform = cell.list?.platform;
   const own: Record<string, string> = platform ? { platform: String(platform) } : {};
   swipe.append(
@@ -85,21 +89,28 @@ function grid(cells: Cell[]): HTMLElement {
   // Rows skip their paint while they are off screen (`content-visibility: auto`): the story draws all of them.
   root.append(el('style', {}, 'glass-list-row { content-visibility: visible; }'));
   let pending = 0;
+  const holds: Promise<void>[] = [];
+  const deferOpen = cells.some((cell) => cell.drag !== undefined);
   for (const cell of cells) {
     const wrapper = el('div');
-    const list = swipeList(cell);
+    const list = swipeList(cell, deferOpen);
     wrapper.append(el('div', {}, cell.name), list);
     root.append(wrapper);
     if (cell.drag !== undefined) {
       pending += 1;
       root.dataset.holding = String(pending);
       const row = list.querySelector<HTMLElement>('glass-list-row')!;
-      void hold(row, cell.drag).finally(() => {
-        pending -= 1;
-        if (pending > 0) root.dataset.holding = String(pending);
-        else root.removeAttribute('data-holding');
-      });
+      holds.push(hold(row, cell.drag));
     }
+  }
+  if (deferOpen) {
+    root.dataset.holding = String(pending);
+    void Promise.allSettled(holds)
+      .then(async () => {
+        const swipes = [...root.querySelectorAll<GlassSwipeActions>('glass-swipe-actions[data-open-after]')];
+        await Promise.all(swipes.map((swipe) => swipe.show(swipe.dataset.openAfter as 'leading' | 'trailing')));
+      })
+      .finally(() => root.removeAttribute('data-holding'));
   }
   return root;
 }

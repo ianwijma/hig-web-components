@@ -142,7 +142,8 @@ test('a label that is not a <label> names the control with aria-labelledby, and 
 });
 
 test('a click on the label focuses the control (for), and on a non-labelable control', async () => {
-  await mount(IN_LIST(NAME_ROW + '<glass-form-row><label slot="label">Volume</label><div role="slider" tabindex="0"></div></glass-form-row>'));
+  // The first input is not required: a required empty one turns invalid on blur and its error text would push the second row down between mousedown and click (WebKit, Firefox).
+  await mount(IN_LIST('<glass-form-row><label slot="label">Name</label><input name="name"></glass-form-row><glass-form-row><label slot="label">Volume</label><div role="slider" tabindex="0"></div></glass-form-row>'));
   await page.locator('label').first().click();
   expect(await page.evaluate(() => document.activeElement?.localName)).toBe('input');
   await page.locator('label').last().click();
@@ -306,7 +307,8 @@ test('no press highlight and no Tab stop on the row itself, also in a list', asy
 });
 
 test('accessible name and description of the control come from the label, help and (while invalid) the error', async () => {
-  test.skipIf(engineName !== 'chromium');
+  // The accessibility tree comes from CDP, which only Chromium has.
+  if (engineName !== 'chromium') return;
   await mount(IN_LIST(NAME_ROW));
   expect(await accessible("document.querySelector('input')")).toEqual({ name: 'Name', description: 'As shown on your passport.' });
   await page.evaluate(() => document.querySelector('glass-form-row')!.setAttribute('invalid', ''));

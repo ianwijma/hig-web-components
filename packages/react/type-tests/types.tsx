@@ -19,6 +19,7 @@ import {
   GlassDisclosureGroup,
   GlassDisclosureTriangle,
   GlassEffectGroup,
+  GlassFormRow,
   GlassIconButton,
   GlassInspector,
   GlassLink,
@@ -43,6 +44,7 @@ import {
   GlassSplitPane,
   GlassSplitView,
   GlassStepper,
+  GlassSwipeActions,
   GlassSwitch,
   GlassSurface,
   GlassToggleButton,
@@ -69,6 +71,7 @@ import {
   type GlassSplitPaneElement,
   type GlassSplitViewElement,
   type GlassStepperElement,
+  type GlassSwipeActionsElement,
   type GlassSwitchElement,
 } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
@@ -372,6 +375,37 @@ export const wrongSelected = <GlassListRow selected="yes" />;
 
 // @ts-expect-error a section has no selection
 export const sectionSelection = <GlassListSection selection="single" />;
+
+// Swipe actions and the form row (S14): the swipe actions have no event of their own (the action is the native `click` of its button).
+const swipeRef = createRef<GlassSwipeActionsElement>();
+export const swipeActions = (
+  <GlassList>
+    <GlassListRow>
+      Message
+      <GlassSwipeActions ref={swipeRef} slot="swipe-actions" fullSwipe="trailing" open="" label="Actions">
+        <GlassButton slot="leading">Unread</GlassButton>
+        <GlassButton slot="trailing" buttonRole="destructive" onClick={() => {}}>
+          Delete
+        </GlassButton>
+      </GlassSwipeActions>
+    </GlassListRow>
+    <GlassFormRow invalid>
+      <label slot="label">Name</label>
+      <input name="name" required />
+      <span slot="error">Enter your name.</span>
+    </GlassFormRow>
+  </GlassList>
+);
+export const swipeOpen: '' | 'leading' | 'trailing' | undefined = swipeRef.current?.open;
+
+// @ts-expect-error an edge that does not exist
+export const wrongSwipeOpen = <GlassSwipeActions open="top" />;
+
+// @ts-expect-error a full swipe value that does not exist
+export const wrongFullSwipe = <GlassSwipeActions fullSwipe="all" />;
+
+// @ts-expect-error `invalid` is a boolean
+export const wrongInvalid = <GlassFormRow invalid="yes" />;
 
 // The split view, its panes and the inspector (S36): numbers for the widths, `onToggle` gets a ToggleEvent, the refs are the element classes.
 const splitRef = createRef<GlassSplitViewElement>();

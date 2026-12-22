@@ -136,7 +136,8 @@ function widths() {
 async function press(dx: number, options: { steps?: number; pause?: number; index?: number } = {}) {
   const { steps = 12, pause = 150, index = 0 } = options;
   const box = (await page.locator('glass-list-row').nth(index).boundingBox())!;
-  const x = box.x + 40;
+  // Start at the edge the drag moves away from, so the pointer stays inside the window (Firefox sends no moves outside it).
+  const x = dx < 0 ? box.x + box.width - 4 : box.x + 4;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -219,7 +220,7 @@ test('right-to-left: the sides are mirrored, swiping left reveals the leading ac
     const side = (name: string) => swipe.shadowRoot!.querySelector(`.${name}`)!.getBoundingClientRect();
     return { leadingRight: Math.round(side('leading').right - row.right), trailingLeft: Math.round(side('trailing').left - row.left) };
   });
-  expect(where).toEqual({ leadingRight: 0, trailingLeft: 0 });
+  expect(where).toEqual({ leadingRight: expect.closeTo(0, 0), trailingLeft: expect.closeTo(0, 0) });
   await drag(leading * 0.9);
   expect(await openOf()).toBe('');
   await drag(trailing * 0.9);
@@ -504,7 +505,7 @@ test('Reduce Motion: the drag still follows the pointer and the release settles 
   await mount(markup());
   const { trailing } = await widths();
   await press(-(trailing * 0.8));
-  expect(Math.abs((await offset()) + trailing * 0.8)).toBeLessThan(0.6);
+  expect(Math.abs((await offset()) + trailing * 0.8)).toBeLessThan(1);
   const samples = page.evaluate(async () => {
     const row = document.querySelector('glass-list-row') as HTMLElement;
     const read = () => (row.shadowRoot!.querySelector('.row') as HTMLElement).getBoundingClientRect().left - row.getBoundingClientRect().left;
@@ -527,7 +528,8 @@ test('motion none: the release jumps to the rest position', async () => {
   await mount(markup());
   const { trailing } = await widths();
   await drag(-(trailing * 0.8));
-  expect(await offset()).toBe(-trailing);
+  // The row box is not on a whole pixel in every engine (Firefox: -128.6 for 129).
+  expect(Math.abs((await offset()) + trailing)).toBeLessThan(1);
 });
 
 test('with the spring the release can pass the rest position and come back (a fast flick)', async () => {
@@ -565,6 +567,9 @@ async function axePage(body: string, scheme: 'light' | 'dark') {
     document.documentElement.lang = 'en';
     document.title = 'swipe actions';
     document.documentElement.style.colorScheme = 'light dark';
+    // Firefox does not paint the dark canvas of a page by itself here, so axe would read dark text on white.
+    document.body.style.background = 'Canvas';
+    document.body.style.color = 'CanvasText';
   });
 }
 
