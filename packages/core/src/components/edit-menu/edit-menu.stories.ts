@@ -98,7 +98,7 @@ export const Default: StoryObj = {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'configure({ editMenu: "apple" })';
-    button.setAttribute('style', 'position: relative; margin-block-end: 12px;');
+    button.setAttribute('style', 'position: relative; margin-block-end: 12px; color: var(--glass-color-label); background: var(--glass-color-background-secondary); border: 1px solid var(--glass-color-label-tertiary); border-radius: 6px; padding: 4px 10px; font: inherit;');
     button.addEventListener('click', () => {
       configure({ editMenu: 'apple' });
       note.textContent = 'editMenu is "apple": select text and right-click, or press Shift+F10.';

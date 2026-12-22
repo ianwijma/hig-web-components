@@ -128,6 +128,10 @@ export const InForm: StoryObj = {
     const reset = document.createElement('button');
     reset.type = 'reset';
     reset.textContent = 'Reset';
+    // Token colours, so the label reads in light and dark (the browser's own button colours do not follow the toolbar scheme).
+    for (const native of [submit, reset]) {
+      native.setAttribute('style', 'color: var(--glass-color-label); background: var(--glass-color-background-secondary); border: 1px solid var(--glass-color-label-tertiary); border-radius: 6px; padding: 4px 10px; font: inherit;');
+    }
     form.append(submit, reset, output);
     root.append(form);
     void customElements.whenDefined('glass-pop-up-button').then(() => requestAnimationFrame(show));

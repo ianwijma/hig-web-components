@@ -62,6 +62,8 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // each cell: their placements story runs with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
 // The toolbars (S32) have an `overflow-open` story: the overflow menu of each bar is open in its picture, so it follows the overlay wait too.
 const TOOLBAR_OPEN_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
+// The open stories of the menu buttons, the context menu and the edit menu (S19) show a menu open in their picture: they follow the overlay wait and the menu rules.
+const S19_OPEN_STORIES = /^components-(pull-down-button--open|pop-up-button--open|context-menu--(states|sizes)|edit-menu--(states|sizes|apple-ios-bar|apple-macos-menu))$/;
 const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
 // the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
@@ -73,8 +75,11 @@ const TOOLBAR_SVG_STORIES = /^components-(toolbar|bottom-toolbar)--sizes$|^compo
 // by side and has no toolbar variants: its cells ask for their renderer themselves.)
 // The menu (S10) is on the popover base and has the same picture cost, so its stories follow the same rule: css pictures of all of them,
 // svg and WebGL pictures of the `sections` story (a section title, separators, a destructive row) in both platforms.
-const MENU_STORIES = /^components-menu(-item|-section)?--/;
-const POPOVER_STORIES = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
+// The S19 open stories are menus too: css pictures of all, svg and WebGL pictures only where the story is listed in POPOVER_WEBGL_STORIES (none).
+const MENU_STORIES_BASE = /^components-menu(-item|-section)?--/;
+const MENU_STORIES = { test: (id: string): boolean => MENU_STORIES_BASE.test(id) || S19_OPEN_STORIES.test(id) };
+const POPOVER_STORIES_BASE = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
+const POPOVER_STORIES = { test: (id: string): boolean => POPOVER_STORIES_BASE.test(id) || S19_OPEN_STORIES.test(id) };
 const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$/;
 const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
@@ -150,7 +155,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               return bars.length > 0 && bars.every((bar) => bar.shadowRoot?.querySelector('.menu')?.matches(':popover-open'));
             });
           }
-          if (OVERLAY_STORIES.test(story.id)) {
+          if (OVERLAY_STORIES.test(story.id) || S19_OPEN_STORIES.test(story.id)) {
             // A popover fades and scales in when it opens: take the picture once every animation, also in shadow roots, has ended.
             await page.waitForFunction(() => {
               const running = (animation: Animation) => animation.pending || animation.playState === 'running';
@@ -166,7 +171,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               () =>
                 new Promise<void>((resolve) => {
                   const read = () =>
-                    [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu')]
+                    [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu, glass-context-menu, glass-edit-menu')]
                       .map((popover) => {
                         const surface = popover.shadowRoot?.querySelector('glass-surface');
                         const layer = surface?.shadowRoot?.querySelector<HTMLElement>('.layer');
