@@ -116,7 +116,7 @@ export class GlassMenu extends GlassPopoverBase {
   /** Roving focus over the items of this menu (not the ones of its submenus), in document order, with wrap. */
   readonly #roving = new RovingFocusController(this, {
     items: () => this.#items(),
-    orientation: 'vertical',
+    orientation: () => this.menuOrientation,
     wrap: true,
     isDisabled: (item) => item.hasAttribute('disabled') || (item as Partial<GlassMenuItem>).disabled === true || item.getAttribute('aria-disabled') === 'true',
     onSync: () => this.#syncToggle(),
@@ -158,6 +158,14 @@ export class GlassMenu extends GlassPopoverBase {
   /** @internal The items read it: the class shows no shortcuts (see `hideShortcuts`). */
   get _hideShortcuts(): boolean {
     return (this.constructor as typeof GlassMenu).hideShortcuts;
+  }
+
+  /**
+   * Which arrow keys move through the items and the `aria-orientation` of the menu box. A subclass whose items sit in a row (the iOS
+   * edit menu bar, S19) answers `horizontal`; call `requestUpdate()` when the answer changes. Not public API.
+   */
+  protected get menuOrientation(): 'vertical' | 'horizontal' {
+    return 'vertical';
   }
 
   /** @internal True while a typeahead search is running: a Space belongs to the search. */
@@ -402,7 +410,7 @@ export class GlassMenu extends GlassPopoverBase {
 
   protected override render(): TemplateResult {
     return this.renderPanel(
-      html`<div class="menu" part="menu" role="menu" aria-orientation="vertical" aria-label=${this.label ? this.label : nothing}>
+      html`<div class="menu" part="menu" role="menu" aria-orientation=${this.menuOrientation} aria-label=${this.label ? this.label : nothing}>
         <slot></slot>
       </div>`,
     );
