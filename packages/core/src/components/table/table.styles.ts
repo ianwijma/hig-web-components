@@ -71,6 +71,9 @@ export const tableStyles = [
       text-align: start;
       vertical-align: middle;
       white-space: nowrap;
+      /* The grown touch target of a narrow sort button stays inside its own cell: sticky cells paint over each other, so a target
+         that spilled out would cover the resize handle of the cell before it. */
+      overflow: clip;
     }
     th[data-align='center'],
     td[data-align='center'] {
@@ -161,6 +164,11 @@ export const tableStyles = [
     /* A resize handle sits at the inline end of its header cell, inside the cell. */
     [part='divider'] {
       inset-inline-end: 0;
+    }
+    /* The header cell clips (so the touch target of a sort button stays in its cell): the focus ring of a handle is drawn inside the
+       handle, the way list rows draw theirs inside the row. */
+    [part='divider']:focus-visible {
+      outline-offset: calc(var(--glass-width-focus-ring) * -1);
     }
     td {
       box-sizing: border-box;

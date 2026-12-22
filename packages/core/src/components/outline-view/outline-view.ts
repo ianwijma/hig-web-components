@@ -323,6 +323,17 @@ export class GlassOutlineView extends GlassTableBase {
     const reset = this.#resetPending;
     this.#resetPending = false;
     if (this.hasUpdated && !reset && !['expandedIds', 'rows', 'selection'].some((name) => changed.has(name))) return;
+    const { hidden, visibleAbove } = this.#hiddenRows(shown);
+    this.#dropHiddenSelection(hidden, visibleAbove);
+    const active = this.activeRowId;
+    if (active && hidden(active)) {
+      const above = visibleAbove(active);
+      if (above !== null) this.#refocus = { id: above, focus: this.#hasFocusOn(active) };
+    }
+  }
+
+  /** Which rows are hidden (in the tree, closed away) and the nearest row above one that is on screen and not disabled (it refuses the focus), or `null`. */
+  #hiddenRows(shown: ReadonlySet<string>): { hidden: (id: string) => boolean; visibleAbove: (id: string) => string | null } {
     const parents = new Map<string, string | null>();
     const disabled = new Set<string>();
     const walk = (rows: readonly GlassTableRow[], parent: string | null): void => {
@@ -334,25 +345,30 @@ export class GlassOutlineView extends GlassTableBase {
     };
     walk(this.rows, null);
     const hidden = (id: string): boolean => parents.has(id) && !shown.has(id);
-    /** The nearest row above that is on screen and not disabled (a disabled row refuses the focus), or `null`. */
     const visibleAbove = (id: string): string | null => {
       let at = parents.get(id) ?? null;
       while (at !== null && (!shown.has(at) || disabled.has(at))) at = parents.get(at) ?? null;
       return at;
     };
-    if (this.selection !== 'none' && this.selectedIds.some(hidden)) {
-      if (this.selection === 'single') {
-        const above = visibleAbove(this.selectedIds[0] ?? '');
-        this.selectedIds = above === null ? [] : [above];
-      } else {
-        this.selectedIds = this.selectedIds.filter((id) => !hidden(id));
-      }
+    return { hidden, visibleAbove };
+  }
+
+  #dropHiddenSelection(hidden: (id: string) => boolean, visibleAbove: (id: string) => string | null): void {
+    if (this.selection === 'none' || !this.selectedIds.some(hidden)) return;
+    if (this.selection === 'single') {
+      const above = visibleAbove(this.selectedIds[0] ?? '');
+      this.selectedIds = above === null ? [] : [above];
+    } else {
+      this.selectedIds = this.selectedIds.filter((id) => !hidden(id));
     }
-    const active = this.activeRowId;
-    if (active && hidden(active)) {
-      const above = visibleAbove(active);
-      if (above !== null) this.#refocus = { id: above, focus: this.#hasFocusOn(active) };
-    }
+  }
+
+  /** A form reset gave the first selection back: hidden rows leave it now, so the form value written next is already right. */
+  protected override settleSelection(): void {
+    // Not rendered yet: there is no list of rows on screen, the first update settles it.
+    if (!this.hasUpdated) return;
+    const { hidden, visibleAbove } = this.#hiddenRows(new Set(this.shownRows.map((info) => info.row.id)));
+    this.#dropHiddenSelection(hidden, visibleAbove);
   }
 
   protected override updated(changed: PropertyValues): void {

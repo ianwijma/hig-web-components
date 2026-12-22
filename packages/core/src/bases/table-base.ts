@@ -380,6 +380,9 @@ export abstract class GlassTableCore extends GlassElement {
   /** The selection changed or the table was updated: the form sends its value and checks its validity. Default: nothing. */
   protected tableChanged(): void {}
 
+  /** Called when the selection was set from code outside an update (a form reset), before the form value is written. A tree drops hidden rows here. Default: nothing. */
+  protected settleSelection(): void {}
+
   /**
    * A subclass changed the selection as the user's act (a key that moves focus, a row that closes over a selected child): `selectedIds`
    * follows, and a change fires native `input` and then `change`, like the selection keys do. Nothing happens when it is the same list.
@@ -454,8 +457,9 @@ export abstract class GlassTableCore extends GlassElement {
     if (changed.has('rows')) {
       this.#checkIds();
       // Like `glass-list`: a row that is gone leaves the selection (no event: this is a change from code). Not at the first update,
-      // where rows may still come after the selection.
-      if (this.hasUpdated && this.selectedIds.length > 0) {
+      // where rows may still come after the selection, and not while the rows are empty (a reload, a loading state): the selection
+      // waits for its rows, like the value of `glass-list`, and is checked when rows come.
+      if (this.hasUpdated && this.rows.length > 0 && this.selectedIds.length > 0) {
         const known = this.knownRowIds();
         if (this.selectedIds.some((id) => !known.has(id))) this.selectedIds = this.selectedIds.filter((id) => known.has(id));
       }
@@ -475,7 +479,11 @@ export abstract class GlassTableCore extends GlassElement {
     // The resize controllers were disposed at the disconnect: render again to make them.
     if (this.hasUpdated && this.#resizers.size === 0) this.requestUpdate();
     if (typeof ResizeObserver !== 'undefined') {
-      this.#sizeObserver = new ResizeObserver(() => this.#syncHandles());
+      this.#sizeObserver = new ResizeObserver(() => {
+        // A column without width follows the table, so its `maxWidth` is checked again.
+        this.#applyWidths();
+        this.#syncHandles();
+      });
       this.#sizeObserver.observe(this);
     }
   }
@@ -598,7 +606,8 @@ export abstract class GlassTableCore extends GlassElement {
   }
 
   #currentWidth(key: string): number {
-    return this.#measured(key) ?? this.#widths.get(key) ?? this.#column(key)?.width ?? 0;
+    const column = this.#column(key);
+    return this.#measured(key) ?? (column ? this.#widthOf(column) : undefined) ?? 0;
   }
 
   /** The smallest width of a column: its `minWidth`, else the minimum token. */
@@ -695,9 +704,10 @@ export abstract class GlassTableCore extends GlassElement {
     this.#syncHandles();
   }
 
-  /** The width of a column in use: what the user gave it, else what the column says. */
+  /** The width of a column in use: what the user gave it, else what the column says. Never above its `maxWidth` (a limit, not only for drag and keys). */
   #widthOf(column: GlassTableColumn): number | undefined {
-    return this.#widths.get(column.key) ?? column.width;
+    const width = this.#widths.get(column.key) ?? column.width;
+    return width === undefined ? undefined : Math.min(width, this.#maxWidth(column.key));
   }
 
   /** Writes the widths into the `<col>` elements and the width of the table. The table is as wide as its columns when every column has a width. */
@@ -706,26 +716,40 @@ export abstract class GlassTableCore extends GlassElement {
     if (!root) return;
     let total = 0;
     let all = this.columns.length > 0;
+    const limited: Array<{ col: HTMLElement; key: string; max: number }> = [];
     for (const col of root.querySelectorAll<HTMLElement>('col[data-key]')) {
-      const column = this.#column(col.dataset.key ?? '');
+      const key = col.dataset.key ?? '';
+      const column = this.#column(key);
       const width = column ? this.#widthOf(column) : undefined;
       // glass-allow-value: the width is what the user dragged to or the column says, a number of px
       col.style.inlineSize = width === undefined ? '' : `${width}px`;
-      if (width === undefined) all = false;
-      else total += width;
+      if (width === undefined) {
+        all = false;
+        if (column && Number.isFinite(this.#maxWidth(key))) limited.push({ col, key, max: this.#maxWidth(key) });
+      } else {
+        total += width;
+      }
     }
     const table = root.querySelector<HTMLElement>('table');
     // glass-allow-value: the table is as wide as the sum of its column widths, a number of px
     if (table) table.style.inlineSize = all ? `${total}px` : '';
+    // A column without width that the table would make wider than its `maxWidth` stops at the `maxWidth`.
+    for (const { col, key, max } of limited) {
+      const measured = this.#measured(key);
+      // glass-allow-value: the limit is the maxWidth of the column, a number of px
+      if (measured !== undefined && measured > max) col.style.inlineSize = `${max}px`;
+    }
   }
 
   /** Writes `aria-valuenow`, `aria-valuemin` and `aria-valuemax` of every handle from what is on screen. */
   #syncHandles(): void {
     for (const handle of this.renderRoot?.querySelectorAll<HTMLElement>('[part="divider"][data-key]') ?? []) {
       const key = handle.dataset.key ?? '';
-      handle.setAttribute('aria-valuenow', String(this.#currentWidth(key)));
+      const max = this.#valueMax(key);
+      // The column renders within its limits; the clamp keeps the three values in order if the content forces it wider.
+      handle.setAttribute('aria-valuenow', String(Math.min(this.#currentWidth(key), max)));
       handle.setAttribute('aria-valuemin', String(this.#minWidth(key)));
-      handle.setAttribute('aria-valuemax', String(this.#valueMax(key)));
+      handle.setAttribute('aria-valuemax', String(max));
     }
   }
 
@@ -819,6 +843,8 @@ export abstract class GlassTableBase extends FormAssociatedMixin(GlassTableCore)
     // A row that is gone since is not selected again.
     const known = this.hasUpdated ? this.knownRowIds() : null;
     this.selectedIds = known ? initial.filter((id) => known.has(id)) : [...initial];
+    // A subclass settles the selection (an outline view hides rows) before the form value is written from it.
+    this.settleSelection();
     this.tableChanged();
   }
 

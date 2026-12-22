@@ -635,6 +635,60 @@ test('a form reset and a value set before the first render are settled when the 
   expect(await page.evaluate(() => (document.querySelector('glass-outline-view') as OutlineEl).value)).toBe('docs');
 });
 
+test('empty rows keep the selection and value waiting; the rows that come take it when the id is there, drop it when it is not', async () => {
+  await mount('selection="single" name="files"', { expanded: ['docs'], wrapper: '<form>%</form>' });
+  const state = () =>
+    page.evaluate(() => {
+      const outline = document.querySelector('glass-outline-view') as OutlineEl;
+      return { ids: outline.selectedIds, value: outline.value, form: [...new FormData(document.querySelector('form')!).entries()] };
+    });
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.value = 'notes';
+    await outline.updateComplete;
+    outline.rows = [];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await state()).toEqual({ ids: ['notes'], value: 'notes', form: [['files', 'notes']] });
+  // The data comes with the id (below an open row): kept.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = [{ id: 'docs', cells: { name: 'Docs', size: 1 }, children: [{ id: 'notes', cells: { name: 'Notes', size: 1 } }] }];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect((await state()).ids).toEqual(['notes']);
+  // A wrapper sets the value with an empty loading state; the data comes without the id: dropped.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = [];
+    outline.value = 'gone';
+    await outline.updateComplete;
+  });
+  await settled();
+  expect((await state()).ids).toEqual(['gone']);
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = [{ id: 'docs', cells: { name: 'Docs', size: 1 } }];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await state()).toEqual({ ids: [], value: '', form: [] });
+});
+
+test('a form reset settles a hidden row before the form value: FormData right after reset() is already right', async () => {
+  await mount('selection="single" name="files" value="notes"', { expanded: [], wrapper: '<form>%</form>' });
+  await row('readme').click();
+  await settled();
+  const right = await page.evaluate(() => {
+    document.querySelector('form')!.reset();
+    // No await: the form value is read before the next update.
+    return [...new FormData(document.querySelector('form')!).entries()];
+  });
+  expect(right).toEqual([['files', 'docs']]);
+});
+
 test('rows changing drops selected ids that are not in the tree any more (also below closed rows): no event, value and required follow', async () => {
   await mount('selection="multiple" required', { expanded: ['docs', 'reports'] });
   await page.evaluate(async () => {

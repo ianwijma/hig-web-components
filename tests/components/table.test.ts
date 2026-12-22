@@ -406,6 +406,43 @@ test('aria-valuemax without maxWidth is the room in the table (its width minus t
   expect(await max()).toBe('960');
 });
 
+test('a column never renders wider than its maxWidth, so aria-valuemin <= aria-valuenow <= aria-valuemax always holds', async () => {
+  const read = (key: string) =>
+    page.evaluate((target) => {
+      const element = document.querySelector('glass-table')!.shadowRoot!.querySelector<HTMLElement>(`[part="divider"][data-key="${target}"]`)!;
+      const th = document.querySelector('glass-table')!.shadowRoot!.querySelector<HTMLElement>(`th[data-key="${target}"]`)!;
+      return {
+        min: Number(element.getAttribute('aria-valuemin')),
+        now: Number(element.getAttribute('aria-valuenow')),
+        max: Number(element.getAttribute('aria-valuemax')),
+        width: Math.round(th.getBoundingClientRect().width),
+      };
+    }, key);
+  // No width: the two columns would measure 300 each in a 600px table.
+  await mount('', {
+    wrapper: '<div style="inline-size: 600px">%</div>',
+    columns: `[{ key: 'a', label: 'A', maxWidth: 150 }, { key: 'b', label: 'B' }]`,
+    rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+  });
+  const free = await read('a');
+  expect(free.max).toBe(150);
+  expect(free.width).toBeLessThanOrEqual(150);
+  expect(free.now).toBeLessThanOrEqual(free.max);
+  expect(free.now).toBeGreaterThanOrEqual(free.min);
+  // A width above the maxWidth.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.columns = [{ key: 'a', label: 'A', width: 400, maxWidth: 150 }, { key: 'b', label: 'B', width: 100 }];
+    await table.updateComplete;
+  });
+  await settled();
+  const wide = await read('a');
+  expect(wide.max).toBe(150);
+  expect(wide.width).toBeLessThanOrEqual(150);
+  expect(wide.now).toBeLessThanOrEqual(wide.max);
+  expect(wide.now).toBeGreaterThanOrEqual(wide.min);
+});
+
 test('a double click on a column without width gives back the width it had at the first resize, at least its minimum', async () => {
   await mount('', {
     wrapper: '<div style="inline-size: 400px">%</div>',
@@ -870,7 +907,7 @@ test('rows changing drops selected ids whose row is gone: selectedIds, value, fo
   expect(await entries()).toEqual([['files', 'c']]);
   await page.evaluate(async () => {
     const table = document.querySelector('glass-table') as TableEl;
-    table.rows = [];
+    table.rows = [{ id: 'other', cells: { name: 'Other', size: 1, kind: 'Doc' } }];
     await table.updateComplete;
   });
   await settled();
@@ -878,6 +915,48 @@ test('rows changing drops selected ids whose row is gone: selectedIds, value, fo
   expect(await entries()).toEqual([]);
   expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).validity.valueMissing)).toBe(true);
   expect(await events()).toEqual([]);
+});
+
+test('empty rows keep the selection and value waiting; the rows that come take it when the id is there, drop it when it is not', async () => {
+  await mountForm('selection="single"');
+  const state = () =>
+    page.evaluate(() => {
+      const table = document.querySelector('glass-table') as TableEl;
+      return { ids: table.selectedIds, value: table.value, form: [...new FormData(document.querySelector('form')!).entries()] };
+    });
+  // A reload: the selection is there, the rows go to [] (loading), then the data comes.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.value = 'b';
+    await table.updateComplete;
+    table.rows = [];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await state()).toEqual({ ids: ['b'], value: 'b', form: [['files', 'b']] });
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [{ id: 'a', cells: { name: 'A', size: 1, kind: 'Doc' } }, { id: 'b', cells: { name: 'B', size: 2, kind: 'Doc' } }];
+    await table.updateComplete;
+  });
+  await settled();
+  expect((await state()).ids).toEqual(['b']);
+  // The wrapper sets the value together with an empty loading state; the rows come without the id.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [];
+    table.value = 'z';
+    await table.updateComplete;
+  });
+  await settled();
+  expect((await state()).ids).toEqual(['z']);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [{ id: 'a', cells: { name: 'A', size: 1, kind: 'Doc' } }];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await state()).toEqual({ ids: [], value: '', form: [] });
 });
 
 test('a form reset does not select a row that is gone', async () => {
@@ -957,6 +1036,80 @@ test('on touch the sort button target is centred on the button and stops at the 
   expect(result.hitWidth).toBeGreaterThanOrEqual(result.token);
   expect(result.hitHeight).toBeLessThanOrEqual(result.headerHeight);
   expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false, up: true, down: true, firstRow: 'x' });
+});
+
+for (const dir of ['ltr', 'rtl']) {
+  test(`on touch the target of a narrow sort button stays in its own header cell and the resize handles stay on top (${dir})`, async () => {
+    await context.close();
+    context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+    page = await context.newPage();
+    await page.goto('about:blank');
+    await page.addScriptTag({ content: code });
+    // One-character labels: the grown target is much wider than the button.
+    await mount(`platform="macos" dir="${dir}"`, {
+      columns: `[{ key: 'a', label: 'A', sortable: true, width: 70 }, { key: 'b', label: 'B', sortable: true, width: 70 }, { key: 'c', label: 'C', sortable: true, width: 70 }, { key: 'd', label: 'D', sortable: true, width: 70 }]`,
+      rows: `[{ id: 'x', cells: { a: 1, b: 2, c: 3, d: 4 } }]`,
+    });
+    const result = await page.evaluate(() => {
+      const root = document.querySelector('glass-table')!.shadowRoot!;
+      const ths = [...root.querySelectorAll<HTMLElement>('th')];
+      return {
+        coarse: matchMedia('(pointer: coarse)').matches,
+        handles: [...root.querySelectorAll<HTMLElement>('[part="divider"]')].map((handle) => {
+          const rect = handle.getBoundingClientRect();
+          const hit = root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) as HTMLElement | null;
+          return hit === handle;
+        }),
+        // The centre of every sort button hits that button, and the target never leaves its cell.
+        buttons: ths.map((th) => {
+          const button = th.querySelector('button')!;
+          const rect = button.getBoundingClientRect();
+          const hit = root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) as HTMLElement | null;
+          return hit?.closest('button') === button;
+        }),
+        // Just inside the cell edge where the neighbour's target would have spilled.
+        edges: ths.map((th) => {
+          const rect = th.getBoundingClientRect();
+          const hit = root.elementFromPoint(rect.left + 1, rect.top + rect.height / 2) as HTMLElement | null;
+          const other = root.elementFromPoint(rect.right - 1, rect.top + rect.height / 2) as HTMLElement | null;
+          return [hit?.closest('th') === th, other?.closest('th') === th];
+        }),
+      };
+    });
+    if (engineName === 'chromium') expect(result.coarse).toBe(true);
+    if (!result.coarse) return;
+    expect(result.handles).toEqual([true, true, true, true]);
+    expect(result.buttons).toEqual([true, true, true, true]);
+    expect(result.edges).toEqual([[true, true], [true, true], [true, true], [true, true]]);
+  });
+}
+
+test('the header cell clips, so the focus ring of a resize handle is drawn inside the handle and the ring of a sort button fits the cell', async () => {
+  await mount('platform="macos"');
+  const result = await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    const root = table.shadowRoot!;
+    const th = root.querySelector('th') as HTMLElement;
+    const clip = getComputedStyle(th).overflow;
+    const thRect = th.getBoundingClientRect();
+    const button = th.querySelector('button') as HTMLElement;
+    const ring = parseFloat(getComputedStyle(button).outlineOffset) + 3;
+    const b = button.getBoundingClientRect();
+    return {
+      clip,
+      fitsBlock: b.top - ring >= thRect.top && b.bottom + ring <= thRect.bottom,
+      fitsInline: b.left - ring >= thRect.left && b.right + ring <= thRect.right,
+    };
+  });
+  expect(result).toEqual({ clip: 'clip', fitsBlock: true, fitsInline: true });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const handleOffset = await page.evaluate(() => {
+    const active = document.querySelector('glass-table')!.shadowRoot!.activeElement as HTMLElement;
+    return { part: active.getAttribute('part'), offset: parseFloat(getComputedStyle(active).outlineOffset) };
+  });
+  expect(handleOffset.part).toBe('divider');
+  expect(handleOffset.offset).toBeLessThan(0);
 });
 
 test('the resize handles of a disabled table are out of the Tab order and aria-disabled; an enabled table has neither', async () => {
