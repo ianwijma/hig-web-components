@@ -39,6 +39,10 @@ interface MenuOwner extends HTMLElement {
   _itemsChanged?(): void;
   /** The submenu of an item opened or closed. */
   _coverChanged?(): void;
+  /** The menu hides its disabled items (a context menu, S19). */
+  readonly _hideDisabledItems?: boolean;
+  /** The menu shows no shortcuts (a context menu, S19). */
+  readonly _hideShortcuts?: boolean;
 }
 
 /** What an item reads from its section. */
@@ -104,6 +108,7 @@ interface InvokerButton extends HTMLButtonElement {
  *
  * @cssstate checked - A toggle item is checked.
  * @cssstate disabled - The item is disabled.
+ * @cssstate menu-hidden - The item is disabled and its menu hides disabled items (a context menu): it takes no room.
  * @cssstate destructive - The item is destructive (red label).
  * @cssstate expanded - The submenu is open.
  * @cssstate submenu - The item has a submenu.
@@ -300,6 +305,8 @@ export class GlassMenuItem extends GlassElement {
     this.internals.ariaExpanded = submenu ? String(this._submenuOpen) : null;
     this.setCustomState('checked', toggle && this.checked);
     this.setCustomState('disabled', this.disabled);
+    // A menu that hides unavailable items (S19) takes a disabled item out of the layout, so the accessibility tree and the arrow keys skip it.
+    this.setCustomState('menu-hidden', this.disabled && this.#owner()?._hideDisabledItems === true);
     this.setCustomState('destructive', this.destructive);
     this.setCustomState('submenu', submenu !== null);
     this.setCustomState('expanded', submenu !== null && this._submenuOpen);
@@ -464,7 +471,7 @@ export class GlassMenuItem extends GlassElement {
       ><span class="content" part="content"
         ><span class="label" part="label"><slot></slot></span
         ><span class="subtitle" part="subtitle"><slot name="subtitle" @slotchange=${this.#onSubtitleSlot}></slot></span></span
-      >${this.shortcut ? html`<glass-kbd class="shortcut" part="shortcut" keys=${this.shortcut}></glass-kbd>` : nothing}${this._submenu
+      >${this.shortcut && this.#owner()?._hideShortcuts !== true ? html`<glass-kbd class="shortcut" part="shortcut" keys=${this.shortcut}></glass-kbd>` : nothing}${this._submenu
         ? html`<glass-tabler-icon class="chevron" part="chevron" text-style="footnote" aria-hidden="true" .icon=${tablerChevronRight}></glass-tabler-icon>`
         : nothing}</div
     ><slot name="submenu" @slotchange=${this.#onSubmenuSlot}></slot

@@ -378,7 +378,12 @@ export type {
   GlassPopoverPlacement,
   GlassPopoverPresentation,
   PopoverControllerOptions,
+  PopoverPoint,
+  PopoverPointAnchor,
+  PopoverShowOptions,
 } from './overlay/popover';
+export { MenuTrigger } from './interaction/menu-trigger';
+export type { MenuTriggerOpen, MenuTriggerOptions, MenuTriggerReason } from './interaction/menu-trigger';
 export { ModalController, modalStyles } from './overlay/modal';
 export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
 export { MEDIUM_DETENT_FRACTION, parseDetents, pickDetent, resolveDetentHeights, shouldDismiss } from './overlay/detents';

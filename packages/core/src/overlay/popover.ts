@@ -8,6 +8,11 @@
  * (`popover`, or `sheet` in compact width). It listens to native events only (`beforetoggle`, `toggle`, `command`)
  * and dispatches nothing.
  *
+ * Point anchor (S19): `show({ at: { x, y } })` or `show({ at: rect, source })` opens at a viewport point or a rectangle (a
+ * pointer press, a text selection) instead of an element: fixed `left` and `top` with `position-area: none`, flipped on each
+ * axis that overflows the window, kept `--glass-space-menu-window-margin` inside it, inline-start of the point in right-to-left
+ * text, no arrow, scale origin at the point. See {@link PopoverShowOptions}.
+ *
  * Known limit: anchor names are tree-scoped. The anchor and the popover must be in the same tree scope (both in
  * the document, or both in the same shadow root). An anchor in another scope is not found by `position-anchor`,
  * and the popover is centred as if it had no anchor.
@@ -33,6 +38,36 @@ export type GlassPopoverPlacement = 'top' | 'bottom' | 'start' | 'end';
 
 /** How the layer is shown: a `popover` next to its anchor, or a `sheet` at the bottom in compact width. */
 export type GlassPopoverPresentation = 'popover' | 'sheet';
+
+/** A point in the viewport (client coordinates, like `PointerEvent.clientX` and `clientY`). */
+export interface PopoverPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Where a popover opens when it has no element anchor (S19): a viewport {@link PopoverPoint} (a pointer press) or a `DOMRect`
+ * (the rectangle of a text selection, a caret). Coordinates are viewport (client) coordinates.
+ */
+export type PopoverPointAnchor = PopoverPoint | DOMRectReadOnly;
+
+/** Options of `show()` and `toggle()` of {@link PopoverController} for an open that has no element anchor. */
+export interface PopoverShowOptions {
+  /**
+   * Opens at a viewport point or rectangle (see {@link PopoverPointAnchor}). Wins over every element anchor. Only the popover
+   * presentation uses it: a sheet ignores it. Without a `source` the popover has no invoker (focus returns to the element that
+   * had it).
+   *
+   * Placement: the popover opens below the point (or the rectangle) with its inline-start edge on it, so it extends to the
+   * right in left-to-right text and to the left in right-to-left text. The placement `top` opens above instead. A side that does
+   * not fit in the window flips to the other side of the point on that axis (each axis on its own), and the box is then kept
+   * `--glass-space-menu-window-margin` (8 px, PROVISIONAL) inside the window. There is no arrow. The open motion grows from the
+   * point (`transform-origin`).
+   */
+  at?: PopoverPointAnchor;
+  /** The element that opened it (the invoker): the native `source` of the open call, so focus returns to it and a parent popover stays open. */
+  source?: HTMLElement;
+}
 
 /** Options of {@link PopoverController}. */
 export interface PopoverControllerOptions {
@@ -84,6 +119,20 @@ const MOTION_ATTRIBUTE = 'data-glass-motion';
 /** Attribute that is set on a second toggle before the next frame, so that toggle has no transition (Chromium crash). */
 const INSTANT_ATTRIBUTE = 'data-glass-instant';
 
+/** Attribute that is set while the popover is open at a point or a rectangle (no element anchor, no arrow). */
+const POINT_ATTRIBUTE = 'data-glass-point';
+
+/** The window margin of a point popover when the token cannot be read, in px (PROVISIONAL). */
+const FALLBACK_WINDOW_MARGIN = 8;
+
+/** A rectangle in viewport coordinates, the same for a point and a `DOMRect`. */
+interface ViewportRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /** Counter of the anchor names. A module-level `let` runs nothing at load. */
 let anchorCount = 0;
 
@@ -109,6 +158,10 @@ export class PopoverController implements ReactiveController {
   #invoker: Element | null = null;
   /** `options.source` of the `showPopover()` or `togglePopover()` call that is running, for a browser without `ToggleEvent.source`. */
   #callSource: Element | null = null;
+  /** Point or rectangle of the open call that is running (`show({ at })`). Used once, by `beforetoggle`. */
+  #point: ViewportRect | null = null;
+  /** The rectangle to place the popover at, set by `beforetoggle` of a point open and taken by the call after it ran. */
+  #placing: ViewportRect | null = null;
   /** Our wrappers of `showPopover` and `togglePopover` on the host, to take off only those. */
   readonly #wrappers = new Map<string, { wrapper: unknown; own: unknown }>();
   /** Keeps a forced mode when something else writes the `popover` attribute (a framework patching its prop on hydration). */
@@ -218,6 +271,8 @@ export class PopoverController implements ReactiveController {
     this.#modeObserver?.disconnect();
     this.#modeObserver = undefined;
     this.#callSource = null;
+    this.#point = null;
+    this.#placing = null;
     this.#release();
     this.#once = null;
     this.#invoker = null;
@@ -265,9 +320,13 @@ export class PopoverController implements ReactiveController {
     this.#set = anchor;
   }
 
-  /** Opens the popover. `anchor` is used for this open only. */
-  show(anchor?: Element): void {
-    this.#opening(anchor, (options) => (this.#host as unknown as OpenCalls).showPopover(options));
+  /**
+   * Opens the popover. The argument is used for this open only: an element anchor, or {@link PopoverShowOptions} to open at a
+   * viewport point or rectangle (`show({ at: { x, y } })`, `show({ at: selectionRect, source })`).
+   */
+  show(anchor?: Element | PopoverShowOptions): void {
+    const { element, options } = splitShowArgument(anchor);
+    this.#opening(element, options, (call) => (this.#host as unknown as OpenCalls).showPopover(call));
   }
 
   /** Closes the popover. Focus returns to the invoker (native). */
@@ -275,9 +334,10 @@ export class PopoverController implements ReactiveController {
     this.#host.hidePopover();
   }
 
-  /** Opens a closed popover and closes an open one. `anchor` is used for this open only. */
-  toggle(anchor?: Element): void {
-    this.#opening(anchor, (options) => (this.#host as unknown as OpenCalls).togglePopover(options));
+  /** Opens a closed popover and closes an open one. The argument is used for this open only, as for {@link PopoverController.show}. */
+  toggle(anchor?: Element | PopoverShowOptions): void {
+    const { element, options } = splitShowArgument(anchor);
+    this.#opening(element, options, (call) => (this.#host as unknown as OpenCalls).togglePopover(call));
   }
 
   /**
@@ -290,19 +350,85 @@ export class PopoverController implements ReactiveController {
    * `HTMLElement` ancestor is passed (across shadow roots). The popover still anchors to the SVG element: the
    * anchor from the call, `setAnchor()` or the `anchor` option wins over the `source` in `beforetoggle`.
    */
-  #opening(anchor: Element | undefined, run: (options: { source?: HTMLElement }) => void): void {
+  #opening(anchor: Element | undefined, at: PopoverShowOptions, run: (options: { source?: HTMLElement }) => void): void {
     const wasOpen = this.open;
     // A script call has no invoker: one left by a `command` event that did not open must not become the anchor.
     this.#invoker = null;
     this.#once = anchor && !wasOpen ? anchor : null;
-    const source = wasOpen ? null : htmlSource(this.#resolve(), this.#host);
+    this.#point = at.at && !wasOpen ? toViewportRect(at.at) : null;
+    // A point open has no element anchor: its `source` is the one the caller gave (the invoker, for focus return).
+    const source = wasOpen ? null : this.#point ? (at.source ?? null) : htmlSource(this.#resolve(), this.#host);
     try {
       run(source ? { source } : {});
+      // The popover is displayed now (the call is synchronous) and has not painted: measure and place it before the first frame.
+      const placing = this.#placing;
+      if (placing && this.open) this.#placeAtPoint(placing);
     } finally {
       this.#once = null;
+      this.#point = null;
+      this.#placing = null;
       // A cancelled open leaves the name on the anchor: take it off. A close in `toggle` keeps it until `toggle` fires.
       if (!wasOpen && !this.open) this.#release();
     }
+  }
+
+  /**
+   * Called by `beforetoggle` of each open. A point open puts the box at the window corner (`left` and `top` 0) for measuring, and
+   * the call that opened places it after (`#placeAtPoint`). Any other open drops the position a point open left behind.
+   */
+  #preparePoint(point: ViewportRect | null): void {
+    const host = this.#host;
+    this.#placing = point;
+    if (point) {
+      host.setAttribute(POINT_ATTRIBUTE, '');
+      host.style.setProperty('left', '0px');
+      host.style.setProperty('top', '0px');
+    } else if (host.hasAttribute(POINT_ATTRIBUTE)) {
+      host.removeAttribute(POINT_ATTRIBUTE);
+      host.style.removeProperty('left');
+      host.style.removeProperty('top');
+      host.style.removeProperty('transform-origin');
+    }
+  }
+
+  /**
+   * Places the open popover at a point or rectangle (S19). The box is measured at the window corner, where it has all the
+   * room, so its width does not depend on the point. Per axis: below / after the point (inline-start edge on it), and when that
+   * overflows the window, on the other side of the point. The result is clamped to the window margin token. The scale origin
+   * of the open motion is the point.
+   */
+  #placeAtPoint(at: ViewportRect): void {
+    const host = this.#host;
+    const style = getComputedStyle(host);
+    const margin = readLength(style.getPropertyValue('--glass-space-menu-window-margin'), FALLBACK_WINDOW_MARGIN);
+    const rtl = style.direction === 'rtl';
+    const above = host.getAttribute(PLACEMENT_ATTRIBUTE) === 'top';
+    // Layout size: a scale in progress (the open motion starts small) does not change `offsetWidth`.
+    const width = host.offsetWidth;
+    const height = host.offsetHeight;
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewportHeight = document.documentElement.clientHeight;
+
+    // Inline axis. The edge of the anchor that the box lines up with is kept for the scale origin.
+    let edgeX = rtl ? at.right : at.left;
+    let left = rtl ? edgeX - width : edgeX;
+    if (rtl ? left < margin : left + width > viewportWidth - margin) {
+      edgeX = rtl ? at.left : at.right;
+      left = rtl ? edgeX : edgeX - width;
+    }
+    // Block axis.
+    let edgeY = above ? at.top : at.bottom;
+    let top = above ? edgeY - height : edgeY;
+    if (above ? top < margin : top + height > viewportHeight - margin) {
+      edgeY = above ? at.bottom : at.top;
+      top = above ? edgeY : edgeY - height;
+    }
+    left = clamp(left, margin, viewportWidth - margin - width);
+    top = clamp(top, margin, viewportHeight - margin - height);
+
+    host.style.setProperty('left', `${left}px`);
+    host.style.setProperty('top', `${top}px`);
+    host.style.setProperty('transform-origin', `${edgeX - left}px ${edgeY - top}px`);
   }
 
   readonly #onCommand = (event: Event): void => {
@@ -325,18 +451,23 @@ export class PopoverController implements ReactiveController {
     // A cancelled one did not ask for this open (a direct `showPopover()` call follows it): its button is stale.
     if (this.#command?.defaultPrevented) this.#invoker = null;
     this.#invoker = toggle.source ?? this.#callSource ?? this.#invoker;
-    const anchor = this.#resolve();
+    // A point or rectangle (`show({ at })`) wins over every element anchor and gives no arrow.
+    const point = this.#point;
+    const anchor = point ? null : this.#resolve();
     // Both are for this open only: a cancelled open (another `beforetoggle` listener) must not leave them behind.
     this.#once = null;
     this.#invoker = null;
     this.#command = null;
+    this.#point = null;
     this.#release();
     if (anchor) this.#claim(anchor);
     this.#host.style.setProperty('position-anchor', this.#name);
     this.#host.toggleAttribute(ANCHORED_ATTRIBUTE, anchor !== null);
     // Read from the computed size class at each open, so it is right on the first frame, also after the host
     // was hidden while the size class changed (the `size-class-*` states of GlassElement lag behind then).
-    this.#host.setAttribute(PRESENTATION_ATTRIBUTE, this.presentation);
+    const presentation = this.presentation;
+    this.#host.setAttribute(PRESENTATION_ATTRIBUTE, presentation);
+    this.#preparePoint(point !== null && presentation === 'popover' ? point : null);
     // The resolved `motion` setting (component, area, global, default; D: P1) reaches CSS the same way.
     this.#host.setAttribute(MOTION_ATTRIBUTE, resolveSetting(this.#host, 'motion'));
   };
@@ -448,6 +579,37 @@ function htmlSource(anchor: Element | null, host: HTMLElement): HTMLElement | nu
     node = node instanceof ShadowRoot ? node.host : node.parentNode;
   }
   return node === host ? null : node;
+}
+
+/** Reads the argument of `show()` and `toggle()`: an element anchor, or the options of an open at a point. */
+function splitShowArgument(argument: Element | PopoverShowOptions | undefined): { element: Element | undefined; options: PopoverShowOptions } {
+  if (argument === undefined) return { element: undefined, options: {} };
+  if (argument instanceof Element) return { element: argument, options: {} };
+  return { element: undefined, options: argument };
+}
+
+/** A point is a rectangle with no size. A `DOMRect` keeps its edges (also when its width or height is negative). */
+function toViewportRect(at: PopoverPointAnchor): ViewportRect {
+  if ('width' in at) {
+    return {
+      left: Math.min(at.left, at.right),
+      right: Math.max(at.left, at.right),
+      top: Math.min(at.top, at.bottom),
+      bottom: Math.max(at.top, at.bottom),
+    };
+  }
+  return { left: at.x, right: at.x, top: at.y, bottom: at.y };
+}
+
+/** A length in px from a custom property value, or the fallback when it is not one. */
+function readLength(value: string, fallback: number): number {
+  const parsed = parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/** `value` kept between `min` and `max`. A box larger than the room (`max < min`) lines up with `min`. */
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
 }
 
 /** The names of an `anchor-name` list. */
@@ -590,6 +752,16 @@ export const popoverStyles = css`
     /* glass-allow-value: the side is already picked from :dir() above, so it must be physical */
     left: anchor(right);
     transform-origin: 0 50%;
+  }
+
+  /* Open at a point or rectangle (show({ at })): the controller writes 'left', 'top' and 'transform-origin' inline, after measuring
+     the box. No margin (the point is the edge), no anchor placement, no arrow. */
+  :host([data-glass-presentation='popover'][data-glass-point]) {
+    position: fixed;
+    position-area: none;
+    inset: auto;
+    margin: 0;
+    border-radius: var(--glass-radius-popover);
   }
 
   /* Sheet presentation: ignores the anchor placement. */
