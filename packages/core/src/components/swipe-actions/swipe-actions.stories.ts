@@ -187,7 +187,8 @@ export const Default: StoryObj = {
  * actions (native buttons), right-to-left (Arabic copy), macOS and a disabled row.
  */
 export const States: StoryObj = {
-  tags: ['focusable'],
+  // The focused-action cell moves focus by itself on load, so Tab and Shift+Tab start from different places.
+  tags: ['focusable', 'keyboard-exempt'],
   render: () =>
     grid([
       { name: 'closed', swipe: {} },

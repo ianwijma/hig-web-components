@@ -48,6 +48,11 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector: { fromShadowDom: ['glass-swipe-actions > glass-button', '.label'] },
   },
+  // The same fill and white label on a native `<button>` action of a swipe action (icon over label).
+  {
+    rule: 'color-contrast',
+    selector: 'glass-swipe-actions > button',
+  },
   // A toggle button that is on in a filled look (bordered-prominent, glass-prominent, or the primary role, which makes it
   // prominent) keeps Apple's accent fill with a white label, about 3.5:1 (S07-o, G24b-s, docs/conventions.md section 26).
   // Only its own label (a path into its shadow root, so slotted content is still checked) and only while on: off it

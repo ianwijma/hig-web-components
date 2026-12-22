@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { define } from '../../define';
 import { tablerBell } from '../../icons/tabler.generated';
 import { GlassList } from '../list/list';
+import { GlassListSection } from '../list-section/list-section';
 import { GlassSwitch } from '../switch/switch';
 import { GlassSlider } from '../slider/slider';
 import { GlassStepper } from '../stepper/stepper';
@@ -18,6 +19,7 @@ export default meta;
 
 function register(): void {
   define(GlassList);
+  define(GlassListSection);
   define(GlassFormRow);
   define(GlassSwitch);
   define(GlassSlider);
@@ -65,6 +67,13 @@ const input = (attributes: Record<string, string | boolean> = {}): HTMLElement =
 function list(attributes: Record<string, string | boolean>, rows: HTMLElement[]): HTMLElement {
   const element = el('glass-list', { style: WIDTH, 'aria-label': 'Form', variant: 'inset-grouped', ...attributes });
   element.append(...rows);
+  return element;
+}
+
+/** A list section with a header: in an inset grouped list it draws the rounded, inset tile. */
+function section(title: string, rows: HTMLElement[]): HTMLElement {
+  const element = el('glass-list-section');
+  element.append(el('span', {}, title, 'header'), ...rows);
   return element;
 }
 
@@ -199,12 +208,12 @@ export const GroupedList: StoryObj = {
     return grid([
       {
         name: 'ios inset-grouped',
-        element: list({ platform: 'ios' }, [
+        element: list({ platform: 'ios', style: 'inline-size: 400px;' }, [section('Profile', [
           formRow('Name', input({ id: uid('l'), value: 'Ada' })),
           formRow('Email', input({ id: uid('l'), value: 'ada@example.com' })),
           withIcon,
           formRow('Volume', el('glass-slider', { id: uid('l'), value: '60' })),
-        ]),
+        ])]),
       },
       { name: 'macos plain', element: list({ platform: 'macos', variant: 'plain' }, nameRows()) },
     ]);
@@ -217,7 +226,7 @@ export const Narrow: StoryObj = {
     const rows = (): HTMLElement[] => [
       formRow('A long label that needs more than one line', input({ id: uid('w'), value: 'Value' })),
       formRow('Short', input({ id: uid('w'), value: 'Value' })),
-      formRow('Another rather long label for a wide control', el('glass-text-field', { id: uid('w'), value: 'A longer value' })),
+      formRow('Another rather long label for a wide control', el('glass-text-field', { id: uid('w'), value: 'A longer value', 'clear-label': 'Clear text' })),
     ];
     return grid([
       { name: 'ios 220px', element: list({ platform: 'ios', style: 'inline-size: 220px;' }, rows()) },
