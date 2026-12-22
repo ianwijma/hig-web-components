@@ -42,6 +42,12 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
       'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"], ' +
       'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"]',
   },
+  // The action buttons of a swipe action are filled (red for destructive, the accent otherwise) with a white label, about 3.5:1
+  // (S14-j, the same fill and label as S06-a). Only the label of a glass-button directly in the swipe actions.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-swipe-actions > glass-button', '.label'] },
+  },
   // A toggle button that is on in a filled look (bordered-prominent, glass-prominent, or the primary role, which makes it
   // prominent) keeps Apple's accent fill with a white label, about 3.5:1 (S07-o, G24b-s, docs/conventions.md section 26).
   // Only its own label (a path into its shadow root, so slotted content is still checked) and only while on: off it
