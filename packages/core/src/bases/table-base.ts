@@ -24,11 +24,18 @@ export interface GlassTableColumn {
   sortable?: boolean;
   /** The user can resize this column (the header holds a resize handle). Default true. */
   resizable?: boolean;
-  /** The width in px. Without it the column shares the space that is left. */
+  /** The width in px, kept within `minWidth` and `maxWidth`. Without it the column shares the space that is left, within its limits. */
   width?: number;
-  /** The smallest width in px a drag or a key can give the column. Default: the `table-column-min` token. */
+  /**
+   * The smallest width in px the column ever has: on screen, and for a drag or a key. Default: the `table-column-min` token. When it
+   * is larger than `maxWidth`, it wins: the column is `minWidth` wide.
+   */
   minWidth?: number;
-  /** The largest width in px a drag or a key can give the column. Default: no limit (End does nothing; `aria-valuemax` is the room the table has). */
+  /**
+   * The largest width in px the column ever has: on screen (a table whose columns all reach their limit leaves the rest of its width
+   * empty after the last column, like a macOS table), and for a drag or a key. Default: no limit (End does nothing; `aria-valuemax`
+   * is the room the table has).
+   */
   maxWidth?: number;
   /** The alignment of the text of the column. Default `start`. */
   align?: 'start' | 'center' | 'end';
@@ -91,6 +98,41 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
+/** The widths of the columns as {@link GlassTableCore} plans them (see the width model there). */
+interface WidthPlan {
+  /** The width of every column in px, within its limits. `undefined` for a column without a width while the table is not laid out. */
+  readonly widths: ReadonlyMap<string, number | undefined>;
+  /** The columns that share the room left: their `<col>` has no width, and the browser divides the room equally among them. */
+  readonly sharing: ReadonlySet<string>;
+  /** The inline size of the table in px, or `null` for the 100% of the stylesheet (only while a column shares the room). */
+  readonly tableWidth: number | null;
+}
+
+/** A width within `[min, max]`. `max` is never below `min` here ({@link GlassTableCore} makes the min win). */
+function clampWidth(width: number, min: number, max: number): number {
+  return Math.min(Math.max(width, min), max);
+}
+
+/**
+ * The common level `t` at which columns with these limits fill `room`: the sum of `clamp(t, min, max)` is `room`. The caller makes
+ * sure that the minimums fit and the maximums do not (else every column is at a limit and there is no level). Bisection: the sum
+ * grows with `t`.
+ */
+function waterLevel(room: number, limits: readonly { min: number; max: number }[]): number {
+  const fill = (level: number) => limits.reduce((sum, { min, max }) => sum + clampWidth(level, min, max), 0);
+  let low = 0;
+  let high = room + limits.reduce((sum, { min, max }) => sum + min + (Number.isFinite(max) ? max : 0), 0);
+  for (let step = 0; step < 60; step++) {
+    const middle = (low + high) / 2;
+    if (fill(middle) < room) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
+/** How close (px) a level must come to a limit to count as at the limit: far below a pixel, far above rounding noise. */
+const LIMIT_EPSILON = 0.01;
+
 /** What a sorted list remembers, so a render that does not change the sort does not sort again. */
 interface SortedList {
   readonly key: string;
@@ -131,8 +173,10 @@ interface SortedList {
  * (S37-h): Left and Right change the width by 10 px (Shift: 50 px) towards the way the edge moves (mirrored in right-to-left text),
  * Home sets the smallest width, End the largest (the `maxWidth`; no limit without one), and a pointer drag follows the pointer. A double click or double tap resets the
  * width to the one of the column (a column without `width` goes back to the width it had at the first resize). The first resize gives every column its width in px (so a drag does not move the others), and
- * the table is then as wide as its columns. The widths changes fire no event, the `columns` you set are never changed, and
- * {@link columnWidths} reads the widths now.
+ * the table is then as wide as its columns. A column is never narrower than its `minWidth` nor wider than its `maxWidth`, also
+ * on screen: when the columns cannot fill the table, the rest stays empty after the last column; when their minimums do not fit,
+ * the table is wider than its box (put it in a `glass-scroll-view`). The widths changes fire no event, the `columns` you set are
+ * never changed, and {@link columnWidths} reads the widths now.
  *
  * **Rows and selection.** Without `selection` the table is plain native table semantics (the APG sortable table): no row focus.
  * With `selection="single"` or `"multiple"` the `<table>` has `role="grid"` (`aria-multiselectable` for multiple), the rows are
@@ -423,11 +467,15 @@ export abstract class GlassTableCore extends GlassElement {
 
   // --- Public surface ---
 
-  /** The widths of the columns now, in px, by column key. Read only: resizing never changes `columns`. */
+  /**
+   * The widths of the columns now, in px, by column key: what is on screen, rounded. Before the table is laid out, the planned width
+   * (within `minWidth` and `maxWidth`); a column without a width has none yet. Read only: resizing never changes `columns`.
+   */
   get columnWidths(): Record<string, number> {
     const widths: Record<string, number> = {};
+    const plan = this.#plan();
     for (const column of this.columns) {
-      const width = this.#measured(column.key) ?? this.#widths.get(column.key) ?? column.width;
+      const width = this.#measured(column.key) ?? plan.widths.get(column.key);
       if (width !== undefined) widths[column.key] = width;
     }
     return widths;
@@ -480,7 +528,7 @@ export abstract class GlassTableCore extends GlassElement {
     if (this.hasUpdated && this.#resizers.size === 0) this.requestUpdate();
     if (typeof ResizeObserver !== 'undefined') {
       this.#sizeObserver = new ResizeObserver(() => {
-        // A column without width follows the table, so its `maxWidth` is checked again.
+        // The room changed (or the table was laid out for the first time): the width model plans again.
         this.#applyWidths();
         this.#syncHandles();
       });
@@ -605,24 +653,38 @@ export abstract class GlassTableCore extends GlassElement {
     return width ? Math.round(width) : undefined;
   }
 
+  /** The width of a column now, in whole px: on screen, else as planned, else 0. */
   #currentWidth(key: string): number {
-    const column = this.#column(key);
-    return this.#measured(key) ?? (column ? this.#widthOf(column) : undefined) ?? 0;
+    const measured = this.#measured(key);
+    if (measured !== undefined) return measured;
+    const planned = this.#plan().widths.get(key);
+    return planned === undefined ? 0 : Math.round(planned);
   }
 
-  /** The smallest width of a column: its `minWidth`, else the minimum token. */
-  #minWidth(key: string): number {
-    const own = this.#column(key)?.minWidth;
-    if (typeof own === 'number' && Number.isFinite(own)) return own;
+  /** The `table-column-min` token in px (0 when it is not set). */
+  #tokenMin(): number {
     const token = parseFloat(getComputedStyle(this).getPropertyValue('--glass-size-table-column-min'));
     return Number.isFinite(token) ? token : 0;
   }
 
-  /** The largest width of a column: its `maxWidth`, else no limit (`Infinity`: the End key does nothing then). */
-  #maxWidth(key: string): number {
+  /** The smallest width of a column: its `minWidth`, else the minimum token. */
+  #minWidth(key: string, tokenMin?: number): number {
+    const own = this.#column(key)?.minWidth;
+    if (typeof own === 'number' && Number.isFinite(own)) return own;
+    return tokenMin ?? this.#tokenMin();
+  }
+
+  /** The largest width of a column: its `maxWidth` (never below its minimum: the minimum wins), else no limit (`Infinity`: the End key does nothing then). */
+  #maxWidth(key: string, min = this.#minWidth(key)): number {
     const own = this.#column(key)?.maxWidth;
-    if (typeof own === 'number' && Number.isFinite(own)) return Math.max(own, this.#minWidth(key));
+    if (typeof own === 'number' && Number.isFinite(own)) return Math.max(own, min);
     return Number.POSITIVE_INFINITY;
+  }
+
+  /** A width for this column within its limits (the minimum wins over the maximum). */
+  #clamp(key: string, width: number): number {
+    const min = this.#minWidth(key);
+    return clampWidth(width, min, this.#maxWidth(key, min));
   }
 
   /** Makes the resize controller of a column key, once. {@link #pruneResizers} removes the ones of keys that are gone. */
@@ -673,20 +735,21 @@ export abstract class GlassTableCore extends GlassElement {
 
   /** Gives every column its width in px (what is on screen), so changing one column does not move the others. */
   #freezeWidths(): void {
+    const plan = this.#plan();
     for (const column of this.columns) {
       if (this.#widths.has(column.key)) continue;
-      const width = this.#measured(column.key) ?? column.width;
+      const width = this.#measured(column.key) ?? plan.widths.get(column.key);
       if (width === undefined) continue;
       this.#widths.set(column.key, width);
       // A column without `width` has nothing to go back to once the others are fixed: it goes back to what it had now.
-      if (column.width === undefined && !this.#natural.has(column.key)) this.#natural.set(column.key, Math.max(width, this.#minWidth(column.key)));
+      if (column.width === undefined && !this.#natural.has(column.key)) this.#natural.set(column.key, this.#clamp(column.key, width));
     }
   }
 
   /** Sets the width of a column, rounded to a whole px and clamped to its minimum and maximum. */
   #setWidth(key: string, wanted: number): void {
     if (this.tableFormDisabled || !Number.isFinite(wanted)) return;
-    const next = Math.min(Math.max(Math.round(wanted), this.#minWidth(key)), this.#maxWidth(key));
+    const next = this.#clamp(key, Math.round(wanted));
     this.#freezeWidths();
     if (this.#widths.get(key) === next) return;
     this.#widths.set(key, next);
@@ -704,52 +767,108 @@ export abstract class GlassTableCore extends GlassElement {
     this.#syncHandles();
   }
 
-  /** The width of a column in use: what the user gave it, else what the column says. Never above its `maxWidth` (a limit, not only for drag and keys). */
-  #widthOf(column: GlassTableColumn): number | undefined {
-    const width = this.#widths.get(column.key) ?? column.width;
-    return width === undefined ? undefined : Math.min(width, this.#maxWidth(column.key));
+  /*
+   * The width model. {@link #plan} is the one place that decides the width of every column; `#applyWidths` writes it, everything
+   * else (the handles, `columnWidths`, the first resize) reads the plan or what is on screen.
+   *
+   * Invariants, after every update, resize of the table, key, drag and reset:
+   * 1. Every column: min <= rendered width <= max. min is `minWidth`, else the `table-column-min` token; max is `maxWidth`, else
+   *    none. When min > max, min wins (`#maxWidth` never returns less than the min).
+   * 2. Every handle: aria-valuemin <= aria-valuenow <= aria-valuemax, and aria-valuenow is the rendered width (the header cell on
+   *    screen, rounded), not the width asked for.
+   * 3. The rendered width is what the browser lays out. The table has `table-layout: fixed` and `inline-size: 100%`: the browser
+   *    hands width the table has beyond its `<col>` widths to the columns, past any `maxWidth`. So a `<col>` without a width (that
+   *    takes such spare width) exists only while its column is between its limits; when no column is, the table is exactly as wide
+   *    as its columns, in px, and the rest of the box stays empty after the last column (like a macOS table). The header line, the
+   *    row lines and the selection end with the last column; logical properties keep that at the inline end in right-to-left text,
+   *    and the header stays sticky.
+   *
+   * The plan: a column with a width (the user's, else `width`) takes it, within its limits. The columns without one share the room
+   * that is left (the content box of the host minus those widths) like water: every one at the same level `t`, each held within its
+   * limits. A column held at a limit gets that width in its `<col>`; the others (between their limits) get no `<col>` width, and the
+   * browser divides the rest equally among them, which is the level `t`. When the minimums do not fit, every such column is at its
+   * minimum and the table is wider than its box. Before the host is laid out the room is unknown: those columns have no width yet,
+   * and the `ResizeObserver` plans again once it is laid out (and whenever its width changes).
+   */
+
+  /** The inline size of the content box of the host in px, or `null` while it is not laid out. */
+  #room(): number | null {
+    if (!this.isConnected || this.getClientRects().length === 0) return null;
+    const style = getComputedStyle(this);
+    const edges = ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'] as const;
+    return this.getBoundingClientRect().width - edges.reduce((sum, name) => sum + (parseFloat(style[name]) || 0), 0);
   }
 
-  /** Writes the widths into the `<col>` elements and the width of the table. The table is as wide as its columns when every column has a width. */
+  /** The widths of the columns, by the width model above. */
+  #plan(): WidthPlan {
+    const tokenMin = this.#tokenMin();
+    const widths = new Map<string, number | undefined>();
+    const sharing = new Set<string>();
+    const open: { key: string; min: number; max: number }[] = [];
+    let fixed = 0;
+    for (const column of this.columns) {
+      const min = this.#minWidth(column.key, tokenMin);
+      const max = this.#maxWidth(column.key, min);
+      const own = this.#widths.get(column.key) ?? column.width;
+      if (typeof own === 'number' && Number.isFinite(own)) {
+        const width = clampWidth(own, min, max);
+        widths.set(column.key, width);
+        fixed += width;
+      } else {
+        open.push({ key: column.key, min, max });
+      }
+    }
+    if (open.length === 0) return { widths, sharing, tableWidth: this.columns.length > 0 ? fixed : null };
+    const room = this.#room();
+    if (room === null) {
+      for (const { key } of open) {
+        widths.set(key, undefined);
+        sharing.add(key);
+      }
+      return { widths, sharing, tableWidth: null };
+    }
+    const left = room - fixed;
+    const mins = open.reduce((sum, { min }) => sum + min, 0);
+    const maxes = open.reduce((sum, { max }) => sum + max, 0);
+    // Every column at its minimum (they do not fit), at its maximum (they cannot fill the room), or the level between.
+    const level = mins >= left ? Number.NEGATIVE_INFINITY : maxes <= left ? Number.POSITIVE_INFINITY : waterLevel(left, open);
+    let total = fixed;
+    for (const { key, min, max } of open) {
+      if (level <= min + LIMIT_EPSILON || level >= max - LIMIT_EPSILON) {
+        const width = level <= min + LIMIT_EPSILON ? min : max;
+        widths.set(key, width);
+        total += width;
+      } else {
+        widths.set(key, level);
+        sharing.add(key);
+      }
+    }
+    return { widths, sharing, tableWidth: sharing.size > 0 ? null : total };
+  }
+
+  /** Writes the plan: the widths into the `<col>` elements (none for a column that shares the room) and the width of the table. */
   #applyWidths(): void {
     const root = this.renderRoot;
     if (!root) return;
-    let total = 0;
-    let all = this.columns.length > 0;
-    const limited: Array<{ col: HTMLElement; key: string; max: number }> = [];
+    const plan = this.#plan();
     for (const col of root.querySelectorAll<HTMLElement>('col[data-key]')) {
       const key = col.dataset.key ?? '';
-      const column = this.#column(key);
-      const width = column ? this.#widthOf(column) : undefined;
-      // glass-allow-value: the width is what the user dragged to or the column says, a number of px
+      const width = plan.sharing.has(key) ? undefined : plan.widths.get(key);
+      // glass-allow-value: the width of the column from the width model, a number of px
       col.style.inlineSize = width === undefined ? '' : `${width}px`;
-      if (width === undefined) {
-        all = false;
-        if (column && Number.isFinite(this.#maxWidth(key))) limited.push({ col, key, max: this.#maxWidth(key) });
-      } else {
-        total += width;
-      }
     }
     const table = root.querySelector<HTMLElement>('table');
     // glass-allow-value: the table is as wide as the sum of its column widths, a number of px
-    if (table) table.style.inlineSize = all ? `${total}px` : '';
-    // A column without width that the table would make wider than its `maxWidth` stops at the `maxWidth`.
-    for (const { col, key, max } of limited) {
-      const measured = this.#measured(key);
-      // glass-allow-value: the limit is the maxWidth of the column, a number of px
-      if (measured !== undefined && measured > max) col.style.inlineSize = `${max}px`;
-    }
+    if (table) table.style.inlineSize = plan.tableWidth === null ? '' : `${plan.tableWidth}px`;
   }
 
-  /** Writes `aria-valuenow`, `aria-valuemin` and `aria-valuemax` of every handle from what is on screen. */
+  /** Writes `aria-valuenow` (the width on screen), `aria-valuemin` and `aria-valuemax` of every handle. */
   #syncHandles(): void {
     for (const handle of this.renderRoot?.querySelectorAll<HTMLElement>('[part="divider"][data-key]') ?? []) {
       const key = handle.dataset.key ?? '';
-      const max = this.#valueMax(key);
-      // The column renders within its limits; the clamp keeps the three values in order if the content forces it wider.
-      handle.setAttribute('aria-valuenow', String(Math.min(this.#currentWidth(key), max)));
+      handle.setAttribute('aria-valuenow', String(this.#currentWidth(key)));
       handle.setAttribute('aria-valuemin', String(this.#minWidth(key)));
-      handle.setAttribute('aria-valuemax', String(max));
+      handle.setAttribute('aria-valuemax', String(this.#valueMax(key)));
     }
   }
 
@@ -840,8 +959,9 @@ export abstract class GlassTableBase extends FormAssociatedMixin(GlassTableCore)
   override formResetCallback(): void {
     this.#whileApplying(() => super.formResetCallback());
     const initial = this.#initialIds ?? (this.defaultValue ? [this.defaultValue] : []);
-    // A row that is gone since is not selected again.
-    const known = this.hasUpdated ? this.knownRowIds() : null;
+    // A row that is gone since is not selected again. While the rows are empty (a loading state) the selection waits for them, as
+    // it does when the rows go to empty: the rows that come keep the ids they have and drop the others.
+    const known = this.hasUpdated && this.rows.length > 0 ? this.knownRowIds() : null;
     this.selectedIds = known ? initial.filter((id) => known.has(id)) : [...initial];
     // A subclass settles the selection (an outline view hides rows) before the form value is written from it.
     this.settleSelection();
@@ -930,6 +1050,13 @@ export abstract class GlassTableBase extends FormAssociatedMixin(GlassTableCore)
     }
   }
 
+  /** True when a selected id names a row the table has. */
+  #hasSelectedRow(): boolean {
+    if (this.selectedIds.length === 0 || this.rows.length === 0) return false;
+    const known = this.knownRowIds();
+    return this.selectedIds.some((id) => known.has(id));
+  }
+
   #applyValidity(): void {
     if (!this.hasUpdated) return;
     const flags: ValidityStateFlags = {};
@@ -938,7 +1065,9 @@ export abstract class GlassTableBase extends FormAssociatedMixin(GlassTableCore)
       flags.customError = true;
       message = this.#customMessage;
     }
-    if (this.required && this.tableSelectable && !this.formDisabled && this.selectedIds.length === 0) {
+    // Like `glass-list`: only a selected row that exists counts. Ids that wait for their rows (the rows are empty) are submitted,
+    // but `required` is not met until a row with one of them is there.
+    if (this.required && this.tableSelectable && !this.formDisabled && !this.#hasSelectedRow()) {
       flags.valueMissing = true;
       message ||= REQUIRED_MESSAGE;
     }

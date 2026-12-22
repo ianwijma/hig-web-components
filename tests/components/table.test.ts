@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import { axeViolations } from '../visual/support/axe';
+import { forceCoarsePointer } from './coarse-pointer';
 
 const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 
@@ -449,25 +450,169 @@ test('a double click on a column without width gives back the width it had at th
     columns: `[{ key: 'a', label: 'A' }, { key: 'b', label: 'B', minWidth: 250 }]`,
     rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
   });
-  // Without widths the columns share the table: 200 each.
-  expect(await widthsNow()).toEqual({ a: 200, b: 200 });
+  // Without widths the columns share the table, each within its limits: `b` is held at its minimum, `a` takes the rest.
+  expect(await widthsNow()).toEqual({ a: 150, b: 250 });
   await handle('a').focus();
   await page.keyboard.press('Shift+ArrowRight');
   await settled();
-  expect(await widthsNow()).toEqual({ a: 250, b: 200 });
+  expect(await widthsNow()).toEqual({ a: 200, b: 250 });
   await handle('a').dblclick();
   await settled();
-  // Back to 200, not to "the space that is left" (the other column is fixed now).
-  expect(await widthsNow()).toEqual({ a: 200, b: 200 });
+  // Back to 150, not to "the space that is left" (the other column is fixed now).
+  expect(await widthsNow()).toEqual({ a: 150, b: 250 });
   await handle('b').focus();
   await page.keyboard.press('ArrowRight');
   await settled();
-  expect((await widthsNow()).b).toBe(250);
+  expect((await widthsNow()).b).toBe(260);
   await handle('b').dblclick();
   await settled();
-  // The width at the first resize (200) is below the minimum of the column: the minimum.
-  expect((await widthsNow()).b).toBe(250);
-  expect((await widthsNow()).a).toBe(200);
+  // Back to the width at the first resize, its minimum.
+  expect(await widthsNow()).toEqual({ a: 150, b: 250 });
+});
+
+// --- The width model: every column within its limits on screen, and the three aria values in order and true ---
+
+/** Every column as it is on screen (the header cell, not rounded) and the aria values of its handle; where the table and the host are. */
+const layout = () =>
+  page.evaluate(() => {
+    const host = document.querySelector('glass-table, glass-outline-view') as HTMLElement;
+    const root = host.shadowRoot!;
+    const columns: Record<string, { width: number; now: number; min: number; max: number }> = {};
+    for (const th of root.querySelectorAll<HTMLElement>('th[data-key]')) {
+      const divider = root.querySelector<HTMLElement>(`[part="divider"][data-key="${th.dataset.key}"]`)!;
+      columns[th.dataset.key!] = {
+        width: th.getBoundingClientRect().width,
+        now: Number(divider.getAttribute('aria-valuenow')),
+        min: Number(divider.getAttribute('aria-valuemin')),
+        max: Number(divider.getAttribute('aria-valuemax')),
+      };
+    }
+    const table = root.querySelector('table')!.getBoundingClientRect();
+    const box = host.getBoundingClientRect();
+    const first = root.querySelector('th')!.getBoundingClientRect();
+    return { columns, table: { left: table.left, right: table.right, width: table.width }, host: { left: box.left, right: box.right }, first: { left: first.left, right: first.right } };
+  });
+
+type Layout = Awaited<ReturnType<typeof layout>>;
+
+/** The invariants of the width model, for every column. */
+function expectInvariants(state: Layout) {
+  for (const [key, column] of Object.entries(state.columns)) {
+    // aria-valuenow is the width on screen, rounded.
+    expect({ key, now: column.now }).toEqual({ key, now: Math.round(column.width) });
+    // aria-valuemin <= aria-valuenow <= aria-valuemax (for a column with maxWidth, valuemax is that limit, so the width is within it).
+    expect({ key, inOrder: column.min <= column.now && column.now <= column.max }).toEqual({ key, inOrder: true });
+  }
+}
+
+/** The rounded width on screen of every column. */
+const rendered = (state: Layout) => Object.fromEntries(Object.entries(state.columns).map(([key, column]) => [key, Math.round(column.width)]));
+
+/** Waits for the ResizeObserver of the table (it runs before the next paint). */
+const frames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+const WIDTH_CASES: { name: string; box: number; columns: string; widths: Record<string, number>; max?: Record<string, number>; table: number }[] = [
+  // Finding 1: the column without width is bounded and the other one is fixed. The 350px that are left stay empty.
+  { name: 'all bounded', box: 600, columns: `[{ key: 'a', label: 'A', maxWidth: 150 }, { key: 'b', label: 'B', width: 100 }]`, widths: { a: 150, b: 100 }, max: { a: 150 }, table: 250 },
+  { name: 'none bounded', box: 600, columns: `[{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }]`, widths: { a: 200, b: 200, c: 200 }, table: 600 },
+  { name: 'mixed', box: 600, columns: `[{ key: 'a', label: 'A', maxWidth: 120 }, { key: 'b', label: 'B' }, { key: 'c', label: 'C', width: 100 }]`, widths: { a: 120, b: 380, c: 100 }, max: { a: 120 }, table: 600 },
+  // minWidth above maxWidth: the minimum wins, and valuemax is the minimum too.
+  { name: 'min above max', box: 600, columns: `[{ key: 'a', label: 'A', minWidth: 200, maxWidth: 100 }, { key: 'b', label: 'B', maxWidth: 150 }]`, widths: { a: 200, b: 150 }, max: { a: 200, b: 150 }, table: 350 },
+  // Finding 2: a width below the minWidth renders at the minWidth.
+  { name: 'width below minWidth', box: 600, columns: `[{ key: 'a', label: 'A', width: 40, minWidth: 80 }, { key: 'b', label: 'B', width: 100 }]`, widths: { a: 80, b: 100 }, table: 180 },
+  // Finding 2: a column without width that the others squeeze stops at its minimum (the token, 40); the table is wider than its box.
+  { name: 'squeezed column', box: 300, columns: `[{ key: 'a', label: 'A' }, { key: 'b', label: 'B', width: 290 }]`, widths: { a: 40, b: 290 }, table: 330 },
+  // The box is narrower than the sum of the minimums: every column at its minimum (a width of 30 too).
+  { name: 'box narrower than the minimums', box: 100, columns: `[{ key: 'a', label: 'A', minWidth: 80 }, { key: 'b', label: 'B', minWidth: 80 }, { key: 'c', label: 'C', width: 30 }]`, widths: { a: 80, b: 80, c: 40 }, table: 200 },
+];
+
+for (const dir of ['ltr', 'rtl']) {
+  for (const item of WIDTH_CASES) {
+    test(`width model, ${item.name} (${dir}): every column within its limits on screen, aria-valuenow the width on screen`, async () => {
+      await mount('', { wrapper: `<div dir="${dir}" style="inline-size: ${item.box}px">%</div>`, columns: item.columns, rows: `[{ id: 'x', cells: { a: 'A', b: 'B', c: 'C' } }]` });
+      await frames();
+      const state = await layout();
+      expectInvariants(state);
+      expect(rendered(state)).toEqual(item.widths);
+      for (const [key, max] of Object.entries(item.max ?? {})) expect({ key, max: state.columns[key]!.max }).toEqual({ key, max });
+      expect(Math.round(state.table.width)).toBe(item.table);
+      // The first column starts at the inline start of the box; room left over stays empty at the inline end.
+      if (dir === 'ltr') expect(Math.round(state.first.left)).toBe(Math.round(state.host.left));
+      else expect(Math.round(state.first.right)).toBe(Math.round(state.host.right));
+      expect(await widthsNow()).toEqual(item.widths);
+    });
+  }
+
+  test(`width model (${dir}): the limits hold when the box is resized after the first render, and after a key`, async () => {
+    await mount('', {
+      wrapper: `<div id="box" dir="${dir}" style="inline-size: 400px">%</div>`,
+      columns: `[{ key: 'a', label: 'A', maxWidth: 150 }, { key: 'b', label: 'B', maxWidth: 200 }]`,
+      rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+    });
+    const resize = async (width: number) => {
+      await page.evaluate((size) => (document.getElementById('box')!.style.inlineSize = `${size}px`), width);
+      await frames();
+      const state = await layout();
+      expectInvariants(state);
+      return state;
+    };
+    await frames();
+    // Both at their maximum: 50px stay empty.
+    let state = await layout();
+    expectInvariants(state);
+    expect(rendered(state)).toEqual({ a: 150, b: 200 });
+    expect(Math.round(state.table.width)).toBe(350);
+    // Narrower: `a` stays at its maximum only while the room allows.
+    state = await resize(300);
+    expect(rendered(state)).toEqual({ a: 150, b: 150 });
+    state = await resize(200);
+    expect(rendered(state)).toEqual({ a: 100, b: 100 });
+    // Narrower than the minimums: both at the minimum, the table wider than its box.
+    state = await resize(60);
+    expect(rendered(state)).toEqual({ a: 40, b: 40 });
+    expect(Math.round(state.table.width)).toBe(80);
+    // Wide again: back at the maximums, the rest empty.
+    state = await resize(1000);
+    expect(rendered(state)).toEqual({ a: 150, b: 200 });
+    expect(Math.round(state.table.width)).toBe(350);
+    // A key on `b` (the columns are frozen at what is on screen): the other column keeps its width, the limit holds.
+    await handle('b').focus();
+    await page.keyboard.press('End');
+    await settled();
+    // The key that grows the column (mirrored in right-to-left text) stops at the maximum.
+    await page.keyboard.press(dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
+    await settled();
+    state = await layout();
+    expectInvariants(state);
+    expect(rendered(state)).toEqual({ a: 150, b: 200 });
+    await page.keyboard.press('Home');
+    await settled();
+    state = await resize(1000);
+    expect(rendered(state)).toEqual({ a: 150, b: 40 });
+    expect(Math.round(state.table.width)).toBe(190);
+  });
+}
+
+test('columnWidths before layout is the width within the limits of the column, not the width asked for', async () => {
+  const widths = await page.evaluate(async () => {
+    window.glassTable.defineTable();
+    const table = document.createElement('glass-table') as TableEl;
+    table.columns = [
+      { key: 'a', label: 'A', width: 400, maxWidth: 150 },
+      { key: 'b', label: 'B', width: 40, minWidth: 80 },
+      { key: 'c', label: 'C' },
+    ];
+    const detached = table.columnWidths;
+    // Rendered, but not laid out.
+    const hidden = document.createElement('div');
+    hidden.style.display = 'none';
+    hidden.append(table);
+    document.body.append(hidden);
+    await table.updateComplete;
+    return { detached, hidden: table.columnWidths };
+  });
+  // A column without width has no width before layout.
+  expect(widths).toEqual({ detached: { a: 150, b: 80 }, hidden: { a: 150, b: 80 } });
 });
 
 test('a column without maxWidth has no maximum: a key can grow it past the width of the table', async () => {
@@ -973,6 +1118,86 @@ test('a form reset does not select a row that is gone', async () => {
   expect(await entries()).toEqual([]);
 });
 
+/** The selection, value, form entries and validity of the table. */
+const formState = () =>
+  page.evaluate(() => {
+    const table = document.querySelector('glass-table') as TableEl;
+    return {
+      ids: table.selectedIds,
+      value: table.value,
+      form: [...new FormData(document.querySelector('form')!).entries()],
+      missing: table.validity.valueMissing,
+    };
+  });
+
+test('required while the rows are empty: the waiting id is submitted, but valueMissing holds until its row is there (like glass-list)', async () => {
+  await mountForm('selection="single" required');
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.value = 'b';
+    await table.updateComplete;
+    table.rows = [];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['b'], value: 'b', form: [['files', 'b']], missing: true });
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).checkValidity())).toBe(false);
+  // The row comes: the selection is real, and the table is valid.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [{ id: 'b', cells: { name: 'B', size: 1, kind: 'Doc' } }];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['b'], value: 'b', form: [['files', 'b']], missing: false });
+  // A value set while the rows are empty waits the same way.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [];
+    table.value = 'c';
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['c'], value: 'c', form: [['files', 'c']], missing: true });
+});
+
+test('a form reset while the rows are empty gives the first selection back, waiting for its rows like any selection', async () => {
+  await mountForm('selection="single" value="c" required');
+  await row('a').click();
+  await settled();
+  const emptyThenReset = () =>
+    page.evaluate(async () => {
+      const table = document.querySelector('glass-table') as TableEl;
+      table.rows = [];
+      await table.updateComplete;
+      document.querySelector('form')!.reset();
+      await table.updateComplete;
+    });
+  await emptyThenReset();
+  await settled();
+  expect(await formState()).toEqual({ ids: ['c'], value: 'c', form: [['files', 'c']], missing: true });
+  // The rows come with `c`: it is selected.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [{ id: 'a', cells: { name: 'A', size: 1, kind: 'Doc' } }, { id: 'c', cells: { name: 'C', size: 1, kind: 'Doc' } }];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['c'], value: 'c', form: [['files', 'c']], missing: false });
+  expect(await row('c').getAttribute('aria-selected')).toBe('true');
+  // The rows come without `c`: it is dropped.
+  await row('a').click();
+  await settled();
+  await emptyThenReset();
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [{ id: 'a', cells: { name: 'A', size: 1, kind: 'Doc' } }];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: [], value: '', form: [], missing: true });
+});
+
 test('the selection is restored with the form state', async () => {
   await mountForm('selection="multiple"');
   await page.evaluate(() => (document.querySelector('glass-table') as TableEl).formStateRestoreCallback(JSON.stringify(['a', 'c']), 'restore'));
@@ -1001,6 +1226,10 @@ test('on touch the sort button target is centred on the button and stops at the 
   await page.goto('about:blank');
   await page.addScriptTag({ content: code });
   await mount('platform="macos" selection="single"', { columns: `[{ key: 'n', label: 'N', sortable: true, width: 120 }]`, rows: `[{ id: 'x', cells: { n: 'X' } }, { id: 'y', cells: { n: 'Y' } }]` });
+  // Chromium and WebKit emulate the coarse pointer; Firefox does not, so its coarse rules are made unconditional and checked the same way.
+  const pointer = await forceCoarsePointer(page, 'glass-table');
+  if (engineName === 'chromium') expect(pointer.native).toBe(true);
+  if (!pointer.native) expect(pointer.forced.some((rule) => rule.includes('.sort::before'))).toBe(true);
   const result = await page.evaluate(() => {
     const root = document.querySelector('glass-table')!.shadowRoot!;
     const button = root.querySelector('th button') as HTMLElement;
@@ -1012,7 +1241,6 @@ test('on touch the sort button target is centred on the button and stops at the 
     const hit = getComputedStyle(button, '::before');
     const is = (dx: number, dy: number) => (root.elementFromPoint(cx + dx, cy + dy) as HTMLElement | null)?.closest('button') === button;
     return {
-      coarse: matchMedia('(pointer: coarse)').matches,
       token: parseFloat(getComputedStyle(button).getPropertyValue('--glass-size-hit-target')),
       width: rect.width,
       hitWidth: parseFloat(hit.width),
@@ -1022,20 +1250,22 @@ test('on touch the sort button target is centred on the button and stops at the 
       right: is(20, 0),
       farLeft: is(-24, 0),
       farRight: is(24, 0),
-      // Taller than the button, inside the header.
-      up: is(0, -(rect.height / 2 + 4)),
-      down: is(0, rect.height / 2 + 4),
+      // As tall as the header (the button's own height differs per engine): just inside its top and just above its line.
+      up: is(0, thRect.top + 1 - cy),
+      down: is(0, thRect.bottom - 2 - cy),
       // Just below the header is the first row, not the button.
       firstRow: (root.elementFromPoint(cx, thRect.bottom + 2) as HTMLElement | null)?.closest('tr')?.dataset.id,
     };
   });
-  // Chromium emulates touch for sure; the other engines may not.
-  if (engineName === 'chromium') expect(result.coarse).toBe(true);
-  if (!result.coarse) return;
+  // The touch size of the hit target token (44), not the mouse size (28).
+  expect(result.token).toBe(44);
   expect(result.width).toBeLessThan(result.token);
   expect(result.hitWidth).toBeGreaterThanOrEqual(result.token);
-  expect(result.hitHeight).toBeLessThanOrEqual(result.headerHeight);
-  expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false, up: true, down: true, firstRow: 'x' });
+  expect(result.hitHeight).toBe(Math.min(result.token, result.headerHeight));
+  expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false, firstRow: 'x' });
+  // Firefox hit-tests the part of a pseudo element that sticks out of a <button> in the inline direction only, not in the block
+  // direction (the box above has the right size: `hitHeight`). Reported as an open question; the other engines check it here.
+  if (engineName !== 'firefox') expect(result).toMatchObject({ up: true, down: true });
 });
 
 for (const dir of ['ltr', 'rtl']) {
@@ -1050,11 +1280,17 @@ for (const dir of ['ltr', 'rtl']) {
       columns: `[{ key: 'a', label: 'A', sortable: true, width: 70 }, { key: 'b', label: 'B', sortable: true, width: 70 }, { key: 'c', label: 'C', sortable: true, width: 70 }, { key: 'd', label: 'D', sortable: true, width: 70 }]`,
       rows: `[{ id: 'x', cells: { a: 1, b: 2, c: 3, d: 4 } }]`,
     });
+    const pointer = await forceCoarsePointer(page, 'glass-table');
+    if (engineName === 'chromium') expect(pointer.native).toBe(true);
+    if (!pointer.native) expect(pointer.forced.some((rule) => rule.includes('.sort::before'))).toBe(true);
     const result = await page.evaluate(() => {
       const root = document.querySelector('glass-table')!.shadowRoot!;
       const ths = [...root.querySelectorAll<HTMLElement>('th')];
+      const first = ths[0]!.querySelector('button')!;
       return {
-        coarse: matchMedia('(pointer: coarse)').matches,
+        token: parseFloat(getComputedStyle(first).getPropertyValue('--glass-size-hit-target')),
+        // The target has grown (the coarse rule applies), so the checks below are about a real grown target.
+        hitWidth: parseFloat(getComputedStyle(first, '::before').width),
         handles: [...root.querySelectorAll<HTMLElement>('[part="divider"]')].map((handle) => {
           const rect = handle.getBoundingClientRect();
           const hit = root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) as HTMLElement | null;
@@ -1076,8 +1312,8 @@ for (const dir of ['ltr', 'rtl']) {
         }),
       };
     });
-    if (engineName === 'chromium') expect(result.coarse).toBe(true);
-    if (!result.coarse) return;
+    expect(result.token).toBe(44);
+    expect(result.hitWidth).toBeGreaterThanOrEqual(result.token);
     expect(result.handles).toEqual([true, true, true, true]);
     expect(result.buttons).toEqual([true, true, true, true]);
     expect(result.edges).toEqual([[true, true], [true, true], [true, true], [true, true]]);

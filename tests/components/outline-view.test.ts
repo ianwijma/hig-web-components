@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import { axeViolations } from '../visual/support/axe';
+import { forceCoarsePointer } from './coarse-pointer';
 
 const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 
@@ -56,6 +57,8 @@ type OutlineEl = HTMLElement & {
   expandedIds: string[];
   sort: { key: string; direction: string } | null;
   value: string;
+  columnWidths: Record<string, number>;
+  validity: ValidityState;
   expand(id: string): void;
   collapse(id: string): void;
   toggle(id: string): void;
@@ -677,6 +680,93 @@ test('empty rows keep the selection and value waiting; the rows that come take i
   expect(await state()).toEqual({ ids: [], value: '', form: [] });
 });
 
+/** The selection, value, form entries and validity of the outline. */
+const formState = () =>
+  page.evaluate(() => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    return { ids: outline.selectedIds, value: outline.value, form: [...new FormData(document.querySelector('form')!).entries()], missing: outline.validity.valueMissing };
+  });
+
+test('required while the rows are empty: the waiting id is submitted, but valueMissing holds until its row is in the tree (like glass-list)', async () => {
+  await mount('selection="single" name="files" required', { expanded: ['docs'], wrapper: '<form>%</form>' });
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.value = 'notes';
+    await outline.updateComplete;
+    outline.rows = [];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['notes'], value: 'notes', form: [['files', 'notes']], missing: true });
+  // The row comes below an open row: the selection is real.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = [{ id: 'docs', cells: { name: 'Docs', size: 1 }, children: [{ id: 'notes', cells: { name: 'Notes', size: 1 } }] }];
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['notes'], value: 'notes', form: [['files', 'notes']], missing: false });
+});
+
+test('a form reset while the rows are empty gives the first selection back, waiting for its rows; the rows that come settle it', async () => {
+  await mount('selection="single" name="files" value="readme" required', { expanded: ['docs'], wrapper: '<form>%</form>' });
+  await row('notes').click();
+  await settled();
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = [];
+    await outline.updateComplete;
+    document.querySelector('form')!.reset();
+    await outline.updateComplete;
+  });
+  await settled();
+  expect(await formState()).toEqual({ ids: ['readme'], value: 'readme', form: [['files', 'readme']], missing: true });
+  // The rows come with `readme`: selected.
+  await page.evaluate(async (rows) => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.rows = eval(rows);
+    await outline.updateComplete;
+  }, ROWS);
+  await settled();
+  expect(await formState()).toEqual({ ids: ['readme'], value: 'readme', form: [['files', 'readme']], missing: false });
+  expect(await row('readme').getAttribute('aria-selected')).toBe('true');
+});
+
+for (const dir of ['ltr', 'rtl']) {
+  test(`width model (${dir}): a bounded first column (indent and triangle) stays within its limits; aria-valuenow is the width on screen`, async () => {
+    await mount('', { expanded: ['docs', 'reports'], wrapper: `<div dir="${dir}" style="inline-size: 600px">%</div>` });
+    const read = () =>
+      page.evaluate(async () => {
+        const outline = document.querySelector('glass-outline-view') as OutlineEl;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const root = outline.shadowRoot!;
+        const box = outline.getBoundingClientRect();
+        const columns = [...root.querySelectorAll<HTMLElement>('th[data-key]')].map((th) => {
+          const divider = root.querySelector<HTMLElement>(`[part="divider"][data-key="${th.dataset.key}"]`)!;
+          const rect = th.getBoundingClientRect();
+          return { key: th.dataset.key, width: rect.width, now: Number(divider.getAttribute('aria-valuenow')), min: Number(divider.getAttribute('aria-valuemin')), max: Number(divider.getAttribute('aria-valuemax')), start: Math.round(rect.left - box.left), end: Math.round(box.right - rect.right) };
+        });
+        return { columns, table: Math.round(root.querySelector('table')!.getBoundingClientRect().width), widths: outline.columnWidths };
+      });
+    // All bounded: `name` has no width but a maxWidth, `size` a width. The 370px that are left stay empty.
+    await page.evaluate(async () => {
+      const outline = document.querySelector('glass-outline-view') as OutlineEl;
+      outline.columns = [{ key: 'name', label: 'Name', maxWidth: 150 }, { key: 'size', label: 'Size', width: 80, minWidth: 100 }];
+      await outline.updateComplete;
+    });
+    const state = await read();
+    for (const column of state.columns) {
+      expect({ key: column.key, now: column.now }).toEqual({ key: column.key, now: Math.round(column.width) });
+      expect({ key: column.key, inOrder: column.min <= column.now && column.now <= column.max }).toEqual({ key: column.key, inOrder: true });
+    }
+    expect(state.columns.map((column) => Math.round(column.width))).toEqual([150, 100]);
+    expect(state.table).toBe(250);
+    expect(state.widths).toEqual({ name: 150, size: 100 });
+    // The first column starts at the inline start of the box.
+    expect(dir === 'ltr' ? state.columns[0]!.start : state.columns[0]!.end).toBe(0);
+  });
+}
+
 test('a form reset settles a hidden row before the form value: FormData right after reset() is already right', async () => {
   await mount('selection="single" name="files" value="notes"', { expanded: [], wrapper: '<form>%</form>' });
   await row('readme').click();
@@ -748,6 +838,10 @@ test('on touch the toggle target is centred on the toggle, and the targets of ne
   await page.goto('about:blank');
   await page.addScriptTag({ content: code });
   await mount('platform="macos"', { expanded: ['docs'] });
+  // Chromium and WebKit emulate the coarse pointer; Firefox does not, so its coarse rules are made unconditional and checked the same way.
+  const pointer = await forceCoarsePointer(page, 'glass-outline-view');
+  if (engineName === 'chromium') expect(pointer.native).toBe(true);
+  if (!pointer.native) expect(pointer.forced.some((rule) => rule.includes('.toggle::before'))).toBe(true);
   const result = await page.evaluate(() => {
     const root = document.querySelector('glass-outline-view')!.shadowRoot!;
     // `reports` is at level 2: its toggle has room on both sides inside the cell.
@@ -761,7 +855,6 @@ test('on touch the toggle target is centred on the toggle, and the targets of ne
     const at = (dx: number, y: number) => root.elementFromPoint(cx + dx, y) as HTMLElement | null;
     const own = (dx: number) => at(dx, cy)?.closest('.toggle') === toggle;
     return {
-      coarse: matchMedia('(pointer: coarse)').matches,
       width: rect.width,
       token: parseFloat(getComputedStyle(toggle).getPropertyValue('--glass-size-hit-target')),
       hitWidth: parseFloat(hit.width),
@@ -775,9 +868,8 @@ test('on touch the toggle target is centred on the toggle, and the targets of ne
       rowAbove: at(0, trRect.top - 3)?.closest('tr')?.dataset.id,
     };
   });
-  // Chromium emulates touch for sure; the other engines may not.
-  if (engineName === 'chromium') expect(result.coarse).toBe(true);
-  if (!result.coarse) return;
+  // The touch size of the hit target token (44), not the mouse size (28).
+  expect(result.token).toBe(44);
   expect(result.hitWidth).toBeGreaterThanOrEqual(result.token);
   expect(result.width).toBeLessThan(result.token);
   expect(result).toMatchObject({ left: true, right: true, farLeft: false, farRight: false, inside: 'reports', below: 'notes', rowAbove: 'docs' });
