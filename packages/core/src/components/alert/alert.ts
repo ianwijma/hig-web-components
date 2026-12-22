@@ -239,6 +239,8 @@ export class GlassAlert extends GlassDialogBase {
    */
   readonly #onCancel = (event: Event): void => {
     if (event.target !== this) return;
+    // A request that carried a value keeps it; only Esc and `requestClose()` without an argument fall back to the cancel button.
+    if (this.#explicitValue) return;
     queueMicrotask(() => {
       if (event.defaultPrevented) return;
       const cancel = this.#buttons().find((button) => roleOf(button) === 'cancel');
@@ -247,6 +249,21 @@ export class GlassAlert extends GlassDialogBase {
   };
 
   // Open and close
+
+  /** Whether a `requestClose(value)` with a value is running: its value is the choice, not the cancel button. */
+  #explicitValue = false;
+
+  override requestClose(returnValue?: string): Promise<boolean> {
+    const explicit = returnValue !== undefined;
+    if (explicit) this.#explicitValue = true;
+    const closed = super.requestClose(returnValue);
+    if (explicit) {
+      void closed.finally(() => {
+        this.#explicitValue = false;
+      });
+    }
+    return closed;
+  }
 
   protected override didOpen(): void {
     this.#prepareButtons();

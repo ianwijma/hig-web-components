@@ -279,6 +279,18 @@ test('Esc without a cancel button closes with an empty return value', async () =
   expect(await onAlert((el) => el.returnValue)).toBe('');
 });
 
+test('requestClose("x") keeps its value; requestClose() without an argument takes the cancel button value', async () => {
+  await mount();
+  await open();
+  expect(await onAlert((el) => el.requestClose('x'))).toBe(true);
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('x');
+  await open();
+  expect(await onAlert((el) => el.requestClose())).toBe(true);
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('Cancel');
+});
+
 test('preventDefault on cancel keeps the alert open and the return value empty', async () => {
   await mount();
   await open();
