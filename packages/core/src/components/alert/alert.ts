@@ -32,9 +32,11 @@ const FIT_TOLERANCE = 1;
  * - **Choosing.** A click on a button closes the alert with the button's `value` (the attribute, else its trimmed text) as `returnValue`.
  *   That close asks nothing (no `cancel`). A disabled or loading button, and a click that was prevented, choose nothing. Return presses
  *   the focused button, like in any dialog; the alert reads no keys of its own.
- * - **Esc.** The host gets a cancelable `cancel` first (a listener may keep the alert open). When it is not prevented, the alert closes with
- *   the value of its `button-role="cancel"` button, or with an empty `returnValue` when it has none. A click on the page behind does not
- *   close it (`closedby` defaults to `closerequest`, like Apple).
+ * - **Esc.** The host gets a cancelable `cancel` first (a listener may keep the alert open). With an enabled `button-role="cancel"` button, a
+ *   request that is not prevented closes the alert with that button's value. Without one, Esc, Android Back and `requestClose()` without a
+ *   value do nothing: the alert stays open, fires no `close`, and the user must pick a button (Apple's way). Pressing Android Back again
+ *   closes without asking (G15b-b). `close()`, `requestClose(value)` and a click on a button still close it. A click on the page behind does
+ *   not close it (`closedby` defaults to `closerequest`, like Apple).
  * - **Focus.** When it opens, focus goes to a slotted `[autofocus]` element, else the `primary` button, else the `cancel` button, else
  *   the first enabled button that is not `destructive`, else the first enabled button, else the dialog (a destructive button never takes the
  *   focus first while another enabled button exists). It stays inside while the alert is open and returns to the opener afterwards.
@@ -249,19 +251,30 @@ export class GlassAlert extends GlassDialogBase {
   };
 
   /**
-   * A close request (Esc, `requestClose()`) is a choice of the cancel button. The base closes after the host listeners ran, so the value is
-   * set in a microtask: later listeners may still prevent the event, and then nothing is set. The close comes after at least one more tick.
+   * A close request (Esc, Back, `requestClose()` without a value) is a choice of the enabled cancel button. With none, it is refused
+   * (Apple's way: the user must pick a button): the event is prevented, so the alert stays open and fires no `close`. This listener is
+   * the first on the host, so app listeners see the event already prevented. With a cancel button the base closes after the host listeners
+   * ran, so the value is set in a microtask: later listeners may still prevent the event, and then nothing is set.
    */
   readonly #onCancel = (event: Event): void => {
     if (event.target !== this) return;
     // A request that carried a value keeps it; only Esc and `requestClose()` without an argument fall back to the cancel button.
     if (this.#explicitValue) return;
+    if (!this.#cancelButton()) {
+      event.preventDefault();
+      return;
+    }
     queueMicrotask(() => {
       if (event.defaultPrevented) return;
-      const cancel = this.#buttons().find((button) => roleOf(button) === 'cancel');
-      this.returnValue = cancel ? valueOf(cancel) : '';
+      const cancel = this.#cancelButton();
+      if (cancel) this.returnValue = valueOf(cancel);
     });
   };
+
+  /** The enabled `button-role="cancel"` button, if any. */
+  #cancelButton(): HTMLElement | undefined {
+    return this.#buttons().find((button) => roleOf(button) === 'cancel' && !isBlocked(button));
+  }
 
   // Open and close
 
@@ -376,7 +389,7 @@ export class GlassAlert extends GlassDialogBase {
 export interface GlassAlertAction {
   /** The text of the button. */
   label: string;
-  /** The look and meaning of the button. `cancel` is what Esc chooses; `primary` takes the focus. Default `normal`. */
+  /** The look and meaning of the button. `cancel` is what Esc chooses (with none, Esc does nothing); `primary` takes the focus. Default `normal`. */
   role?: 'normal' | 'primary' | 'destructive' | 'cancel';
   /** What the promise resolves with when this button is chosen. Default the label. */
   value?: string;
@@ -404,8 +417,9 @@ const DEFAULT_ACTIONS: readonly GlassAlertAction[] = [{ label: 'OK', role: 'prim
  * Shows an alert and tells which button the user chose. It registers `glass-alert` and its parts when they are not yet (`define(GlassAlert)`),
  * builds the alert and a `glass-button` for each action, adds it to the container, opens it and removes it after it closed.
  *
- * Resolves with the `value` of the chosen action (the label when it has none). Esc resolves with the value of the `cancel` action, or `null`
- * when there is none. An abort and an alert that refused to open resolve `null`. It never rejects.
+ * Resolves with the `value` of the chosen action (the label when it has none). Esc resolves with the value of the `cancel` action; with no
+ * `cancel` action Esc does nothing and the alert stays open until a button is chosen. An abort, a removal from the DOM and an alert that
+ * refused to open resolve `null`. It never rejects.
  *
  * It is also exported as `glassAlert`, for scripts where the name `alert` is the one of `window`.
  *
@@ -454,7 +468,7 @@ function showAlert(options: GlassAlertOptions): Promise<string | null> {
     for (const [name, value] of settings) button.setAttribute(name, value);
     element.append(button);
   }
-  // Nothing chosen (Esc, a removal): the value of the cancel action, else `null`.
+  // Nothing chosen (Esc with a cancel action, a removal): the value of the cancel action, else `null`.
   const cancel = actions.find((action) => action.role === 'cancel');
   const fallback = cancel ? (cancel.value ?? cancel.label) : null;
 

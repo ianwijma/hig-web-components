@@ -271,12 +271,32 @@ test('Esc fires cancel and closes with the value of the cancel button', async ()
   expect(await log()).toContain('close');
 });
 
-test('Esc without a cancel button closes with an empty return value', async () => {
+test('Esc without a cancel button does nothing: the alert stays open, no close event', async () => {
   await mount(alertMarkup('', '<glass-button>One</glass-button>'));
   await open();
+  await record();
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await onAlert((el) => ({ open: el.open, value: el.returnValue }))).toEqual({ open: true, value: '' });
+  expect(await log()).not.toContain('close');
+  // A button still answers it.
+  await page.click('glass-button');
   await closed();
-  expect(await onAlert((el) => el.returnValue)).toBe('');
+  expect(await onAlert((el) => el.returnValue)).toBe('One');
+});
+
+test('requestClose() without a value is refused without a cancel button; with a value or close(value) it closes', async () => {
+  await mount(alertMarkup('', '<glass-button>One</glass-button>'));
+  await open();
+  expect(await onAlert((el) => el.requestClose())).toBe(false);
+  expect(await onAlert((el) => el.open)).toBe(true);
+  expect(await onAlert((el) => el.requestClose('x'))).toBe(true);
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('x');
+  await open();
+  expect(await onAlert((el) => el.close('y'))).toBe(true);
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('y');
 });
 
 test('requestClose("x") keeps its value; requestClose() without an argument takes the cancel button value', async () => {
@@ -595,7 +615,7 @@ async function rest2(): Promise<void> {
   );
 }
 
-test('alert(): the default action is OK, glassAlert is the same function, Esc without a cancel action resolves null', async () => {
+test('alert(): the default action is OK, glassAlert is the same function', async () => {
   expect(await page.evaluate(() => window.glassAlert.alert === window.glassAlert.glassAlert)).toBe(true);
   await page.evaluate(() => {
     (window as unknown as { __p: Promise<string | null> }).__p = window.glassAlert.alert({ heading: 'Saved' });
@@ -603,8 +623,21 @@ test('alert(): the default action is OK, glassAlert is the same function, Esc wi
   await page.waitForSelector('glass-alert[open]');
   expect(await page.evaluate(() => document.querySelector('glass-button')!.getAttribute('button-role'))).toBe('primary');
   await rest2();
+  await page.click('glass-button');
+  expect(await page.evaluate(() => (window as unknown as { __p: Promise<string | null> }).__p)).toBe('OK');
+});
+
+test('alert(): with a single OK action Esc leaves it open, a click resolves OK', async () => {
+  await page.evaluate(() => {
+    (window as unknown as { __p: Promise<string | null> }).__p = window.glassAlert.alert({ heading: 'Saved' });
+  });
+  await page.waitForSelector('glass-alert[open]');
+  await rest2();
   await page.keyboard.press('Escape');
-  expect(await page.evaluate(() => (window as unknown as { __p: Promise<string | null> }).__p)).toBeNull();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.querySelector('glass-alert')?.hasAttribute('open'))).toBe(true);
+  await page.click('glass-button');
+  expect(await page.evaluate(() => (window as unknown as { __p: Promise<string | null> }).__p)).toBe('OK');
   await page.waitForFunction(() => document.querySelector('glass-alert') === null);
 });
 
