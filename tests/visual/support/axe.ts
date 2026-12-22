@@ -187,6 +187,14 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     scheme: 'light',
     selector: secondaryText('glass-window-toolbar:state(window-inactive)', ['title']),
   },
+  // The button labels of a clear alert are light, because the 35% dark dim is drawn behind them (G8b-d, G24b-t). Axe cannot see the dim
+  // and reads the light label on the light page (D: S12-r). Only the label of a glass-button that is a direct child of an alert with
+  // glass level clear, light mode only; every other level, dark mode and the text of the alert are still checked.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: { fromShadowDom: [':is(glass-alert, glass-alert-preview)[glass-level="clear"] > glass-button', '.label'] },
+  },
 ];
 
 /** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */

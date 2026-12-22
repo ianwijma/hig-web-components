@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassAlert, GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -344,6 +344,17 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
     <GlassButton id="btn" variant={o.variant as GlassButtonProps['variant']} loading={o.loading as boolean | undefined}>
       Go
     </GlassButton>
+  ),
+  // S12 review B1: React 19 sets `value` as a property on the buttons of an alert
+  'alert-value': () => (
+    <GlassAlert id="alert" heading="Delete?" platform="ios">
+      <GlassButton id="keep" buttonRole="cancel" value="keep">
+        Cancel
+      </GlassButton>
+      <GlassButton id="delete" buttonRole="primary" value="delete">
+        Delete
+      </GlassButton>
+    </GlassAlert>
   ),
   slots: () => (
     <GlassButton id="btn">

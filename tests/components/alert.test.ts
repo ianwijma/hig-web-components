@@ -874,6 +874,17 @@ test('clear level in light mode: the cancel, destructive and native button label
   for (const label of [clearLight.cancel, clearLight.destructive, clearLight.native]) expect(contrastOverBlack(label)).toBeGreaterThanOrEqual(4.5);
 });
 
+test('clear level in light mode: the same dark-mode button colours with the svg and the webgl renderer', async () => {
+  const css = await coloursFor('light', 'glass-level="clear"');
+  for (const renderer of ['svg', 'webgl']) {
+    const drawn = await coloursFor('light', `glass-level="clear" renderer="${renderer}"`);
+    expect(drawn.cancel).toBe(css.cancel);
+    expect(drawn.destructive).toBe(css.destructive);
+    expect(drawn.native).toBe(css.native);
+    expect(drawn.cancelFill).toBe(css.cancelFill);
+  }
+});
+
 test('clear level under Reduce Transparency (no dim): the buttons keep their light-mode colours', async () => {
   const reduced = await coloursFor('light', 'glass-level="clear"', 'reduced');
   const regular = await coloursFor('light', 'glass-level="regular"');

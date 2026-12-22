@@ -5,6 +5,27 @@ import { useFixture } from './harness';
 
 const h = useFixture();
 
+test('S12 B1: a `value` prop on the buttons of an alert (a property) is what the alert closes with', async () => {
+  await h.mount('AlertValue');
+  const result = await h.page.evaluate(async () => {
+    const alert = document.getElementById('alert') as HTMLElement & { show(): Promise<boolean>; returnValue: string; open: boolean };
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await alert.show();
+    for (let i = 0; i < 10; i++) await frame();
+    const closed = new Promise((resolve) => alert.addEventListener('close', resolve, { once: true }));
+    document.getElementById('delete')!.click();
+    await closed;
+    const clicked = alert.returnValue;
+    await alert.show();
+    for (let i = 0; i < 10; i++) await frame();
+    return { clicked };
+  });
+  expect(result).toEqual({ clicked: 'delete' });
+  await h.page.keyboard.press('Escape');
+  await h.page.waitForFunction(() => !(document.getElementById('alert') as HTMLElement & { open: boolean }).open);
+  expect(await h.page.evaluate(() => (document.getElementById('alert') as HTMLElement & { returnValue: string }).returnValue)).toBe('keep');
+});
+
 test('B9: @submit.prevent on the form gets one submit with the button name and value', async () => {
   await h.mount('ButtonForms');
   await h.page.locator('#b-plain').click();
