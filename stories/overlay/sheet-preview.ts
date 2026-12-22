@@ -29,7 +29,7 @@ let releasing = false;
  * would not start its Tab run from the page edge. The first Tab key press moves the start point to the edge the key
  * goes from (the end for Shift+Tab), then the browser handles the key as on a fresh page (see `holdFocus`).
  */
-function releaseStartPoint(): void {
+export function releaseStartPoint(): void {
   if (releasing) return;
   releasing = true;
   const release = (event: KeyboardEvent): void => {
