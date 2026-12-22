@@ -60,6 +60,8 @@ const NATIVE_TYPE = 'application/x-glass-collection-item';
 
 /** The distance (px) a mouse or pen moves before it lifts an item (HIG). */
 const LIFT_DISTANCE = 3;
+/** How long (ms) an app has to re-render after it cancelled `glass-reorder` before the focus is no longer given back to the item. */
+const REFOCUS_WINDOW = 300;
 
 /** One pointer drag of an item, from the lift to the drop. */
 interface DragSession {
@@ -326,6 +328,7 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
 
   /** The item that held focus when the app was asked to move it (a cancelled `glass-reorder`): focus returns to it after the move. */
   #refocus: GlassCollectionItem | null = null;
+  #refocusTimer: ReturnType<typeof setTimeout> | undefined;
   /** The item whose "more" button is in the Tab order now (F2 into its controls, APG cell with widgets). */
   #widgetItem: GlassCollectionItem | null = null;
 
@@ -1096,10 +1099,15 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     if (from < 0 || target === from) return;
     // An app that cancels the event and moves the node itself drops the focus (the node leaves the DOM for a moment): remember where it was.
     const focused = items.find((candidate) => candidate.matches(':focus-within')) ?? null;
+    clearTimeout(this.#refocusTimer);
     if (this.#fire(item, from, target, keyboard)) {
       this.#refocus = null;
       this.#applyMove(item, target);
-    } else this.#refocus = focused;
+    } else {
+      // Only the re-render that follows the cancelled move may take the focus back: an app that never re-renders must not get it later.
+      this.#refocus = focused;
+      if (focused) this.#refocusTimer = setTimeout(() => (this.#refocus = null), REFOCUS_WINDOW);
+    }
     // Said also when the app cancelled the event to render the new order itself: the user has moved the item either way.
     announce(fillTemplate((this.moveLabel ?? '').trim() || DEFAULT_MOVE_LABEL, { item: this.#labelOf(item), index: target + 1, count: items.length }));
     item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -1240,6 +1248,12 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
   readonly #onPressCapture = (event: PointerEvent): void => {
     this.#pressItem = this.#pressableItem(event);
     this.#pressTouch = event.pointerType === 'touch';
+  };
+
+  /** The press is over: a later keyboard context-menu key on the item is not a touch press any more. */
+  readonly #onPressEnd = (): void => {
+    this.#pressItem = null;
+    this.#pressTouch = false;
   };
 
   /** Lifts an item: the lifted look, the scale, the slots to open. A touch lift comes from the long press, before any movement. */
@@ -1577,6 +1591,8 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     this.#attributeObserver.observe(this, { attributes: true, attributeFilter: ['draggable'], subtree: true });
     this.addEventListener('pointerdown', this.#onPointerDown);
     this.addEventListener('pointerdown', this.#onPressCapture, true);
+    this.addEventListener('pointerup', this.#onPressEnd);
+    this.addEventListener('pointercancel', this.#onPressEnd);
     this.addEventListener('click', this.#onClick);
     this.addEventListener('contextmenu', this.#onContextMenu);
     this.addEventListener('focusout', this.#onFocusOut);
@@ -1614,6 +1630,8 @@ export class GlassCollection extends FormAssociatedMixin(GlassElement) implement
     this.#savedOrder = [];
     this.removeEventListener('pointerdown', this.#onPointerDown);
     this.removeEventListener('pointerdown', this.#onPressCapture, true);
+    this.removeEventListener('pointerup', this.#onPressEnd);
+    this.removeEventListener('pointercancel', this.#onPressEnd);
     this.removeEventListener('click', this.#onClick);
     this.removeEventListener('contextmenu', this.#onContextMenu);
     this.removeEventListener('focusout', this.#onFocusOut);

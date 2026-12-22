@@ -1466,6 +1466,40 @@ test('an app that cancels the event and moves the focused node keeps the focus o
   expect(await focusedValue()).toBe('b');
 });
 
+test('a cancelled reorder that the app never renders does not pull the focus back at a later refresh', async () => {
+  await mount(collection(4, 'reorderable'));
+  await recordReorders(true);
+  await focusItem(1);
+  await page.keyboard.press('Alt+ArrowRight');
+  // The app does nothing. Later the focus is on the body and the DOM changes for another reason.
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement).blur();
+    const host = document.querySelector('glass-collection')!;
+    host.insertBefore(host.children[0]!, host.children[2]!);
+  });
+  await settled();
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+test('after a touch press ends (up or cancel) the keyboard context-menu key on the item is not blocked', async () => {
+  await mount(collection(3, 'reorderable'));
+  const prevented = (end: 'pointerup' | 'pointercancel' | null) =>
+    page.evaluate((how) => {
+      const first = document.querySelector('glass-collection-item')!;
+      const init = { pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, composed: true, cancelable: true };
+      first.dispatchEvent(new PointerEvent('pointerdown', init));
+      if (how) first.dispatchEvent(new PointerEvent(how, init));
+      const menu = new Event('contextmenu', { bubbles: true, composed: true, cancelable: true });
+      first.dispatchEvent(menu);
+      return menu.defaultPrevented;
+    }, end);
+  expect(await prevented(null)).toBe(true);
+  expect(await prevented('pointerup')).toBe(false);
+  expect(await prevented('pointercancel')).toBe(false);
+});
+
 test('a touch press on an item of a reorderable collection does not open the browser menu; a mouse press and a plain collection are left alone', async () => {
   await mount(collection(3, 'reorderable'));
   const prevented = (pointerType: string) =>
@@ -1571,21 +1605,32 @@ test('the glass of the more button and the menu follows a live switch of the ren
   expect(before.selected).toEqual(['b']);
   expect(before.menuOpen).toBe(true);
   expect(before.buttons).toBe(4);
+  // The svg renderer is Chromium only and webgl needs a GPU context, so elsewhere the requested renderer steps down the
+  // ladder (webgl, svg, css): svg -> css, webgl -> webgl or css. Chromium has to give exactly what was asked for.
+  const allowed = (renderer: string): string[] => {
+    if (engineName === 'chromium' || renderer === 'css') return [renderer];
+    return renderer === 'svg' ? ['css'] : ['webgl', 'css'];
+  };
   for (const renderer of ['svg', 'webgl', 'css']) {
     await page.evaluate((name) => window.glassCollection.configure({ renderer: name as 'css' }), renderer);
-    await page.waitForFunction((name) => {
-      const names = new Set<string>();
-      const walk = (root: ParentNode) => {
-        for (const el of root.querySelectorAll('*')) {
-          if ('activeRenderer' in el) names.add(String((el as unknown as { activeRenderer: unknown }).activeRenderer));
-          if (el.shadowRoot) walk(el.shadowRoot);
-        }
-      };
-      walk(document.querySelector('glass-collection')!);
-      return names.size === 1 && names.has(name);
-    }, renderer);
+    await page.waitForFunction(
+      (names) => {
+        const found = new Set<string>();
+        const walk = (root: ParentNode) => {
+          for (const el of root.querySelectorAll('*')) {
+            if ('activeRenderer' in el) found.add(String((el as unknown as { activeRenderer: unknown }).activeRenderer));
+            if (el.shadowRoot) walk(el.shadowRoot);
+          }
+        };
+        walk(document.querySelector('glass-collection')!);
+        return found.size === 1 && names.includes([...found][0]!);
+      },
+      allowed(renderer),
+      { timeout: 5000 },
+    );
     const after = await snapshot();
-    expect(after.renderers).toEqual([renderer]);
+    expect(allowed(renderer)).toContain(after.renderers[0]!);
+    expect(after.renderers).toHaveLength(1);
     expect({ ...after, renderers: [] }).toEqual({ ...before, renderers: [] });
   }
   await page.evaluate(() => window.glassCollection.resetConfig());
