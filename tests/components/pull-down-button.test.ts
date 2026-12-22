@@ -96,8 +96,17 @@ const focused = () =>
     const active = document.activeElement as HTMLElement | null;
     return { id: active?.id ?? '', innerButton: active?.id === 'b' && active.shadowRoot?.activeElement?.localName === 'button' };
   });
-const waitOpen = () => until(() => document.getElementById('m')!.matches(':popover-open'));
-const waitClosed = () => until(() => !document.getElementById('m')!.matches(':popover-open'));
+// `toggle` is queued after the popover state changes, and the button follows `toggle`: wait for both, not for the state alone.
+const waitOpen = () =>
+  until(() => {
+    const button = document.getElementById('b')!.shadowRoot!.querySelector('button')!;
+    return document.getElementById('m')!.matches(':popover-open') && button.getAttribute('aria-expanded') === 'true';
+  });
+const waitClosed = () =>
+  until(() => {
+    const button = document.getElementById('b')!.shadowRoot!.querySelector('button')!;
+    return !document.getElementById('m')!.matches(':popover-open') && button.getAttribute('aria-expanded') === 'false';
+  });
 /** Focus the inner button the way Tab does. */
 const focusButton = () => page.evaluate(() => (document.getElementById('b') as HTMLElement).focus());
 
@@ -278,6 +287,8 @@ describe('opening and closing', () => {
     await focusButton();
     await page.keyboard.press('Enter');
     await waitOpen();
+    // The focus moves to the first item on `toggle`, which is queued after the state change: Tab must not be pressed before it.
+    await until(() => document.activeElement?.localName === 'glass-menu-item');
     await page.keyboard.press('Tab');
     await waitClosed();
     expect(await expanded()).toBe('false');
@@ -460,6 +471,58 @@ describe('default look per platform [S19-10]', () => {
       await host.updateComplete;
     });
     expect(await variantState('b')).toBe('bordered');
+  });
+
+  test('the variant PROPERTY wins over the platform default, also `bordered` on iOS, before connect and later', async () => {
+    await mount(markup());
+    const result = await page.evaluate(async () => {
+      const make = (id: string) => {
+        const host = document.createElement('glass-pull-down-button') as Updatable & { variant: string };
+        host.id = id;
+        host.setAttribute('platform', 'ios');
+        host.append('Sort');
+        const menu = document.createElement('glass-menu');
+        menu.slot = 'menu';
+        host.append(menu);
+        return host;
+      };
+      const state = (host: HTMLElement) => ['borderless', 'bordered', 'glass'].find((name) => host.matches(`:state(variant-${name})`));
+      // Set before it connects.
+      const before = make('prop-before');
+      before.variant = 'bordered';
+      document.body.append(before);
+      await before.updateComplete;
+      const beforeGlass = make('prop-before-glass');
+      beforeGlass.variant = 'glass';
+      document.body.append(beforeGlass);
+      await beforeGlass.updateComplete;
+      // Set after it rendered with the default.
+      const later = make('prop-later');
+      document.body.append(later);
+      await later.updateComplete;
+      const first = state(later);
+      later.variant = 'bordered';
+      await later.updateComplete;
+      return { before: state(before), beforeGlass: state(beforeGlass), first, later: state(later) };
+    });
+    expect(result).toEqual({ before: 'bordered', beforeGlass: 'glass', first: 'borderless', later: 'bordered' });
+  });
+
+  test('the variant PROPERTY set before the element is defined (a framework that renders first) wins too', async () => {
+    const result = await page.evaluate(async () => {
+      document.documentElement.lang = 'en';
+      document.body.innerHTML =
+        '<glass-pull-down-button id="early" platform="ios">Sort<glass-menu slot="menu" platform="ios"></glass-menu></glass-pull-down-button>' +
+        '<glass-pull-down-button id="early-glass" platform="ios">Sort<glass-menu slot="menu" platform="ios"></glass-menu></glass-pull-down-button>';
+      (document.getElementById('early') as HTMLElement & { variant: string }).variant = 'bordered';
+      (document.getElementById('early-glass') as HTMLElement & { variant: string }).variant = 'glass';
+      window.glassPullDown.defineAll();
+      const hosts = ['early', 'early-glass'].map((id) => document.getElementById(id) as Updatable);
+      await Promise.all(hosts.map((host) => host.updateComplete));
+      const state = (host: HTMLElement) => ['borderless', 'bordered', 'glass'].find((name) => host.matches(`:state(variant-${name})`));
+      return hosts.map(state);
+    });
+    expect(result).toEqual(['bordered', 'glass']);
   });
 });
 

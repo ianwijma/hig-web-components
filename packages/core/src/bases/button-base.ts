@@ -164,7 +164,18 @@ export abstract class GlassButtonBase extends FormOwnerMixin(GlassElement) {
     new FocusRingController(this, {
       onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple'),
     });
-    new GlassLabelController(this, () => this.nativeButton, { fallbackName: () => this.ownLabel });
+    new GlassLabelController(this, () => this.nativeButton, {
+      fallbackName: () => this.ownLabel,
+      nameSuffix: () => this.ownNameSuffix,
+    });
+  }
+
+  /**
+   * Elements of the shadow root whose text is added after the accessible name (read on every update). Empty by default. The pop-up
+   * button (S19) returns its label part while a field name exists, so the name is "Field value" and contains the visible text (WCAG 2.5.3).
+   */
+  protected get ownNameSuffix(): readonly Element[] {
+    return [];
   }
 
   /** The component's own accessible name, used when the host gives none (`aria-label`, `aria-labelledby`, a `<label>`). `null` for none. */

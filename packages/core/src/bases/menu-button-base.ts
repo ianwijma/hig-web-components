@@ -34,7 +34,8 @@ export const menuButtonBaseStyles = css`
     gap: var(--glass-space-menu-button-gap);
     min-inline-size: var(--_menu-button-width, 0px);
     min-block-size: var(--_menu-button-height);
-    padding-block: var(--_pad-block);
+    /* The kit's block padding (iOS 13) plus the line must not make the button taller than its minimum height (44). */
+    padding-block: min(var(--_pad-block), calc((var(--_menu-button-height) - var(--glass-font-button-label-line-height)) / 2));
     padding-inline: var(--_pad-start) var(--_pad-end);
     font-family: var(--glass-font-sans);
     font-size: var(--glass-menu-button-font-size);
@@ -143,8 +144,7 @@ interface ToggleEventLike extends Event {
  * aimed at the host itself).
  *
  * The default look follows the platform when no `variant` is set (S19-10): `bordered` on macOS, `borderless` on iOS. A `variant`
- * set as attribute before the first render, or set or changed later, always wins. Setting the property to the default value
- * (`bordered`) before the element connects counts as not set.
+ * set as attribute or as property (before or after the element connects), also to `bordered`, always wins.
  *
  * Fires no events of its own (P6). `click` is the button's; `beforetoggle` and `toggle` fire on the menu, `click` and `command` on its items.
  *
@@ -203,6 +203,8 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
     // Never a submit button (and no `commandfor` string either: the invoker is the menu element, set below).
     this.type = 'button';
     this.addEventListener('keydown', this.#onKeyDown);
+    this.addEventListener('pointerdown', this.#onPointerDown, true);
+    this.addEventListener('click', this.#onClick);
   }
 
   /**
@@ -222,8 +224,11 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
 
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     // The first value is the field initializer (old value undefined). Any later change, attribute or property, is a choice.
-    if (name === 'variant' && oldValue !== undefined) this.#variantSet = true;
+    const choose = name === 'variant' && oldValue !== undefined && !this.#variantSet;
+    if (choose) this.#variantSet = true;
     super.requestUpdate(name, oldValue, options);
+    // `button.variant = 'bordered'` equals the default value of the property: Lit may see no change, but the drawn look changes on iOS.
+    if (choose) super.requestUpdate();
   }
 
   override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
@@ -257,6 +262,11 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
   showMenu(): void {
     const menu = this.menu;
     if (!menu || this.blocked || menu.matches(':popover-open')) return;
+    this.openMenu(menu as GlassMenu);
+  }
+
+  /** How the menu is opened (hook). The default is next to the button. The pop-up button on macOS opens it at a point. */
+  protected openMenu(menu: GlassMenu): void {
     (menu as unknown as { showPopover(options?: { source?: HTMLElement }): void }).showPopover({ source: this });
   }
 
@@ -273,6 +283,15 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
   }
 
   // The hooks of a subclass.
+
+  /**
+   * True (the default): the inner button opens the menu through the native `commandfor` and `command="toggle-popover"`. A subclass
+   * that opens the menu its own way (the pop-up button on macOS opens it at a point, with `showMenu()`) returns false: the base then
+   * leaves the button without an invoker and calls `toggleMenu()` on a click of the button instead. It is read on every update.
+   */
+  protected get nativeInvoker(): boolean {
+    return true;
+  }
 
   /** The glyph after the label, or `null` for none. Not drawn while the button is icon-only. The pull-down button has `chevron-down` (S19-11). */
   protected get indicatorIcon(): TablerIconData | null {
@@ -361,16 +380,19 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
       this.#unbindMenu();
       this.#menu = menu;
       menu?.addEventListener('toggle', this.#onToggle);
+      menu?.addEventListener('beforetoggle', this.#onBeforeToggle);
     }
     const button = this.nativeButton;
-    if (button) setInvoker(button, menu, menu ? 'toggle-popover' : '');
-    if (!menu) button?.removeAttribute('command');
+    const invoked = menu !== null && this.nativeInvoker;
+    if (button) setInvoker(button, invoked ? menu : null, invoked ? 'toggle-popover' : '');
+    if (!invoked) button?.removeAttribute('command');
     this.#syncPlacement();
     this.#syncOpen();
   }
 
   #unbindMenu(): void {
     this.#menu?.removeEventListener('toggle', this.#onToggle);
+    this.#menu?.removeEventListener('beforetoggle', this.#onBeforeToggle);
     this.#menu = null;
     this.setCustomState('open', false);
   }
@@ -393,6 +415,19 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
     this.#syncOpen();
   }
 
+  /**
+   * Puts our `toggle` listener behind the menu's own on every open. A button made form-associated renders at connect, before a
+   * menu child of static markup has connected, so our listener would be first and the menu core would take the focus back to the
+   * first item after us. `beforetoggle` runs before `toggle`, when the menu's listener exists: adding ours again puts it last.
+   */
+  readonly #onBeforeToggle = (event: Event): void => {
+    if ((event as ToggleEventLike).newState !== 'open') return;
+    const menu = this.#menu;
+    if (!menu) return;
+    menu.removeEventListener('toggle', this.#onToggle);
+    menu.addEventListener('toggle', this.#onToggle);
+  };
+
   readonly #onToggle = (event: Event): void => {
     this.#syncOpen();
     if ((event as ToggleEventLike).newState !== 'open') return;
@@ -403,6 +438,27 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
   };
 
   readonly #onMenuSlot = (): void => this.#bindMenu();
+
+  /** True when the menu was open at the last press of the button: the light dismiss closes it before the click, which must not open it again. */
+  #openAtPress = false;
+
+  readonly #onPointerDown = (event: Event): void => {
+    this.#openAtPress = !this.nativeInvoker && this.open && this.#isButtonEvent(event);
+  };
+
+  /** A click of the button, for a subclass without the native invoker. A click of an item of the slotted menu is not the button's. */
+  readonly #onClick = (event: Event): void => {
+    if (this.nativeInvoker || event.defaultPrevented || !this.#isButtonEvent(event) || this.blocked) return;
+    const wasOpen = this.#openAtPress;
+    this.#openAtPress = false;
+    if (wasOpen) this.hideMenu();
+    else this.toggleMenu();
+  };
+
+  #isButtonEvent(event: Event): boolean {
+    const button = this.nativeButton;
+    return button !== null && event.composedPath().includes(button);
+  }
 
   /** APG Menu button: ArrowDown opens on the first item, ArrowUp on the last. Enter, Space and a click are the invoker's. */
   readonly #onKeyDown = (event: KeyboardEvent): void => {

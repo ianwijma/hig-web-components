@@ -50,6 +50,9 @@ export type FormOwnerConstructor<T extends abstract new (...args: any[]) => Glas
  * @attr {boolean} disabled - Disables the control and leaves it out of the form data.
  */
 export function FormOwnerMixin<T extends abstract new (...args: any[]) => GlassElement>(Base: T): FormOwnerConstructor<T> {
+  // Already below (a button base is a form owner, and a value control may be built on it): apply it once, so `name`, `disabled`
+  // and the fieldset state have one owner and `FormAssociatedMixin(GlassButtonBase)` does not stack a second copy.
+  if (FORM_OWNER in Base.prototype) return Base as unknown as FormOwnerConstructor<T>;
   abstract class FormOwnerElement extends Base {
     static formAssociated = true;
 
@@ -90,8 +93,12 @@ export function FormOwnerMixin<T extends abstract new (...args: any[]) => GlassE
       this.setCustomState('disabled', this.formDisabled);
     }
   }
+  Object.defineProperty(FormOwnerElement.prototype, FORM_OWNER, { value: true });
   return FormOwnerElement as unknown as FormOwnerConstructor<T>;
 }
+
+/** Marks a prototype that already has the form owner part (see {@link FormOwnerMixin}). */
+const FORM_OWNER = Symbol('glass.formOwner');
 
 /**
  * Public and protected surface of {@link FormAssociatedMixin}.
