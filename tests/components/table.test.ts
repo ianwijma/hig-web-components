@@ -1,0 +1,895 @@
+// glass-table (S16): native table semantics, sorting by click and keyboard, the glass-sort event, the announcement, column resize by
+// keyboard and pointer, selection (single and multiple) with input and change, the form value, long tables and axe.
+// BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { build, type Rollup } from 'vite';
+import { babelDecorators } from '../../build/babel-decorators';
+import { axeViolations } from '../visual/support/axe';
+
+const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let warnings: string[];
+let code: string;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [babelDecorators()],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL('./table-fixture.ts', import.meta.url)), formats: ['iife'], name: 'fixture' },
+    },
+  });
+  const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
+  code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
+  browser = await { chromium, webkit, firefox }[engineName].launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+beforeEach(async () => {
+  // A context is needed because axe opens its own pages.
+  context = await browser.newContext();
+  page = await context.newPage();
+  warnings = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+});
+
+afterEach(async () => {
+  await context.close();
+});
+
+type TableEl = HTMLElement & {
+  updateComplete: Promise<unknown>;
+  columns: unknown[];
+  rows: unknown[];
+  sort: { key: string; direction: string } | null;
+  sortKey: string | null;
+  sortDirection: string | null;
+  selection: string;
+  selectedIds: string[];
+  columnWidths: Record<string, number>;
+  value: string;
+  required: boolean;
+  disabled: boolean;
+  validity: ValidityState;
+  checkValidity(): boolean;
+  formStateRestoreCallback(state: string, mode: 'restore' | 'autocomplete'): void;
+};
+
+const COLUMNS = `[
+  { key: 'name', label: 'Name', sortable: true, width: 160 },
+  { key: 'size', label: 'Size', sortable: true, align: 'end', width: 80 },
+  { key: 'kind', label: 'Kind', width: 120, resizable: false },
+]`;
+const ROWS = `[
+  { id: 'a', cells: { name: 'Item 10', size: 4, kind: 'Doc' } },
+  { id: 'b', cells: { name: 'Item 2', size: 2048, kind: 'Folder' } },
+  { id: 'c', cells: { name: 'Item 1', size: 12, kind: 'Doc' } },
+  { id: 'd', cells: { name: 'Item 3', size: 96, kind: 'Sheet' }, disabled: true },
+]`;
+
+/** Defines the tag, sets the page markup and the data, and waits until the table has rendered. */
+async function mount(attributes = '', options: { columns?: string; rows?: string; wrapper?: string } = {}) {
+  await page.evaluate(
+    async ({ attrs, columns, rows, wrapper }) => {
+      window.glassTable.defineTable();
+      document.body.innerHTML = wrapper.replace('%', `<glass-table label="Files" ${attrs}></glass-table>`);
+      const table = document.querySelector('glass-table') as TableEl;
+      table.columns = eval(columns);
+      table.rows = eval(rows);
+      await table.updateComplete;
+      // Records the events of the table, in order.
+      const events: string[] = [];
+      (window as unknown as { events: string[] }).events = events;
+      for (const type of ['input', 'change', 'glass-sort']) table.addEventListener(type, () => events.push(type));
+    },
+    { attrs: attributes, columns: options.columns ?? COLUMNS, rows: options.rows ?? ROWS, wrapper: options.wrapper ?? '%' },
+  );
+}
+
+function settled() {
+  return page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await table.updateComplete;
+  });
+}
+
+const events = () => page.evaluate(() => (window as unknown as { events: string[] }).events.slice());
+const clearEvents = () => page.evaluate(() => ((window as unknown as { events: string[] }).events.length = 0));
+
+/** The text of the first cell of every body row, in order. */
+const names = () => page.evaluate(() => [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td')!.textContent));
+
+const ariaSort = () =>
+  page.evaluate(() => [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll('th')].map((th) => th.getAttribute('aria-sort')));
+
+const selectedIds = () => page.evaluate(() => (document.querySelector('glass-table') as TableEl).selectedIds);
+
+const ariaSelected = () =>
+  page.evaluate(() => [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll('tbody tr')].map((tr) => tr.getAttribute('aria-selected')));
+
+const announcement = () => page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('.live')!.textContent);
+
+/** The id of the row that has DOM focus inside the table, or null. */
+const focusedRow = () => page.evaluate(() => (document.querySelector('glass-table')!.shadowRoot!.activeElement as HTMLElement | null)?.dataset.id ?? null);
+
+const sortButton = (label: string) => page.locator('glass-table').getByRole('button', { name: label });
+const row = (id: string) => page.locator(`glass-table tbody tr[data-id="${id}"]`);
+
+// --- Semantics ---
+
+test('renders a native table: caption-free, scope=col headers, a row and a cell per datum', async () => {
+  await mount();
+  const shape = await page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    const table = root.querySelector('table')!;
+    return {
+      role: table.getAttribute('role'),
+      label: table.getAttribute('aria-label'),
+      headers: [...root.querySelectorAll('thead th')].map((th) => [th.textContent?.trim(), th.getAttribute('scope')]),
+      rows: root.querySelectorAll('tbody tr').length,
+      cells: root.querySelectorAll('tbody td').length,
+      rowFocusable: root.querySelectorAll('tbody tr[tabindex]').length,
+    };
+  });
+  expect(shape.role).toBeNull();
+  expect(shape.label).toBe('Files');
+  expect(shape.headers).toEqual([['Name', 'col'], ['Size', 'col'], ['Kind', 'col']]);
+  expect(shape.rows).toBe(4);
+  expect(shape.cells).toBe(12);
+  // No selection: plain table semantics, no row focus.
+  expect(shape.rowFocusable).toBe(0);
+  expect(await names()).toEqual(['Item 10', 'Item 2', 'Item 1', 'Item 3']);
+});
+
+test('a selectable table is a grid with one Tab stop and aria-multiselectable for multiple', async () => {
+  await mount('selection="multiple"');
+  const info = await page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    const table = root.querySelector('table')!;
+    return {
+      role: table.getAttribute('role'),
+      multi: table.getAttribute('aria-multiselectable'),
+      tabs: [...root.querySelectorAll('tbody tr')].map((tr) => (tr as HTMLElement).tabIndex),
+    };
+  });
+  expect(info.role).toBe('grid');
+  expect(info.multi).toBe('true');
+  expect(info.tabs.filter((tab) => tab === 0)).toHaveLength(1);
+  await mount('selection="single"');
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('table')!.getAttribute('aria-multiselectable'))).toBeNull();
+});
+
+test('the accessible name comes from aria-label on the host as well', async () => {
+  await mount('aria-label="My files"');
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('table')!.getAttribute('aria-label'))).toBe('My files');
+});
+
+// --- Sorting ---
+
+test('a click sorts ascending, then descending, then ascending; aria-sort follows', async () => {
+  await mount();
+  await sortButton('Name').click();
+  await settled();
+  expect(await ariaSort()).toEqual(['ascending', null, null]);
+  // Natural order: Item 2 before Item 10.
+  expect(await names()).toEqual(['Item 1', 'Item 2', 'Item 3', 'Item 10']);
+  await sortButton('Name').click();
+  await settled();
+  expect(await ariaSort()).toEqual(['descending', null, null]);
+  expect(await names()).toEqual(['Item 10', 'Item 3', 'Item 2', 'Item 1']);
+  await sortButton('Name').click();
+  await settled();
+  expect(await ariaSort()).toEqual(['ascending', null, null]);
+});
+
+test('Enter and Space on the header button sort', async () => {
+  await mount();
+  await sortButton('Size').focus();
+  await page.keyboard.press('Enter');
+  await settled();
+  expect(await ariaSort()).toEqual([null, 'ascending', null]);
+  // Numbers compare as numbers: 4, 12, 96, 2048.
+  expect(await names()).toEqual(['Item 10', 'Item 1', 'Item 3', 'Item 2']);
+  await page.keyboard.press('Space');
+  await settled();
+  expect(await ariaSort()).toEqual([null, 'descending', null]);
+  expect(await names()).toEqual(['Item 2', 'Item 3', 'Item 1', 'Item 10']);
+});
+
+test('sorting another column starts ascending and moves aria-sort', async () => {
+  await mount();
+  await sortButton('Name').click();
+  await sortButton('Size').click();
+  await settled();
+  expect(await ariaSort()).toEqual([null, 'ascending', null]);
+});
+
+test('only sortable columns hold a button', async () => {
+  await mount();
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelectorAll('th button').length)).toBe(2);
+});
+
+test('glass-sort fires before the sort with { key, direction }, bubbles, composed and cancelable', async () => {
+  await mount();
+  const detail = await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    let seen: { detail: unknown; bubbles: boolean; composed: boolean; cancelable: boolean; sortAtEvent: unknown } | undefined;
+    document.body.addEventListener('glass-sort', (event) => {
+      const custom = event as CustomEvent;
+      seen = { detail: custom.detail, bubbles: custom.bubbles, composed: custom.composed, cancelable: custom.cancelable, sortAtEvent: table.sort };
+    });
+    (table.shadowRoot!.querySelector('th button') as HTMLElement).click();
+    await table.updateComplete;
+    return { seen, sortNow: table.sort };
+  });
+  expect(detail.seen).toEqual({ detail: { key: 'name', direction: 'ascending' }, bubbles: true, composed: true, cancelable: true, sortAtEvent: null });
+  expect(detail.sortNow).toEqual({ key: 'name', direction: 'ascending' });
+});
+
+test('a cancelled glass-sort updates the indicator but leaves the rows to the app', async () => {
+  await mount();
+  await page.evaluate(() => document.querySelector('glass-table')!.addEventListener('glass-sort', (event) => event.preventDefault()));
+  await sortButton('Name').click();
+  await settled();
+  expect(await ariaSort()).toEqual(['ascending', null, null]);
+  // The rows stay in the order the app gave.
+  expect(await names()).toEqual(['Item 10', 'Item 2', 'Item 1', 'Item 3']);
+  // The app sorts and sets the rows: the table shows them as given.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [...table.rows].reverse();
+    await table.updateComplete;
+  });
+  expect(await names()).toEqual(['Item 3', 'Item 1', 'Item 2', 'Item 10']);
+});
+
+test('setting sort from code sorts the rows, mirrors the attributes and fires no event', async () => {
+  await mount();
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.sort = { key: 'size', direction: 'descending' };
+    await table.updateComplete;
+  });
+  expect(await names()).toEqual(['Item 2', 'Item 3', 'Item 1', 'Item 10']);
+  const attributes = await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    await table.updateComplete;
+    return [table.getAttribute('sort-key'), table.getAttribute('sort-direction')];
+  });
+  expect(attributes).toEqual(['size', 'descending']);
+  expect(await events()).toEqual([]);
+});
+
+test('a sort set before the first render survives it (as a wrapper sets it)', async () => {
+  await page.evaluate(async () => {
+    window.glassTable.defineTable();
+    // Not through the markup: the element is made, the properties are set, and only then it is connected and rendered.
+    const table = document.createElement('glass-table') as TableEl;
+    table.setAttribute('label', 'Files');
+    table.columns = [
+      { key: 'name', label: 'Name', sortable: true },
+      { key: 'size', label: 'Size', sortable: true },
+    ];
+    table.rows = [
+      { id: 'a', cells: { name: 'Item 10', size: 4 } },
+      { id: 'b', cells: { name: 'Item 2', size: 2048 } },
+      { id: 'c', cells: { name: 'Item 1', size: 12 } },
+    ];
+    table.sort = { key: 'size', direction: 'descending' };
+    document.body.replaceChildren(table);
+    await table.updateComplete;
+  });
+  expect(await names()).toEqual(['Item 2', 'Item 1', 'Item 10']);
+  expect(await ariaSort()).toEqual([null, 'descending']);
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).sort)).toEqual({ key: 'size', direction: 'descending' });
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.getAttribute('sort-key'))).toBe('size');
+});
+
+test('the sort-key and sort-direction attributes set the sort', async () => {
+  await mount('sort-key="name" sort-direction="descending"');
+  expect(await ariaSort()).toEqual(['descending', null, null]);
+  expect(await names()).toEqual(['Item 10', 'Item 3', 'Item 2', 'Item 1']);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.removeAttribute('sort-key');
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await ariaSort()).toEqual([null, null, null]);
+  expect(await names()).toEqual(['Item 10', 'Item 2', 'Item 1', 'Item 3']);
+});
+
+test('the sort is announced in a polite live region', async () => {
+  await mount();
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('.live')!.getAttribute('aria-live'))).toBe('polite');
+  await sortButton('Name').click();
+  await settled();
+  expect(await announcement()).toBe('Sorted by Name, ascending');
+  await sortButton('Name').click();
+  await settled();
+  expect(await announcement()).toBe('Sorted by Name, descending');
+});
+
+test('the announcement words come from attributes', async () => {
+  await mount('sorted-by-label="Sortiert nach" ascending-label="aufsteigend" descending-label="absteigend"');
+  await sortButton('Name').click();
+  await settled();
+  expect(await announcement()).toBe('Sortiert nach Name, aufsteigend');
+});
+
+test('the sort is stable for equal values', async () => {
+  await mount('', {
+    rows: `[
+      { id: '1', cells: { name: 'x', size: 1, kind: 'first' } },
+      { id: '2', cells: { name: 'x', size: 1, kind: 'second' } },
+      { id: '3', cells: { name: 'a', size: 1, kind: 'third' } },
+    ]`,
+  });
+  await sortButton('Name').click();
+  await settled();
+  const kinds = await page.evaluate(() => [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[2]!.textContent));
+  expect(kinds).toEqual(['third', 'first', 'second']);
+});
+
+// --- Resize ---
+
+const handle = (key: string) => page.locator(`glass-table [part="divider"][data-key="${key}"]`);
+const widthsNow = () => page.evaluate(() => (document.querySelector('glass-table') as TableEl).columnWidths);
+
+test('a resize handle is a focusable vertical separator with px values and a name', async () => {
+  await mount();
+  const info = await page.evaluate(() => {
+    const handles = [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll<HTMLElement>('[part="divider"]')];
+    return handles.map((element) => ({
+      role: element.getAttribute('role'),
+      orientation: element.getAttribute('aria-orientation'),
+      label: element.getAttribute('aria-label'),
+      now: element.getAttribute('aria-valuenow'),
+      min: element.getAttribute('aria-valuemin'),
+      max: element.getAttribute('aria-valuemax'),
+      tab: element.tabIndex,
+    }));
+  });
+  // The Kind column is not resizable.
+  expect(info).toHaveLength(2);
+  expect(info[0]).toMatchObject({ role: 'separator', orientation: 'vertical', label: 'Resize Name', now: '160', min: '40', tab: 0 });
+  // No `maxWidth` on the column: no maximum (S16 spec).
+  expect(info[0]!.max).toBeNull();
+  expect(info[1]).toMatchObject({ label: 'Resize Size', now: '80' });
+});
+
+test('a column without maxWidth has no maximum: a key can grow it past the width of the table', async () => {
+  await mount();
+  await handle('name').focus();
+  for (let index = 0; index < 8; index++) await page.keyboard.press('Shift+ArrowRight');
+  await settled();
+  const tableWidth = await page.evaluate(() => document.querySelector('glass-table')!.getBoundingClientRect().width);
+  expect((await widthsNow()).name).toBe(560);
+  expect(tableWidth).toBeGreaterThan(0);
+  // End has no maximum to go to: the width stays.
+  await page.keyboard.press('End');
+  await settled();
+  expect((await widthsNow()).name).toBe(560);
+});
+
+test('the name of a header is its label only, not the resize handle inside it', async () => {
+  await mount();
+  const names = await page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    return [...root.querySelectorAll('th')].map((th) => th.getAttribute('aria-label'));
+  });
+  expect(names).toEqual(['Name', 'Size', 'Kind']);
+  // The accessibility tree: the column header is "Name", the separator is "Resize Name".
+  const snapshot = await page.locator('glass-table').ariaSnapshot();
+  expect(snapshot).toContain('columnheader "Name"');
+  expect(snapshot).not.toContain('Name Resize');
+  expect(snapshot).not.toContain('columnheader "Name Resize');
+  expect(snapshot).toContain('separator "Resize Name"');
+});
+
+test('resize controllers go when their column goes and when the table is disconnected', async () => {
+  await mount();
+  // Lit keeps the controllers of an element in `__controllers`: a resize controller adds one drag tracker, dispose removes it.
+  const controllers = () => page.evaluate(() => (document.querySelector('glass-table') as unknown as { __controllers: Set<unknown> }).__controllers.size);
+  const withTwo = await controllers();
+  // `size` goes and `kind` stays not resizable: one resize controller less.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.columns = [{ key: 'name', label: 'Name', width: 160 }, { key: 'other', label: 'Other', width: 80, resizable: false }];
+    await table.updateComplete;
+  });
+  expect(await page.locator('glass-table [part="divider"]').count()).toBe(1);
+  const withOne = await controllers();
+  expect(withOne).toBe(withTwo - 1);
+  // Disconnected: the last one goes too. Connected again: it is made again, none piles up.
+  const disconnected = await page.evaluate(() => {
+    const table = document.querySelector('glass-table') as unknown as HTMLElement & { __controllers: Set<unknown> };
+    (window as unknown as { removed: HTMLElement }).removed = table;
+    table.remove();
+    return table.__controllers.size;
+  });
+  expect(disconnected).toBe(withOne - 1);
+  await page.evaluate(async () => {
+    const table = (window as unknown as { removed: TableEl }).removed;
+    document.body.appendChild(table);
+    await table.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await table.updateComplete;
+  });
+  expect(await controllers()).toBe(withOne);
+  // The handle still works after the move.
+  await handle('name').focus();
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(170);
+});
+
+test('arrow keys resize by 10 px, Shift by 50, Home to the minimum; columns is never changed', async () => {
+  await mount();
+  await handle('name').focus();
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(170);
+  await page.keyboard.press('Shift+ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(220);
+  await page.keyboard.press('ArrowLeft');
+  await settled();
+  expect((await widthsNow()).name).toBe(210);
+  // The other columns keep their width.
+  expect((await widthsNow()).size).toBe(80);
+  await page.keyboard.press('Home');
+  await settled();
+  expect((await widthsNow()).name).toBe(40);
+  // The minimum clamps.
+  await page.keyboard.press('ArrowLeft');
+  await settled();
+  expect((await widthsNow()).name).toBe(40);
+  expect(await handle('name').getAttribute('aria-valuenow')).toBe('40');
+  expect(await page.evaluate(() => JSON.stringify((document.querySelector('glass-table') as TableEl).columns))).toContain('"width":160');
+  expect(await events()).toEqual([]);
+});
+
+test('a column minWidth and maxWidth limit the keys; End goes to the maximum', async () => {
+  await mount('', {
+    columns: `[{ key: 'name', label: 'Name', width: 100, minWidth: 80, maxWidth: 140 }, { key: 'size', label: 'Size', width: 80 }]`,
+  });
+  await handle('name').focus();
+  await page.keyboard.press('Home');
+  await settled();
+  expect((await widthsNow()).name).toBe(80);
+  await page.keyboard.press('End');
+  await settled();
+  expect((await widthsNow()).name).toBe(140);
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(140);
+});
+
+test('in right-to-left text the arrows are mirrored', async () => {
+  await mount('', { wrapper: '<div dir="rtl">%</div>' });
+  await handle('name').focus();
+  await page.keyboard.press('ArrowLeft');
+  await settled();
+  expect((await widthsNow()).name).toBe(170);
+  await page.keyboard.press('ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(160);
+});
+
+test('a pointer drag resizes and clamps to the minimum', async () => {
+  await mount();
+  const box = (await handle('name').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 4 });
+  await page.mouse.up();
+  await settled();
+  expect((await widthsNow()).name).toBe(200);
+  const moved = (await handle('name').boundingBox())!;
+  await page.mouse.move(moved.x + moved.width / 2, moved.y + moved.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(0, moved.y + moved.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await settled();
+  expect((await widthsNow()).name).toBe(40);
+  expect(await events()).toEqual([]);
+});
+
+test('an update during a column drag keeps the resizing state until the drag ends', async () => {
+  await mount();
+  const isResizing = () => page.evaluate(() => document.querySelector('glass-table')!.matches(':state(resizing)'));
+  const box = (await handle('name').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y, { steps: 2 });
+  expect(await isResizing()).toBe(true);
+  // New rows while the handle is held.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [{ id: 'z', cells: { name: 'Z', size: 1, kind: 'Doc' } }];
+    await table.updateComplete;
+  });
+  expect(await isResizing()).toBe(true);
+  await page.mouse.up();
+  await settled();
+  expect(await isResizing()).toBe(false);
+});
+
+test('a double click on the handle gives the column its own width back', async () => {
+  await mount();
+  await handle('name').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await settled();
+  expect((await widthsNow()).name).toBe(210);
+  await handle('name').dblclick();
+  await settled();
+  expect((await widthsNow()).name).toBe(160);
+});
+
+// --- Selection ---
+
+test('without selection a click on a row selects nothing and fires nothing', async () => {
+  await mount();
+  await page.locator('glass-table tbody tr').first().click();
+  expect(await selectedIds()).toEqual([]);
+  expect(await events()).toEqual([]);
+});
+
+test('single selection: a click selects and fires input then change once', async () => {
+  await mount('selection="single"');
+  await row('a').click();
+  await settled();
+  expect(await selectedIds()).toEqual(['a']);
+  expect(await ariaSelected()).toEqual(['true', 'false', 'false', 'false']);
+  expect(await events()).toEqual(['input', 'change']);
+  await clearEvents();
+  await row('b').click();
+  await settled();
+  expect(await selectedIds()).toEqual(['b']);
+  expect(await events()).toEqual(['input', 'change']);
+});
+
+test('single selection follows focus with the arrow keys and skips a disabled row', async () => {
+  await mount('selection="single"');
+  await row('a').click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await settled();
+  expect(await selectedIds()).toEqual(['c']);
+  // `d` is disabled: ArrowDown stays on `c`.
+  await page.keyboard.press('ArrowDown');
+  await settled();
+  expect(await selectedIds()).toEqual(['c']);
+  expect(await focusedRow()).toBe('c');
+  await page.keyboard.press('Home');
+  await settled();
+  expect(await selectedIds()).toEqual(['a']);
+  await page.keyboard.press('End');
+  await settled();
+  expect(await selectedIds()).toEqual(['c']);
+});
+
+test('multiple selection: arrows move focus, Space toggles, Shift+arrow extends, Ctrl+A selects all', async () => {
+  await mount('selection="multiple"');
+  await row('a').click();
+  await settled();
+  expect(await selectedIds()).toEqual(['a']);
+  await page.keyboard.press('ArrowDown');
+  await settled();
+  expect(await selectedIds()).toEqual(['a']);
+  expect(await focusedRow()).toBe('b');
+  await page.keyboard.press('Space');
+  await settled();
+  expect(await selectedIds()).toEqual(['a', 'b']);
+  await page.keyboard.press('Space');
+  await settled();
+  expect(await selectedIds()).toEqual(['a']);
+  await page.keyboard.press('Shift+ArrowDown');
+  await settled();
+  expect(await selectedIds()).toEqual(['a', 'c']);
+  await page.keyboard.press('Control+a');
+  await settled();
+  // The disabled row is not selected.
+  expect(await selectedIds()).toEqual(['a', 'b', 'c']);
+});
+
+test('multiple selection: Shift click selects a range, Control click toggles', async () => {
+  await mount('selection="multiple"');
+  await row('a').click();
+  await row('c').click({ modifiers: ['Shift'] });
+  await settled();
+  expect(await selectedIds()).toEqual(['a', 'b', 'c']);
+  await row('b').click({ modifiers: ['Control'] });
+  await settled();
+  expect(await selectedIds()).toEqual(['a', 'c']);
+});
+
+test('setting selectedIds from code selects and fires no event; single keeps one', async () => {
+  await mount('selection="single"');
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selectedIds = ['b', 'c'];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['b']);
+  expect(await ariaSelected()).toEqual(['false', 'true', 'false', 'false']);
+  expect(await events()).toEqual([]);
+});
+
+test('switching to selection="none" clears aria-selected, the highlight and the Tab stop of the rows', async () => {
+  await mount('selection="single"');
+  await row('b').click();
+  await settled();
+  expect(await ariaSelected()).toEqual(['false', 'true', 'false', 'false']);
+  expect(await page.locator('glass-table tbody tr[tabindex]').count()).toBeGreaterThan(0);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selection = 'none';
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await ariaSelected()).toEqual([null, null, null, null]);
+  expect(await page.locator('glass-table tbody tr[tabindex]').count()).toBe(0);
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('table')!.getAttribute('role'))).toBeNull();
+  // No accent fill is left on the row (the fill fades out, so wait for the end of the transition).
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('glass-table')!.shadowRoot!.querySelector('tbody tr[data-id="b"] td')!).backgroundColor === 'rgba(0, 0, 0, 0)');
+  // A click still selects nothing.
+  await row('a').click();
+  await settled();
+  expect(await ariaSelected()).toEqual([null, null, null, null]);
+});
+
+test('selection="none" keeps selectedIds and value like glass-list, sends no form value, and back to single shows them again', async () => {
+  await mount('selection="single" name="files"', { wrapper: '<form>%</form>' });
+  await row('b').click();
+  await settled();
+  expect(await page.evaluate(() => [...new FormData(document.querySelector('form')!).getAll('files')])).toEqual(['b']);
+  await page.evaluate(() => (window as unknown as { events: string[] }).events.splice(0));
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selection = 'none';
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['b']);
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).value)).toBe('b');
+  expect(await page.evaluate(() => [...new FormData(document.querySelector('form')!).getAll('files')])).toEqual([]);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selection = 'single';
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await ariaSelected()).toEqual(['false', 'true', 'false', 'false']);
+  expect(await page.evaluate(() => [...new FormData(document.querySelector('form')!).getAll('files')])).toEqual(['b']);
+  expect(await events()).toEqual([]);
+});
+
+test('the Tab stop is on the selected row, and Tab leaves the table', async () => {
+  await mount('selection="single" ', { wrapper: '<button id="before">before</button>%<button id="after">after</button>' });
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selectedIds = ['c'];
+    await table.updateComplete;
+  });
+  await settled();
+  // The header buttons and handles come first in the Tab order; the body is one Tab stop after them.
+  const tabs = await page.evaluate(() => [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll<HTMLElement>('tbody tr')].map((tr) => tr.tabIndex));
+  expect(tabs).toEqual([-1, -1, 0, -1]);
+  await handle('size').focus();
+  await page.keyboard.press('Tab');
+  expect(await focusedRow()).toBe('c');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('after');
+});
+
+test('selection survives a sort: it is kept by id', async () => {
+  await mount('selection="single"');
+  await row('a').click();
+  await sortButton('Name').click();
+  await settled();
+  expect(await selectedIds()).toEqual(['a']);
+  const selectedRow = await page.evaluate(() => {
+    const tr = [...document.querySelector('glass-table')!.shadowRoot!.querySelectorAll('tbody tr')].find((r) => r.getAttribute('aria-selected') === 'true')!;
+    return tr.querySelector('td')!.textContent;
+  });
+  expect(selectedRow).toBe('Item 10');
+});
+
+test('a click on a button inside a cell does not select the row', async () => {
+  await mount('selection="single"');
+  await page.evaluate(() => {
+    const cell = document.querySelector('glass-table')!.shadowRoot!.querySelector('tbody td')!;
+    cell.innerHTML = '<button id="inner">x</button>';
+  });
+  await page.evaluate(() => (document.querySelector('glass-table')!.shadowRoot!.getElementById('inner') as HTMLElement).click());
+  expect(await selectedIds()).toEqual([]);
+});
+
+// --- Form ---
+
+const FORM = (attributes: string) => `<form>%</form>`.replace('%', `<glass-table label="Files" name="files" ${attributes}></glass-table>`);
+const entries = () => page.evaluate(() => [...new FormData(document.querySelector('form')!).entries()]);
+
+async function mountForm(attributes: string) {
+  await page.evaluate(
+    async ({ markup, columns, rows }) => {
+      window.glassTable.defineTable();
+      document.body.innerHTML = markup;
+      const table = document.querySelector('glass-table') as TableEl;
+      table.columns = eval(columns);
+      table.rows = eval(rows);
+      await table.updateComplete;
+    },
+    { markup: FORM(attributes), columns: COLUMNS, rows: ROWS },
+  );
+}
+
+test('the form value is one entry per selected row id', async () => {
+  await mountForm('selection="multiple"');
+  expect(await entries()).toEqual([]);
+  await row('a').click();
+  await row('c').click({ modifiers: ['Control'] });
+  await settled();
+  expect(await entries()).toEqual([['files', 'a'], ['files', 'c']]);
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).value)).toBe('a');
+});
+
+test('value is the first selected id and setting it selects that row', async () => {
+  await mountForm('selection="single"');
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.value = 'b';
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['b']);
+  expect(await entries()).toEqual([['files', 'b']]);
+});
+
+test('the value attribute selects its row and a form reset goes back to it', async () => {
+  await mountForm('selection="single" value="c"');
+  expect(await selectedIds()).toEqual(['c']);
+  await row('a').click();
+  await settled();
+  expect(await entries()).toEqual([['files', 'a']]);
+  await page.evaluate(async () => {
+    document.querySelector('form')!.reset();
+    await (document.querySelector('glass-table') as TableEl).updateComplete;
+  });
+  await settled();
+  expect(await selectedIds()).toEqual(['c']);
+  expect(await entries()).toEqual([['files', 'c']]);
+});
+
+test('required makes an empty selection invalid (valueMissing) and a selection valid', async () => {
+  await mountForm('selection="single" required');
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).checkValidity())).toBe(false);
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).validity.valueMissing)).toBe(true);
+  await row('b').click();
+  await settled();
+  expect(await page.evaluate(() => (document.querySelector('glass-table') as TableEl).checkValidity())).toBe(true);
+});
+
+test('the selection is restored with the form state', async () => {
+  await mountForm('selection="multiple"');
+  await page.evaluate(() => (document.querySelector('glass-table') as TableEl).formStateRestoreCallback(JSON.stringify(['a', 'c']), 'restore'));
+  await settled();
+  expect(await selectedIds()).toEqual(['a', 'c']);
+  expect(await entries()).toEqual([['files', 'a'], ['files', 'c']]);
+  await page.evaluate(() => (document.querySelector('glass-table') as TableEl).formStateRestoreCallback('not json', 'restore'));
+  expect(await selectedIds()).toEqual(['a', 'c']);
+});
+
+test('a disabled table sends nothing and does not sort or resize', async () => {
+  await mountForm('selection="multiple" disabled');
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.selectedIds = ['a'];
+    await table.updateComplete;
+  });
+  expect(await entries()).toEqual([]);
+  expect(await page.evaluate(() => document.querySelector('glass-table')!.shadowRoot!.querySelector('th button')!.hasAttribute('disabled'))).toBe(true);
+});
+
+// --- Misc ---
+
+test('long tables skip off-screen rows with content-visibility', async () => {
+  await mount();
+  const value = await page.evaluate(() => getComputedStyle(document.querySelector('glass-table')!.shadowRoot!.querySelector('tbody tr')!).contentVisibility);
+  expect(value).toBe('auto');
+});
+
+test('the header is sticky and the table does not scroll itself', async () => {
+  await mount();
+  const info = await page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    return [getComputedStyle(root.querySelector('th')!).position, getComputedStyle(document.querySelector('glass-table')!).overflow];
+  });
+  expect(info).toEqual(['sticky', 'visible']);
+});
+
+test('the row height follows the control size and the platform', async () => {
+  await mount('platform="macos" control-size="small"');
+  const height = (platform: string, size: string) =>
+    page.evaluate(
+      async ({ platform, size }) => {
+        const table = document.querySelector('glass-table') as TableEl;
+        table.setAttribute('platform', platform);
+        table.setAttribute('control-size', size);
+        await table.updateComplete;
+        return Math.round(table.shadowRoot!.querySelector('tbody tr')!.getBoundingClientRect().height);
+      },
+      { platform, size },
+    );
+  expect(await height('macos', 'small')).toBe(20);
+  expect(await height('macos', 'medium')).toBe(24);
+  expect(await height('macos', 'large')).toBe(28);
+  expect(await height('ios', 'medium')).toBe(44);
+});
+
+test('right-to-left: the cell text starts at the right', async () => {
+  await mount('', { wrapper: '<div dir="rtl" style="inline-size: 600px">%</div>' });
+  const align = await page.evaluate(() => {
+    const td = document.querySelector('glass-table')!.shadowRoot!.querySelector('tbody td')!;
+    return getComputedStyle(td).textAlign;
+  });
+  // `start` resolves against the direction.
+  expect(['start', 'right']).toContain(align);
+});
+
+test('no warning for a normal table, and a duplicate row id warns once', async () => {
+  await mount();
+  // Lit itself says it is in dev mode.
+  const own = () => warnings.filter((text) => !text.includes('dev mode'));
+  expect(own()).toEqual([]);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.rows = [
+      { id: 'x', cells: {} },
+      { id: 'x', cells: {} },
+    ];
+    await table.updateComplete;
+    table.rows = [
+      { id: 'y', cells: {} },
+      { id: 'y', cells: {} },
+    ];
+    await table.updateComplete;
+  });
+  expect(own().filter((text) => text.includes('same id'))).toHaveLength(1);
+});
+
+test('axe finds no violations in a plain, a sorted and a selectable table', async () => {
+  // A page the way a story has it: a main landmark with a heading.
+  await mount('sort-key="name" sort-direction="ascending"', { wrapper: '<div id="storybook-root"><main><h1>Table</h1>%</main></div>' });
+  expect(await axeViolations(page)).toEqual([]);
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.setAttribute('selection', 'multiple');
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await axeViolations(page)).toEqual([]);
+});

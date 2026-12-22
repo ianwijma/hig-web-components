@@ -199,6 +199,8 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   // Swipe action (S14): space left and right of the label, and between the icon and the label. Own values, PROVISIONAL.
   { name: 'swipe-action-inline', ios: 16, macos: 12, ref: 'S14, PROVISIONAL, no Apple number' },
   { name: 'swipe-action-gap', ios: 4, macos: 2, ref: 'S14, PROVISIONAL, no Apple number' },
+  // Table cell (S16): the space at the inline edges of a cell and of a header cell. PROVISIONAL, not in the kit.
+  { name: 'table-cell-inline', ios: 16, macos: 8, ref: 'S16, PROVISIONAL' },
   { name: 'bar-inline', ios: 16, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'bar-gap', ios: 5, macos: 8, ref: 'D10:154 / D10:367' },
   { name: 'content', ios: 16, macos: 20, ref: 'D10:203 sheet content top / D10:375 content area' },
@@ -654,6 +656,19 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // Swipe actions (S14). The least width of one action: the kit has no swipe action, so both are our own values, PROVISIONAL
   // (iOS Mail actions are about 74 wide). An action grows with its label; the height is the height of the row.
   { name: 'swipe-action-min-width', ios: 74, macos: 64, ref: 'S14, PROVISIONAL, no Apple number' },
+  // Table and outline view (S16). The kit has no table, so every value is PROVISIONAL. Row height by control size: macOS 20, 24,
+  // 28 (AppKit small, regular and large table rows); iOS keeps the 44 of a list row for all three. The header row is 28 on macOS
+  // and 32 on iOS. A column cannot be dragged narrower than 40. The outline indent per level is the 15 of the HIG outline view
+  // (docs/hig/10 L413) on macOS and the 20 of the sidebar tree (S37-c) on iOS. A row grows with its text; these are the minimums.
+  { name: 'table-row-height-small', ios: 44, macos: 20, ref: 'S16, PROVISIONAL, AppKit small row' },
+  { name: 'table-row-height-medium', ios: 44, macos: 24, ref: 'S16, PROVISIONAL, AppKit regular row' },
+  { name: 'table-row-height-large', ios: 44, macos: 28, ref: 'S16, PROVISIONAL, AppKit large row' },
+  { name: 'table-header-height', ios: 32, macos: 28, ref: 'S16, PROVISIONAL' },
+  { name: 'table-column-min', ios: 40, macos: 40, ref: 'S16, PROVISIONAL' },
+  { name: 'outline-indent', ios: 20, macos: 15, ref: 'D10:413 outline view / iOS S37-c, PROVISIONAL' },
+  // The box of the outline disclosure chevron. The chevron fills a quarter of the box in width and half in height, so a 20 box draws a
+  // chevron 5 wide and 10 tall, about the AppKit outline disclosure chevron; iOS 24 for the 44 row. The box may be wider than the indent.
+  { name: 'outline-disclosure', ios: 24, macos: 20, ref: 'S16, PROVISIONAL, about the AppKit outline disclosure chevron' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
@@ -697,6 +712,8 @@ export const WIDTHS: readonly PlatformLength[] = Object.freeze([
   { name: 'stroke-tooltip', ios: 0.6, macos: 0.6, ref: 'iOS not in kit, macOS value per G4b-d / D10:412' },
   { name: 'focus-ring', ios: 3.5, macos: 3.5, ref: 'iOS not in kit, macOS value per G4b-d / D10:341, D10:682 (not 3 of D10:745, G4b-e)' },
   { name: 'focus-ring-inner', ios: 1, macos: 1, ref: 'iOS not in kit, macOS value per G4b-d / D10:341, D10:682' },
+  // Stroke of the outline disclosure chevron, in glyph units (the glyph is drawn in a 24 unit box): semibold, 1.7 px at the macOS 20 box.
+  { name: 'outline-disclosure-stroke', ios: 2, macos: 2, ref: 'S16, PROVISIONAL, semibold like the AppKit outline disclosure chevron' },
 ]);
 
 /** A value that differs by platform, as a CSS string (a length, a shadow, a weight). */
@@ -847,6 +864,7 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-spinner',
   'size-sidebar-row-height',
   'size-sidebar-row-radius',
+  'size-table-row-height',
   'size-progress-bar-thickness',
   'size-progress-ring-stroke',
   'font-button-label-size',
