@@ -533,8 +533,8 @@ test('a narrow window keeps the alert inside it, and a long message scrolls insi
   await open();
   const info = await onAlert((el) => {
     const r = el.shadowRoot!.querySelector('dialog')!.getBoundingClientRect();
-    const message = el.shadowRoot!.querySelector('.message') as HTMLElement;
-    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, scrolls: message.scrollHeight > message.clientHeight };
+    const text = el.shadowRoot!.querySelector('.text') as HTMLElement;
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, scrolls: text.scrollHeight > text.clientHeight };
   });
   expect(info.left).toBeGreaterThanOrEqual(0);
   expect(info.right).toBeLessThanOrEqual(260);
@@ -783,6 +783,45 @@ test('alert(): more than three actions warns', async () => {
   });
   await page.waitForSelector('glass-alert[open]');
   expect(warnings.some((w) => /4 actions/.test(w))).toBe(true);
+});
+
+test('a long heading scrolls with the text block and stays above the buttons', async () => {
+  await openPage({ viewport: { width: 260, height: 300 }, hasTouch: true });
+  // The heading slot wins over the attribute (alertMarkup already writes the attribute).
+  await mount(alertMarkup('', OK_CANCEL, '<span slot="heading">' + 'A very long heading. '.repeat(40) + '</span>'));
+  await open();
+  const info = await onAlert((el) => {
+    const root = el.shadowRoot!;
+    const text = root.querySelector('.text') as HTMLElement;
+    const buttons = root.querySelector('.buttons')!.getBoundingClientRect();
+    return { scrolls: text.scrollHeight > text.clientHeight, textBottom: text.getBoundingClientRect().bottom, buttonsTop: buttons.top };
+  });
+  expect(info.scrolls).toBe(true);
+  expect(info.textBottom).toBeLessThanOrEqual(info.buttonsTop + 0.5);
+});
+
+test('a button value set as a property (as React and Vue do) is what the alert closes with, also for Esc on the cancel button', async () => {
+  await mount(alertMarkup());
+  await onAlert((el) => {
+    const [cancel, ok] = [...el.querySelectorAll('glass-button')] as (HTMLElement & { value: string })[];
+    cancel!.value = 'keep';
+    ok!.value = 'delete';
+  });
+  await open();
+  await onAlert((el) => (el.querySelector('glass-button[button-role="primary"]') as HTMLElement).click());
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('delete');
+  await onAlert((el) => el.show());
+  await rest();
+  await page.keyboard.press('Escape');
+  await closed();
+  expect(await onAlert((el) => el.returnValue)).toBe('keep');
+});
+
+test('a native button without type in the alert gets type="button" (it must not submit a form around it)', async () => {
+  await mount(`<form id="f"><button type="submit" id="s">S</button>${alertMarkup('', '<button button-role="cancel">Cancel</button><button type="submit" id="keep">Go</button>')}</form>`);
+  const types = await page.evaluate(() => [...document.querySelectorAll('glass-alert > button')].map((b) => b.getAttribute('type')));
+  expect(types).toEqual(['button', 'submit']);
 });
 
 // Clear level (G8b-d, G24b-t): the 35% dark dim is drawn, so the slotted buttons resolve their colours as in dark mode.

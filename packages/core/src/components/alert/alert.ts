@@ -49,7 +49,7 @@ const FIT_TOLERANCE = 1;
  *   same attributes on them, or on a `glass-config` around the alert (the `alert()` helper does the first).
  * - **Motion.** The alert settles from a slightly larger scale while it fades in (`spring.snappy`); it fades out. Reduce Motion: fade only.
  *   `motion="none"` jumps.
- * - **Small windows.** The alert is never wider than the window minus a margin. A message that does not fit scrolls inside the alert
+ * - **Small windows.** The alert is never wider than the window minus a margin. Text (heading and message) that does not fit scrolls inside the alert
  *   (HIG advises against it, but nothing is cut off).
  * - **Names.** The dialog has the role `alertdialog`, is named by the heading and described by the message. `aria-label`,
  *   `aria-labelledby` and `aria-describedby` on the host win. Development builds warn about no heading, no button and more than three.
@@ -72,9 +72,9 @@ const FIT_TOLERANCE = 1;
  * @csspart surface - The `glass-surface` that is the body of the alert.
  * @csspart body - The padded box inside the surface.
  * @csspart icon - The icon row (macOS).
- * @csspart text - The box of the heading and the message.
+ * @csspart text - The box of the heading and the message. It scrolls when the alert is taller than the window.
  * @csspart heading - The heading.
- * @csspart message - The message. It scrolls when the alert is taller than the window.
+ * @csspart message - The message.
  * @csspart buttons - The row (or column) of buttons.
  *
  * @cssstate stacked - The buttons are stacked (the layout is `vertical`, or `auto` and they do not fit side by side).
@@ -218,11 +218,12 @@ export class GlassAlert extends GlassDialogBase {
     });
   }
 
-  /** A `glass-button` without `variant` gets `bordered`, one without `type` gets `button` (it must not submit a form around the alert). */
+  /** A `glass-button` without `variant` gets `bordered`. A `glass-button` or native `<button>` without `type` gets `button` (it must not submit a form around the alert). */
   #prepareButtons(): void {
     for (const button of this.#buttons()) {
-      if (button.localName !== 'glass-button') continue;
-      if (!button.hasAttribute('variant')) button.setAttribute('variant', 'bordered');
+      const glass = button.localName === 'glass-button';
+      if (!glass && button.localName !== 'button') continue;
+      if (glass && !button.hasAttribute('variant')) button.setAttribute('variant', 'bordered');
       if (!button.hasAttribute('type')) button.setAttribute('type', 'button');
     }
   }
@@ -316,8 +317,8 @@ export class GlassAlert extends GlassDialogBase {
     this.#observer?.disconnect();
     document.fonts?.removeEventListener('loadingdone', this.#onFonts);
     // Once per open, on a close and on a removal (no `close` event then): the `alert()` helper settles from here.
-    const settle = settlers.get(this);
-    settlers.delete(this);
+    const settle = settlers().get(this);
+    settlers().delete(this);
     settle?.(this.#chosen ?? (this.returnValue !== '' ? this.returnValue : undefined));
   }
 
@@ -441,7 +442,13 @@ export function alert(options: GlassAlertOptions): Promise<string | null> {
 }
 
 /** The helper's `didClose()` callbacks, one per open alert. The alert calls and removes its own, with the value that was chosen, if any. */
-const settlers = new WeakMap<GlassAlert, (chosen: string | undefined) => void>();
+let settlerMap: WeakMap<GlassAlert, (chosen: string | undefined) => void> | undefined;
+
+/** The map is made on first use, so importing this module runs nothing. */
+function settlers(): WeakMap<GlassAlert, (chosen: string | undefined) => void> {
+  settlerMap ??= new WeakMap();
+  return settlerMap;
+}
 
 function showAlert(options: GlassAlertOptions): Promise<string | null> {
   const signal = options.signal;
@@ -478,7 +485,7 @@ function showAlert(options: GlassAlertOptions): Promise<string | null> {
       if (settled) return;
       settled = true;
       signal?.removeEventListener('abort', onAbort);
-      settlers.delete(element);
+      settlers().delete(element);
       resolve(value);
       if (remove) element.remove();
     };
@@ -487,7 +494,7 @@ function showAlert(options: GlassAlertOptions): Promise<string | null> {
       settle(null, false);
       void element.close().finally(() => element.remove());
     };
-    settlers.set(element, (chosen) => settle(chosen !== undefined && chosen !== '' ? chosen : fallback));
+    settlers().set(element, (chosen) => settle(chosen !== undefined && chosen !== '' ? chosen : fallback));
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
       container.append(element);
@@ -512,8 +519,10 @@ function roleOf(button: HTMLElement): string {
   return button.getAttribute('button-role') ?? (button as HTMLElement & { buttonRole?: string }).buttonRole ?? 'normal';
 }
 
-/** What a button chooses: its `value` attribute, else its trimmed text. */
+/** What a button chooses: its `value` property when it is a non-empty string (a `glass-button` property that frameworks set does not reflect), else the `value` attribute, else its trimmed text. */
 function valueOf(button: HTMLElement): string {
+  const property = (button as HTMLElement & { value?: unknown }).value;
+  if (typeof property === 'string' && property !== '') return property;
   const value = button.getAttribute('value');
   return value !== null && value !== '' ? value : (button.textContent ?? '').trim();
 }

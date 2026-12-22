@@ -106,6 +106,9 @@ export const alertStyles = css`
     flex-direction: column;
     flex: 0 1 auto;
     min-block-size: 0;
+    /* The whole text block scrolls (heading and message), so a long heading cannot run over the buttons. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
     gap: var(--glass-alert-text-gap);
     padding-block: var(--glass-alert-text-padding-top) var(--glass-alert-text-padding-bottom);
     padding-inline: var(--glass-alert-text-padding-inline);
@@ -118,12 +121,8 @@ export const alertStyles = css`
     letter-spacing: var(--glass-font-headline-tracking);
     overflow-wrap: anywhere;
   }
-  /* The message scrolls when the alert does not fit the window. */
   .message {
-    flex: 0 1 auto;
-    min-block-size: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    flex: none;
     font-size: var(--glass-alert-message-font-size);
     line-height: var(--glass-alert-message-line-height);
     font-weight: var(--glass-alert-message-font-weight);
@@ -195,10 +194,15 @@ export const alertStyles = css`
   /* Forced colours: system colours and a line around the alert. */
   @media (forced-colors: active) {
     dialog[part='dialog'] {
+      /* The box only: the property is inherited, so the content gets it back below and keeps the system colours. */
       forced-color-adjust: none;
       background: Canvas;
       color: CanvasText;
       border: var(--glass-width-stroke) solid CanvasText;
+    }
+    .body {
+      forced-color-adjust: auto;
+      color: CanvasText;
     }
     ::slotted(button) {
       background: ButtonFace;
