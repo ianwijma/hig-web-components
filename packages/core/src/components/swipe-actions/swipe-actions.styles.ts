@@ -135,6 +135,18 @@ export const swipeActionsStyles = css`
     opacity: var(--glass-opacity-disabled);
     cursor: not-allowed;
   }
+  /*
+   * Increase Contrast (the media query): a native action gets what a glass-button has under Increase Contrast, a strong border and a
+   * bold label. A glass-button follows the setting too (its own state). The \`contrast\` setting cannot reach a native button from here:
+   * the element has no state for it (S14, open).
+   */
+  @media (prefers-contrast: more) {
+    ::slotted(button) {
+      border: var(--glass-width-stroke) solid var(--glass-color-label);
+      /* glass-allow-value: Increase Contrast wants plain bold; no token has weight 700 for body text */
+      font-weight: bold;
+    }
+  }
   @media (forced-colors: active) {
     ::slotted(button) {
       forced-color-adjust: none;

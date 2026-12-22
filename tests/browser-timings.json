@@ -35,6 +35,8 @@
     "tests/components/list.test.ts": 40000,
     "tests/components/swipe-actions.test.ts": 40000,
     "tests/components/form-row.test.ts": 15000,
+    "tests/components/swipe-actions-settings.test.ts": 12000,
+    "tests/components/form-row-settings.test.ts": 6000,
     "tests/components/tab-bar.test.ts": 12000,
     "tests/components/tab-bar-item.test.ts": 3000,
     "tests/components/tab-accessory.test.ts": 5000,
