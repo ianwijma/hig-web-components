@@ -19,6 +19,8 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S14-open-1 | S14: should a trackpad support full swipe? Today wheel input (trackpad or mouse) only reveals or closes the swipe actions (decisions S14-h3), because wheel events cannot separate momentum from finger travel. Doing a full swipe from a trackpad safely needs real trackpad traces (macOS Safari, Chrome and Firefox). | open, needs real traces |
 | S14-open-2 | S14: in a form row, what the user types or picks in a native control (`input`, `select`, `textarea`) keeps the label colour. A list row shows its trailing value in the secondary label colour. Should a form row do the same for native controls? | open, decide with the owner |
 | S36-open-1 | S36: should the split view divider have a keyboard way to reset the pane to its default width? Double-click and double-tap reset it for pointers; the keys can already resize with the arrows, Home and End. The APG window splitter suggests Enter for collapse and restore. Nothing is built for it. | open, decide with the owner |
+| S21-open-1 | S21: should the bottom share sheet of `glass-activity-view` have detents, a grabber and a drag to dismiss, like Apple's? It is as high as its content now, and closes by the button, Esc or a tap outside (decision S21-l). | open, decide with the owner |
+| S21-open-2 | S21: the sizes of the activity view and the width of the bottom action sheet are provisional. The kit page "Activity Views" was never measured. | open, measure the kit |
 
 ## To be confirmed
 

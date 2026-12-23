@@ -275,6 +275,8 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   // the sheet floats 6 from the sides and the bottom (390 of 402 wide at medium, Q10). macOS uses the same values (Q13).
   { name: 'sheet-grabber-top', ios: 6, macos: 6, ref: 'S11 / kit hig/10 grabber slot' },
   { name: 'sheet-inset', ios: 6, macos: 6, ref: 'S11 Q10 / kit 390 of 402' },
+  // Activity view (S21): between an icon or preview and its text.
+  { name: 'activity-gap', ios: 12, macos: 8, ref: 'S21 PROVISIONAL, no Apple number' },
   // Disclosure (S18-b): the gap between the triangle and the label of a `glass-disclosure-group`, and the gap between
   // a summary and the content that it reveals. Our own values: the kit has no disclosure group.
   { name: 'disclosure-gap', ios: 6, macos: 6, ref: 'S18-b, own value' },
@@ -625,6 +627,16 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },
   { name: 'sheet-grabber-height', ios: 4, macos: 4, ref: 'S11 / kit hig/10' },
   { name: 'sheet-max-inline-size', ios: 640, macos: 640, ref: 'S11 Q12 / size class 640' },
+
+  // Action sheet (S21). The kit card is the alert's: 300 wide, padding 14, radius 34, actions 48 high, 8 apart (D10:216), so it uses the
+  // alert tokens. Only the bottom stack has a width of its own: the window less the margins, at most this. PROVISIONAL, not in the kit.
+  { name: 'action-sheet-max-inline-size', ios: 400, macos: 400, ref: 'S21 PROVISIONAL, no Apple number' },
+  // Activity view (S21). The kit page "Activity Views" was not measured (hig/10 section 7), so every value is PROVISIONAL.
+  { name: 'activity-popover-width', ios: 320, macos: 280, ref: 'S21 PROVISIONAL, no Apple number' },
+  { name: 'activity-tile', ios: 60, macos: 44, ref: 'S21 PROVISIONAL, no Apple number' },
+  { name: 'activity-item-width', ios: 76, macos: 64, ref: 'S21 PROVISIONAL, no Apple number' },
+  { name: 'activity-row-height', ios: 48, macos: 28, ref: 'S21 PROVISIONAL, no Apple number' },
+  { name: 'activity-preview', ios: 40, macos: 32, ref: 'S21 PROVISIONAL, no Apple number' },
 
   // Split view (S36-d). All PROVISIONAL: Apple gives no web numbers. Width, minimum and maximum of a split pane and of the
   // inspector, in px. The divider line is 1 (HIG: thin divider); its grab area is 8 on a fine pointer (a coarse pointer uses

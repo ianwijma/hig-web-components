@@ -159,6 +159,7 @@ export const metricTokenStyles = css`
   --glass-space-window-toolbar-title-gap: 16px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
+  --glass-space-activity-gap: 12px;
   --glass-space-disclosure-gap: 6px;
   --glass-space-disclosure-content-gap: 8px;
   --glass-space-box-padding: 12px;
@@ -330,6 +331,12 @@ export const metricTokenStyles = css`
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
+  --glass-size-action-sheet-max-inline-size: 400px;
+  --glass-size-activity-popover-width: 320px;
+  --glass-size-activity-tile: 60px;
+  --glass-size-activity-item-width: 76px;
+  --glass-size-activity-row-height: 48px;
+  --glass-size-activity-preview: 40px;
   --glass-size-split-pane-width: 320px;
   --glass-size-split-pane-min-width: 200px;
   --glass-size-split-pane-max-width: 480px;
@@ -571,6 +578,7 @@ export const metricTokenStyles = css`
   --glass-space-window-toolbar-title-gap: 16px;
   --glass-space-sheet-grabber-top: 6px;
   --glass-space-sheet-inset: 6px;
+  --glass-space-activity-gap: 8px;
   --glass-space-disclosure-gap: 6px;
   --glass-space-disclosure-content-gap: 6px;
   --glass-space-box-padding: 12px;
@@ -742,6 +750,12 @@ export const metricTokenStyles = css`
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
+  --glass-size-action-sheet-max-inline-size: 400px;
+  --glass-size-activity-popover-width: 280px;
+  --glass-size-activity-tile: 44px;
+  --glass-size-activity-item-width: 64px;
+  --glass-size-activity-row-height: 28px;
+  --glass-size-activity-preview: 32px;
   --glass-size-split-pane-width: 320px;
   --glass-size-split-pane-min-width: 200px;
   --glass-size-split-pane-max-width: 480px;
