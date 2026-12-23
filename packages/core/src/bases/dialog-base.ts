@@ -310,16 +310,16 @@ export abstract class GlassDialogBase extends GlassElement {
    * (the `autofocus` one), else the first control of the content, else the dialog. Shadow roots count on both sides: the focus
    * may sit inside the shadow root of a control, and a control may only be focusable through `delegatesFocus`.
    */
-  protected focusInitialContent(dialog: HTMLDialogElement): void {
+  protected focusInitialContent(dialog: HTMLDialogElement, options?: FocusOptions): void {
     if (this.#focusedContent()) return;
     for (const element of this.querySelectorAll<HTMLElement>('*')) {
       if (!element.matches(FOCUSABLE) && !element.shadowRoot?.delegatesFocus) continue;
       if (element.matches(':disabled') || element.closest('[inert]')) continue;
-      element.focus();
+      element.focus(options);
       // A hidden or empty control takes no focus: try the next one.
       if (element.matches(':focus-within')) return;
     }
-    dialog.focus();
+    dialog.focus(options);
   }
 
   protected override render(): TemplateResult {

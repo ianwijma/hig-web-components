@@ -464,6 +464,8 @@ export abstract class GlassPanelBase extends GlassDialogBase {
   readonly #preferences = new GlassPreferencesController(this);
   /** Where the panel is now. */
   #box: PanelBox = { x: 0, y: 0, width: 0, height: 0 };
+  /** The top of a panel without `y`, from its first layout until it closes, is put back or gets a `y`. */
+  #openY: number | undefined;
   /** Where it was when the drag started. */
   #start: PanelBox = this.#box;
   #edge: PanelEdge = 'se';
@@ -592,13 +594,16 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     if (inner) this.#observer.observe(inner);
     window.addEventListener('resize', this.#layout);
     // The browser gave the focus to the first thing in the dialog, the title bar. It is for the content.
-    this.focusInitialContent(dialog as HTMLDialogElement);
+    this.focusInitialContent(dialog as HTMLDialogElement, { preventScroll: true });
+    // WebKit has scrolled to its own choice while it opened the dialog. The panel starts at the top, unless the app chose the control.
+    if (!this.querySelector('[autofocus]')) this.#part('content')?.scrollTo(0, 0);
     dialog.addEventListener('pointerdown', this.#toFront, true);
     dialog.addEventListener('focusin', this.#toFront);
   }
 
   protected override didClose(): void {
     super.didClose();
+    this.#openY = undefined;
     this.#observer?.disconnect();
     window.removeEventListener('resize', this.#layout);
     const dialog = this.#part('dialog');
@@ -669,13 +674,18 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     const height = dialog.offsetHeight;
     // Without a place it is in the middle, on whole px so the edges stay sharp.
     const x = clamp(given(this.x) ?? Math.round((limits.left + limits.right - width) / 2), limits.left, Math.max(limits.left, limits.right - width));
-    const y = clamp(given(this.y) ?? Math.round((limits.top + limits.bottom - height) / 2), limits.top, Math.max(limits.top, limits.bottom - height));
+    // The middle is taken once: content that grows must not move the title bar.
+    if (given(this.y) !== undefined) this.#openY = undefined;
+    else this.#openY ??= Math.round((limits.top + limits.bottom - height) / 2);
+    const y = clamp(given(this.y) ?? this.#openY ?? 0, limits.top, Math.max(limits.top, limits.bottom - height));
     write('--_x', String(x));
     write('--_y', String(y));
     this.#box = { x, y, width, height };
     this.#syncScroller();
     // The splitter pattern (S36) has one value: the width. The text says both sizes.
-    const values = { valuemin: limits.minWidth, valuemax: limits.maxWidth, valuenow: width, valuetext: `${Math.round(width)} × ${Math.round(height)}` };
+    // The other side stays where it is, so the room on the side of the corner counts too.
+    const room = style.direction === 'rtl' ? x + width - limits.left : limits.right - x;
+    const values = { valuemin: limits.minWidth, valuemax: Math.min(limits.maxWidth, room), valuenow: width, valuetext: `${Math.round(width)} × ${Math.round(height)}` };
     for (const [name, value] of Object.entries(values)) this.#part('resizer')?.setAttribute(`aria-${name}`, String(typeof value === 'number' ? Math.round(value) : value));
   };
 
@@ -791,6 +801,8 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     const dialog = this.#part('dialog');
     const from = this.#box;
     [this.x, this.y] = [null, null];
+    this.#openY = undefined;
+    this.requestUpdate();
     await this.updateComplete;
     if (!dialog || !this.modalLayer.open || this.#motion.modeFor('drag') !== 'full') return;
     void this.#motion.run('drag', { x: 0, y: 0 }, { target: dialog, from: { x: from.x - this.#box.x, y: from.y - this.#box.y } });

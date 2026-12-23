@@ -96,6 +96,26 @@ test('it opens in the middle of the window, also in right-to-left text', async (
   expect((await place()).slice(0, 2)).toEqual(await middle());
 });
 
+test('content that grows after the open does not move the title bar; Enter on it puts the panel in the middle again', async () => {
+  await open(panel('', '<div id="text" style="height: 60px">Text</div>'));
+  const [, top, , height] = await place();
+  await h.page.evaluate(() => (document.getElementById('text')!.style.height = '260px'));
+  await h.rest();
+  expect(await place()).toEqual([370, top!, 260, height! + 200]);
+  await focusPart('mover');
+  await h.page.keyboard.press('Enter');
+  await h.rest();
+  expect((await place()).slice(0, 2)).toEqual(await middle());
+});
+
+test('opening scrolls neither the page nor the content to a low first control, and still gives it the focus', async () => {
+  await h.openPage(DESKTOP);
+  await h.mount(`<div style="height: 3000px"></div>${panel('height="200"', '<div style="height: 900px">Text</div><button id="low">Low</button>')}`);
+  await call((el) => el.show());
+  await h.rest();
+  expect(await call((el) => [document.activeElement!.id, window.scrollY, el.shadowRoot!.querySelector('.content')!.scrollTop])).toEqual(['low', 0, 0]);
+});
+
 test('x, y, width and height place it, also while it is open; the content decides the height without one', async () => {
   await open(panel('x="100" y="50" width="300" height="240"'));
   expect(await place()).toEqual([100, 50, 300, 240]);
@@ -608,6 +628,15 @@ test('the resize corner has the size as its value; Home and End give the smalles
   await h.page.keyboard.press('Home');
   await h.rest();
   expect(await place()).toEqual([300, 200, 200, 150]);
+  // Without a `max-width` the room up to the edge of the window is the maximum, and End reaches it. The left side in right-to-left text.
+  for (const [dir, room] of [['ltr', '700'], ['rtl', '560']] as const) {
+    await open(`<div dir="${dir}">${panel('x="300" y="200"')}</div>`);
+    expect((await value())[1]).toBe(room);
+    await focusPart('resizer');
+    await h.page.keyboard.press('End');
+    await h.rest();
+    expect((await value()).slice(1, 3)).toEqual([room, room]);
+  }
 });
 
 test('min-height counts for short content, and below the token a resize from the top keeps the bottom edge', async () => {
