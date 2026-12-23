@@ -687,6 +687,55 @@ describe('iOS bar [S19-8]', () => {
   });
 });
 
+describe('right-to-left and forced colours', () => {
+  const rtl = (html: string): string => `<div dir="rtl">${html}</div>`;
+
+  test('right-to-left: the iOS bar runs from the right, above the selection, and ArrowLeft moves forward', async () => {
+    await apple();
+    await mount(rtl(markup().replace('platform="macos"', 'platform="ios"')));
+    await select(0, 5);
+    await page.keyboard.press('Shift+F10');
+    await waitOpen();
+    await waitFocusId('app');
+    await settled();
+    expect((await rectOf('app')).x).toBeGreaterThan((await rectOf('copy')).x);
+    expect((await rectOf('em')).bottom).toBeLessThanOrEqual((await rectOf('ta')).y + 1);
+    await page.keyboard.press('ArrowLeft');
+    expect(await focusedName()).toBe('copy');
+  });
+
+  test('right-to-left: a right click opens the macOS menu from the pointer toward the inline start (left)', async () => {
+    await apple();
+    await mount(rtl(markup()));
+    await select(0, 5);
+    const box = await rectOf('ta');
+    const at = { x: box.x + 250, y: box.y + 30 };
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await waitOpen();
+    await settled();
+    const menu = await rectOf('em');
+    expect(Math.abs(menu.x + menu.width - at.x)).toBeLessThan(2);
+  });
+
+  test('forced colours: the open bar and menu draw an edge', async () => {
+    await apple();
+    await page.emulateMedia({ forcedColors: 'active' });
+    for (const platform of ['ios', 'macos']) {
+      await mount(markup().replace('platform="macos"', `platform="${platform}"`));
+      await select(0, 5);
+      await page.keyboard.press('Shift+F10');
+      await waitOpen();
+      await settled();
+      const edge = await page.evaluate(() => {
+        const surface = document.getElementById('em')!.shadowRoot!.querySelector('glass-surface')!;
+        const found = [surface, ...surface.shadowRoot!.querySelectorAll('*')].map((element) => getComputedStyle(element));
+        return found.some((style) => (style.borderTopStyle !== 'none' && parseFloat(style.borderTopWidth) > 0) || (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0));
+      });
+      expect(edge).toBe(true);
+    }
+  });
+});
+
 // Real touch input: the light dismiss of the browser takes part, which synthetic pointer events leave out.
 
 describe('iOS bar with real touch', () => {

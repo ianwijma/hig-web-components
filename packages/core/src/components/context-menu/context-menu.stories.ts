@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { GLASS_LEVELS } from '../../config/settings';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { tablerCopy, tablerPencil, tablerShare, tablerTrash } from '../../icons/tabler.generated';
 import { glassPage } from '../../../../../stories/glass-page';
@@ -49,7 +51,7 @@ function area(id: string, text: string, size = 'inline-size: 320px; block-size: 
 }
 
 /** A cell: a label above a stage with the target and its context menu. `open` shows the menu open (a manual popover, for the screenshot). */
-function cell(label: string, options: { id: string; platform?: 'ios' | 'macos'; open?: boolean; attributes?: Record<string, string | boolean> }): HTMLElement {
+function cell(label: string, options: { id: string; platform?: 'ios' | 'macos'; open?: boolean; attributes?: Record<string, string | boolean>; entries?: Entry[] }): HTMLElement {
   const root = document.createElement('div');
   root.setAttribute('style', 'display: flex; flex-direction: column; inline-size: 380px; block-size: 420px; flex: none;');
   const title = document.createElement('div');
@@ -61,7 +63,7 @@ function cell(label: string, options: { id: string; platform?: 'ios' | 'macos'; 
   const inner = document.createElement('div');
   inner.setAttribute('style', 'position: relative; block-size: 100%;');
   const target = area(options.id, 'A note', 'position: absolute; inset-block-start: 20px; inset-inline-start: 24px; inline-size: 200px; block-size: 80px;');
-  const menu = contextMenu(NOTE, options.id, {
+  const menu = contextMenu(options.entries ?? NOTE, options.id, {
     ...(options.platform ? { platform: options.platform } : {}),
     ...(options.open ? { popover: 'manual' } : {}),
     ...options.attributes,
@@ -123,6 +125,49 @@ export const Sizes: StoryObj = {
       cell('ios', { id: 'size-ios', platform: 'ios', open: true }),
       cell('macos', { id: 'size-macos', platform: 'macos', open: true }),
     ]),
+};
+
+/** Right-to-left: the menu opens from the pointer toward the inline start and the icons swap sides. */
+export const Rtl: StoryObj = {
+  name: 'RTL',
+  tags: ['keyboard-exempt'],
+  render: () => {
+    const root = page([
+      cell('ios', { id: 'rtl-ios', platform: 'ios', open: true }),
+      cell('macos', { id: 'rtl-macos', platform: 'macos', open: true }),
+    ]);
+    root.dir = 'rtl';
+    return root;
+  },
+};
+
+/** The open menu at every glass level. Without the destructive item, as the menu's own glass level story. */
+export const GlassLevels: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    const entries = NOTE.filter((entry) => !('section' in entry));
+    const root = page(GLASS_LEVELS.map((level) => cell(level, { id: `level-${level}`, platform: 'ios', open: true, attributes: { 'glass-level': level }, entries })));
+    root.style.gridTemplateColumns = 'repeat(3, max-content)';
+    return root;
+  },
+};
+
+/** Increase Contrast. The setting is global, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    configure({ contrast: 'more' });
+    return page([cell('ios', { id: 'ic-ios', platform: 'ios', open: true }), cell('macos', { id: 'ic-macos', platform: 'macos', open: true })]);
+  },
+};
+
+/** Reduce Transparency: the menu glass is near-solid. */
+export const AccessibilityReduceTransparency: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    configure({ transparency: 'reduced' });
+    return page([cell('ios', { id: 'rt-ios', platform: 'ios', open: true }), cell('macos', { id: 'rt-macos', platform: 'macos', open: true })]);
+  },
 };
 
 /**

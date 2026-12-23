@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { GLASS_LEVELS } from '../../config/settings';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { tablerCopy, tablerDotsCircleHorizontal, tablerShare, tablerTrash } from '../../icons/tabler.generated';
-import { BAND_BACKGROUND } from '../../../../../stories/glass-page';
+import { BAND_BACKGROUND, glassPage } from '../../../../../stories/glass-page';
 import { buildMenu, type Entry } from '../../../../../stories/menu-cell';
 import { defaultStory, renderComponent, sizesStory, statesStory, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassPullDownButton } from './pull-down-button';
@@ -111,6 +113,57 @@ export const Open: StoryObj = {
     const host = button as HTMLElement & { updateComplete: Promise<unknown>; showMenu(): void };
     void host.updateComplete.then(() => requestAnimationFrame(() => host.showMenu()));
     return root;
+  },
+};
+
+/** Buttons on the backdrop under one global mode or in every glass level. */
+function looks(cells: Record<string, string | boolean>[]): HTMLElement {
+  define(GlassPullDownButton);
+  const root = document.createElement('div');
+  root.setAttribute('style', `${BACKDROP} display: grid; grid-template-columns: repeat(3, max-content); gap: var(--glass-space-content);`);
+  for (const attributes of cells) root.append(renderComponent('glass-pull-down-button', attributes, content('Actions')));
+  return withMenu(root);
+}
+
+const MODE_CELLS = (['bordered', 'borderless', 'bordered-tinted', 'bordered-prominent', 'glass', 'glass-prominent'] as const).map((variant) => ({ variant }));
+
+/** Increase Contrast: a strong border and a bold label. The setting is global, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  render: () => {
+    configure({ contrast: 'more' });
+    return looks(MODE_CELLS);
+  },
+};
+
+/** Reduce Transparency: the glass looks become near-solid. */
+export const AccessibilityReduceTransparency: StoryObj = {
+  render: () => {
+    configure({ transparency: 'reduced' });
+    return looks(MODE_CELLS);
+  },
+};
+
+/** The glass button at every glass level. */
+export const GlassLevels: StoryObj = {
+  render: () => looks(GLASS_LEVELS.map((level) => ({ variant: 'glass', 'glass-level': level }))),
+};
+
+/** A glass button and its open menu over a `glass-backdrop`, so the WebGL renderer draws both. */
+export const Webgl: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    define(GlassPullDownButton);
+    const page = glassPage();
+    page.setAttribute('style', 'position: relative; min-block-size: 320px;');
+    const inner = document.createElement('div');
+    inner.setAttribute('style', 'padding: var(--glass-space-content);');
+    const button = renderComponent('glass-pull-down-button', { variant: 'glass' }, content('Actions'));
+    inner.append(button);
+    withMenu(inner);
+    page.append(inner);
+    const host = button as HTMLElement & { updateComplete: Promise<unknown>; showMenu(): void };
+    void host.updateComplete.then(() => requestAnimationFrame(() => host.showMenu()));
+    return page;
   },
 };
 

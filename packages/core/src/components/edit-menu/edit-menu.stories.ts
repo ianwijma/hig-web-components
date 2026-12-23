@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { GLASS_LEVELS } from '../../config/settings';
 import { configure } from '../../config/store';
 import { define } from '../../define';
 import { glassPage } from '../../../../../stories/glass-page';
@@ -79,7 +80,7 @@ function menu(target: string | undefined, platform?: 'ios' | 'macos', items: Ite
  * A cell: a label above a stage with a text area (selection `[from, to]`) and its edit menu opened by script, the way the stories of the
  * other menus are (a manual popover, for the screenshot). The iOS bar sits above the selection, the macOS menu at a point of the area.
  */
-function cell(label: string, options: { id: string; platform: 'ios' | 'macos'; range: [number, number]; items?: ItemSpec[]; open?: boolean }): HTMLElement {
+function cell(label: string, options: { id: string; platform: 'ios' | 'macos'; range: [number, number]; items?: ItemSpec[]; open?: boolean; level?: string }): HTMLElement {
   const root = document.createElement('div');
   root.setAttribute('style', 'display: flex; flex-direction: column; inline-size: 380px; block-size: 300px; flex: none;');
   const title = document.createElement('div');
@@ -92,6 +93,7 @@ function cell(label: string, options: { id: string; platform: 'ios' | 'macos'; r
   inner.setAttribute('style', 'position: relative; block-size: 100%;');
   const area = field(options.id);
   const edit = menu(options.id, options.platform, options.items);
+  if (options.level) edit.setAttribute('glass-level', options.level);
   inner.append(area, edit);
   stage.append(inner);
   root.append(title, stage);
@@ -202,6 +204,54 @@ export const Sizes: StoryObj = {
       cell('ios', { id: 'size-ios', platform: 'ios', range: [4, 9] }),
       cell('macos', { id: 'size-macos', platform: 'macos', range: [4, 9] }),
     ]),
+};
+
+/** The iOS bar and the macOS menu in one page, under a prefix for unique ids. */
+function both(prefix: string): HTMLElement {
+  return page([
+    cell('ios', { id: `${prefix}-ios`, platform: 'ios', range: [4, 9] }),
+    cell('macos', { id: `${prefix}-macos`, platform: 'macos', range: [4, 9] }),
+  ]);
+}
+
+/** Right-to-left: the bar's padding and item order flip, and the macOS menu opens from the point toward the inline start. */
+export const Rtl: StoryObj = {
+  name: 'RTL',
+  tags: ['keyboard-exempt'],
+  render: () => {
+    const root = both('rtl');
+    root.dir = 'rtl';
+    return root;
+  },
+};
+
+/** The iOS bar at every glass level. */
+export const GlassLevels: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    const root = page(GLASS_LEVELS.map((level) => cell(level, { id: `level-${level}`, platform: 'ios', range: [4, 9], level })));
+    // Three columns keep the second row inside the window, so no bar is pushed up to stay on screen.
+    root.style.gridTemplateColumns = 'repeat(3, max-content)';
+    return root;
+  },
+};
+
+/** Increase Contrast. The setting is global, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    configure({ contrast: 'more' });
+    return both('ic');
+  },
+};
+
+/** Reduce Transparency: the glass is near-solid. */
+export const AccessibilityReduceTransparency: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    configure({ transparency: 'reduced' });
+    return both('rt');
+  },
 };
 
 /** `editMenu: "apple"` on iOS: the horizontal capsule above the selection, with the chevron that expands it to a list. */

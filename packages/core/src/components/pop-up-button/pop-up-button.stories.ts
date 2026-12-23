@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { GLASS_LEVELS } from '../../config/settings';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { tablerApple, tablerCherry } from '../../icons/tabler.generated';
-import { BAND_BACKGROUND } from '../../../../../stories/glass-page';
+import { BAND_BACKGROUND, glassPage } from '../../../../../stories/glass-page';
 import { buildMenu, type Entry } from '../../../../../stories/menu-cell';
 import { defaultStory, renderComponent, sizesStory, statesStory, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassPopUpButton } from './pop-up-button';
@@ -96,6 +98,57 @@ const sizes = sizesStory(stories);
 export const Sizes: StoryObj = {
   ...sizes,
   render: (args, context) => withMenu((sizes.render as (a: unknown, c: unknown) => HTMLElement)(args, context)),
+};
+
+/** Buttons on the backdrop under one global mode or in every glass level. */
+function looks(cells: Record<string, string | boolean>[]): HTMLElement {
+  define(GlassPopUpButton);
+  const root = document.createElement('div');
+  root.setAttribute('style', `${BACKDROP} display: grid; grid-template-columns: repeat(3, max-content); gap: var(--glass-space-content);`);
+  for (const attributes of cells) root.append(renderComponent('glass-pop-up-button', attributes, content()));
+  return withMenu(root);
+}
+
+const MODE_CELLS = (['bordered', 'borderless', 'bordered-tinted', 'bordered-prominent', 'glass', 'glass-prominent'] as const).map((variant) => ({ variant }));
+
+/** Increase Contrast: a strong border and a bold label. The setting is global, so the mode is its own story. */
+export const AccessibilityIncreaseContrast: StoryObj = {
+  render: () => {
+    configure({ contrast: 'more' });
+    return looks(MODE_CELLS);
+  },
+};
+
+/** Reduce Transparency: the glass looks become near-solid. */
+export const AccessibilityReduceTransparency: StoryObj = {
+  render: () => {
+    configure({ transparency: 'reduced' });
+    return looks(MODE_CELLS);
+  },
+};
+
+/** The glass button at every glass level. */
+export const GlassLevels: StoryObj = {
+  render: () => looks(GLASS_LEVELS.map((level) => ({ variant: 'glass', 'glass-level': level }))),
+};
+
+/** A glass button and its open menu over a `glass-backdrop`, so the WebGL renderer draws both. */
+export const Webgl: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    define(GlassPopUpButton);
+    const page = glassPage();
+    page.setAttribute('style', 'position: relative; min-block-size: 320px;');
+    const inner = document.createElement('div');
+    inner.setAttribute('style', 'padding: var(--glass-space-content); padding-block-start: 120px;');
+    const button = renderComponent('glass-pop-up-button', { variant: 'glass', value: 'Cherry' }, content());
+    inner.append(button);
+    withMenu(inner);
+    page.append(inner);
+    const host = button as HTMLElement & { updateComplete: Promise<unknown>; showMenu(): void };
+    void host.updateComplete.then(() => requestAnimationFrame(() => host.showMenu()));
+    return page;
+  },
 };
 
 /** A native form with a pop-up button, a required one with no choice, a reset button and a submit button. Submit shows the FormData. */

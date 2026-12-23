@@ -746,6 +746,22 @@ describe('placement', () => {
     expect(result.right).toBeLessThan(2);
   });
 
+  test('forced colours: a bordered button keeps a border and a glass button draws no surface', async () => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    for (const variant of ['bordered', 'glass']) {
+      await mount(markup(`variant="${variant}"`));
+      const look = await page.evaluate(() => {
+        const root = document.getElementById('b')!.shadowRoot!;
+        const fill = getComputedStyle(root.querySelector('.fill')!);
+        const surface = root.querySelector('.surface');
+        return { style: fill.borderTopStyle, width: parseFloat(fill.borderTopWidth), surface: surface ? getComputedStyle(surface).display : 'none' };
+      });
+      expect(look.style).toBe('solid');
+      expect(look.width).toBeGreaterThan(0);
+      expect(look.surface).toBe('none');
+    }
+  });
+
   test('iOS: the menu opens below the button, not over it', async () => {
     await mount(markup());
     await page.click('#b');

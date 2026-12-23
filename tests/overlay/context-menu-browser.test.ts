@@ -553,6 +553,35 @@ test('the preview opens next to the menu on the keyboard path and in right-to-le
   expect(Math.abs(box!.y + box!.height / 2 - (target!.y + target!.height / 2))).toBeLessThan(20);
 });
 
+test('right-to-left: a right click opens the menu from the pointer toward the inline start (left)', async () => {
+  await mount(markup('', ['<div dir="rtl">', '</div>']));
+  const box = (await page.locator('#note').boundingBox())!;
+  const at = { x: box.x + 150, y: box.y + 30 };
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  await waitOpen();
+  await settled();
+  const rect = await menuRect();
+  expect(Math.abs(rect.x + rect.width - at.x)).toBeLessThan(2);
+});
+
+test('forced colours: the preview has a border and the dim and blur are gone', async () => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(previewMarkup());
+  await page.focus('#note');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+  await settled();
+  const look = await lift();
+  expect(look.blur).toBe('none');
+  // Alpha 0: forced colours swaps the channels of `transparent`.
+  expect(look.dim).toMatch(/, 0\)$|^transparent$/);
+  const border = await page.evaluate(() => {
+    const style = getComputedStyle(document.getElementById('cm')!.shadowRoot!.querySelector('.preview')!);
+    return { style: style.borderTopStyle, width: style.borderTopWidth };
+  });
+  expect(border).toEqual({ style: 'solid', width: '1px' });
+});
+
 // The browser menu and the accessible name
 
 const triggerId = (): Promise<string | undefined> => page.evaluate(() => (document.getElementById('cm') as unknown as { trigger: Element | null }).trigger?.id);
