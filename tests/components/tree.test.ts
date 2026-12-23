@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import { axeViolations } from '../visual/support/axe';
+import { forceCoarsePointer } from './coarse-pointer';
 
 const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 
@@ -359,18 +360,26 @@ test('expandAll and collapseAll', async () => {
 test('a tree of 1000 items opens and closes in one go', async () => {
   const items = Array.from({ length: 200 }, (_, i) => `<glass-tree-item value="p${i}">P${i}${Array.from({ length: 4 }, (_, j) => `<glass-tree-item value="p${i}-${j}">C${j}</glass-tree-item>`).join('')}</glass-tree-item>`).join('');
   await mount('selection="single" motion="none"', { items });
-  const time = await page.evaluate(async () => {
+  // Not a clock (it differs by machine): count how often the tree places an item. Once per item for all that open or close together;
+  // placing all of them for each one that opens would be 200 times as much.
+  const placed = await page.evaluate(async () => {
     const tree = document.querySelector('glass-tree') as TreeEl;
-    const start = performance.now();
+    const item = window.glassTree.GlassTreeItem.prototype;
+    const original = item._setTreePosition;
+    let calls = 0;
+    item._setTreePosition = function (...args) {
+      calls++;
+      original.apply(this, args);
+    };
     tree.expandAll();
     await new Promise((resolve) => setTimeout(resolve, 0));
     tree.collapseAll();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    return performance.now() - start;
+    return calls;
   });
-  // Wide of the mark on purpose: quadratic work takes many seconds.
-  expect(time).toBeLessThan(3000);
-}, 30000);
+  expect(placed).toBeGreaterThanOrEqual(2000);
+  expect(placed).toBeLessThanOrEqual(4000);
+}, 60000);
 
 test('items added, moved and removed: the triangle, the level and the slot follow', async () => {
   await mount('', { open: ['docs'] });
@@ -404,6 +413,45 @@ test('in a form: value, reset to a hidden item, required and disabled', async ()
   await toggle('docs').click({ force: true });
   await settled();
   expect(await look()).toMatchObject({ open: [], selected: [] });
+});
+
+test('a restored choice below a closed item opens the way to it', async () => {
+  await mount('selection="single" name="file"', { wrapper: '<form>%</form>' });
+  await run(`tree.formStateRestoreCallback('["q2"]', 'restore')`);
+  expect(await look()).toMatchObject({ selected: ['q2'], open: ['docs', 'reports'], events: '' });
+  await mount('selection="multiple" name="file"', { wrapper: '<form>%</form>' });
+  await run(`tree.formStateRestoreCallback('["notes","beach","readme"]', 'restore')`);
+  expect(await look()).toMatchObject({ selected: ['notes', 'beach', 'readme'], open: ['docs', 'photos'] });
+  expect(await page.evaluate(() => new FormData(document.querySelector('form')!).getAll('file'))).toEqual(['notes', 'beach', 'readme']);
+});
+
+test('the empty triangle space of an item without children selects it', async () => {
+  await mount('selection="single"');
+  await toggle('readme').click();
+  await settled();
+  expect(await look()).toMatchObject({ selected: ['readme'], events: 'input change' });
+});
+
+test('on touch the triangle has a 44 px wide target within its row, and an item without children has none', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('platform="ios" selection="single"', { open: ['docs'] });
+  let native = false;
+  for (const value of ['reports', 'notes']) native = (await forceCoarsePointer(page, `glass-tree-item[value="${value}"]`)).native;
+  if (engineName === 'chromium') expect(native).toBe(true);
+  const target = (value: string) =>
+    page.evaluate((v) => {
+      const root = document.querySelector(`glass-tree-item[value="${v}"]`)!.shadowRoot!;
+      const toggle = root.querySelector('.toggle')!;
+      const box = toggle.getBoundingClientRect();
+      const hit = (dx: number) => root.elementFromPoint(box.left + box.width / 2 + dx, box.top + box.height / 2) === toggle;
+      return { before: getComputedStyle(toggle, '::before').content !== 'none', left: hit(-20), right: hit(20), height: root.querySelector('.row')!.getBoundingClientRect().height };
+    }, value);
+  expect(await target('reports')).toEqual({ before: true, left: true, right: true, height: 44 });
+  expect(await target('notes')).toEqual({ before: false, left: false, right: false, height: 44 });
 });
 
 test('a press lights the pressed row only', async () => {

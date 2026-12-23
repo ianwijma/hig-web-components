@@ -124,7 +124,7 @@ export class GlassTreeItem extends GlassRowBase {
   protected override ignorePress(event: PointerEvent): boolean {
     for (const node of event.composedPath()) {
       if (node === this) return false;
-      if (node instanceof GlassTreeItem || (node instanceof Element && node.classList.contains('toggle'))) return true;
+      if (node instanceof GlassTreeItem || (node instanceof Element && node.matches('.toggle.operable'))) return true;
     }
     return false;
   }
@@ -211,7 +211,7 @@ export class GlassTreeItem extends GlassRowBase {
         ? html`<glass-tabler-icon class="mark" text-style="body" .icon=${tablerCheck}></glass-tabler-icon>`
         : nothing;
     const toggle = this.#expandable
-      ? html`<span class="toggle" part="toggle" aria-hidden="true" @click=${this.#onToggleClick}><glass-disclosure-triangle ?open=${this.expanded}></glass-disclosure-triangle></span>`
+      ? html`<span class="toggle operable" part="toggle" aria-hidden="true" @click=${this.#onToggleClick}><glass-disclosure-triangle ?open=${this.expanded}></glass-disclosure-triangle></span>`
       : html`<span class="toggle" part="toggle"></span>`;
     // No white space between the tags: every text node would be one more node to lay out.
     return html`<div class="row" part="row" style=${`--_glass-tree-level: ${this.#level}`}>${toggle}<div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}</div></div><div class="items" part="items" role=${ifDefined(this.#expandable ? 'group' : undefined)}><slot name="items"></slot></div>`;

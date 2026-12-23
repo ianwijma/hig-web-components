@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import { axeViolations } from '../visual/support/axe';
+import { forceCoarsePointer } from './coarse-pointer';
 
 const engineName = (process.env.BROWSER ?? 'chromium') as 'chromium' | 'webkit' | 'firefox';
 
@@ -316,7 +317,7 @@ test('in a form: value, reset, required, restore and disabled', async () => {
   expect(await run('return view.validity.valid')).toBe(true);
   expect(await run(`document.querySelector('form').reset(); return view.value + view.validity.valueMissing`)).toBe('true');
   expect(await data()).toBe('');
-  await run(`view.formStateRestoreCallback('beach', 'restore')`);
+  await run(`view.formStateRestoreCallback('["beach"]', 'restore')`);
   expect(await data()).toBe('file=beach');
 
   await mount('name="file" value="notes"', { wrapper: '<form><fieldset disabled>%</fieldset></form>' });
@@ -324,6 +325,124 @@ test('in a form: value, reset, required, restore and disabled', async () => {
   await row('readme').click({ force: true });
   await settled();
   expect(await look()).toMatchObject({ value: 'notes', events: '' });
+});
+
+test('the focus goes to the last item of the path when code takes its column away', async () => {
+  await mount('value="reports"');
+  await row('q1').click();
+  await settled();
+  await run(`view.value = 'docs'`);
+  expect(await look()).toMatchObject({ focus: 'docs', value: 'docs' });
+  await row('reports').click();
+  await settled();
+  // The item above the focused column is gone, and the column with it.
+  await run(`view.items = [{ id: 'photos', label: 'Photos' }, { id: 'readme', label: 'Readme' }]`);
+  expect(await look()).toMatchObject({ focus: 'photos', value: '', columns: ['photos readme'] });
+  // Focus outside the view stays where it is.
+  await mount('value="q1"', { wrapper: '%<button>Out</button>' });
+  await page.locator('button').focus();
+  await run(`view.value = 'docs'`);
+  expect(await page.evaluate(() => document.activeElement?.localName)).toBe('button');
+});
+
+test('a change handler that sets another value wins: input and change fire once', async () => {
+  for (const act of ['click', 'Enter'] as const) {
+    await mount();
+    await run(`view.addEventListener('change', () => (view.value = ''), { once: false })`);
+    if (act === 'click') await row('docs').click();
+    else {
+      await press('Tab');
+      await press('Enter');
+    }
+    await settled();
+    expect(await look()).toMatchObject({ value: '', events: 'input:docs change:' });
+  }
+});
+
+test('setting the value it has already does not switch the fallback for new items off', async () => {
+  await mount('value="notes"');
+  await run(`view.value = 'notes'`);
+  await run(`view.items = [{ id: 'docs', label: 'Docs', children: [] }]; view.value = 'notes'`);
+  expect((await look()).value).toBe('docs');
+});
+
+test('selection="multiple": several items of one column, like the Finder', async () => {
+  const several = () => page.evaluate(() => (document.querySelector('glass-column-view') as ViewEl & { selectedValues: string[] }).selectedValues);
+  await mount('selection="multiple" name="file" value="docs"', { wrapper: '<form>%</form>' });
+  const data = () => page.evaluate(() => new FormData(document.querySelector('form')!).getAll('file'));
+  // Arrows and clicks choose one item, as in a single view.
+  await press('Tab', 'ArrowRight');
+  expect(await look()).toMatchObject({ focus: 'reports', value: 'reports', columns: [TOP, 'reports notes locked', 'q1 q2'] });
+  await press('Shift+ArrowDown');
+  // Several: no column opens after them.
+  expect(await several()).toEqual(['reports', 'notes']);
+  expect(await look()).toMatchObject({ value: 'reports', columns: [TOP, 'reports notes locked'], focus: 'notes', events: 'input:reports change:reports' });
+  expect(await data()).toEqual(['reports', 'notes']);
+  // Enter and a plain click choose one again.
+  await press('Enter');
+  expect(await several()).toEqual(['notes']);
+  await press('Enter');
+  expect(await several()).toEqual(['notes']);
+  await row('docs').click();
+  await settled();
+  expect(await several()).toEqual(['docs']);
+  await row('readme').click({ modifiers: ['ControlOrMeta'] });
+  await settled();
+  expect(await several()).toEqual(['docs', 'readme']);
+  await row('photos').click({ modifiers: ['Shift'] });
+  await settled();
+  expect((await several()).length).toBeGreaterThan(1);
+  await row('photos').click();
+  await settled();
+  expect(await look()).toMatchObject({ value: 'photos', columns: [TOP, 'beach'] });
+  // Taking the last one out leaves the item above.
+  await row('beach').click();
+  await row('beach').click({ modifiers: ['ControlOrMeta'] });
+  await settled();
+  expect(await look()).toMatchObject({ value: 'photos' });
+});
+
+test('selection="multiple" from code: selectedValues, the form state, new items and back to single', async () => {
+  await mount('selection="multiple" name="file"', { wrapper: '<form>%</form>' });
+  const several = () => page.evaluate(() => (document.querySelector('glass-column-view') as ViewEl & { selectedValues: string[] }).selectedValues);
+  // In the order of the column; an id of another column is left out.
+  await run(`view.selectedValues = ['notes', 'reports', 'beach']`);
+  expect(await several()).toEqual(['reports', 'notes']);
+  expect(await look()).toMatchObject({ selected: ['docs', 'reports'], events: '' });
+  await run(`view.items = [{ id: 'docs', label: 'Docs', children: [{ id: 'notes', label: 'Notes' }, { id: 'new', label: 'New' }] }]`);
+  expect(await several()).toEqual(['notes']);
+  await run(`view.items = ${ITEMS}`);
+  await run(`view.formStateRestoreCallback('["docs","photos"]', 'restore')`);
+  expect(await several()).toEqual(['docs', 'photos']);
+  expect(await page.evaluate(() => (document.querySelector('form')!.reset(), new FormData(document.querySelector('form')!).getAll('file')))).toEqual([]);
+  await run(`view.selectedValues = ['docs', 'photos']`);
+  await run(`view.selection = 'single'`);
+  expect(await several()).toEqual(['docs']);
+  expect((await look()).columns).toEqual([TOP, 'reports notes locked']);
+});
+
+test('on touch: a tap browses, also in a multiple view, and the handle keeps clear of the rows', async () => {
+  await context.close();
+  context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
+  page = await context.newPage();
+  await page.goto('about:blank');
+  await page.addScriptTag({ content: code });
+  await mount('platform="ios" selection="multiple" style="block-size: 260px"');
+  await row('docs').tap();
+  await settled();
+  await row('photos').tap();
+  await settled();
+  expect(await look()).toMatchObject({ value: 'photos', columns: [TOP, 'beach'] });
+  const pointer = await forceCoarsePointer(page, 'glass-column-view');
+  if (engineName === 'chromium') expect(pointer.native).toBe(true);
+  const sizes = await page.evaluate(() => {
+    const root = document.querySelector('glass-column-view')!.shadowRoot!;
+    const handle = root.querySelector('[part="divider"]')!.getBoundingClientRect();
+    const column = root.querySelector('.column')!.getBoundingClientRect();
+    const first = root.querySelector('glass-list-row')!;
+    return { handle: handle.width, centre: Math.abs(handle.left + handle.width / 2 - column.right) <= 1, row: first.getBoundingClientRect().height, chevron: first.shadowRoot!.querySelector('.disclosure')!.getBoundingClientRect().right <= handle.left };
+  });
+  expect(sizes).toEqual({ handle: 28, centre: true, row: 44, chevron: true });
 });
 
 test('the preview shows for a leaf only, and only when the app fills it', async () => {

@@ -963,6 +963,8 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 
 - `glass-column-view` (C3-08) is data-driven like the table (D: S17-b). Every column is a `glass-list` of `glass-list-row`s in the shadow root, so selection, typing and the keys within a column are the ones of section 31. The view adds Left and Right, the path and the form value. The lists are drawn with `platform="macos"` (D: S17-e); the row height, text and insets of the platform of the view are handed down as private custom properties.
 - `value` is the id of the last selected item, `selectedPath` all of them. The `input` of an inner list stops at the view, which fires its own `input` and `change` once. An unknown id is no selection; while `items` is empty a value waits.
+- `selection="multiple"` (D: S17-l, S17-m): several items of one column, in `selectedValues`. The inner lists are `multiple` lists whose selection still follows the focus (the internal `_followsFocus` of `GlassListCore`), so arrows, clicks and taps browse and only Shift, Control or Command and Space extend. Enter always chooses the one item.
+- Focus: when code takes away the column that has the focus, it goes to the last item of the path.
 - A column keeps its elements and scroll position as long as it shows the items of the same parent, also when `items` is replaced (loading a level on `change`).
 - Accessibility: a `group` of listboxes, each named by its parent item and one Tab stop (D: S17-g). What scrolls has `tabindex="-1"`, because Firefox makes a scroll box a Tab stop.
 - Widths: `ResizeHandleController` per column (section 38), `column-width`, `fixed`, tokens `column-view-*` (D: S17-h). No event.
@@ -973,5 +975,5 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 ### Both
 
 - Settings: the items of a tree are light children, which a host's settings do not reach (section 4). `glass-tree` has `static slottedArea = true`, so `resolveSetting` counts it as an area for its slotted items (`motion="none"` on the tree holds for them). The tree draws its items again when `control-size` or `motion` changes. Both test files check platform, control size, motion, accent and colour scheme at all four steps.
-- Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or the column view has focus. Add no other exception without a decision.
+- Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or that column of the column view has focus. Add no other exception without a decision.
 - Nested items and Tab: browsers skip everything inside a shadow host with a negative `tabindex`. `RovingFocusController` therefore gives an item that holds the active one no `tabindex`. An item above the Tab stop is given one when it is pressed or focused from code.

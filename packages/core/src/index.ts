@@ -144,7 +144,7 @@ export type {
 export { GlassTable } from './components/table/table';
 export { GlassOutlineView } from './components/outline-view/outline-view';
 export { GlassColumnView } from './components/column-view/column-view';
-export type { GlassColumnViewItem } from './components/column-view/column-view';
+export type { GlassColumnViewItem, GlassColumnViewSelection } from './components/column-view/column-view';
 export { GlassTreeItem } from './components/tree-item/tree-item';
 export type { GlassTreeItemOwner } from './components/tree-item/tree-item';
 export { GlassTree } from './components/tree/tree';

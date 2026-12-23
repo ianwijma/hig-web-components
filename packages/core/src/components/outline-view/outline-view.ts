@@ -228,17 +228,17 @@ export class GlassOutlineView extends GlassTableBase {
     const { row } = info;
     const disclosable = info.expanded !== undefined;
     return html`<td part="cell" data-align=${ifDefined(column.align)}><div class="outline" style=${`--_glass-outline-level: ${info.level}`}><span
-          class="toggle"
+          class=${disclosable ? 'toggle operable' : 'toggle'}
           part="toggle"
           @click=${disclosable && !row.disabled && !this.tableFormDisabled ? () => this.#toggleByUser(row.id) : undefined}
         >${disclosable ? html`<glass-disclosure-triangle ?open=${info.expanded}></glass-disclosure-triangle>` : ''}</span><span class="text">${this.cellText(row, column)}</span></div></td>`;
   }
 
-  /** A click on the triangle opens or closes the row: it is not a selection click. */
+  /** A click on the triangle opens or closes the row: it is not a selection click. The empty space of a row without children is one. */
   protected override ignoreRowClick(event: Event): boolean {
     for (const node of event.composedPath()) {
       if (node instanceof HTMLTableRowElement) break;
-      if (node instanceof Element && node.classList.contains('toggle')) return true;
+      if (node instanceof Element && node.matches('.toggle.operable')) return true;
     }
     return super.ignoreRowClick(event);
   }

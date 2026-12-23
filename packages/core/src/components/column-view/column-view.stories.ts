@@ -57,6 +57,7 @@ const stories: ComponentStories = {
     { name: 'empty folder', attributes: { label: 'Empty folder', value: 'empty', style: SIZE }, properties: { items: ITEMS } },
     { name: 'fixed widths', attributes: { label: 'Fixed', value: 'reports', fixed: true, 'column-width': '140', style: SIZE }, properties: { items: ITEMS } },
     { name: 'disabled', attributes: { label: 'Disabled', value: 'notes', disabled: true, style: SIZE }, properties: { items: ITEMS } },
+    { name: 'several selected', attributes: { label: 'Several', selection: 'multiple', style: SIZE }, properties: { items: ITEMS, selectedValues: ['reports', 'notes'] } },
     { name: 'right to left', attributes: { label: 'Right to left', value: 'reports', dir: 'rtl', style: SIZE }, properties: { items: ITEMS } },
   ],
 };

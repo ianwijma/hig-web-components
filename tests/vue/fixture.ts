@@ -7,6 +7,7 @@ import AlertValue from './fixtures/AlertValue.vue';
 import ButtonForms from './fixtures/ButtonForms.vue';
 import Events from './fixtures/Events.vue';
 import Fake from './fixtures/Fake.vue';
+import Hierarchy from './fixtures/Hierarchy.vue';
 import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
 import HydrateScroll from './fixtures/HydrateScroll.vue';
@@ -16,7 +17,7 @@ import Slots from './fixtures/Slots.vue';
 import Unmount from './fixtures/Unmount.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { AlertValue, ButtonForms, Events, Fake, Model, Props, Scroll, Slots, Unmount };
+const components = { AlertValue, ButtonForms, Events, Fake, Hierarchy, Model, Props, Scroll, Slots, Unmount };
 let app: App | undefined;
 let held: (() => void) | undefined;
 

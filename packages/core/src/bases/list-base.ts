@@ -169,8 +169,11 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
 
   /** True when moving focus selects the focused row (P19: NSTableView, Finder). A subclass can say no for a moment (a keyboard drag). Default: `selection` is `single`. */
   protected get listSelectionFollowsFocus(): boolean {
-    return this.selection === 'single';
+    return this.selection === 'single' || this._followsFocus;
   }
+
+  /** @internal Set by a column view: the selection of a `multiple` list follows the focus too, as in a column of the Finder. */
+  _followsFocus = false;
 
   /** True while the list is disabled (it is a form control and a fieldset or `disabled` says so). Default: never. */
   protected get listFormDisabled(): boolean {

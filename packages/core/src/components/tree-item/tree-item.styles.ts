@@ -47,7 +47,7 @@ export const treeItemStyles = css`
   }
   /* A larger target on touch, centred on the triangle. The row box clips it, so it never reaches into the row above or below. */
   @media (pointer: coarse) {
-    .toggle::before {
+    .toggle.operable::before {
       content: '';
       position: absolute;
       inset-inline-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);

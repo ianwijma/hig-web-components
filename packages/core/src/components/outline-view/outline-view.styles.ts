@@ -29,7 +29,7 @@ export const outlineViewStyles = [
     /* A larger target on touch, centred on the toggle (the way the chip remove button does it); the glyph keeps its place. The cell
        clips what is outside it, so the target of a row never reaches into the row above or below, and the rows keep their height. */
     @media (pointer: coarse) {
-      .toggle::before {
+      .toggle.operable::before {
         content: '';
         position: absolute;
         inset: auto;

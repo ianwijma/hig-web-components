@@ -111,11 +111,11 @@ export class GlassTree extends GlassListBase implements GlassTreeItemOwner {
     return super.listItemDisabled(item) || !this.#isShown(item);
   }
 
-  /** A click on the triangle opens or closes the item: it is not a selection click. */
+  /** A click on the triangle opens or closes the item: it is not a selection click. The empty space of an item without children is one. */
   protected override ignoreListClick(event: Event): boolean {
     for (const node of event.composedPath()) {
       if (node instanceof GlassTreeItem) break;
-      if (node instanceof Element && node.classList.contains('toggle')) return true;
+      if (node instanceof Element && node.matches('.toggle.operable')) return true;
     }
     return super.ignoreListClick(event);
   }
@@ -161,6 +161,15 @@ export class GlassTree extends GlassListBase implements GlassTreeItemOwner {
   override formResetCallback(): void {
     super.formResetCallback();
     this.#settleSelection();
+  }
+
+  /** A choice the browser restores may be below an item that is closed on the new page: the items above it open, so it is not lost. */
+  override formStateRestoreCallback(state: string | File | FormData | null, mode: 'restore' | 'autocomplete'): void {
+    super.formStateRestoreCallback(state, mode);
+    for (const item of this.#items()) {
+      if (!this.isRowSelected(item)) continue;
+      for (let above = item.parentItem; above; above = above.parentItem) above.expanded = true;
+    }
   }
 
   protected override updated(changed: PropertyValues): void {

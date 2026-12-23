@@ -219,10 +219,11 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     },
   },
   // The same selected list row inside a column view (S17-k): the entry of the list above cannot reach a row in the shadow root of the view.
-  // Only the title of a selected row while the view has focus, in both modes; every other row and an unfocused selection are still checked.
+  // Only the title of a selected row in the column that has the focus, in both modes; every other row and the grey selection of the other
+  // columns are still checked.
   {
     rule: 'color-contrast',
-    selector: { fromShadowDom: ['glass-column-view:focus-within', 'glass-list-row:state(selected)', '.title'] },
+    selector: { fromShadowDom: ['glass-column-view', 'glass-list:focus-within > glass-list-row:state(selected)', '.title'] },
   },
   // The selected item of a focused macOS tree has the colours of the selected list row (S17-k, S13-i, S13-p): its title (a path into its
   // shadow root) and the plain text of its subtitle and trailing detail, in both modes. An unfocused selection is still checked.

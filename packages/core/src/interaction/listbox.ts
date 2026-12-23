@@ -304,7 +304,8 @@ export class ListboxController implements ReactiveController {
     } else if (event.shiftKey) {
       this.#commit(this.#range(this.#anchor ?? before ?? item, item));
       return;
-    } else if (hasPrimaryModifier(event) || this.#pointerType === 'touch') {
+    } else if (hasPrimaryModifier(event) || (this.#pointerType === 'touch' && !this.#follows)) {
+      // A touch tap toggles, except where the selection follows the focus (a column view): there a tap is the way to browse.
       this.#commit(this.#toggle(item));
     } else {
       this.#commit([item]);

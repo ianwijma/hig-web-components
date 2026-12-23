@@ -154,6 +154,25 @@ describe('registration (D: G25-f)', () => {
   });
 });
 
+test('S17: a tree and a column view share one controlled value; items is a property, and each choice fires onChange once', async () => {
+  await mount('hierarchy');
+  await wait();
+  const values = () =>
+    page.evaluate(() => {
+      const of = (id: string) => document.getElementById(id) as unknown as { value: string; selectedPath?: string[] };
+      return { state: window.reactFixture.seen.state, tree: of('tree').value, columns: of('columns').selectedPath };
+    });
+  expect(await values()).toEqual({ state: 'notes', tree: 'notes', columns: ['docs', 'notes'] });
+  await page.locator('#columns glass-list-row[value="readme"]').click();
+  await wait();
+  expect(await values()).toEqual({ state: 'readme', tree: 'readme', columns: ['readme'] });
+  await page.locator('#tree-notes').click();
+  await wait();
+  expect(await values()).toEqual({ state: 'notes', tree: 'notes', columns: ['docs', 'notes'] });
+  expect(await counts()).toEqual({ columns: 1, tree: 1 });
+  expect(reported()).toEqual([]);
+});
+
 describe('props: property or attribute', () => {
   test('a property with an attribute and a primitive value is set as that attribute (and so reaches the property)', async () => {
     await mount('props');
