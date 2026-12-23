@@ -50,14 +50,15 @@ const given = (value: number | null | undefined): number | undefined => (typeof 
  * - **Content.** `heading` (or the slot `heading`) is the title in the title bar and names the dialog. The default slot is the content; it scrolls
  *   when the panel is too small for it.
  * - **Place.** `x` and `y` are px from the top left corner of the window (physical, also in right-to-left text, like a window). Without
- *   them the panel opens at the top, at the inline end. The panel is always kept inside the window: when the window or the content changes size
+ *   them the panel opens in the middle. The panel is always kept inside the window: when the window or the content changes size
  *   it moves in, and it goes back when there is room again.
  * - **Size.** `width` and `height` are px. Without them the width is a token and the height follows the content. `min-width`, `min-height`,
  *   `max-width` and `max-height` limit what the user can make of it.
  * - **Moving.** Drag the title bar. The title bar is a button for the keyboard: the arrow keys move the panel by 10 px, with Shift by 50 px.
  *   Two clicks or taps, Enter or Space put the panel back where it opens. `no-move` turns it off.
- * - **Resizing.** Drag an edge or a corner. The corner at the bottom inline end is a button: the arrow keys move that corner by 10 px, with Shift
- *   by 50 px; two clicks or taps, Enter or Space give the default size back. `no-resize` turns it off.
+ * - **Resizing.** Drag an edge or a corner. The corner at the bottom inline end is a separator with the size as its value (as the split view
+ *   divider): the arrow keys move that corner by 10 px, with Shift by 50 px, Home and End give the smallest and the largest size; two clicks or taps,
+ *   Enter or Space give the default size back. `no-resize` turns it off.
  * - The user's changes are written to `x`, `y`, `width` and `height`. There is no event for them: read the properties, for example on `close`.
  *   The `gestures` setting turns off the pointer, never the keys.
  * - **Closing.** The close button and Esc (while the focus is inside) ask first: the host gets a cancelable `cancel`. `closedby="none"`
@@ -75,7 +76,7 @@ const given = (value: number | null | undefined): number | undefined => (typeof 
  * @csspart heading - The title.
  * @csspart close - The close button.
  * @csspart content - The box of the content. It scrolls.
- * @csspart resizer - The button in the bottom inline-end corner: a drag handle, and the keyboard handle for resizing.
+ * @csspart resizer - The separator in the bottom inline-end corner: a drag handle, and the keyboard handle for resizing.
  *
  * @cssstate moving - The user drags the panel.
  * @cssstate resizing - The user drags an edge or a corner.
@@ -115,7 +116,7 @@ export abstract class GlassPanelBase extends GlassDialogBase {
         top: calc(var(--_y, 0) * 1px);
         inline-size: calc(var(--_w, 0) * 1px);
         block-size: var(--_h, fit-content);
-        min-block-size: min(var(--glass-size-panel-min-height), var(--_max-h, 100%));
+        min-block-size: var(--_min-h, 0);
         max-block-size: var(--_max-h, 100%);
         overflow: visible;
         outline: none;
@@ -175,9 +176,16 @@ export abstract class GlassPanelBase extends GlassDialogBase {
         display: flex;
         align-items: center;
         flex: none;
-        min-block-size: var(--glass-size-panel-title-bar);
+        min-block-size: var(--_bar);
+        --_bar: var(--glass-size-panel-title-bar);
         --_close: var(--glass-tip-close-size);
-        --_pad: calc((var(--glass-size-panel-title-bar) - var(--_close)) / 2);
+        --_pad: calc((var(--_bar) - var(--_close)) / 2);
+      }
+      /* As high as a finger needs, also with the macOS look: the frame would cut the touch target of the close button (as S16-j). */
+      @media (pointer: coarse) {
+        .title-bar {
+          --_bar: max(var(--glass-size-panel-title-bar), var(--glass-size-hit-target));
+        }
       }
       .mover {
         position: absolute;
@@ -361,6 +369,11 @@ export abstract class GlassPanelBase extends GlassDialogBase {
       :host(:state(window-inactive)) dialog[part='dialog'] {
         --_shadow: var(--glass-shadow-panel-inactive);
       }
+      /* Not \`visibility\`: that would take the focus out of the panel for good. */
+      :host([hide-when-inactive]:state(window-inactive)) dialog[part='dialog'] {
+        opacity: 0;
+        pointer-events: none;
+      }
       :host(:state(window-inactive-dim)) .frame {
         opacity: var(--glass-opacity-disabled);
       }
@@ -374,8 +387,10 @@ export abstract class GlassPanelBase extends GlassDialogBase {
           border: var(--glass-width-separator) solid CanvasText;
           border-radius: var(--_radius);
         }
+        /* Its own background too: the tint of the HUD glass is not a system colour, and it lies over the dialog. */
         .frame {
           forced-color-adjust: auto;
+          background: Canvas;
           color: CanvasText;
         }
         .resizer {
@@ -389,11 +404,11 @@ export abstract class GlassPanelBase extends GlassDialogBase {
   @property()
   accessor heading = '';
 
-  /** Px from the left edge of the window. Unset: the inline end. Written when the user moves the panel. */
+  /** Px from the left edge of the window. Unset: the middle. Written when the user moves the panel. */
   @property({ type: Number, reflect: true })
   accessor x: number | null = null;
 
-  /** Px from the top edge of the window. Unset: the top. Written when the user moves the panel. */
+  /** Px from the top edge of the window. Unset: the middle. Written when the user moves the panel. */
   @property({ type: Number, reflect: true })
   accessor y: number | null = null;
 
@@ -429,6 +444,10 @@ export abstract class GlassPanelBase extends GlassDialogBase {
   @property({ type: Boolean, reflect: true, attribute: 'no-resize' })
   accessor noResize = false;
 
+  /** The panel is not shown while the window is not active, like a macOS panel. It stays open and keeps the focus. */
+  @property({ type: Boolean, reflect: true, attribute: 'hide-when-inactive' })
+  accessor hideWhenInactive = false;
+
   /** Accessible name of the close button. Unset: the English `Close`. */
   @property({ attribute: 'close-label' })
   accessor closeLabel: string | null = null;
@@ -450,11 +469,12 @@ export abstract class GlassPanelBase extends GlassDialogBase {
   #edge: PanelEdge = 'se';
   #lastClick: { handle: EventTarget | null; x: number; y: number; time: number } | undefined;
   #observer: ResizeObserver | undefined;
+  readonly #trackers: DragTracker[] = [];
 
   constructor() {
     super();
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
-    new DragTracker(this, {
+    const mover = new DragTracker(this, {
       target: () => this.#part('mover'),
       slop: DRAG_SLOP,
       onStart: () => this.#startDrag('moving'),
@@ -462,8 +482,9 @@ export abstract class GlassPanelBase extends GlassDialogBase {
       onEnd: () => this.#endDrag(),
       onCancel: () => this.#endDrag(),
     });
+    this.#trackers.push(mover);
     for (const target of ['resizer', 'edges']) {
-      new DragTracker(this, {
+      const resizer = new DragTracker(this, {
         target: () => this.renderRoot?.querySelector<HTMLElement>(`.${target}`),
         slop: DRAG_SLOP,
         shouldStart: (event) => {
@@ -475,6 +496,7 @@ export abstract class GlassPanelBase extends GlassDialogBase {
         onEnd: () => this.#endDrag(),
         onCancel: () => this.#endDrag(),
       });
+      this.#trackers.push(resizer);
     }
   }
 
@@ -520,15 +542,16 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     ${this.noResize
       ? nothing
       : html`<div class="edges">${EDGES.map((edge) => html`<div data-edge=${edge}></div>`)}</div>
-          <button
+          <div
             class="resizer"
             part="resizer"
-            type="button"
+            role="separator"
+            tabindex="0"
             aria-label=${this.resizeLabel || DEFAULT_PANEL_RESIZE_LABEL}
             aria-keyshortcuts=${ARROW_KEYS}
             @keydown=${this.#onResizeKey}
             @click=${this.#onHandleClick}
-          ></button>`}`;
+          ></div>`}`;
   }
 
   #part(name: string): HTMLElement | null {
@@ -594,6 +617,17 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     const dialog = this.#part('dialog');
     dialog?.removeEventListener('pointerdown', this.#toFront, true);
     dialog?.removeEventListener('focusin', this.#toFront);
+    this.#stopDrag();
+  }
+
+  /** The panel closes: a pointer that still holds it moves it no more. */
+  protected override exitMotion(): Promise<unknown> {
+    this.#stopDrag();
+    return super.exitMotion();
+  }
+
+  #stopDrag(): void {
+    for (const tracker of this.#trackers) tracker.cancel();
     // The tracker ends a drag without a callback when the element is removed.
     this.#endDrag();
   }
@@ -643,16 +677,19 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     const wanted = given(this.height);
     write('--_w', String(width));
     write('--_h', wanted === undefined ? null : `${clamp(wanted, limits.minHeight, limits.maxHeight)}px`);
+    write('--_min-h', `${limits.minHeight}px`);
     write('--_max-h', `${limits.maxHeight}px`);
     const height = dialog.offsetHeight;
-    const margin = token('--glass-space-content');
-    const start = style.direction === 'rtl' ? limits.left + margin : limits.right - margin - width;
-    const x = clamp(given(this.x) ?? start, limits.left, Math.max(limits.left, limits.right - width));
-    const y = clamp(given(this.y) ?? limits.top + margin, limits.top, Math.max(limits.top, limits.bottom - height));
+    // Without a place it is in the middle, on whole px so the edges stay sharp.
+    const x = clamp(given(this.x) ?? Math.round((limits.left + limits.right - width) / 2), limits.left, Math.max(limits.left, limits.right - width));
+    const y = clamp(given(this.y) ?? Math.round((limits.top + limits.bottom - height) / 2), limits.top, Math.max(limits.top, limits.bottom - height));
     write('--_x', String(x));
     write('--_y', String(y));
     this.#box = { x, y, width, height };
     this.#syncScroller();
+    // The splitter pattern (S36) has one value: the width. The text says both sizes.
+    const values = { valuemin: limits.minWidth, valuemax: limits.maxWidth, valuenow: width, valuetext: `${Math.round(width)} × ${Math.round(height)}` };
+    for (const [name, value] of Object.entries(values)) this.#part('resizer')?.setAttribute(`aria-${name}`, String(typeof value === 'number' ? Math.round(value) : value));
   };
 
   /** Content that scrolls and has no control in it is a Tab stop, so the keys can scroll it. Chromium and Firefox do that by themselves, Safari does not. */
@@ -726,6 +763,20 @@ export abstract class GlassPanelBase extends GlassDialogBase {
   };
 
   readonly #onResizeKey = (event: KeyboardEvent): void => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) [this.width, this.height] = [null, null];
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      // The smallest and the largest size, from the corner: more than any window, the limits stop it.
+      event.preventDefault();
+      const far = event.key === 'End' ? 1e6 : -1e6;
+      this.#edge = this.#cornerEdge();
+      this.#resizeBy(this.#box, this.#edge === 'sw' ? -far : far, far);
+      return;
+    }
     const step = dragKeyDelta(event);
     if (!step) return;
     event.preventDefault();

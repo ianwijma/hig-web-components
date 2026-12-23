@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test';
 import AxeBuilder from '@axe-core/playwright';
 import type { GlassPanel } from '../../packages/core/src/index';
 import { DESKTOP, engineName, TABLET, useDialogs } from './anchored-dialog-harness';
+import { forceCoarsePointer } from './coarse-pointer';
 
 const h = useDialogs();
 
@@ -67,6 +68,7 @@ for (const tag of TAGS) {
       };
     });
     expect(state).toEqual({ modal: false, ariaModal: null, topLayer: true, inert: 0, root: ['', '', 'visible'], scrim: '0' });
+    const before = await place();
     await h.page.click('#page');
     await h.page.keyboard.type('hello');
     expect(await h.page.inputValue('#page')).toBe('hello');
@@ -74,18 +76,24 @@ for (const tag of TAGS) {
     await h.page.mouse.wheel(0, 400);
     await h.page.waitForFunction(() => window.scrollY > 0);
     // It stands still in the window, and a click on the page did not close it.
-    expect((await place()).slice(0, 2)).toEqual([1000 - 20 - 260 - (await h.page.evaluate(() => window.innerWidth - document.documentElement.clientWidth)), 20]);
+    expect(await place()).toEqual(before);
     expect(await call((el) => el.open)).toBe(true);
   });
 }
 
-test('it opens at the top, at the inline end; in right-to-left text at the left', async () => {
+/** Where a panel without `x` and `y` opens in the 1000 by 800 window: the middle. */
+const middle = async (): Promise<number[]> => {
+  const [, , width, height] = await place();
+  return [Math.round((1000 - width!) / 2), Math.round((800 - height!) / 2)];
+};
+
+test('it opens in the middle of the window, also in right-to-left text', async () => {
   await open(panel());
-  expect((await place()).slice(0, 3)).toEqual([720, 20, 260]);
+  expect((await place()).slice(0, 3)).toEqual([...(await middle()), 260]);
   await h.mount(`${OPENER}<div dir="rtl">${panel()}</div>`);
   await h.page.click('#opener');
   await h.rest();
-  expect((await place()).slice(0, 2)).toEqual([20, 20]);
+  expect((await place()).slice(0, 2)).toEqual(await middle());
 });
 
 test('x, y, width and height place it, also while it is open; the content decides the height without one', async () => {
@@ -126,7 +134,7 @@ test('safe areas stay free', async () => {
 // Moving
 
 test('a drag on the title bar moves the panel with the pointer and keeps it in the window; the properties follow', async () => {
-  await open(panel());
+  await open(panel('x="720" y="20"'));
   await drag(await grip(), -200, 120);
   expect((await place()).slice(0, 2)).toEqual([520, 140]);
   expect(await call((el) => [el.x, el.y, el.getAttribute('x'), el.width, el.height])).toEqual([520, 140, '520', null, null]);
@@ -135,7 +143,7 @@ test('a drag on the title bar moves the panel with the pointer and keeps it in t
 });
 
 test('the title can be grabbed too, the content cannot', async () => {
-  await open(panel());
+  await open(panel('x="720" y="20"'));
   const { left, top, width } = await box();
   await drag({ x: left + width / 2, y: top + 14 }, -100, 0);
   expect((await place())[0]).toBe(620);
@@ -145,14 +153,14 @@ test('the title can be grabbed too, the content cannot', async () => {
 });
 
 test('the arrow keys on the title bar move it by 10 px, with Shift by 50 px; Enter puts it back', async () => {
-  await open(panel());
+  await open(panel('x="720" y="20"'));
   await focusPart('mover');
   for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowLeft', 'ArrowRight', 'ArrowUp']) await h.page.keyboard.press(key);
   await h.rest();
   expect((await place()).slice(0, 2)).toEqual([660, 70]);
   await h.page.keyboard.press('Enter');
   await h.rest();
-  expect((await place()).slice(0, 2)).toEqual([720, 20]);
+  expect((await place()).slice(0, 2)).toEqual(await middle());
   expect(await call((el) => [el.x, el.y])).toEqual([null, null]);
 });
 
@@ -165,10 +173,10 @@ test('two clicks on the title bar put it back, one does nothing, and neither do 
   await h.page.waitForTimeout(600);
   await h.page.mouse.dblclick(point.x, point.y);
   await h.rest();
-  expect((await place()).slice(0, 2)).toEqual([720, 20]);
+  expect((await place()).slice(0, 2)).toEqual(await middle());
   await drag(await grip(), -50, 0);
   await drag(await grip(), -50, 0);
-  expect((await place())[0]).toBe(620);
+  expect((await place())[0]).toBe(270);
 });
 
 // Resizing
@@ -350,7 +358,7 @@ test('the open attribute, a refused open, and open again after it closed', async
 });
 
 test('a panel removed during a drag leaves nothing behind and can be shown again', async () => {
-  await open(panel());
+  await open(panel('x="720" y="20"'));
   const point = await grip();
   await h.page.mouse.move(point.x, point.y);
   await h.page.mouse.down();
@@ -503,15 +511,16 @@ test('the HUD panel is dark in both schemes, with its content; the panel follows
 });
 
 test('the HUD panel draws in all three renderers, and a switch keeps the place, the size, the text and the focus', async () => {
-  await open(`<div style="position: fixed; inset: 0; background: linear-gradient(red, blue); z-index: -1"></div>${panel('x="100" y="100" width="300" height="200"', CONTENT, 'glass-hud-panel')}`);
+  const gradient = '{"type":"linear","angle":135,"stops":[[0,"#14213d"],[1,"#143d2b"]]}';
+  await open(`<glass-backdrop gradient='${gradient}'>${panel('x="100" y="100" width="300" height="200"', CONTENT, 'glass-hud-panel')}</glass-backdrop>`);
   await h.page.evaluate(() => window.glassDialogs.registerWebgl());
   await h.page.fill('#field', 'typed');
   const active = (): Promise<string> => call((el) => (el.shadowRoot!.querySelector('glass-surface') as unknown as { activeRenderer: string }).activeRenderer);
   const svg = engineName === 'chromium' ? 'svg' : 'css';
-  for (const [renderer, expected] of [['css', ['css']], ['svg', [svg]], ['webgl', ['webgl', svg, 'css']], ['css', ['css']]] as const) {
+  for (const [renderer, expected] of [['css', 'css'], ['svg', svg], ['webgl', 'webgl'], ['css', 'css']] as const) {
     await h.page.evaluate((name) => document.getElementById('d')!.setAttribute('renderer', name), renderer);
     await h.rest();
-    expect(expected as readonly string[]).toContain(await active());
+    expect([renderer, await active()]).toEqual([renderer, expected]);
     expect(await place()).toEqual([100, 100, 300, 200]);
     expect(await h.page.evaluate(() => [document.activeElement!.id, (document.activeElement as HTMLInputElement).value])).toEqual(['field', 'typed']);
   }
@@ -520,7 +529,7 @@ test('the HUD panel draws in all three renderers, and a switch keeps the place, 
 const SETTINGS = [
   ['platform', 'platform', ['ios', 'ios'], ['macos', 'macos'], ['ios', 'ios'], 'macos'],
   ['motion', 'motion', ['none', 'none'], ['reduced', 'reduced'], ['none', 'none'], 'full'],
-  ['glassLevel', 'glass-level', ['thin', 'thin'], ['regular', 'regular'], ['frosted', 'frosted'], 'thick'],
+  ['glassLevel', 'glass-level', ['thin', 'thin'], ['thick', 'thick'], ['frosted', 'frosted'], 'regular'],
 ] as const;
 
 for (const [setting, attribute, own, area, global, fallback] of SETTINGS) {
@@ -545,6 +554,135 @@ for (const [setting, attribute, own, area, global, fallback] of SETTINGS) {
   });
 }
 
+test('renderer from the component, the area, configure() and the default', async () => {
+  // The svg renderer is Chromium only; the other engines step down to css at every level.
+  const svg = engineName === 'chromium' ? 'svg' : 'css';
+  const read = async (attributes = '', config = ''): Promise<string> => {
+    await h.mount(`<glass-config ${config}>${OPENER}${panel(attributes, CONTENT, 'glass-hud-panel')}</glass-config>`);
+    await h.page.click('#opener');
+    await h.rest();
+    return call((el) => (el.shadowRoot!.querySelector('glass-surface') as unknown as { activeRenderer: string }).activeRenderer);
+  };
+  await h.openPage(DESKTOP);
+  expect(await read()).toBe('css');
+  await h.page.evaluate(() => window.glassDialogs.configure({ renderer: 'svg' }));
+  expect(await read()).toBe(svg);
+  expect(await read('', 'renderer="css"')).toBe('css');
+  expect(await read('renderer="svg"', 'renderer="css"')).toBe(svg);
+});
+
+test('gestures from the component, the area, configure() and the default', async () => {
+  const moves = async (attributes = '', config = ''): Promise<boolean> => {
+    await h.mount(`<glass-config ${config}>${OPENER}${panel(`x="100" y="100" ${attributes}`)}</glass-config>`);
+    await h.page.click('#opener');
+    await h.rest();
+    await drag(await grip(), 50, 0);
+    return (await place())[0] === 150;
+  };
+  await h.openPage(DESKTOP);
+  expect(await moves()).toBe(true);
+  await h.page.evaluate(() => window.glassDialogs.configure({ gestures: false }));
+  expect(await moves()).toBe(false);
+  expect(await moves('', 'gestures="on"')).toBe(true);
+  expect(await moves('gestures="off"', 'gestures="on"')).toBe(false);
+});
+
+test('the accessibility tree: a dialog with its name, and named buttons in the order of the Tab key', async () => {
+  await open(panel('', '<button>Apply</button>'));
+  const tree = await h.page.locator('body').ariaSnapshot();
+  expect(tree).toContain('dialog "Fonts"');
+  const names = [...tree.matchAll(/button "([^"]+)"/g)].map((match) => match[1]);
+  expect(names).toEqual(['Open', 'Move, use the arrow keys', 'Close', 'Apply']);
+  expect(tree).toContain('separator "Resize, use the arrow keys"');
+});
+
+test('the resize corner has the size as its value; Home and End give the smallest and the largest', async () => {
+  await open(panel('x="300" y="200" min-width="200" max-width="400" min-height="150" max-height="350"'));
+  const value = (): Promise<(string | null)[]> => call((el) => ['valuemin', 'valuemax', 'valuenow', 'valuetext'].map((name) => el.shadowRoot!.querySelector('.resizer')!.getAttribute(`aria-${name}`)));
+  expect((await value()).slice(0, 3)).toEqual(['200', '400', '260']);
+  await focusPart('resizer');
+  await h.page.keyboard.press('End');
+  await h.rest();
+  expect(await place()).toEqual([300, 200, 400, 350]);
+  expect(await value()).toEqual(['200', '400', '400', '400 × 350']);
+  await h.page.keyboard.press('Home');
+  await h.rest();
+  expect(await place()).toEqual([300, 200, 200, 150]);
+});
+
+test('min-height counts for short content, and below the token a resize from the top keeps the bottom edge', async () => {
+  await open(panel('x="100" y="100" min-height="300"', 'Short'));
+  expect((await place())[3]).toBe(300);
+  await open(panel('x="100" y="100" height="200" min-height="40"', 'Short'));
+  await drag({ x: 200, y: 100 }, 0, 400);
+  expect(await place()).toEqual([100, 260, 260, 40]);
+});
+
+test('Esc during a drag closes the panel and the pointer moves it no more', async () => {
+  await open(panel('x="300" y="200"'));
+  const point = await grip();
+  await h.page.mouse.move(point.x, point.y);
+  await h.page.mouse.down();
+  await h.page.mouse.move(point.x + 20, point.y, { steps: 3 });
+  await h.page.keyboard.press('Escape');
+  await h.page.mouse.move(point.x + 100, point.y + 50, { steps: 3 });
+  await h.closed();
+  await h.page.mouse.move(point.x + 200, point.y + 90, { steps: 3 });
+  await h.page.mouse.up();
+  expect(await call((el) => [el.x, el.y])).toEqual([320, 200]);
+});
+
+test('a coarse pointer: the title bar and the touch target of the close button are 44 high, also with the macOS look', async () => {
+  await h.openPage(TABLET);
+  await h.mount(`${OPENER}${panel('platform="macos"')}`);
+  await forceCoarsePointer(h.page, '#d');
+  await h.page.click('#opener');
+  await h.rest();
+  expect((await h.box('.title-bar', true)).height).toBe(44);
+  const hit = await call((el) => {
+    const bar = el.shadowRoot!.querySelector('.title-bar')!.getBoundingClientRect();
+    const at = (x: number, y: number): string => el.shadowRoot!.elementFromPoint(x, y)?.closest('button')?.className ?? '';
+    return [at(bar.left + 22, bar.top + 1), at(bar.left + 22, bar.bottom - 1), at(bar.left + 1, bar.top + 22), at(bar.left + 43, bar.top + 22)];
+  });
+  expect(hit).toEqual(['close', 'close', 'close', 'close']);
+});
+
+test('forced colours: the text of both panels lies on Canvas, not on the glass', async () => {
+  if (engineName !== 'chromium') return;
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const tag of TAGS) {
+      await open(panel('', CONTENT, tag));
+      await h.page.emulateMedia({ forcedColors: 'active', colorScheme: scheme });
+      const [background, color] = await call((el) => {
+        const style = getComputedStyle(el.shadowRoot!.querySelector('.frame')!);
+        return [style.backgroundColor, style.color];
+      });
+      expect([tag, scheme, background, color]).toEqual([tag, scheme, ...(scheme === 'light' ? ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'] : ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'])]);
+    }
+  }
+});
+
+test('a panel opened from a dimmed sheet that can be undimmed is out of reach, and a press on it does not close the sheet', async () => {
+  await h.openPage(DESKTOP);
+  await h.mount(`${panel('x="20" y="20"')}<glass-sheet id="m" aria-label="Sheet" detents="medium large" undimmed-detent="medium" detent="large"><button id="more">More</button></glass-sheet>`);
+  await h.page.evaluate(() => {
+    document.getElementById('more')!.addEventListener('click', () => void (document.getElementById('d') as GlassPanel).show());
+    return (document.getElementById('m') as GlassPanel).show();
+  });
+  await h.page.waitForTimeout(800);
+  await h.page.click('#more');
+  await h.rest();
+  expect(await h.page.evaluate(() => document.activeElement!.id)).toBe('more');
+  await h.page.mouse.click(100, 100);
+  await h.page.waitForTimeout(300);
+  expect(await h.page.evaluate(() => [(document.getElementById('m') as GlassPanel).open, document.activeElement!.id === 'field'])).toEqual([true, false]);
+  // A press on the page still closes the sheet, and then the panel can be used.
+  await h.page.mouse.click(980, 60);
+  await h.page.waitForFunction(() => !document.getElementById('m')!.shadowRoot!.querySelector('dialog')!.open);
+  await h.page.click('#field');
+  expect(await h.page.evaluate(() => document.activeElement!.id)).toBe('field');
+});
+
 test('motion: it grows in and fades; Reduce Motion fades only and a reset jumps; none does nothing', async () => {
   await h.openPage(DESKTOP);
   for (const [motion, moves, fades] of [['full', true, true], ['reduced', false, true], ['none', false, false]] as const) {
@@ -564,10 +702,31 @@ test('motion: it grows in and fades; Reduce Motion fades only and a reset jumps;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return dialog.getBoundingClientRect().left;
     });
-    if (moves) expect(travelled).toBeLessThan(720);
-    else expect(Math.round(travelled)).toBe(720);
+    if (moves) expect(travelled).toBeLessThan(370);
+    else expect(Math.round(travelled)).toBe(370);
     await call((el) => el.close());
   }
+});
+
+test('hide-when-inactive: not shown while the window is inactive, open and with its focus when it comes back; without it the panel stays', async () => {
+  const setActive = (active: boolean): Promise<void> =>
+    h.page.evaluate((on) => {
+      Object.defineProperty(document, 'hasFocus', { value: () => on, configurable: true });
+      window.dispatchEvent(new Event(on ? 'focus' : 'blur'));
+    }, active);
+  const opacity = (value: string): Promise<unknown> =>
+    h.page.waitForFunction((wanted) => getComputedStyle(document.getElementById('d')!.shadowRoot!.querySelector('dialog')!).opacity === wanted, value);
+  await open(panel('hide-when-inactive'));
+  await setActive(false);
+  await opacity('0');
+  expect(await call((el) => [el.open, document.activeElement!.id])).toEqual([true, 'field']);
+  await setActive(true);
+  await opacity('1');
+  expect(await h.page.evaluate(() => document.activeElement!.id)).toBe('field');
+  await open(panel());
+  await setActive(false);
+  await h.page.waitForTimeout(500);
+  await opacity('1');
 });
 
 test('names: the heading or the slot names the dialog, a host label wins, the labels of the buttons can be replaced', async () => {
@@ -577,7 +736,7 @@ test('names: the heading or the slot names the dialog, a host label wins, the la
       const dialog = el.shadowRoot!.querySelector('dialog')!;
       const label = (dialog as unknown as { ariaLabelledByElements: Element[] | null }).ariaLabelledByElements?.[0];
       const slotted = label?.querySelector('slot')?.assignedNodes().map((node) => node.textContent).join('');
-      return [dialog.getAttribute('aria-label') ?? (slotted || label?.textContent?.trim() || null), ...[...el.shadowRoot!.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))];
+      return [dialog.getAttribute('aria-label') ?? (slotted || label?.textContent?.trim() || null), ...[...el.shadowRoot!.querySelectorAll('button, [role="separator"]')].map((button) => button.getAttribute('aria-label'))];
     });
   expect(await names()).toEqual(['Fonts', 'Verplaats', 'Sluit', 'Maat']);
   await open('<glass-panel id="d"><b slot="heading">Colours</b>Text</glass-panel>');

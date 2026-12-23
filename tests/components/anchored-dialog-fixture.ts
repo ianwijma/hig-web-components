@@ -5,6 +5,7 @@ import {
   GlassActionSheet,
   GlassActivityView,
   GlassAlert,
+  GlassBackdrop,
   GlassHudPanel,
   GlassPanel,
   GlassSheet,
@@ -19,7 +20,7 @@ const api = {
   resetConfig,
   registerWebgl: () => registerRenderer(webglRenderer),
   /** Defines the tags and the elements they use, the modals that the nesting tests open next to them, and a glass control to slot. */
-  defineAll: () => define(GlassActionSheet, GlassActivityView, GlassSheet, GlassPanel, GlassHudPanel, GlassAlert, GlassSlider),
+  defineAll: () => define(GlassActionSheet, GlassActivityView, GlassSheet, GlassPanel, GlassHudPanel, GlassAlert, GlassSlider, GlassBackdrop),
 };
 
 declare global {

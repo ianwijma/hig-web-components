@@ -229,6 +229,9 @@ export class ModalController implements ReactiveController {
       get native(): boolean {
         return !controller.#emulated;
       },
+      get modeless(): boolean {
+        return controller.#modeless;
+      },
       get closing(): boolean {
         return controller.#state === 'closing';
       },
@@ -399,7 +402,8 @@ export class ModalController implements ReactiveController {
         dialog.setAttribute('aria-modal', 'true');
         // Dialogs above this one on the stack (a child, a sheet opened later, in a portal or beside it) stay reachable: the
         // elements that hold them are not made inert, now or when they open later.
-        this.#inert ??= inertOutside(dialog, (element) => modalsOver(this.#managed).some((above) => flatContains(element, above.host)));
+        // A modeless one (a panel) is out of reach under a modal, as it is under a native one.
+        this.#inert ??= inertOutside(dialog, (element) => modalsOver(this.#managed).some((above) => above.modeless !== true && flatContains(element, above.host)));
         this.#stopInertWatch ??= onStackChange(() => this.#inert?.refresh());
       }
       if (this.#options.scrollLock !== false && !this.#releaseScroll) this.#releaseScroll = lockScroll();
@@ -986,7 +990,13 @@ export class ModalController implements ReactiveController {
     // With `closedby` the browser light-dismisses, unless a dialog that is not modal was opened over this one (it is the
     // last opened dialog, and its `closedby` is `none`).
     if (this.#nativeClosedBy && modalsOver(this.#managed).length === 0) return;
-    if (this.#modal && pressed && event.button === 0 && onBackdrop(this.#dialog, event, this.#emulated) && !blockedAbove(this.#managed)) void this.requestClose();
+    // A press on a dialog drawn over this one is not a press on the backdrop, also when that dialog is out of reach (a panel): the
+    // press then lands on the page behind it, so the box decides.
+    const onOther = modalsOver(this.#managed).some(({ dialog }) => {
+      const box = dialog.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    });
+    if (this.#modal && pressed && !onOther && event.button === 0 && onBackdrop(this.#dialog, event, this.#emulated) && !blockedAbove(this.#managed)) void this.requestClose();
   };
 
   /**

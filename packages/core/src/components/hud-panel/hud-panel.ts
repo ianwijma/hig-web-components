@@ -1,7 +1,5 @@
 import { html, type CSSResultGroup, type TemplateResult } from 'lit';
 import { GlassPanelBase } from '../../bases/panel-base';
-import { resolveSetting } from '../../config/resolve';
-import type { GlassLevel } from '../../config/settings';
 import { GlassConfig } from '../config/config';
 import { GlassSurface } from '../surface/surface';
 import { GlassTablerIcon } from '../tabler-icon/tabler-icon';
@@ -13,8 +11,8 @@ import { hudPanelStyles } from './hud-panel.styles';
  *
  * - **Dark in both colour schemes.** The panel and its content are an area with `color-scheme="dark"`, so slotted glass components are dark too. A
  *   `color-scheme` on the panel does nothing.
- * - **Glass.** The box is a `glass-surface`, in all three renderers. The default glass level is `thick`: it keeps white text readable over a white
- *   page. `glass-level` changes it; the clearer levels are for dark media.
+ * - **Glass.** The box is a `glass-surface`, in all three renderers. The glass level is the normal one (`regular`), made for media.
+ *   Over a white page the white text is weak on it (about 3.6:1): use `glass-level="thick"` there.
  *
  * Keep it small and use little colour.
  *
@@ -24,16 +22,13 @@ import { hudPanelStyles } from './hud-panel.styles';
  * @tagname glass-hud-panel
  *
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method of the panel (setting).
- * @attr {string} glass-level - See-through level of the panel (setting). Default `thick`.
+ * @attr {string} glass-level - See-through level of the panel (setting). Default `regular`.
  */
 export class GlassHudPanel extends GlassPanelBase {
   static tagName = 'glass-hud-panel';
 
   /** @internal The elements the template uses. `define(GlassHudPanel)` registers them first (G26-e). */
   static override dependencies = [GlassConfig, GlassSurface, GlassTablerIcon];
-
-  /** The glass level when nothing sets one. */
-  static defaultGlassLevel: GlassLevel = 'thick';
 
   static override styles: CSSResultGroup = [GlassPanelBase.styles, hudPanelStyles];
 
@@ -42,7 +37,6 @@ export class GlassHudPanel extends GlassPanelBase {
   }
 
   protected override renderSurface(frame: TemplateResult): TemplateResult {
-    // The surface does not see the default level of this class, so it gets the resolved one.
-    return html`<glass-surface class="surface" part="surface" radius="sheet" .glassLevel=${resolveSetting(this, 'glassLevel')}>${frame}</glass-surface>`;
+    return html`<glass-surface class="surface" part="surface" radius="sheet">${frame}</glass-surface>`;
   }
 }

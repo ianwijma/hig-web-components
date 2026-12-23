@@ -56,7 +56,7 @@ export const States = story(
   true,
 );
 
-/** Every glass level. `thick` is the default; the clearer ones are for dark media. */
+/** Every glass level. `regular` is the default; `thick` keeps the text readable over a bright page. */
 export const Levels = story(GLASS_LEVELS.map((level): DialogFrame => ({ name: level, attributes: { ...AT, 'glass-level': level, media: true }, content: SLIDERS })), true);
 
 /** macOS (title bar 31, radius 15) and iOS (44, 26), with the default width. */

@@ -42,7 +42,7 @@ export const Default: StoryObj = {
 
 /** The panel in its states: place, size, content that scrolls, what the user may do, direction. */
 export const States = story([
-  { name: 'no place: top, inline end', attributes: { heading: 'Fonts', width: '220' }, content: SLIDERS },
+  { name: 'no place: the middle', attributes: { heading: 'Fonts', width: '220' }, content: SLIDERS },
   { name: 'right-to-left', attributes: { heading: 'خطوط', dir: 'rtl', width: '220' }, content: SLIDERS },
   { name: 'more than fits (scrolls)', attributes: { heading: 'Styles', x: '40', y: '30', width: '220', height: '200' }, content: LONG },
   { name: 'long title', attributes: { heading: 'Paragraph and character styles', x: '40', y: '30', width: '220' }, content: SLIDERS },

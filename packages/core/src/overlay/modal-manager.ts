@@ -32,6 +32,8 @@ export interface ManagedModal {
   readonly closing: boolean;
   /** Lets go of the modal without events: the lock, the slot and the listeners. Used when its dialog left the document. */
   release(): void;
+  /** Whether the dialog is never modal (a panel): a modal below it in the top layer keeps it out of reach. */
+  readonly modeless?: boolean;
   /** Puts a dialog that is not modal above the others that are not modal. */
   raise?(): void;
 }
