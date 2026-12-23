@@ -61,11 +61,18 @@ export const keyboardAccessoryStyles = css`
     margin: 0;
     padding-inline: var(--glass-space-keyboard-accessory-inline);
   }
-  /* The clear level draws a dark dim (G8b-d): the button labels are light on it in both colour schemes, like all text on clear glass (G24b-t). */
+  /* The clear level draws a dark dim (G8b-d). In light mode the button labels are white on it, like all text on clear glass (G24b-t); in
+     dark mode they keep the accent and red text shades, which are light already. The same as the alert and the action sheet (S12-t, S21-m). */
+  .items {
+    --_accent-text: var(--glass-color-accent-text);
+    --_red-text: var(--glass-color-red-text);
+  }
   .surface:state(glass-dimmed) ::slotted(:is(glass-button, glass-icon-button):not([button-role='primary'])) {
-    color-scheme: dark;
-    --glass-color-accent-text: var(--glass-material-clear-label);
-    --glass-color-red-text: var(--glass-material-clear-red-text);
+    --glass-color-label: var(--glass-material-clear-label);
+    --glass-color-label-secondary: var(--glass-material-clear-label-secondary);
+    --glass-color-label-tertiary: var(--glass-material-clear-label-tertiary);
+    --glass-color-accent-text: light-dark(var(--glass-material-clear-label), var(--_accent-text));
+    --glass-color-red-text: light-dark(var(--glass-material-clear-label), var(--_red-text));
   }
 
   @media (forced-colors: active) {

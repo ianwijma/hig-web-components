@@ -60,6 +60,7 @@ export type { GlassComboBoxFilter } from './components/combo-box/combo-box';
 export { GlassTokenField } from './components/token-field/token-field';
 export type { GlassTokenFieldFilter } from './components/token-field/token-field';
 export { GlassDigitEntry } from './components/digit-entry/digit-entry';
+export type { GlassDigitEntryMark } from './components/digit-entry/digit-entry';
 export { GlassKeyboardAccessory } from './components/keyboard-accessory/keyboard-accessory';
 export { GlassTextView } from './components/text-view/text-view';
 export type { GlassTextViewWrap } from './components/text-view/text-view';

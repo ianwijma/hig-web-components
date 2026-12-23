@@ -1,4 +1,4 @@
-import { html, type PropertyValues, type TemplateResult } from 'lit';
+import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { GlassLabelController, syncAriaInvalid } from '../../a11y/label';
@@ -10,8 +10,11 @@ import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { digitEntryStyles } from './digit-entry.styles';
 
-/** The number of digits when `length` is missing or not a whole number above 0: the usual length of a texted code. */
-const DEFAULT_LENGTH = 6;
+/** What stands for a digit that is hidden (`secure`). */
+export type GlassDigitEntryMark = 'dot' | 'asterisk';
+
+/** The number of digits when `length` is missing or not a whole number above 0: the usual length of a PIN (S26-b). */
+const DEFAULT_LENGTH = 4;
 
 /** The most cells that are drawn, so a wrong `length` cannot hang the page. */
 const MAX_LENGTH = 32;
@@ -26,6 +29,10 @@ const DIGIT_ZEROS = [
   0x0966, // Devanagari
   0xff10, // Fullwidth (Japanese and Chinese input methods)
 ];
+
+/** The asterisk is drawn, like the dot: the character of a font sits high in its line, each font at another height. */
+const ASTERISK = (): TemplateResult =>
+  html`<svg class="asterisk" viewBox="0 0 12 12"><path d="M6 1v10M1.67 3.5l8.66 5M1.67 8.5l8.66-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>`;
 
 /** Only the digits of a text, as 0 to 9: spaces, dashes and letters go, so "123-456" is a code too. */
 function digitsOf(text: string): string {
@@ -51,12 +58,13 @@ function digitsOf(text: string): string {
  *
  * Exactly one cell is active while the field has the focus. Typing fills it and moves on, typing in a filled cell replaces its
  * digit, Backspace deletes and moves back, the arrow keys, Home and End move, and a press on a cell moves to it (never past the
- * first empty one). Digits only: other characters are dropped. The cells run from left to right in right-to-left text too, as
+ * first empty one). Shift with a move key selects more digits. Digits only: other characters are dropped. The cells run from left to right in right-to-left text too, as
  * numbers do.
  *
  * `value` is the digits typed so far. A code that is not complete is invalid (`patternMismatch`), and with `required` an empty
  * one too (`valueMissing`). `change` fires as soon as the user fills the last cell, so an app can check the code right there
- * (`if (entry.checkValidity()) ...`); before that it fires when the focus leaves, as on a native input. For a wrong code call
+ * (`if (entry.checkValidity()) ...`); any other edit, also one digit corrected in a complete code, is reported on blur or Enter, as
+ * on a native input. For a wrong code call
  * `setCustomValidity('Wrong code')`, and clear it on the next `input`.
  *
  * Name it with `<label for>`, `aria-label` or `aria-labelledby`, and say how many digits it takes, for example in a text that
@@ -65,8 +73,8 @@ function digitsOf(text: string): string {
  *
  * @example
  * // <label for="code">Verification code</label>
- * // <glass-digit-entry id="code" name="code" required></glass-digit-entry>
- * // <glass-digit-entry aria-label="PIN" name="pin" length="4" secure autocomplete="off"></glass-digit-entry>
+ * // <glass-digit-entry id="code" name="code" length="6" required></glass-digit-entry>
+ * // <glass-digit-entry aria-label="PIN" name="pin" secure autocomplete="off"></glass-digit-entry>
  *
  * @tagname glass-digit-entry
  *
@@ -74,7 +82,7 @@ function digitsOf(text: string): string {
  * @csspart input - The wrapped native input. It lies over the cells and its own text is not drawn.
  * @csspart cell - One cell. There are `length` of them.
  * @csspart active-cell - The cell the next digit goes to, while the field has the focus. With a selection of more digits: each of them.
- * @csspart digit - The digit (or the dot, with `secure`) in a cell.
+ * @csspart digit - The digit (or its mark, with `secure`) in a cell.
  *
  * @cssstate focused - The native input has the focus.
  * @cssstate complete - Every cell holds a digit.
@@ -104,13 +112,17 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     return [...super.observedAttributes, 'enterkeyhint'];
   }
 
-  /** The number of digits, and so of cells: a whole number from 1 to 32. Anything else is 6. */
+  /** The number of digits, and so of cells: a whole number from 1 to 32. Anything else is 4. */
   @property({ type: Number, reflect: true })
   accessor length = DEFAULT_LENGTH;
 
-  /** Shows dots instead of the digits, for a PIN. The digits are then not kept for session restore either, like a password. */
+  /** Hides the digits, for a PIN. They are then not kept for session restore either, like a password. */
   @property({ type: Boolean, reflect: true })
   accessor secure = false;
+
+  /** What a `secure` digit looks like: `dot` (default), as in an iPhone passcode, or `asterisk`, as in Apple's digit entry on Apple TV. */
+  @property({ attribute: 'secure-mark', reflect: true })
+  accessor secureMark: GlassDigitEntryMark = 'dot';
 
   /** The field must be filled in for the form to be valid. */
   @property({ type: Boolean, reflect: true })
@@ -140,6 +152,9 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
   /** The selected digits, as in the native input: one digit in a filled cell, a caret in an empty one. */
   #start = 0;
   #end = 0;
+  /** The cell a Shift selection started in, or `null` without one, and the cell it was moved to. */
+  #anchor: number | null = null;
+  #head = 0;
   /** The value the cells last showed, or `null` before the first render. */
   #shown: string | null = null;
   /** What each cell last held, so a deleted digit can fade out. */
@@ -213,6 +228,8 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
   protected override render(): TemplateResult {
     const count = this.#cells;
     const value = this.value;
+    // A cell that goes takes its last digit with it: one that comes back is empty.
+    if (this.#last.length > count) this.#last.length = count;
     return html`<div class="base" part="base">
       ${Array.from({ length: count }, (_, index) => this.#renderCell(index, value))}
       <input
@@ -249,14 +266,16 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     if (digit !== undefined) this.#last[index] = digit;
     const selected = this.#focused && index >= this.#start && index < Math.max(this.#end, this.#start + 1);
     // A deleted digit stays in its cell while it fades out.
-    const text = this.secure ? '' : (digit ?? this.#last[index] ?? '');
+    const text = digit ?? this.#last[index] ?? '';
+    const hidden = this.secure && text !== '';
+    const dot = hidden && this.secureMark !== 'asterisk';
     return html`<span
       class="cell"
       part=${selected ? 'cell active-cell' : 'cell'}
       aria-hidden="true"
       ?data-active=${selected}
       ?data-filled=${digit !== undefined}
-      ><span class=${this.secure ? 'digit dot' : 'digit'} part="digit">${text}</span></span
+      ><span class=${dot ? 'digit dot' : 'digit'} part="digit">${hidden ? (dot ? nothing : ASTERISK()) : text}</span></span
     >`;
   }
 
@@ -306,6 +325,7 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
   }
 
   #mark(start: number, end: number): void {
+    this.#anchor = null;
     if (this.#start === start && this.#end === end) return;
     this.#start = start;
     this.#end = end;
@@ -328,6 +348,8 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     if (!control || !this.#focused || this.#composing || this.#pressed !== null) return;
     const start = control.selectionStart ?? 0;
     const end = control.selectionEnd ?? 0;
+    // Our own move, reported back.
+    if (start === this.#start && end === this.#end) return;
     // Several digits stay selected (Select All): typing or Backspace replaces them all.
     if (end - start > 1) this.#mark(start, end);
     else this.#activate(start);
@@ -381,6 +403,10 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     if (this.#composing || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Enter') this.#commit();
     const filled = this.nativeControl?.value.length ?? 0;
+    if (event.shiftKey) {
+      this.#extend(event, filled);
+      return;
+    }
     const several = this.#end - this.#start > 1;
     let next: number;
     // Physical keys: the cells run from left to right in every text direction.
@@ -392,6 +418,30 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     event.preventDefault();
     this.#activate(next);
   };
+
+  /**
+   * Shift with an arrow, Home or End selects from the cell where it started. The browser cannot do it here: it sees the selected digit
+   * of the active cell as a selection of its own, and would grow or shrink that at its end only.
+   */
+  #extend(event: KeyboardEvent, filled: number): void {
+    const anchor = this.#anchor ?? this.#start;
+    const head = this.#anchor === null ? this.#start : this.#head;
+    let next: number;
+    if (event.key === 'ArrowLeft') next = head - 1;
+    else if (event.key === 'ArrowRight') next = head + 1;
+    else if (event.key === 'Home' || event.key === 'ArrowUp') next = 0;
+    else if (event.key === 'End' || event.key === 'ArrowDown') next = filled - 1;
+    else return;
+    event.preventDefault();
+    if (filled === 0) return;
+    next = Math.max(0, Math.min(next, filled - 1));
+    const start = Math.min(anchor, next);
+    const end = Math.min(Math.max(anchor, next) + 1, filled);
+    this.nativeControl?.setSelectionRange(start, end);
+    this.#mark(start, end);
+    this.#anchor = anchor;
+    this.#head = next;
+  }
 
   // Editing
 
@@ -425,12 +475,14 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     if (control.value !== next) control.value = next;
     if (next !== this.value) {
       this.#pending = true;
-      // The code is complete: a `change` once this event has reached everyone, not only when the focus leaves.
-      if (next.length === count) setTimeout(() => this.#commit());
+      // The code became complete, or a whole new one came in at once: a `change` once this event has reached everyone, not only when the
+      // focus leaves. A digit that is corrected in a complete code waits for blur or Enter: the user may have more to correct.
+      if (next.length === count && (this.value.length < count || given.length >= count)) setTimeout(() => this.#commit());
     }
     const [start, end] = this.#select(index);
     // No render from here: for a key of the user it would run before the form mixin's own listener, while `value` is still the
     // old one, and write that back into the input. The host listener below renders once the mixin has read the value.
+    this.#anchor = null;
     this.#start = start;
     this.#end = end;
   };
@@ -449,7 +501,7 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
     const caret = Math.min(start + digits.length, control.value.length);
     control.setSelectionRange(caret, caret);
     // What the browser would have fired. `#onInput` and the form mixin take it from here.
-    control.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertFromPaste' }));
+    control.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertFromPaste', data: digits }));
   };
 
   readonly #onCompositionStart = (): void => {

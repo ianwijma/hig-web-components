@@ -48,9 +48,13 @@ export const digitEntryStyles = css`
   }
 
   /* A secure digit is drawn, not a character: a dot of every font sits at another height. */
-  .cell[data-filled] .dot {
+  .dot,
+  .asterisk {
+    display: block;
     inline-size: var(--glass-size-digit-entry-dot);
     block-size: var(--glass-size-digit-entry-dot);
+  }
+  .dot {
     border-radius: var(--glass-radius-capsule);
     background: currentColor;
   }
@@ -69,9 +73,13 @@ export const digitEntryStyles = css`
   .control {
     appearance: none;
     position: absolute;
-    inset: 0;
+    inset-inline: 0;
+    /* At least as high as a hit target, centred on the cells (S13-l). A cell is as wide as it is drawn, plus half the gap on each side. */
+    inset-block-start: 50%;
+    translate: 0 -50%;
     inline-size: 100%;
     block-size: 100%;
+    min-block-size: var(--glass-size-hit-target);
     box-sizing: border-box;
     margin: 0;
     padding: 0;

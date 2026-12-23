@@ -173,6 +173,33 @@ test('S17: a tree and a column view share one controlled value; items is a prope
   expect(reported()).toEqual([]);
 });
 
+test('S26: a controlled digit entry takes what the app accepts and goes back when it does not; the accessory gets its props and ref', async () => {
+  const value = () => page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);
+  await mount('code', { mode: 'accept' });
+  await wait();
+  await page.locator('#code input').focus();
+  await page.keyboard.type('34');
+  await page.waitForFunction(() => window.reactFixture.counts.change === 1);
+  await wait();
+  expect([await value(), await page.evaluate(() => window.reactFixture.seen.state)]).toEqual(['1234', '1234']);
+  expect(await counts()).toEqual({ input: 2, change: 1 });
+  const props = await page.evaluate(() => {
+    const [code, bar] = ['code', 'bar'].map((id) => document.getElementById(id) as unknown as Record<string, unknown> & HTMLElement);
+    return [code!.length, code!.secure, bar!.htmlFor, bar!.shadowRoot!.querySelector('.bar')!.ariaLabel];
+  });
+  expect(props).toEqual([4, true, 'code', 'PIN tools']);
+  // The bar is hidden (no on-screen keyboard), so its button is clicked from code. `dismiss()` takes the focus from the field.
+  await page.evaluate(() => document.getElementById('done')!.click());
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await mount('code', { mode: 'revert' });
+  await wait();
+  await page.locator('#code input').focus();
+  await page.keyboard.type('3');
+  await wait();
+  expect(await value()).toBe('12');
+  expect(reported()).toEqual([]);
+});
+
 describe('props: property or attribute', () => {
   test('a property with an attribute and a primitive value is set as that attribute (and so reaches the property)', async () => {
     await mount('props');

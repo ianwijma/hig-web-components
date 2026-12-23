@@ -228,6 +228,72 @@ test('it scrolls a field that it would cover into view, in the page and in a scr
   }
 });
 
+test('it opens and closes when the page is panned to the bottom, where the inset stays 0', async () => {
+  await mount(PLAIN);
+  await focus('#field');
+  // iOS Safari pans the visual viewport by the height of the keyboard for a field at the bottom.
+  await keyboard(300, { offsetTop: 300 });
+  const shown = await bar();
+  expect(shown).toMatchObject(SHOWN);
+  expect(shown.bottom).toBeCloseTo(HEIGHT - 8, 0);
+  // Panned back by a scroll alone, without a resize.
+  await page.evaluate(() => {
+    const viewport = window.visualViewport as unknown as EventTarget & { offsetTop: number };
+    viewport.offsetTop = 0;
+    viewport.dispatchEvent(new Event('scroll'));
+  });
+  expect((await bar()).bottom).toBeCloseTo(HEIGHT - 300 - 8, 0);
+  await keyboard(300, { offsetTop: 300 });
+  await keyboard(0);
+  expect(await bar()).toMatchObject(HIDDEN);
+});
+
+test('a tall field is not scrolled to its end: the caret line, or the top of the field, stays in view', async () => {
+  const lines = Array.from({ length: 80 }, (_, index) => `<div>Line ${index}</div>`).join('');
+  await mount(
+    `<div style="block-size: 400px"></div><div id="field" contenteditable role="textbox" aria-label="Field">${lines}</div><textarea id="area" aria-label="A" style="block-size: 1200px"></textarea><div style="block-size: 1500px"></div>${BAR}`,
+  );
+  const top = (selector: string) => page.evaluate((s) => document.querySelector(s)!.getBoundingClientRect().top, selector);
+  const caret = (line: number) =>
+    page.evaluate((line) => {
+      const field = document.getElementById('field')!;
+      field.focus({ preventScroll: true });
+      document.getSelection()!.collapse(field.children[line]!.firstChild, 0);
+      // WebKit scrolls to a tall field by itself, also with `preventScroll`.
+      window.scrollTo(0, 0);
+    }, line);
+  await caret(0);
+  await keyboard(300);
+  const limit = (await bar()).top;
+  // The first line fits above the bar already: nothing moved.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await keyboard(0);
+  await bar();
+  // A line under the bar comes out from under it, and no further.
+  const covered = await page.evaluate((limit) => [...document.querySelectorAll('#field > div')].findIndex((line) => line.getBoundingClientRect().top > limit), limit);
+  await caret(covered);
+  await keyboard(300);
+  await bar();
+  const line = await page.evaluate((index) => document.querySelectorAll('#field > div')[index]!.getBoundingClientRect().toJSON() as DOMRect, covered);
+  expect(line.top).toBeGreaterThan(0);
+  expect(line.bottom).toBeLessThanOrEqual(limit);
+  // A user scroll afterwards is not taken back, also not when the visual viewport moves.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    window.visualViewport!.dispatchEvent(new Event('scroll'));
+  });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  // A text area tells no caret: its top never leaves.
+  await page.evaluate(() => {
+    document.getElementById('area')!.scrollIntoView({ block: 'center' });
+    document.getElementById('area')!.focus({ preventScroll: true });
+    window.scrollBy(0, document.getElementById('area')!.getBoundingClientRect().top - 200);
+    window.visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  await bar();
+  expect(await top('#area')).toBeGreaterThanOrEqual(-1);
+});
+
 test('in a sheet it is drawn over the sheet, above the keyboard, and can be pressed', async () => {
   await mount(`<glass-sheet id="sheet" aria-label="Sheet" detents="medium"><input id="field" aria-label="Field">${BAR}</glass-sheet>`);
   await page.evaluate(() => (document.getElementById('sheet') as HTMLElement & { show(): Promise<boolean> }).show());
@@ -313,26 +379,80 @@ test('the keyboard that opens again while the bar leaves brings it back', async 
   expect((await bar()).bottom).toBeCloseTo(HEIGHT - 300 - 8, 0);
 });
 
-test('platform and glass level: component, then area, then global, then the default', async () => {
-  const read = (id: string) =>
-    page.evaluate(async (id) => {
-      const host = document.getElementById(id) as GlassKeyboardAccessory;
-      await host.updateComplete;
-      const surface = host.shadowRoot!.querySelector('glass-surface') as HTMLElement & { updateComplete: Promise<unknown> };
-      await surface.updateComplete;
-      const level = ['frosted', 'thick', 'regular', 'thin', 'clear'].find((name) => surface.matches(`:state(glass-level-${name})`));
-      return [getComputedStyle(host.shadowRoot!.querySelector('.items')!).minHeight, level];
-    }, id);
-  await mount(
-    '<glass-keyboard-accessory id="d" platform="ios" label="D">d</glass-keyboard-accessory><glass-config platform="macos" glass-level="thick"><glass-keyboard-accessory id="a" label="A">a</glass-keyboard-accessory>' +
-      '<glass-keyboard-accessory id="c" platform="ios" glass-level="clear" label="C">c</glass-keyboard-accessory></glass-config>',
-  );
-  expect(await read('d')).toEqual(['48px', 'regular']);
-  expect(await read('a')).toEqual(['36px', 'thick']);
-  expect(await read('c')).toEqual(['48px', 'clear']);
-  await page.evaluate(() => window.glassKeyboardAccessory.configure({ glassLevel: 'thin' }));
-  expect(await read('d')).toEqual(['48px', 'thin']);
-  expect(await read('a')).toEqual(['36px', 'thick']);
+/** Opens the keyboard and reads what the settings came to, as drawn: height, glass level, renderer, text colour, and how the bar appears. */
+const look = async () => {
+  await keyboard(0);
+  await focus('#field');
+  return page.evaluate(async (height) => {
+    const host = document.getElementById('bar') as GlassKeyboardAccessory;
+    const box = host.shadowRoot!.querySelector<HTMLElement>('.bar')!;
+    // A bar of an earlier look has left.
+    while (box.matches(':popover-open')) await new Promise((resolve) => setTimeout(resolve, 20));
+    const viewport = window.visualViewport as unknown as EventTarget & { height: number };
+    viewport.height = height;
+    viewport.dispatchEvent(new Event('resize'));
+    const properties = box.getAnimations().flatMap((a) => Object.keys((a.effect as KeyframeEffect).getKeyframes()[0]!));
+    const surface = host.shadowRoot!.querySelector('glass-surface') as HTMLElement & { activeRenderer: string | null };
+    while (surface.activeRenderer === null) await new Promise((resolve) => setTimeout(resolve, 20));
+    const items = getComputedStyle(host.shadowRoot!.querySelector('.items')!);
+    return {
+      height: items.minHeight,
+      level: ['frosted', 'thick', 'regular', 'thin', 'clear'].find((name) => surface.matches(`:state(glass-level-${name})`)) ?? '',
+      renderer: surface.activeRenderer,
+      color: items.color,
+      enter: properties.includes('--glass-motion-y') ? 'slide' : properties.includes('opacity') ? 'fade' : 'jump',
+    };
+  }, HEIGHT - 300);
+};
+
+/** The svg renderer is Chromium only; the other engines step down to css at every level. */
+const SVG = engineName === 'chromium' ? 'svg' : 'css';
+
+/**
+ * Setting, attribute, what to read, then the value and its result at the component, the area and `configure()`, and the default. The accent is
+ * not in the list: the bar draws nothing in it, and its controls are page content that resolve it themselves.
+ */
+const SETTINGS_CASES = [
+  ['platform', 'platform', 'height', ['ios', '48px'], ['macos', '36px'], ['ios', '48px'], null],
+  ['glassLevel', 'glass-level', 'level', ['clear', 'clear'], ['thick', 'thick'], ['thin', 'thin'], 'regular'],
+  ['renderer', 'renderer', 'renderer', ['svg', SVG], ['css', 'css'], ['svg', SVG], 'css'],
+  ['colorScheme', 'color-scheme', 'color', ['dark', 'rgb(255, 255, 255)'], ['light', 'rgb(0, 0, 0)'], ['dark', 'rgb(255, 255, 255)'], 'rgb(0, 0, 0)'],
+  ['motion', 'motion', 'enter', ['none', 'jump'], ['reduced', 'fade'], ['none', 'jump'], 'slide'],
+  ['motionEnter', 'motion-enter', 'enter', ['none', 'jump'], ['smooth', 'slide'], ['none', 'jump'], 'slide'],
+] as const;
+
+for (const [setting, attribute, key, own, area, global, fallback] of SETTINGS_CASES) {
+  test(`setting ${setting}: the component, then the area, then configure(), then the default`, async () => {
+    const markup = (component = '', config = '') =>
+      `<input id="field" aria-label="Field"><glass-config ${config}><glass-keyboard-accessory id="bar" label="Tools" ${component}>x</glass-keyboard-accessory></glass-config>`;
+    await mount(markup());
+    // The default platform follows the pointer, which differs by engine under touch emulation.
+    const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    expect((await look())[key]).toBe(fallback ?? (coarse ? '48px' : '36px'));
+    await page.evaluate(([name, value]) => window.glassKeyboardAccessory.configure({ [name]: value }), [setting, global[0]] as const);
+    // Live: the mounted bar follows.
+    expect((await look())[key]).toBe(global[1]);
+    await mount(markup('', `${attribute}="${area[0]}"`));
+    expect((await look())[key]).toBe(area[1]);
+    await mount(markup(`${attribute}="${own[0]}"`, `${attribute}="${area[0]}"`));
+    expect((await look())[key]).toBe(own[1]);
+  });
+}
+
+test('clear level: the button labels are white on the dim in light mode and keep the accent in dark mode', async () => {
+  const label = (scheme: string) =>
+    page.evaluate(async (scheme) => {
+      window.glassKeyboardAccessory.configure({ colorScheme: scheme as 'light' | 'dark' });
+      const button = document.getElementById('next') as HTMLElement & { updateComplete: Promise<unknown> };
+      await button.updateComplete;
+      return getComputedStyle(button.shadowRoot!.querySelector('.label')!).color;
+    }, scheme);
+  await mount(PLAIN.replace('id="bar"', 'id="bar" glass-level="clear"'));
+  await focus('#field');
+  await keyboard(300);
+  await bar();
+  expect(await label('light')).toBe('rgb(255, 255, 255)');
+  expect(await label('dark')).toBe('rgb(92, 184, 255)');
 });
 
 test('renderers: css, svg and webgl draw the bar, and a switch while it is open keeps it open', async () => {

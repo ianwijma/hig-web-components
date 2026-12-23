@@ -29,6 +29,16 @@ function takesText(element: Element): boolean {
   return element instanceof HTMLElement && element.isContentEditable;
 }
 
+/** The box of the caret in editable text, or `null`: a field has none that a page can read, and an empty line gives no box. */
+function caretBox(field: Element): DOMRect | null {
+  if (!(field instanceof HTMLElement) || !field.isContentEditable) return null;
+  const selection = document.getSelection();
+  if (!selection?.focusNode || !field.contains(selection.focusNode)) return null;
+  const range = document.createRange();
+  range.setStart(selection.focusNode, selection.focusOffset);
+  return range.getClientRects()[0] ?? (selection.focusNode instanceof Element ? selection.focusNode : selection.focusNode.parentElement)?.getBoundingClientRect() ?? null;
+}
+
 /** The parent as it is drawn: the slot an element is in, else its parent, else the host of its shadow root. */
 function flatParent(node: Node): Node | null {
   if (node instanceof Element && node.assignedSlot) return node.assignedSlot;
@@ -105,6 +115,8 @@ export class GlassKeyboardAccessory extends GlassElement {
   readonly #motion = new MotionController(this);
   #open = false;
   #stopKeyboard: (() => void) | undefined;
+  /** The field that was scrolled into view for the current keyboard. */
+  #revealed: Element | null = null;
 
   constructor() {
     super();
@@ -148,7 +160,18 @@ export class GlassKeyboardAccessory extends GlassElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    this.#stopKeyboard = trackKeyboardInset(this, { view: this.keyboardView, onChange: this.#sync });
+    const view = this.keyboardView;
+    const viewport = view.visualViewport;
+    const stopInset = trackKeyboardInset(this, { view });
+    // Not `onChange` of the tracker: that is for a change of the inset. A keyboard that opens while iOS pans the page to a field at the
+    // bottom leaves the inset at 0, and the bar must open (and close) all the same.
+    viewport?.addEventListener('resize', this.#onResize);
+    viewport?.addEventListener('scroll', this.#sync);
+    this.#stopKeyboard = () => {
+      stopInset();
+      viewport?.removeEventListener('resize', this.#onResize);
+      viewport?.removeEventListener('scroll', this.#sync);
+    };
     document.addEventListener('focusin', this.#sync);
     document.addEventListener('focusout', this.#onFocusout);
   }
@@ -188,12 +211,22 @@ export class GlassKeyboardAccessory extends GlassElement {
     if (!this.hasUpdated || !this.isConnected || !bar) return;
     const field = isKeyboardOpen(this.keyboardView) ? this.activeField() : null;
     if (!field) {
+      this.#revealed = null;
       if (this.#open) void this.#hide(bar);
       return;
     }
     this.style.setProperty(INSET, `${readKeyboardInset(this.keyboardView)}px`);
     if (!this.#open) this.#show(bar);
-    if (!isWithin(field, this)) this.#reveal(field, bar);
+    // Once per field: a scroll of the user afterwards is theirs.
+    if (field === this.#revealed || isWithin(field, this)) return;
+    this.#revealed = field;
+    this.#reveal(field, bar);
+  };
+
+  /** The keyboard opened, closed or changed its height: the bar may cover the field again. */
+  readonly #onResize = (): void => {
+    this.#revealed = null;
+    this.#sync();
   };
 
   /** Focus that moves from one field to the next leaves the first one before it reaches the second. */
@@ -217,16 +250,22 @@ export class GlassKeyboardAccessory extends GlassElement {
     if (!this.#open && bar.matches(':popover-open')) bar.hidePopover();
   }
 
-  /** Scrolls the field out from under the bar. The browser only knows the keyboard, not the bar on top of it. */
+  /**
+   * Scrolls the field out from under the bar. The browser only knows the keyboard, not the bar on top of it. In editable text it is
+   * the line with the caret that has to show. What has to show never leaves at the top: the start of a tall text area stays in view.
+   */
   #reveal(field: Element, bar: HTMLElement): void {
     const margin = parseFloat(getComputedStyle(bar).marginBlockEnd) || 0;
     // The place of the bar without its enter motion.
     const limit = bar.offsetTop - margin;
+    const top = this.keyboardView.visualViewport?.offsetTop ?? 0;
     for (let at = flatParent(field); at; at = flatParent(at)) {
-      const covered = field.getBoundingClientRect().bottom - limit;
-      if (covered <= 0) return;
+      const box = caretBox(field) ?? field.getBoundingClientRect();
       const page = at === document.scrollingElement;
-      if (at instanceof HTMLElement && (page || /^(auto|scroll)$/.test(getComputedStyle(at).overflowY))) at.scrollTop += covered;
+      if (!(at instanceof HTMLElement) || !(page || /^(auto|scroll)$/.test(getComputedStyle(at).overflowY))) continue;
+      const room = box.top - (page ? top : Math.max(top, at.getBoundingClientRect().top));
+      const by = Math.min(box.bottom - limit, room);
+      if (by > 0) at.scrollTop += by;
     }
   }
 
