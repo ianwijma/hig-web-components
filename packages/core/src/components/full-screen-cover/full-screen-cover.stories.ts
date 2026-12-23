@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { GlassFullScreenCoverPreview } from '../../../../../stories/overlay/full-screen-cover-preview';
 import { renderComponent } from '../../../../../stories/template';
@@ -12,10 +13,10 @@ export default meta;
 
 const register = (): void => define(GlassFullScreenCoverPreview);
 
-/** A small page for the cover: a heading row with a close button, and some text. The close button is a plain `<button>`. */
+/** A small page for the cover: a heading row with a close button, and some text. The close button is a plain `<button>` in the text colour of the cover (the default look of WebKit's button is light in dark mode). */
 function page(lines: number): string {
   const rows = Array.from({ length: lines }, (_, index) => `<p style="margin: 0 0 12px">Line ${index + 1}: the cover holds the content of one task.</p>`).join('');
-  return `<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 16px"><strong>Camera</strong><button type="button" commandfor="cover" command="--close">Done</button></div><div style="padding: 0 16px">${rows}</div>`;
+  return `<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 16px"><strong>Camera</strong><button type="button" commandfor="cover" command="--close" style="font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 12px">Done</button></div><div style="padding: 0 16px">${rows}</div>`;
 }
 
 const GRID = 'display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start;';
@@ -91,3 +92,22 @@ export const Sizes = framesStory([
     attributes: { style: '--glass-full-screen-cover-padding-inline-start: 47px; --glass-full-screen-cover-padding-inline-end: 47px;' },
   },
 ]);
+
+// Global modes: the setting is global, so each mode is its own story.
+
+function modeStory(modes: Parameters<typeof configure>[0]): StoryObj {
+  const frames = framesStory([{ name: 'cover' }]);
+  return {
+    ...frames,
+    render: (args, context) => {
+      configure(modes);
+      return frames.render!(args, context);
+    },
+  };
+}
+
+/** Reduce Transparency: the cover is opaque already, so it looks the same. */
+export const AccessibilityReduceTransparency = modeStory({ transparency: 'reduced' });
+
+/** Increase Contrast: the cover with the setting on. */
+export const AccessibilityIncreaseContrast = modeStory({ contrast: 'more' });

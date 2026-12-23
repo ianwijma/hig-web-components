@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { configure } from '../../config/store';
 import { define } from '../../define';
 import { GlassFormSheetPreview, type CardFrame } from '../../../../../stories/overlay/card-sheet-preview';
 import { renderComponent } from '../../../../../stories/template';
@@ -148,3 +149,26 @@ export const Sizes: StoryObj = {
     return root;
   },
 };
+
+// Global modes: the setting is global, so each mode is its own story.
+
+function modeStory(modes: Parameters<typeof configure>[0]): StoryObj {
+  return {
+    tags: ['focusable'],
+    render: () => {
+      register();
+      configure(modes);
+      const root = grid();
+      addFrame(root, { name: 'regular width', frame: 'tablet' });
+      addFrame(root, { name: 'compact width: medium', attributes: TWO });
+      addFrame(root, { name: 'compact width: large', attributes: { ...TWO, detent: 'large' } });
+      return root;
+    },
+  };
+}
+
+/** Reduce Transparency: the glass is frostier. */
+export const AccessibilityReduceTransparency = modeStory({ transparency: 'reduced' });
+
+/** Increase Contrast: a stronger grabber (compact width). */
+export const AccessibilityIncreaseContrast = modeStory({ contrast: 'more' });

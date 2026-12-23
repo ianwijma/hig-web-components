@@ -164,9 +164,8 @@ export const sheetStyles = css`
   }
   :host(:state(centred)) .content,
   :host(:state(centred):dir(rtl)) .content {
-    padding-block-start: 0;
-    padding-block-end: 0;
-    padding-inline: var(--glass-space-content);
+    /* No grabber and no edge of the window to clear: the content inset on all four sides. */
+    padding: var(--glass-space-content);
   }
 
   /* The grabber: a hit area as wide as the capsule plus a touch target, and as high as a touch target. */
