@@ -23,6 +23,11 @@
       "reason": "The Navigation API navigate event is the native event. glass-push fires only where that API is missing (P17)."
     },
     {
+      "name": "glass-sort",
+      "tag": "glass-table",
+      "reason": "No native event reports that the user asked to sort by a column; change is the selection of the rows. Cancelable, so an app that sorts on its side keeps the rows as they are (P6, P17, S16)."
+    },
+    {
       "name": "glass-detent-change",
       "tag": "glass-sheet",
       "reason": "No native event reports a changed sheet detent; change would mix with change events of form controls in the content."

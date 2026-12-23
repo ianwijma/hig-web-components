@@ -198,6 +198,26 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     scheme: 'light',
     selector: { fromShadowDom: ['glass-toolbar, glass-bottom-toolbar, glass-window-toolbar', 'glass-menu-section', '.title'] },
   },
+  // The header text of a table takes Apple's secondary label grey, about 3.4:1 on white in light mode (S16-e, the same choice as S10-m and
+  // S32-r); dark mode passes. Only the header cells (a path into the shadow root of the table, the sort button and label are inside them),
+  // light mode only; the rows are still checked. The sort indicator and resize handle are graphics, not text, and stay visible (3:1).
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: { fromShadowDom: ['glass-table, glass-outline-view', 'thead th'] },
+  },
+  // The selected row of a focused table keeps Apple's accent fill with white text, about 3.5:1 (S16-i, the same colours and choice as the
+  // selected list row, S13-i and S13-p), in both modes. Only the cells of a selected row while the table has focus (a path into its shadow
+  // root); an unfocused selection (grey fill) and every other row are still checked.
+  {
+    rule: 'color-contrast',
+    selector: {
+      fromShadowDom: [
+        'glass-table:focus-within:not(:state(window-inactive)), glass-outline-view:focus-within:not(:state(window-inactive))',
+        'tbody > tr[aria-selected="true"] > td',
+      ],
+    },
+  },
   // The title of a window toolbar in an inactive window takes the tertiary label colour, as macOS does (S32-e); that is about 1.7:1 on white
   // in light mode (S32-s). Only a plain text title (the same test as `secondaryText`: no link, button, glass control, role, tab stop or colour
   // of its own) of a bar whose window is inactive, light mode only. An active window, the items and everything else in the bar are still checked.

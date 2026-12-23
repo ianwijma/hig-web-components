@@ -131,6 +131,18 @@ export { GlassList } from './components/list/list';
 export { GlassSwipeActions } from './components/swipe-actions/swipe-actions';
 export type { GlassSwipeActionDetail, GlassSwipeEdge, GlassSwipeFull, GlassSwipeOpen, GlassSwipeToggleDetail } from './components/swipe-actions/swipe-actions';
 export { GlassFormRow } from './components/form-row/form-row';
+export { GlassTableBase, GlassTableCore } from './bases/table-base';
+export type {
+  GlassSortEventDetail,
+  GlassTableColumn,
+  GlassTableRow,
+  GlassTableRowInfo,
+  GlassTableSelection,
+  GlassTableSort,
+  GlassTableSortDirection,
+} from './bases/table-base';
+export { GlassTable } from './components/table/table';
+export { GlassOutlineView } from './components/outline-view/outline-view';
 export { GlassTabItemBase, findTabOwner, registerTabOwner } from './bases/tab-item-base';
 export type { GlassTabOwner } from './bases/tab-item-base';
 export { GlassTabBarItem } from './components/tab-bar-item/tab-bar-item';

@@ -19,6 +19,9 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S14-open-1 | S14: should a trackpad support full swipe? Today wheel input (trackpad or mouse) only reveals or closes the swipe actions (decisions S14-h3), because wheel events cannot separate momentum from finger travel. Doing a full swipe from a trackpad safely needs real trackpad traces (macOS Safari, Chrome and Firefox). | open, needs real traces |
 | S14-open-2 | S14: in a form row, what the user types or picks in a native control (`input`, `select`, `textarea`) keeps the label colour. A list row shows its trailing value in the secondary label colour. Should a form row do the same for native controls? | open, decide with the owner |
 | S36-open-1 | S36: should the split view divider have a keyboard way to reset the pane to its default width? Double-click and double-tap reset it for pointers; the keys can already resize with the arrows, Home and End. The APG window splitter suggests Enter for collapse and restore. Nothing is built for it. | open, decide with the owner |
+| S16-known-1 | Known limit (S16): on a coarse pointer the touch target of the outline disclosure toggle is capped at the row height (macOS rows are 20 to 28 high; an iOS row is 44), so it does not take taps from neighbouring rows. The sort button is not affected: the header is 44 high on a coarse pointer (S16-j). | open, decide with the owner |
+| S16-known-3 | Known limit (S16, follows from S16-k): on a coarse pointer the resize handle sits above the sort button. A middle column of about 44 px or less, and a last column of about 66 px or less, has no sort touch target left; sorting still works by keyboard and screen reader. An end-aligned header label ends about 6 px (iOS) or 14 px (macOS) before its numbers in a column that is not the last, and about 28 px (iOS) or 36 px (macOS) before them in the last column, where it stops at the handle (S16-l); a narrow last column cuts such a label. | open, decide with the owner |
+| S16-known-2 | Known limit (S16): a very long table has no off-screen skipping. `content-visibility: auto` does nothing on table rows and was removed; the table has no virtualisation. | open, decide with the owner |
 
 ## To be confirmed
 
@@ -34,3 +37,4 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 The S07 Toggles questions were answered on 2026-12-18 and moved to decisions.md (S07-a to S07-h).
 The S41 Progress questions were answered on 2026-12-18 and moved to decisions.md (S41-a to S41-i).
 The S12 Alert questions were answered on 2026-12-23 and moved to decisions.md (S12-a to S12-q).
+The S16 Table and outline view questions were answered on 2026-12-23 and moved to decisions.md (S16-b, S16-d, S16-e, S16-f, S16-h, S16-i).

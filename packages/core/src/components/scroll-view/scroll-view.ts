@@ -4,7 +4,7 @@ import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import { GlassElement } from '../../glass-element';
 import { ScrollController } from '../../gestures/scroll';
-import { observeScrollEdges, type ScrollEdges } from '../../gestures/scroll-hooks';
+import { observeScrollEdges, scrollEdges, type ScrollEdges } from '../../gestures/scroll-hooks';
 import { FocusRingController, focusRingStyles } from '../../interaction/focus-ring';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
@@ -373,6 +373,9 @@ export class GlassScrollView extends GlassElement {
   /** The tab stop: while the content overflows, unless the app owns `tabindex`. */
   #syncTabindex(): void {
     if (this.#appTabindex || !this.isConnected) return;
+    // Read the edges again: the observers report on a frame, and a frame can come late (WebKit while it lays out a long table), so the
+    // state may still be the one from before the content rendered. The timer fallback must not act on that old state.
+    this.#applyEdges(scrollEdges(this));
     if (this.hasCustomState('overflowing')) {
       this.#removeOnBlur = false;
       if (this.hasAttribute('tabindex')) return;

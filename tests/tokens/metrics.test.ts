@@ -202,6 +202,7 @@ test('width tokens: every one is in the iOS and macOS blocks and the root sheet 
     'stroke-tooltip',
     'focus-ring',
     'focus-ring-inner',
+    'outline-disclosure-stroke',
   ]);
   const ios = block(host, ':host');
   const macos = block(host, ':host(:state(platform-macos))');

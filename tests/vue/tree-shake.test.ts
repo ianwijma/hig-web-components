@@ -1,7 +1,12 @@
 // Side-effect-free import of the Vue wrappers (G26 T1, D: Q24): an app that uses one component ships only that
 // element, and importing the entry runs nothing (the elements are registered on first use, not on import).
-import { expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { libraryBundle } from './bundle';
+import { generateVueWrappers } from './generate';
+
+// The generator reads every component in a process of its own, so it takes longer with each new one (seconds on CI). It is setup, not
+// what is tested: without this it counts towards the time limit of whichever test asks for a bundle first.
+beforeAll(generateVueWrappers, 120_000);
 
 test('an app that imports only GlassSwitch ships the switch and no other element', async () => {
   const code = await libraryBundle('./tree-shake-switch.ts');

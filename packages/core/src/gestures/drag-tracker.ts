@@ -144,6 +144,12 @@ export class DragTracker implements ReactiveController {
     this.#detach();
   }
 
+  /** Stops for good: like a disconnect, and the host lets go of the tracker. For a tracker that is made and dropped while the host lives. */
+  dispose(): void {
+    this.hostDisconnected();
+    this.host.removeController(this);
+  }
+
   /** Lit lifecycle: re-reads the `gestures` setting, because an attribute may have changed. */
   hostUpdate(): void {
     this.#sync();
