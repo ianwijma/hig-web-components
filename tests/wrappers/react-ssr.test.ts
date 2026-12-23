@@ -20,6 +20,7 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassColumnView,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -60,6 +61,8 @@ import {
   GlassTablerIcon,
   GlassToggleButton,
   GlassTooltip,
+  GlassTree,
+  GlassTreeItem,
 } from '../../packages/react/src/index';
 
 /** Opening tag text of the first element called `tag`, lower-cased like an HTML parser does with attribute names. */
@@ -417,6 +420,22 @@ test('S15: the collection and carousel print their props as attributes and no fu
   expect(attrs(carousel, 'glass-carousel')).toEqual({ label: 'Featured', controls: 'always', snap: 'center', 'previous-label': 'Back' });
   expect(carousel).toContain('<div>One</div>');
   expect(customElements.get('glass-collection')).toBeUndefined();
+});
+
+test('S17: the tree, its items and the column view print their props as attributes; items and handlers are dropped', () => {
+  const tree = renderToString(
+    createElement(
+      GlassTree,
+      { selection: 'single', name: 'file', 'aria-label': 'Files', onChange: () => {} },
+      createElement(GlassTreeItem, { value: 'docs', expanded: true }, 'Docs', createElement(GlassTreeItem, { value: 'notes' }, 'Notes')),
+    ),
+  );
+  expect(attrs(tree, 'glass-tree')).toEqual({ selection: 'single', name: 'file', 'aria-label': 'Files' });
+  expect(attrs(tree, 'glass-tree-item')).toEqual({ value: 'docs', expanded: '' });
+  expect(tree).toContain('<glass-tree-item value="notes">Notes</glass-tree-item>');
+  const columns = renderToString(createElement(GlassColumnView, { label: 'Files', items: [{ id: 'a', label: 'A' }], selection: 'multiple', columnWidth: 180, fixed: true, opensLabel: 'Opens' }));
+  expect(attrs(columns, 'glass-column-view')).toEqual({ label: 'Files', selection: 'multiple', 'column-width': '180', fixed: '', 'opens-label': 'Opens' });
+  expect(customElements.get('glass-tree')).toBeUndefined();
 });
 
 test('S41: the progress components print their props as attributes and no function', () => {

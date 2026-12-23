@@ -43,6 +43,11 @@ export interface PressControllerOptions {
   onChange?: (pressed: boolean, origin: PressOrigin | null) => void;
   /** Returns true while the control is disabled. A disabled control is never pressed. */
   disabled?: () => boolean;
+  /**
+   * True for a `pointerdown` that is not a press of this control although it is inside it: one on a nested control of the same kind (a
+   * tree item inside a tree item). Default: every pointerdown counts.
+   */
+  ignore?: (event: PointerEvent) => boolean;
   /** When given, a change runs the `press` animation of this controller, to `PRESS_SCALE` and back to 1. */
   motion?: MotionController;
   /** Element that gets the press animation. The host by default. */
@@ -172,7 +177,7 @@ export class PressController implements ReactiveController {
 
   readonly #onPointerDown = (event: PointerEvent): void => {
     this.#clearSwallow();
-    if (!event.isPrimary || event.button !== 0 || this.#disabled || this.#pointerId !== undefined) return;
+    if (!event.isPrimary || event.button !== 0 || this.#disabled || this.#pointerId !== undefined || this.#options.ignore?.(event)) return;
     this.#pointerId = event.pointerId;
     this.#inside = true;
     const box = this.#host.getBoundingClientRect();

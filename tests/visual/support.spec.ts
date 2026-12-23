@@ -54,6 +54,21 @@ test('a ring on the shadow host counts as an indicator', async ({ page }) => {
   expect(await focusIndicatorMissing(page)).toBe(false);
 });
 
+test('a ring that a focused host draws on a part of its shadow tree counts, a shadow there does not', async ({ page }) => {
+  await fixture(page, '<div id="ring" tabindex="0"></div><div id="shadow" tabindex="0"></div>', 'div { outline: none; }');
+  await page.evaluate(() => {
+    const part = (id: string, style: string) => {
+      document.getElementById(id)!.attachShadow({ mode: 'open' }).innerHTML = `<style>:host(:focus) p { ${style} }</style><p>Row</p>`;
+    };
+    part('ring', 'outline: 2px solid red');
+    part('shadow', 'box-shadow: 0 0 2px red');
+  });
+  await page.keyboard.press('Tab');
+  expect(await focusIndicatorMissing(page)).toBe(false);
+  await page.keyboard.press('Tab');
+  expect(await focusIndicatorMissing(page)).toBe(true);
+});
+
 test('a transparent or zero-width outline is a missing indicator', async ({ page }) => {
   await fixture(
     page,

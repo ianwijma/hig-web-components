@@ -26,6 +26,7 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S16-known-2 | Known limit (S16): a very long table has no off-screen skipping. `content-visibility: auto` does nothing on table rows and was removed; the table has no virtualisation. | open, decide with the owner |
 | S20-open-1 | S20: on iPhone the page behind a sheet shrinks a little and gets rounded top corners while the sheet is up. Should the sheets do this to the page behind them? Nothing is built for it; it would need a hook on the app's page, not only on the sheet. | open, decide with the owner |
 | S20-known-1 | Known limit (S20): no real screen reader run was done for `glass-page-sheet`, `glass-form-sheet` and `glass-full-screen-cover`. Role, name, modal state and focus were checked through the accessibility tree only. | open, needs a run by hand |
+| S17-known-1 | Known limit (S17): on a coarse pointer the resize handle of a column of `glass-column-view` is 28 px wide, not 44, because it runs along the whole column beside the chevrons (S17-h). The triangle of a `glass-tree-item` is capped at the row height, like the outline view (S16-known-1). In a `multiple` column view several items cannot be selected by touch alone (S17-m). | open, decide with the owner |
 
 ## To be confirmed
 

@@ -17,12 +17,14 @@ export function findConfigArea(node: Node): Element | null {
 
 /**
  * All areas above a node, nearest first: each `<glass-config>`, and each shadow host the node sits in. A shadow host
- * acts as an area for its shadow tree, so `<glass-button renderer="svg">` sets the glass inside its own shadow root.
+ * acts as an area for its shadow tree, so `<glass-button renderer="svg">` sets the glass inside its own shadow root. An element
+ * whose class has `static slottedArea = true` is also an area for its light children: the items of a `glass-tree` are parts of it.
  */
 function* configAreas(node: Node): Generator<Element> {
   const hosts = new Set<Element>(shadowHostsAbove(node));
   for (let next = flatTreeParent(node); next; next = flatTreeParent(next)) {
-    if ((next as Element).localName === 'glass-config' || hosts.has(next as Element)) yield next as Element;
+    const slottedArea = (next.constructor as { slottedArea?: boolean }).slottedArea === true;
+    if (slottedArea || (next as Element).localName === 'glass-config' || hosts.has(next as Element)) yield next as Element;
   }
 }
 
