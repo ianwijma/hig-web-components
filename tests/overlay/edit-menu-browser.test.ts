@@ -1,6 +1,7 @@
 // glass-edit-menu in a real browser (S19 C4-08): `browser` inert, `apple` from configure() and live, the element attribute ignored with a
-// warning, the macOS menu at the pointer and on the context keys, the iOS bar above a touch selection, the relevance of each built-in item, the
-// default actions with a stubbed clipboard, `preventDefault()` on a click, Esc keeping the selection, the items of the app after the built-in ones, axe.
+// warning, the macOS menu at the pointer and on the context keys, the page-wide menu without `for` and the `for` scope (S19-7), the items of
+// the app only (S19-8: no built-ins, an empty menu does not open and leaves the browser menu alone), the iOS bar above a touch selection, Esc
+// keeping the selection, axe.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
 import { afterAll, beforeAll, describe, expect, test as bunTest } from 'bun:test';
 import AxeBuilder from '@axe-core/playwright';
@@ -59,15 +60,21 @@ function test(name: string, run: () => Promise<void>): void {
   );
 }
 
+/** The items of the app: Translate and Copy. The element has none of its own. */
+const APP_ITEMS = '<glass-menu-item id="app">Translate</glass-menu-item><glass-menu-item id="copy">Copy</glass-menu-item>';
+
 /** A text area with a selection to work on, static text, an editable region, and the menu of the text area (macOS look unless `attrs` say otherwise). */
-function markup(attrs = ''): string {
+function markup(attrs = '', items = APP_ITEMS): string {
   return `<div style="position:relative;block-size:700px;inline-size:900px">
     <textarea id="ta" aria-label="Note" style="position:absolute;left:300px;top:300px;width:300px;height:100px">hello world</textarea>
     <div id="para" tabindex="0" style="position:absolute;left:300px;top:450px;width:300px">Static text here</div>
     <div id="ce" contenteditable="true" style="position:absolute;left:300px;top:520px;width:300px">Editable text</div>
-    <glass-edit-menu id="em" for="ta" label="Edit" platform="macos" ${attrs}><glass-menu-item id="app">Translate</glass-menu-item></glass-edit-menu>
+    <glass-edit-menu id="em" for="ta" label="Edit" platform="macos" ${attrs}>${items}</glass-edit-menu>
   </div>`;
 }
+
+/** The same page with a menu that has no `for`: it is page-wide. */
+const pageWide = (attrs = '', items = APP_ITEMS): string => markup(attrs, items).replace('for="ta" ', '');
 
 async function mount(html = markup()): Promise<void> {
   await page.evaluate(async (m) => {
@@ -89,11 +96,11 @@ const waitFocusId = (id: string): Promise<unknown> => page.waitForFunction((x) =
 const settled = (): Promise<unknown> => page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
 const rectOf = (id: string): Promise<{ x: number; y: number; width: number; height: number; bottom: number }> =>
   page.evaluate((x) => document.getElementById(x)!.getBoundingClientRect().toJSON(), id);
-/** The built-in items that are shown, in order. */
-const builtins = (): Promise<string[]> =>
-  page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#em > [data-glass-builtin]')].filter((item) => !item.hidden).map((item) => item.getAttribute('data-glass-builtin')!));
-/** Which built-in item holds focus. */
-const focusedBuiltin = (): Promise<string | null> => page.evaluate(() => document.activeElement?.getAttribute('data-glass-builtin') ?? document.activeElement?.id ?? null);
+/** The items that are shown, in order (the chevron of the iOS bar has no id: it is `more`). */
+const shown = (): Promise<string[]> =>
+  page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#em > glass-menu-item')].filter((item) => !item.hidden).map((item) => item.id || 'more'));
+/** Which item holds focus: its id, or the name of the chevron. */
+const focusedName = (): Promise<string | null> => page.evaluate(() => document.activeElement?.id || document.activeElement?.getAttribute('aria-label') || null);
 const selection = (): Promise<[number, number]> => page.evaluate(() => {
   const ta = document.getElementById('ta') as HTMLTextAreaElement;
   return [ta.selectionStart, ta.selectionEnd] as [number, number];
@@ -107,6 +114,14 @@ const select = (start: number, end: number): Promise<void> =>
     ta.setSelectionRange(s!, e!);
   }, [start, end]);
 
+/** Selects all the text of the static paragraph (a document selection, outside any text control). */
+const selectPara = (): Promise<void> =>
+  page.evaluate(() => {
+    const para = document.getElementById('para')!;
+    para.focus();
+    getSelection()!.selectAllChildren(para);
+  });
+
 /** Records, per event, whether the last `contextmenu` was cancelled once every listener ran. */
 async function watchContextMenu(): Promise<void> {
   await page.evaluate(() => {
@@ -116,34 +131,6 @@ async function watchContextMenu(): Promise<void> {
   });
 }
 const cancelled = (): Promise<boolean | null> => page.evaluate(() => (window as unknown as { cancelled: boolean | null }).cancelled);
-
-/** Replaces `navigator.clipboard` with a stub that records what was written and reads `readText`. */
-async function stubClipboard(readText: string | null = 'PASTED'): Promise<void> {
-  await page.evaluate((read) => {
-    const w = window as unknown as { written: string | null };
-    w.written = null;
-    const stub: Record<string, unknown> = {
-      writeText: async (text: string) => void (w.written = text),
-    };
-    if (read !== null) stub.readText = async () => read;
-    Object.defineProperty(navigator, 'clipboard', { value: stub, configurable: true });
-  }, readText);
-}
-const written = (): Promise<string | null> => page.evaluate(() => (window as unknown as { written: string | null }).written);
-
-/** Wraps `document.execCommand`: records every call; `answers` gives a fixed answer for a command, the others run for real. */
-async function spyExec(answers: Record<string, boolean> = {}): Promise<void> {
-  await page.evaluate((fixed) => {
-    const w = window as unknown as { commands: string[] };
-    w.commands = [];
-    const real = document.execCommand.bind(document);
-    document.execCommand = (command: string, ui?: boolean, value?: string) => {
-      w.commands.push(command);
-      return command in fixed ? fixed[command]! : real(command, ui, value);
-    };
-  }, answers);
-}
-const commands = (): Promise<string[]> => page.evaluate(() => (window as unknown as { commands: string[] }).commands);
 
 /** A touch pointer event on an element. */
 const pointer = (type: 'pointerdown' | 'pointerup', pointerType: string, id = 'ta'): Promise<void> =>
@@ -169,6 +156,27 @@ describe('editMenu', () => {
     const box = (await page.locator('#ta').boundingBox())!;
     await page.mouse.click(box.x + 15, box.y + 12, { button: 'right' });
     await page.keyboard.press('Shift+F10');
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    expect(await cancelled()).toBe(false);
+    expect(await page.evaluate(() => (window as unknown as { added: string[] }).added)).toEqual([]);
+  });
+
+  test('browser is inert for a page-wide menu too', async () => {
+    await page.evaluate(() => {
+      const added: string[] = [];
+      (window as unknown as { added: string[] }).added = added;
+      const real = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, ...rest: unknown[]) {
+        if (this === document && ['contextmenu', 'keydown', 'pointerdown', 'pointerup', 'selectionchange'].includes(type)) added.push(type);
+        return (real as (...a: unknown[]) => void).call(this, type, ...rest);
+      } as typeof real;
+    });
+    await mount(pageWide());
+    await watchContextMenu();
+    await selectPara();
+    const box = (await page.locator('#para').boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 8, { button: 'right' });
     await page.waitForTimeout(150);
     expect(await isOpen()).toBe(false);
     expect(await cancelled()).toBe(false);
@@ -242,13 +250,10 @@ describe('macOS menu', () => {
     await page.waitForTimeout(150);
     expect(await isOpen()).toBe(false);
     expect(await cancelled()).toBe(false);
-    await page.evaluate(() => {
-      const para = document.getElementById('para')!;
-      getSelection()!.selectAllChildren(para);
-    });
+    await selectPara();
     await page.mouse.click(box.x + 20, box.y + 8, { button: 'right' });
     await waitOpen();
-    expect(await builtins()).toEqual(['copy']);
+    expect(await shown()).toEqual(['app', 'copy']);
   });
 
   test('Shift+F10 on the target opens the menu with the first item focused, and the ContextMenu key too', async () => {
@@ -257,32 +262,30 @@ describe('macOS menu', () => {
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-glass-builtin') === 'cut');
+    await waitFocusId('app');
     await page.keyboard.press('Escape');
     await waitClosed();
     await page.keyboard.press('ContextMenu');
     await waitOpen();
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-glass-builtin') === 'cut');
+    await waitFocusId('app');
   });
 
-  test('the items of the app come after the built-in ones and the arrow keys reach both', async () => {
+  test('the items are the app items only, the arrow keys reach them and skip the hidden chevron', async () => {
     await apple();
-    await stubClipboard();
     await mount();
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    expect(await page.evaluate(() => [...document.getElementById('em')!.children].map((child) => child.getAttribute('data-glass-builtin') ?? child.id))).toEqual(['cut', 'copy', 'paste', 'select-all', 'app', 'more']);
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-glass-builtin') === 'cut');
+    expect(await page.evaluate(() => [...document.getElementById('em')!.children].map((child) => child.id || 'more'))).toEqual(['app', 'copy', 'more']);
+    expect(await shown()).toEqual(['app', 'copy']);
+    await waitFocusId('app');
     const seen: (string | null)[] = [];
-    for (let i = 0; i < 5; i++) {
-      seen.push(await focusedBuiltin());
+    for (let i = 0; i < 3; i++) {
+      seen.push(await focusedName());
       await page.keyboard.press('ArrowDown');
     }
-    // Cut, Copy, Paste, Select All, the app item; the hidden chevron is skipped.
-    expect(seen).toEqual(['cut', 'copy', 'paste', 'select-all', 'app']);
-    // The last press wrapped from the app item to Cut.
-    expect(await focusedBuiltin()).toBe('cut');
+    // App, Copy, then the wrap back to the first.
+    expect(seen).toEqual(['app', 'copy', 'app']);
   });
 
   test('Esc closes the menu, returns focus to the target and keeps the selection', async () => {
@@ -291,7 +294,7 @@ describe('macOS menu', () => {
     await select(2, 7);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-glass-builtin'));
+    await page.waitForFunction(() => document.activeElement?.localName === 'glass-menu-item');
     await page.keyboard.press('Escape');
     await waitClosed();
     await waitFocusId('ta');
@@ -301,11 +304,7 @@ describe('macOS menu', () => {
   test('Esc keeps the selection of static text too', async () => {
     await apple();
     await mount(markup().replace('for="ta"', 'for="para"'));
-    await page.evaluate(() => {
-      const para = document.getElementById('para')!;
-      para.focus();
-      getSelection()!.selectAllChildren(para);
-    });
+    await selectPara();
     await page.keyboard.press('Shift+F10');
     await waitOpen();
     await page.keyboard.press('Escape');
@@ -315,266 +314,202 @@ describe('macOS menu', () => {
   });
 });
 
-// Relevance
+// The target (S19-7)
 
-describe('which items show', () => {
-  test('a caret in an editable target: Paste and Select All', async () => {
+describe('target: for and page-wide [S19-7]', () => {
+  test('without for, a right click on plain page text with a selection opens the menu and cancels the browser menu', async () => {
     await apple();
-    await stubClipboard();
-    await mount();
-    await select(3, 3);
-    await page.keyboard.press('Shift+F10');
+    await mount(pageWide());
+    await watchContextMenu();
+    await selectPara();
+    const box = (await page.locator('#para').boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 8, { button: 'right' });
     await waitOpen();
-    expect(await builtins()).toEqual(['paste', 'select-all']);
+    expect(await cancelled()).toBe(true);
+    expect(await shown()).toEqual(['app', 'copy']);
   });
 
-  test('a selection in an editable target: all four', async () => {
+  test('without for, plain page text without a selection leaves the browser menu alone', async () => {
     await apple();
-    await stubClipboard();
+    await mount(pageWide());
+    await watchContextMenu();
+    const box = (await page.locator('#para').boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 8, { button: 'right' });
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    expect(await cancelled()).toBe(false);
+  });
+
+  test('without for, a right click in a text area and in a contenteditable opens it', async () => {
+    await apple();
+    await mount(pageWide());
+    await select(0, 5);
+    const ta = (await page.locator('#ta').boundingBox())!;
+    await page.mouse.click(ta.x + 15, ta.y + 12, { button: 'right' });
+    await waitOpen();
+    await page.keyboard.press('Escape');
+    await waitClosed();
+    const ce = (await page.locator('#ce').boundingBox())!;
+    await page.mouse.click(ce.x + 15, ce.y + 8, { button: 'right' });
+    await waitOpen();
+  });
+
+  test('without for, Shift+F10 and the ContextMenu key open it for a selection anywhere, not for none', async () => {
+    await apple();
+    await mount(pageWide());
+    await page.evaluate(() => document.getElementById('para')!.focus());
+    await page.keyboard.press('Shift+F10');
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    await selectPara();
+    await page.keyboard.press('Shift+F10');
+    await waitOpen();
+    await waitFocusId('app');
+    await page.keyboard.press('Escape');
+    await waitClosed();
+    await waitFocusId('para');
+    await page.keyboard.press('ContextMenu');
+    await waitOpen();
+  });
+
+  test('with for, a selection outside the target does not open it and the browser menu stays', async () => {
+    await apple();
     await mount();
+    await watchContextMenu();
+    await selectPara();
+    const box = (await page.locator('#para').boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 8, { button: 'right' });
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    expect(await cancelled()).toBe(false);
+  });
+
+  test('with for, a selection outside the target does not open the iOS bar either', async () => {
+    await apple();
+    await mount(markup().replace('platform="macos"', 'platform="ios"'));
+    await pointer('pointerdown', 'mouse');
+    await selectPara();
+    await pointer('pointerup', 'touch', 'para');
+    await page.waitForTimeout(200);
+    expect(await isOpen()).toBe(false);
+  });
+
+  test('without for, a touch release after selecting page text opens the iOS bar above the selection', async () => {
+    await apple();
+    await mount(pageWide().replace('platform="macos"', 'platform="ios"'));
+    await pointer('pointerdown', 'mouse');
+    await selectPara();
+    await pointer('pointerup', 'touch', 'para');
+    await waitOpen();
+    await settled();
+    const menu = await rectOf('em');
+    const para = await rectOf('para');
+    expect(menu.bottom).toBeLessThanOrEqual(para.y + 1);
+    expect(await page.evaluate(() => getSelection()!.toString())).toBe('Static text here');
+  });
+
+  test('without for, a touch selection in a text area opens the iOS bar', async () => {
+    await apple();
+    await mount(pageWide().replace('platform="macos"', 'platform="ios"'));
+    await pointer('pointerdown', 'mouse');
+    await select(0, 5);
+    await pointer('pointerup', 'touch');
+    await waitOpen();
+  });
+});
+
+// Items (S19-8)
+
+describe('items of the app [S19-8]', () => {
+  test('an empty menu does not open and the contextmenu event is not prevented', async () => {
+    await apple();
+    await mount(markup('', ''));
+    await watchContextMenu();
+    await select(0, 5);
+    const box = (await page.locator('#ta').boundingBox())!;
+    await page.mouse.click(box.x + 15, box.y + 12, { button: 'right' });
+    await page.keyboard.press('Shift+F10');
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    expect(await cancelled()).toBe(false);
+  });
+
+  test('a menu whose items are all disabled or hidden does not open and leaves the browser menu alone', async () => {
+    await apple();
+    await mount(markup('', '<glass-menu-item id="app" disabled>Translate</glass-menu-item><glass-menu-item id="copy" hidden>Copy</glass-menu-item>'));
+    await watchContextMenu();
+    await select(0, 5);
+    const box = (await page.locator('#ta').boundingBox())!;
+    await page.mouse.click(box.x + 15, box.y + 12, { button: 'right' });
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    expect(await cancelled()).toBe(false);
+  });
+
+  test('a page-wide empty menu leaves the browser menu alone too', async () => {
+    await apple();
+    await mount(pageWide('', ''));
+    await watchContextMenu();
+    await selectPara();
+    const box = (await page.locator('#para').boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 8, { button: 'right' });
+    await page.waitForTimeout(150);
+    expect(await isOpen()).toBe(false);
+    expect(await cancelled()).toBe(false);
+  });
+
+  test('a disabled item is hidden, the others show', async () => {
+    await apple();
+    await mount(markup('', '<glass-menu-item id="app" disabled>Translate</glass-menu-item><glass-menu-item id="copy">Copy</glass-menu-item>'));
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    expect(await builtins()).toEqual(['cut', 'copy', 'paste', 'select-all']);
+    await waitFocusId('copy');
   });
 
-  test('everything selected: Select All is gone', async () => {
+  test('a click on an item reaches the app and closes the menu, and the element does nothing else', async () => {
     await apple();
-    await stubClipboard();
     await mount();
-    await select(0, 11);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    expect(await builtins()).toEqual(['cut', 'copy', 'paste']);
-  });
-
-  test('a read-only target: Copy and Select All only', async () => {
-    await apple();
-    await stubClipboard();
-    await mount();
-    await page.evaluate(() => ((document.getElementById('ta') as HTMLTextAreaElement).readOnly = true));
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    expect(await builtins()).toEqual(['copy', 'select-all']);
-  });
-
-  test('static text with a selection: Copy and Select All only', async () => {
-    await apple();
-    await stubClipboard();
-    await mount(markup().replace('for="ta"', 'for="para"'));
     await page.evaluate(() => {
-      const para = document.getElementById('para')!;
-      para.focus();
-      const range = document.createRange();
-      range.setStart(para.firstChild!, 0);
-      range.setEnd(para.firstChild!, 6);
-      getSelection()!.removeAllRanges();
-      getSelection()!.addRange(range);
+      const w = window as unknown as { clicked: string[]; written: number };
+      w.clicked = [];
+      w.written = 0;
+      document.getElementById('copy')!.addEventListener('click', () => void w.clicked.push('copy'));
+      // The element must not touch the clipboard or the text.
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => void w.written++, readText: () => void w.written++ }, configurable: true });
     });
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    expect(await builtins()).toEqual(['copy', 'select-all']);
-  });
-
-  test('a contenteditable target counts as editable', async () => {
-    await apple();
-    await stubClipboard();
-    await mount(markup().replace('for="ta"', 'for="ce"'));
-    await page.evaluate(() => {
-      const ce = document.getElementById('ce')!;
-      ce.focus();
-      const range = document.createRange();
-      range.setStart(ce.firstChild!, 0);
-      range.setEnd(ce.firstChild!, 4);
-      getSelection()!.removeAllRanges();
-      getSelection()!.addRange(range);
-    });
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    expect(await builtins()).toEqual(['cut', 'copy', 'paste', 'select-all']);
-  });
-
-  test('without navigator.clipboard.readText there is no Paste', async () => {
-    await apple();
-    await stubClipboard(null);
-    await mount();
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    expect(await builtins()).toEqual(['cut', 'copy', 'select-all']);
+    await page.click('#copy');
+    await waitClosed();
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => (window as unknown as { clicked: string[] }).clicked)).toEqual(['copy']);
+    expect(await page.evaluate(() => (window as unknown as { written: number }).written)).toBe(0);
+    expect(await page.evaluate(() => (document.getElementById('ta') as HTMLTextAreaElement).value)).toBe('hello world');
+    expect(await selection()).toEqual([0, 5]);
   });
 
-  test('the labels come from the attributes', async () => {
+  test('the built-in items and their label attributes are gone', async () => {
     await apple();
-    await stubClipboard();
     await mount(markup('cut-label="Knippen" copy-label="Kopieer" paste-label="Plak" select-all-label="Alles"'));
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    expect(await page.evaluate(() => [...document.querySelectorAll('#em > [data-glass-builtin]')].filter((item) => !(item as HTMLElement).hidden).map((item) => item.textContent))).toEqual([
-      'Knippen',
-      'Kopieer',
-      'Plak',
-      'Alles',
-    ]);
-  });
-});
-
-// Default actions
-
-describe('default actions', () => {
-  test('Copy writes the selection to the clipboard', async () => {
-    await apple();
-    await stubClipboard();
-    await mount();
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="copy"]');
-    await waitClosed();
-    await page.waitForFunction(() => (window as unknown as { written: string | null }).written !== null);
-    expect(await written()).toBe('hello');
-    expect(await selection()).toEqual([0, 5]);
-  });
-
-  test('Copy falls back to execCommand when there is no clipboard API', async () => {
-    await apple();
-    await stubClipboard(null);
-    await page.evaluate(() => void delete (navigator.clipboard as unknown as Record<string, unknown>).writeText);
-    await spyExec({ copy: true });
-    await mount();
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="copy"]');
-    await waitClosed();
-    await page.waitForFunction(() => (window as unknown as { commands: string[] }).commands.includes('copy'));
-    expect(await commands()).toContain('copy');
-  });
-
-  test('Cut uses execCommand("cut") so the undo stack keeps it', async () => {
-    await apple();
-    await stubClipboard();
-    await spyExec({ cut: true });
-    await mount();
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="cut"]');
-    await waitClosed();
-    await page.waitForFunction(() => (window as unknown as { commands: string[] }).commands.includes('cut'));
-    expect(await written()).toBeNull();
-  });
-
-  test('Cut falls back to the clipboard and a deletion when execCommand refuses', async () => {
-    await apple();
-    await stubClipboard();
-    await spyExec({ cut: false });
-    await mount();
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="cut"]');
-    await waitClosed();
-    await page.waitForFunction(() => (document.getElementById('ta') as HTMLTextAreaElement).value === ' world');
-    expect(await written()).toBe('hello');
-  });
-
-  test('Paste reads the clipboard and inserts it over the selection', async () => {
-    await apple();
-    await stubClipboard('PASTED');
-    await spyExec();
-    await mount();
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="paste"]');
-    await waitClosed();
-    await page.waitForFunction(() => (document.getElementById('ta') as HTMLTextAreaElement).value === 'PASTED world');
-    expect(await commands()).toContain('insertText');
-  });
-
-  test('Paste inserts at the caret', async () => {
-    await apple();
-    await stubClipboard('X');
-    await mount();
-    await select(5, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="paste"]');
-    await waitClosed();
-    await page.waitForFunction(() => (document.getElementById('ta') as HTMLTextAreaElement).value === 'helloX world');
-  });
-
-  test('Select All selects the content of the target', async () => {
-    await apple();
-    await stubClipboard();
-    await mount();
-    await select(3, 3);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="select-all"]');
-    await waitClosed();
-    await page.waitForFunction(() => (document.getElementById('ta') as HTMLTextAreaElement).selectionEnd === 11);
-    expect(await selection()).toEqual([0, 11]);
-  });
-
-  test('Select All selects static text', async () => {
-    await apple();
-    await stubClipboard();
-    await mount(markup().replace('for="ta"', 'for="para"'));
-    await page.focus('#para');
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    expect(await builtins()).toEqual(['select-all']);
-    await page.click('#em > [data-glass-builtin="select-all"]');
-    await waitClosed();
-    await page.waitForFunction(() => getSelection()!.toString() === 'Static text here');
-  });
-
-  test('preventDefault() on the click of an item skips its default action', async () => {
-    await apple();
-    await stubClipboard();
-    await spyExec();
-    await mount();
-    await page.evaluate(() => {
-      document.querySelector('#em > [data-glass-builtin="copy"]')!.addEventListener('click', (event) => event.preventDefault());
-      document.querySelector('#em > [data-glass-builtin="cut"]')!.addEventListener('click', (event) => event.preventDefault());
+    const result = await page.evaluate(() => {
+      const em = document.getElementById('em') as HTMLElement & Record<string, unknown>;
+      return {
+        builtins: document.querySelectorAll('[data-glass-builtin]').length,
+        texts: [...em.children].map((child) => child.textContent),
+        props: ['cutLabel', 'copyLabel', 'pasteLabel', 'selectAllLabel', 'suppressNativeCallout'].filter((name) => name in em),
+        // The attribute stays what the page wrote (it is plain markup), but nothing reads it.
+        observed: ((em.constructor as { observedAttributes?: string[] }).observedAttributes ?? []).filter((name) => name.endsWith('-label') && name !== 'close-label'),
+      };
     });
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="copy"]');
-    await waitClosed();
-    await page.waitForTimeout(200);
-    expect(await written()).toBeNull();
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#em > [data-glass-builtin="cut"]');
-    await waitClosed();
-    await page.waitForTimeout(200);
-    expect(await commands()).not.toContain('cut');
-    expect(await page.evaluate(() => (document.getElementById('ta') as HTMLTextAreaElement).value)).toBe('hello world');
-  });
-
-  test('an item of the app is a plain item: its click runs, no default action', async () => {
-    await apple();
-    await stubClipboard();
-    await mount();
-    await page.evaluate(() => {
-      (window as unknown as { clicked: number }).clicked = 0;
-      document.getElementById('app')!.addEventListener('click', () => void (window as unknown as { clicked: number }).clicked++);
-    });
-    await select(0, 5);
-    await page.keyboard.press('Shift+F10');
-    await waitOpen();
-    await page.click('#app');
-    await waitClosed();
-    expect(await page.evaluate(() => (window as unknown as { clicked: number }).clicked)).toBe(1);
-    await page.waitForTimeout(100);
-    expect(await written()).toBeNull();
+    expect(result.builtins).toBe(0);
+    expect(result.texts.filter((text) => text)).toEqual(['Translate', 'Copy']);
+    expect(result.props).toEqual([]);
+    expect(result.observed).toEqual(['more-label']);
   });
 });
 
@@ -586,7 +521,6 @@ describe('iOS bar [S19-8]', () => {
 
   test('a touch release with a selection opens the bar above the selection, without taking focus', async () => {
     await apple();
-    await stubClipboard();
     await mount(ios());
     // A mouse press first: only the release path may open the bar (the idle path follows touch presses).
     await pointer('pointerdown', 'mouse');
@@ -602,7 +536,7 @@ describe('iOS bar [S19-8]', () => {
     expect(menu.height).toBeGreaterThanOrEqual(43);
     expect(menu.height).toBeLessThan(60);
     // The bar is a row: the items share one line.
-    const tops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#em > [data-glass-builtin]:not([hidden])')].map((item) => Math.round(item.getBoundingClientRect().top)));
+    const tops = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#em > glass-menu-item:not([hidden])')].map((item) => Math.round(item.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
     expect(await page.evaluate(() => document.querySelector('#em [role="menu"], #em')!.shadowRoot!.querySelector('.menu')!.getAttribute('aria-orientation'))).toBe('horizontal');
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('ta');
@@ -641,61 +575,65 @@ describe('iOS bar [S19-8]', () => {
 
   test('Left and Right move through the row, the chevron expands it to the vertical menu', async () => {
     await apple();
-    await stubClipboard();
     await mount(ios());
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-glass-builtin') === 'cut');
+    await waitFocusId('app');
     await page.keyboard.press('ArrowRight');
-    expect(await focusedBuiltin()).toBe('copy');
+    expect(await focusedName()).toBe('copy');
     await page.keyboard.press('ArrowDown');
-    expect(await focusedBuiltin()).toBe('copy');
+    expect(await focusedName()).toBe('copy');
     await page.keyboard.press('ArrowLeft');
-    expect(await focusedBuiltin()).toBe('cut');
+    expect(await focusedName()).toBe('app');
     await page.keyboard.press('ArrowLeft');
     // The chevron is the last item of the row (wrap).
-    expect(await focusedBuiltin()).toBe('more');
+    expect(await focusedName()).toBe('More');
     const bar = await rectOf('em');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.getElementById('em')!.shadowRoot!.querySelector('.menu')!.getAttribute('aria-orientation') === 'vertical');
     expect(await isOpen()).toBe(true);
     await settled();
     const list = await rectOf('em');
-    expect(list.height).toBeGreaterThan(bar.height * 2);
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-glass-builtin') === 'cut');
+    expect(list.height).toBeGreaterThan(bar.height * 1.5);
+    await waitFocusId('app');
     await page.keyboard.press('ArrowDown');
-    expect(await focusedBuiltin()).toBe('copy');
+    expect(await focusedName()).toBe('copy');
   });
 
-  test('the chevron has a name, and the bar has no chevron on macOS', async () => {
+  test('the chevron has a name from more-label, and the bar has no chevron on macOS', async () => {
     await apple();
     await mount(ios());
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    expect(await page.evaluate(() => document.querySelector('#em > [data-glass-builtin="more"]')!.getAttribute('aria-label'))).toBe('More');
+    expect(await page.evaluate(() => document.querySelector('#em > glass-menu-item:last-child')!.getAttribute('aria-label'))).toBe('More');
+    await page.evaluate(() => document.getElementById('em')!.setAttribute('more-label', 'Meer'));
+    await page.waitForFunction(() => document.querySelector('#em > glass-menu-item:last-child')!.getAttribute('aria-label') === 'Meer');
     await page.keyboard.press('Escape');
     await waitClosed();
     await page.evaluate(() => document.getElementById('em')!.setAttribute('platform', 'macos'));
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
-    expect(await page.evaluate(() => (document.querySelector('#em > [data-glass-builtin="more"]') as HTMLElement).hidden)).toBe(true);
+    expect(await page.evaluate(() => (document.querySelector('#em > glass-menu-item:last-child') as HTMLElement).hidden)).toBe(true);
   });
 
-  test('a click on Copy in the bar copies and closes it', async () => {
+  test('a click on an item in the bar reaches the app and closes it', async () => {
     await apple();
-    await stubClipboard();
     await mount(ios());
+    await page.evaluate(() => {
+      const w = window as unknown as { clicked: number };
+      w.clicked = 0;
+      document.getElementById('copy')!.addEventListener('click', () => void w.clicked++);
+    });
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
     await waitOpen();
     await settled();
-    await page.click('#em > [data-glass-builtin="copy"]');
+    await page.click('#copy');
     await waitClosed();
-    await page.waitForFunction(() => (window as unknown as { written: string | null }).written !== null);
-    expect(await written()).toBe('hello');
+    expect(await page.evaluate(() => (window as unknown as { clicked: number }).clicked)).toBe(1);
   });
 });
 
@@ -707,7 +645,6 @@ describe('accessibility', () => {
 
   test('axe: the open macOS menu has no violations', async () => {
     await apple();
-    await stubClipboard();
     await mount();
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
@@ -719,7 +656,6 @@ describe('accessibility', () => {
 
   test('axe: the open iOS bar has no violations', async () => {
     await apple();
-    await stubClipboard();
     await mount(markup().replace('platform="macos"', 'platform="ios"'));
     await select(0, 5);
     await page.keyboard.press('Shift+F10');
