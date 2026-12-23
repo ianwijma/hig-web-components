@@ -346,6 +346,41 @@ for (const renderer of LARGE_GLASS_RENDERERS) {
   }
 }
 
+test('light, glass-level clear: light text while the dim shows, the normal colour and readable contrast on the solid large sheet', async () => {
+  const read = (): Promise<{ text: string; label: string; background: string }> =>
+    onSheet((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--glass-color-label)';
+      document.body.append(probe);
+      const label = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        text: getComputedStyle(el.querySelector('p')!).color,
+        label,
+        background: getComputedStyle(el.shadowRoot!.querySelector('.opaque')!).backgroundColor,
+      };
+    });
+  // `color-mix()` computes to `color(srgb r g b)` (0 to 1), a plain colour to `rgb()` (0 to 255).
+  const luminance = (color: string): number => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.map(Number).map((part) => {
+      const value = color.startsWith('color(') ? part : part / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  await mount(sheetMarkup('detents="medium large" glass-level="clear"'));
+  await open();
+  const medium = await read();
+  expect(luminance(medium.text)).toBeCloseTo(1, 2);
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  const large = await read();
+  expect(luminance(large.text)).toBeCloseTo(luminance(large.label), 2);
+  expect((luminance(large.background) + 0.05) / (luminance(large.text) + 0.05)).toBeGreaterThan(4.5);
+});
+
 test('large-glass defaults to solid, and a change of the property moves the look', async () => {
   await mount();
   await open();
@@ -1461,6 +1496,21 @@ test('the on-screen keyboard: a sheet at medium moves up above it and a focused 
   expect(await onSheet((el) => el.style.getPropertyValue('--glass-env-keyboard-inset'))).toBe('');
 });
 
+test('the on-screen keyboard: a focused glass-text-field (its input is in a shadow root) is scrolled into view', async () => {
+  await openPage(PHONE, FAKE_VIEWPORT);
+  await mount(sheetMarkup('detents="medium large"', `${TALL}<glass-text-field id="field" aria-label="Name"></glass-text-field>`));
+  await open();
+  await onSheet((el) => (el.querySelector('#field') as HTMLElement).shadowRoot!.querySelector('input')!.focus({ preventScroll: true }));
+  await setKeyboard(300);
+  await rest();
+  const inView = await onSheet((el) => {
+    const field = el.querySelector('#field')!.getBoundingClientRect();
+    const dialog = el.shadowRoot!.querySelector('dialog')!.getBoundingClientRect();
+    return field.top >= dialog.top && field.bottom <= dialog.bottom + 0.5;
+  });
+  expect(inView).toBe(true);
+});
+
 // Renderers (css, svg, webgl) and a switch between them while open
 
 const RENDERERS = engineName === 'chromium' ? ['css', 'svg', 'webgl'] : ['css'];
@@ -1665,6 +1715,23 @@ test('initial focus: autofocus first, else the first control of the content, els
   await mount(sheetMarkup('detents="medium large"', '<p>Only text</p>'));
   await openPlain();
   expect(await focused()).toBe('DIALOG');
+});
+
+test('initial focus sees a control inside a shadow root: it keeps autofocus, and a lone one gets the focus', async () => {
+  // The host the focus is in, as the document sees it.
+  const focused = (): Promise<string> => page.evaluate(() => document.activeElement?.id ?? '');
+  const openPlain = async (): Promise<void> => {
+    expect(await onSheet((el) => el.show())).toBe(true);
+    await rest();
+  };
+  await mount(sheetMarkup('detents="medium large"', '<button id="first" type="button">First</button><glass-text-field id="wanted" aria-label="Name" autofocus></glass-text-field>'));
+  await openPlain();
+  expect(await focused()).toBe('wanted');
+  await onSheet((el) => el.close());
+  await closed();
+  await mount(sheetMarkup('detents="medium large"', '<p>Text</p><glass-button id="only">Only</glass-button>'));
+  await openPlain();
+  expect(await focused()).toBe('only');
 });
 
 // undimmed-detent: the page behind is usable up to that detent, the sheet is modal above it

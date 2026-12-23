@@ -115,6 +115,64 @@ test('importing GlassAlert registers nothing: alert() defines the tags when it i
   expect(topLevelCalls).toEqual([]);
 });
 
+const PAGE_SHEET_MARKERS = ['--glass-page-sheet-inline-size'];
+const FORM_SHEET_MARKERS = ['--glass-form-sheet-inline-size'];
+
+test('importing GlassPageSheet ships the sheet and the modal code, and no form sheet, alert or popover code', async () => {
+  const code = await bundle('./tree-shake-page-sheet.ts');
+  for (const marker of [...PAGE_SHEET_MARKERS, ...SHEET_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  expect(code).not.toContain('--glass-form-sheet-inline-size');
+  expect(code).not.toContain('button-layout');
+  expect(code).not.toContain('--glass-popover-anchor-');
+});
+
+test('importing GlassFormSheet ships the sheet and the modal code, and no page sheet, alert or popover code', async () => {
+  const code = await bundle('./tree-shake-form-sheet.ts');
+  for (const marker of [...FORM_SHEET_MARKERS, ...SHEET_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  expect(code).not.toContain('--glass-page-sheet-inline-size');
+  expect(code).not.toContain('button-layout');
+  expect(code).not.toContain('--glass-popover-anchor-');
+});
+
+test('importing other parts of the package ships no page sheet or form sheet code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  for (const marker of [...PAGE_SHEET_MARKERS, ...FORM_SHEET_MARKERS]) expect(code).not.toContain(marker);
+});
+
+test('importing GlassPageSheet and GlassFormSheet registers nothing: no define call, no top-level work beyond the class', async () => {
+  for (const entry of ['./tree-shake-page-sheet.ts', './tree-shake-form-sheet.ts']) {
+    const code = await bundle(entry);
+    expect(code).not.toContain('customElements.define');
+    expect(code).not.toContain('customElements.get');
+    const topLevelCalls = code.split('\n').filter((line) => /^(?:document|window|globalThis|navigator)\./.test(line));
+    expect(topLevelCalls).toEqual([]);
+  }
+});
+
+const COVER_MARKERS =['--glass-full-screen-cover-padding-block-start'];
+
+test('importing GlassFullScreenCover ships the cover and the modal code, and no sheet, alert, popover or invoker-popover code', async () => {
+  const code = await bundle('./tree-shake-full-screen-cover.ts');
+  for (const marker of [...COVER_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  expect(code).not.toContain('--glass-sheet-offset');
+  expect(code).not.toContain('button-layout');
+  expect(code).not.toContain('--glass-popover-anchor-');
+  expect(code).not.toContain('position-anchor');
+});
+
+test('importing other parts of the package ships no full-screen cover code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  for (const marker of COVER_MARKERS) expect(code).not.toContain(marker);
+});
+
+test('importing GlassFullScreenCover registers nothing: no define call, no top-level work beyond the class', async () => {
+  const code = await bundle('./tree-shake-full-screen-cover.ts');
+  expect(code).not.toContain('customElements.define');
+  expect(code).not.toContain('customElements.get');
+  const topLevelCalls = code.split('\n').filter((line) => /^(?:document|window|globalThis|navigator)\./.test(line));
+  expect(topLevelCalls).toEqual([]);
+});
+
 const ACTION_SHEET_MARKERS = ['placement-anchored', 'cancel-label'];
 const ACTIVITY_VIEW_MARKERS = ['placement-anchored', 'web-share', 'mailto:'];
 

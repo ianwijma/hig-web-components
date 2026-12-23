@@ -8,9 +8,9 @@ const h = useFixture();
 test('importing the wrapper bundle registers no element', async () => {
   // The bundle is loaded in beforeEach and nothing is mounted yet.
   const registered = await h.page.evaluate(() =>
-    ['glass-switch', 'glass-button', 'glass-tabler-icon', 'glass-surface', 'glass-spinner', 'glass-sheet', 'glass-alert'].map((tag) => window.vueFixture.registered(tag)),
+    ['glass-switch', 'glass-button', 'glass-tabler-icon', 'glass-surface', 'glass-spinner', 'glass-sheet', 'glass-page-sheet', 'glass-form-sheet', 'glass-alert', 'glass-full-screen-cover'].map((tag) => window.vueFixture.registered(tag)),
   );
-  expect(registered).toEqual([false, false, false, false, false, false, false]);
+  expect(registered).toEqual([false, false, false, false, false, false, false, false, false, false]);
 });
 
 test('the first mount registers the element, and only the ones that are used', async () => {
