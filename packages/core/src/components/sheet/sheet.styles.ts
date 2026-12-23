@@ -46,6 +46,8 @@ export const sheetStyles = css`
     transform: translateY(calc(var(--glass-sheet-offset, 0) * 1px));
     border-radius: var(--glass-radius-sheet);
     box-shadow: var(--glass-shadow-sheet);
+    /* The browser gives a \`<dialog>\` its own text colour, which stays dark on a page that declares no \`color-scheme\`. */
+    color: var(--glass-color-label);
     overflow: visible;
     outline: none;
     /* The sheet decides what a vertical drag does (see ScrollHandoff): the browser may pan in both axes until it says drag. */
@@ -112,6 +114,29 @@ export const sheetStyles = css`
     display: none;
   }
 
+  /*
+   * \`glass-level="clear"\` turns the text light for its dark dim layer (G24b-t). The overlay above covers that layer, so the text takes
+   * the normal colours again once the overlay is more than half there (\`large-glass="same"\` has no overlay and keeps the light text).
+   * The colours are read here, above the surface that replaces them.
+   */
+  dialog[part='dialog'] {
+    --_label: var(--glass-color-label);
+    --_label-secondary: var(--glass-color-label-secondary);
+    --_label-tertiary: var(--glass-color-label-tertiary);
+    --_label-quaternary: var(--glass-color-label-quaternary);
+    --_red-text: var(--glass-color-red-text);
+  }
+  :host(:not([large-glass='same'])) .surface:state(glass-dimmed) .content {
+    /* glass-allow-value: a step from 0% to 100% at half the fill: a mix of light and dark text would be grey on grey */
+    --_covered: calc(clamp(0, (var(--glass-sheet-fill) - 0.5) * 1000, 1) * 100%);
+    --glass-color-label: color-mix(in srgb, var(--_label) var(--_covered), var(--glass-material-clear-label));
+    --glass-color-label-secondary: color-mix(in srgb, var(--_label-secondary) var(--_covered), var(--glass-material-clear-label-secondary));
+    --glass-color-label-tertiary: color-mix(in srgb, var(--_label-tertiary) var(--_covered), var(--glass-material-clear-label-tertiary));
+    --glass-color-label-quaternary: color-mix(in srgb, var(--_label-quaternary) var(--_covered), var(--glass-material-clear-label-quaternary));
+    --glass-color-red-text: color-mix(in srgb, var(--_red-text) var(--_covered), var(--glass-material-clear-red-text));
+    color: var(--glass-color-label);
+  }
+
   .content {
     position: relative;
     box-sizing: border-box;
@@ -139,6 +164,33 @@ export const sheetStyles = css`
     block-size: var(--glass-space-sheet-large-top);
     visibility: hidden;
     pointer-events: none;
+  }
+
+  /* The ruler of the size of a card (page sheet, form sheet): the subclass styles give it the block size that was asked for. */
+  .card-size {
+    position: absolute;
+    inline-size: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /*
+   * A centred card (a regular width, see usesCard()): the dialog sits in the middle of the window, all four corners round, no gap
+   * to the edges and no opaque fade (the large look is whole). The height still comes from the height channel, the pull from the offset.
+   */
+  :host(:state(centred)) dialog[part='dialog'] {
+    /* glass-allow-value: 0px is the fallback of the keyboard inset hook before a sheet writes it (a hook, not a token) */
+    inset: 0 0 var(--glass-env-keyboard-inset, 0px) 0;
+    margin: auto;
+    inline-size: calc(100% - 2 * var(--glass-space-sheet-large-top));
+  }
+  :host(:state(centred)) .surface {
+    inset-block: 0;
+  }
+  :host(:state(centred)) .content,
+  :host(:state(centred):dir(rtl)) .content {
+    /* No grabber and no edge of the window to clear: the content inset on all four sides. */
+    padding: var(--glass-space-content);
   }
 
   /* The grabber: a hit area as wide as the capsule plus a touch target, and as high as a touch target. */

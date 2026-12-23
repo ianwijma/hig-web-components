@@ -144,6 +144,8 @@ export const States: StoryObj = {
     addFrame(root, { name: 'on-screen keyboard (336px)', attributes: { ...TWO, 'keyboard-inset': '336' } });
     for (const level of GLASS_LEVELS) addFrame(root, { name: `glass level ${level}`, attributes: { ...TWO, 'glass-level': level } });
     addFrame(root, { name: 'clear with text', attributes: { ...TWO, 'glass-level': 'clear' }, content: TEXT });
+    // On the solid large look the dim is covered, so the text has the normal colour again (G24b-t).
+    addFrame(root, { name: 'clear with text, large', attributes: { ...TWO, detent: 'large', 'glass-level': 'clear' }, content: TEXT });
     addFrame(root, { name: 'RTL medium', attributes: { ...TWO, dir: 'rtl' } });
     addFrame(root, { name: 'RTL large', attributes: { ...TWO, dir: 'rtl', detent: 'large' } });
     // large-glass: what fades in at the largest detent (the plain `large` row above is the default, `solid`).

@@ -332,6 +332,9 @@ export const metricTokenStyles = css`
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
+  --glass-size-form-sheet-inline-size: 540px;
+  --glass-size-form-sheet-block-size: 620px;
+  --glass-size-page-sheet-inline-size: 704px;
   --glass-size-action-sheet-max-inline-size: 400px;
   --glass-size-activity-popover-width: 320px;
   --glass-size-activity-tile: 60px;
@@ -764,6 +767,9 @@ export const metricTokenStyles = css`
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
+  --glass-size-form-sheet-inline-size: 540px;
+  --glass-size-form-sheet-block-size: 620px;
+  --glass-size-page-sheet-inline-size: 704px;
   --glass-size-action-sheet-max-inline-size: 400px;
   --glass-size-activity-popover-width: 280px;
   --glass-size-activity-tile: 44px;
