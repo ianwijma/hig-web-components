@@ -423,7 +423,7 @@ export class GlassSheet extends GlassDialogBase {
     if (written !== this.#lastDetents) {
       this.#lastDetents = written;
       if (parsed.invalid.length > 0) {
-        devWarn(`<glass-sheet> ignores the invalid detent${parsed.invalid.length > 1 ? 's' : ''} ${parsed.invalid.map((entry) => `"${entry}"`).join(', ')}. Use medium, large, a percentage (40%) or a length (320px).`);
+        devWarn(`<${this.localName}> ignores the invalid detent${parsed.invalid.length > 1 ? 's' : ''} ${parsed.invalid.map((entry) => `"${entry}"`).join(', ')}. Use medium, large, a percentage (40%) or a length (320px).`);
       }
     }
     // The detent must be one of the list. A new list can drop the current one: then the smallest is the fallback, silently.
@@ -433,7 +433,7 @@ export class GlassSheet extends GlassDialogBase {
       this.detent = this.#smallestId();
     } else if (!known) {
       if (changed.has('detent')) {
-        devWarn(`<glass-sheet> ignores detent="${this.detent}": it is not in detents (${parsed.detents.map((entry) => entry.id).join(' ')}).`);
+        devWarn(`<${this.localName}> ignores detent="${this.detent}": it is not in detents (${parsed.detents.map((entry) => entry.id).join(' ')}).`);
       }
       const before = changed.get('detent') as string | undefined;
       const back = before !== undefined && parsed.detents.some((entry) => entry.id === before) ? before : this.#smallestId();
@@ -475,7 +475,7 @@ export class GlassSheet extends GlassDialogBase {
     const button = this.#grabberElement;
     if (button instanceof HTMLButtonElement && this.grabberLabel === '') {
       this.#warnedGrabber = true;
-      devWarn('<glass-sheet> has a grabber button without a name. Set grabber-label="..." (for example "Resize sheet"), or grabber="hidden" with one detent.');
+      devWarn(`<${this.localName}> has a grabber button without a name. Set grabber-label="..." (for example "Resize sheet"), or grabber="hidden" with one detent.`);
     }
   }
 

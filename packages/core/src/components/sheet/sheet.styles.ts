@@ -112,6 +112,29 @@ export const sheetStyles = css`
     display: none;
   }
 
+  /*
+   * \`glass-level="clear"\` turns the text light for its dark dim layer (G24b-t). The overlay above covers that layer, so the text takes
+   * the normal colours again once the overlay is more than half there (\`large-glass="same"\` has no overlay and keeps the light text).
+   * The colours are read here, above the surface that replaces them.
+   */
+  dialog[part='dialog'] {
+    --_label: var(--glass-color-label);
+    --_label-secondary: var(--glass-color-label-secondary);
+    --_label-tertiary: var(--glass-color-label-tertiary);
+    --_label-quaternary: var(--glass-color-label-quaternary);
+    --_red-text: var(--glass-color-red-text);
+  }
+  :host(:not([large-glass='same'])) .surface:state(glass-dimmed) .content {
+    /* glass-allow-value: a step from 0% to 100% at half the fill: a mix of light and dark text would be grey on grey */
+    --_covered: calc(clamp(0, (var(--glass-sheet-fill) - 0.5) * 1000, 1) * 100%);
+    --glass-color-label: color-mix(in srgb, var(--_label) var(--_covered), var(--glass-material-clear-label));
+    --glass-color-label-secondary: color-mix(in srgb, var(--_label-secondary) var(--_covered), var(--glass-material-clear-label-secondary));
+    --glass-color-label-tertiary: color-mix(in srgb, var(--_label-tertiary) var(--_covered), var(--glass-material-clear-label-tertiary));
+    --glass-color-label-quaternary: color-mix(in srgb, var(--_label-quaternary) var(--_covered), var(--glass-material-clear-label-quaternary));
+    --glass-color-red-text: color-mix(in srgb, var(--_red-text) var(--_covered), var(--glass-material-clear-red-text));
+    color: var(--glass-color-label);
+  }
+
   .content {
     position: relative;
     box-sizing: border-box;

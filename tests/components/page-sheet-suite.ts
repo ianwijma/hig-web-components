@@ -233,6 +233,37 @@ export function cardSheetSuite(spec: CardSheetSpec): void {
     expect(await isOpen()).toBe(true);
   });
 
+  test('regular width, light, glass-level clear: the text on the solid card has the normal colour and readable contrast', async () => {
+    await mount(markup('glass-level="clear"', '<p id="text">Readable</p>'));
+    await open();
+    const result = await onSheet((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--glass-color-label)';
+      document.body.append(probe);
+      const label = getComputedStyle(probe).color;
+      probe.remove();
+      const luminance = (color: string): number => {
+        const [r, g, b] = color.match(/[\d.]+/g)!.map(Number).map((part) => {
+          const value = color.startsWith('color(') ? part : part / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const text = getComputedStyle(el.querySelector('#text')!).color;
+      const background = getComputedStyle(el.shadowRoot!.querySelector('.opaque')!).backgroundColor;
+      const [high, low] = [luminance(text), luminance(background)].sort((a, b) => b - a);
+      return {
+        dimmed: el.shadowRoot!.querySelector('glass-surface')!.matches(':state(glass-dimmed)'),
+        text: luminance(text),
+        label: luminance(label),
+        contrast: (high! + 0.05) / (low! + 0.05),
+      };
+    });
+    expect(result.dimmed).toBe(true);
+    expect(result.text).toBeCloseTo(result.label, 2);
+    expect(result.contrast).toBeGreaterThan(4.5);
+  });
+
   test('regular width: the large-glass look applies fully (frosted keeps a tint, same shows none)', async () => {
     const overlay = async (value: string): Promise<{ display: string; opacity: number; blur: string }> => {
       await openPage();

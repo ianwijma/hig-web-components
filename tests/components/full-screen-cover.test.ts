@@ -442,14 +442,74 @@ test('only native events reach the host: no custom event', async () => {
   await mount();
   const names = await page.evaluate(async () => {
     const el = document.getElementById('c') as GlassFullScreenCover;
+    // Every dispatch on the host or in its shadow tree, so no event name has to be guessed.
     const seen: string[] = [];
-    for (const name of ['glass-detent-change', 'glass-detent-settle', 'glass-change', 'glass-close']) el.addEventListener(name, () => seen.push(name));
-    await el.show();
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    await el.close();
-    return seen;
+    const dispatch = EventTarget.prototype.dispatchEvent;
+    EventTarget.prototype.dispatchEvent = function (this: EventTarget, event: Event): boolean {
+      if (this === el || (this instanceof Node && el.shadowRoot!.contains(this))) seen.push(event.type);
+      return dispatch.call(this, event);
+    };
+    try {
+      await el.show();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await el.close();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      EventTarget.prototype.dispatchEvent = dispatch;
+    }
+    // `close` proves that the spy sees the events of the host.
+    return { glass: seen.filter((type) => type.startsWith('glass-')), sawClose: seen.includes('close') };
   });
-  expect(names).toEqual([]);
+  expect(names.glass).toEqual([]);
+  expect(names.sawClose).toBe(true);
+});
+
+// A sheet from inside the cover
+
+test('a glass-sheet opened inside an open cover has a dimmed backdrop', async () => {
+  await mount(coverMarkup().replace('</glass-full-screen-cover>', '<glass-sheet id="s" aria-label="Inner" grabber-label="Resize sheet"><p>Inner</p></glass-sheet></glass-full-screen-cover>'));
+  await open();
+  const backdrop = await page.evaluate(async () => {
+    const sheet = document.getElementById('s') as HTMLElement & { show(): Promise<boolean> };
+    await sheet.show();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return getComputedStyle(sheet.shadowRoot!.querySelector('dialog')!, '::backdrop').backgroundColor;
+  });
+  expect(['rgba(0, 0, 0, 0)', 'transparent']).not.toContain(backdrop);
+});
+
+// On-screen keyboard (a fake visual viewport: no engine has a keyboard in a test)
+
+test('the on-screen keyboard: the bottom padding grows by it, a focused control stays in view, and close releases it', async () => {
+  await openPage(PHONE);
+  await page.evaluate(() => {
+    const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+    (window as unknown as { __viewport: typeof viewport }).__viewport = viewport;
+  });
+  await mount(coverMarkup().replace('<button id="last"', '<div style="height:1500px"></div><input id="field" aria-label="Field"><button id="last"'));
+  await open();
+  const setKeyboard = (inset: number): Promise<void> =>
+    page.evaluate((inset) => {
+      const viewport = (window as unknown as { __viewport: EventTarget & { height: number } }).__viewport;
+      viewport.height = 844 - inset;
+      viewport.dispatchEvent(new Event('resize'));
+    }, inset);
+  const state = (): Promise<{ inset: string; padding: string }> =>
+    onCover((el) => ({
+      inset: el.style.getPropertyValue('--glass-env-keyboard-inset'),
+      padding: getComputedStyle(el.shadowRoot!.querySelector('[part~="content"]')!).paddingBottom,
+    }));
+  expect(await state()).toEqual({ inset: '0px', padding: '0px' });
+  await onCover((el) => (el.querySelector('#field') as HTMLElement).focus({ preventScroll: true }));
+  await setKeyboard(300);
+  expect(await state()).toEqual({ inset: '300px', padding: '300px' });
+  expect(await onCover((el) => el.querySelector('#field')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - 300 + 0.5);
+  await setKeyboard(0);
+  expect(await state()).toEqual({ inset: '0px', padding: '0px' });
+  await onCover((el) => el.close());
+  await closed();
+  await page.waitForFunction(() => document.getElementById('c')!.style.getPropertyValue('--glass-env-keyboard-inset') === '');
 });
 
 // Accessibility

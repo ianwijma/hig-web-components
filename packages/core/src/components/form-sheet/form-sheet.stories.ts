@@ -108,6 +108,8 @@ export const States: StoryObj = {
     addFrame(root, { name: 'regular width: RTL', frame: 'tablet', attributes: { dir: 'rtl' } });
     addFrame(root, { name: 'regular width: large-glass frosted', frame: 'tablet', attributes: { 'large-glass': 'frosted' } });
     addFrame(root, { name: 'regular width: large-glass same', frame: 'tablet', attributes: { 'large-glass': 'same' } });
+    // The solid card covers the dim, so the text has the normal colour (G24b-t).
+    addFrame(root, { name: 'regular width: glass level clear', frame: 'tablet', attributes: { 'glass-level': 'clear' } });
     addFrame(root, { name: 'compact width: medium', attributes: TWO });
     addFrame(root, { name: 'compact width: large', attributes: { ...TWO, detent: 'large' } });
     addFrame(root, { name: 'compact width: RTL', attributes: { ...TWO, dir: 'rtl' } });

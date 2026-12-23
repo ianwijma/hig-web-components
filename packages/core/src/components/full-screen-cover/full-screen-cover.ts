@@ -1,5 +1,6 @@
 import { html, type CSSResultGroup, type TemplateResult } from 'lit';
 import { GlassDialogBase } from '../../bases/dialog-base';
+import { trackKeyboardInset } from '../../layout/keyboard-inset';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { fullScreenCoverStyles } from './full-screen-cover.styles';
@@ -13,6 +14,8 @@ import { fullScreenCoverStyles } from './full-screen-cover.styles';
  * - **Look.** The dialog covers the window (no radius, no shadow, no scrim). It has the system background colour and the label text
  *   colour, so light and dark mode follow the tokens. The content scrolls inside the cover and respects the safe area (notch, home
  *   indicator) as padding; each side can be changed with a custom property.
+ * - **On-screen keyboard.** While open, the height of the keyboard is added to the bottom padding of the content, and the focused
+ *   control is scrolled into view above it.
  * - **No drag.** The cover has no grabber and no interactive dismissal (like SwiftUI): the content brings its own close button, for
  *   example `<button commandfor="cover" command="--close">`.
  * - **Closing.** `closedby` defaults to `closerequest`: Esc and Android Back ask through the cancelable `cancel` event on the host, and a
@@ -60,6 +63,7 @@ export class GlassFullScreenCover extends GlassDialogBase {
   };
 
   readonly #motion = new MotionController(this);
+  #stopKeyboard: (() => void) | undefined;
 
   get #dialogElement(): HTMLDialogElement | null {
     return ((this.renderRoot as ParentNode | undefined)?.querySelector('dialog') as HTMLDialogElement | null | undefined) ?? null;
@@ -77,10 +81,21 @@ export class GlassFullScreenCover extends GlassDialogBase {
     const leaving = this.#motion.isRunning('exit');
     this.#motion.track({ opacity: 1 }, { target: dialog });
     void this.#motion.run('enter', { y: 0 }, { target: dialog, from: leaving ? undefined : { y: this.#offscreen(dialog) } });
+    this.#stopKeyboard?.();
+    this.#stopKeyboard = trackKeyboardInset(this, { onChange: () => this.#revealFocused() });
     this.focusInitialContent(dialog);
   }
 
+  /** The focused control of the content stays in view above the keyboard. */
+  #revealFocused(): void {
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if (active instanceof HTMLElement && this.contains(active)) active.scrollIntoView({ block: 'nearest' });
+  }
+
   protected override didClose(): void {
+    this.#stopKeyboard?.();
+    this.#stopKeyboard = undefined;
     this.setCustomState('closing', false);
     const dialog = this.#dialogElement;
     if (dialog) this.#motion.track({ y: 0, opacity: 1 }, { target: dialog });

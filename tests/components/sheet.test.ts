@@ -346,6 +346,41 @@ for (const renderer of LARGE_GLASS_RENDERERS) {
   }
 }
 
+test('light, glass-level clear: light text while the dim shows, the normal colour and readable contrast on the solid large sheet', async () => {
+  const read = (): Promise<{ text: string; label: string; background: string }> =>
+    onSheet((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--glass-color-label)';
+      document.body.append(probe);
+      const label = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        text: getComputedStyle(el.querySelector('p')!).color,
+        label,
+        background: getComputedStyle(el.shadowRoot!.querySelector('.opaque')!).backgroundColor,
+      };
+    });
+  // `color-mix()` computes to `color(srgb r g b)` (0 to 1), a plain colour to `rgb()` (0 to 255).
+  const luminance = (color: string): number => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.map(Number).map((part) => {
+      const value = color.startsWith('color(') ? part : part / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  await mount(sheetMarkup('detents="medium large" glass-level="clear"'));
+  await open();
+  const medium = await read();
+  expect(luminance(medium.text)).toBeCloseTo(1, 2);
+  await onSheet((el) => {
+    el.detent = 'large';
+  });
+  await rest();
+  const large = await read();
+  expect(luminance(large.text)).toBeCloseTo(luminance(large.label), 2);
+  expect((luminance(large.background) + 0.05) / (luminance(large.text) + 0.05)).toBeGreaterThan(4.5);
+});
+
 test('large-glass defaults to solid, and a change of the property moves the look', async () => {
   await mount();
   await open();

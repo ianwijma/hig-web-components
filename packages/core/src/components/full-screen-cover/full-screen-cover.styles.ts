@@ -19,8 +19,6 @@ export const fullScreenCoverStyles = css`
   }
 
   dialog[part='dialog'] {
-    /* The cover is opaque: nothing is dimmed behind it, and no frame of the slide shows a scrim that would flash. */
-    --glass-modal-scrim: transparent;
     position: fixed;
     inset: 0;
     margin: 0;
@@ -34,6 +32,7 @@ export const fullScreenCoverStyles = css`
     color: var(--glass-color-label);
     -webkit-tap-highlight-color: transparent;
   }
+  /* The cover is opaque: nothing is dimmed behind it. The scrim token is not set: it would inherit into a sheet or alert opened from inside. */
   dialog[part='dialog']::backdrop {
     background: transparent;
     transition: none;
@@ -46,7 +45,10 @@ export const fullScreenCoverStyles = css`
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-block-start: var(--glass-full-screen-cover-padding-block-start, var(--glass-space-safe-area-top));
-    padding-block-end: var(--glass-full-screen-cover-padding-block-end, var(--glass-space-safe-area-bottom));
+    /* glass-allow-value: 0px is the fallback of the keyboard inset hook before the cover writes it (a hook, not a token) */
+    padding-block-end: calc(var(--glass-full-screen-cover-padding-block-end, var(--glass-space-safe-area-bottom)) + var(--glass-env-keyboard-inset, 0px));
+    /* glass-allow-value: see above */
+    scroll-padding-block-end: var(--glass-env-keyboard-inset, 0px);
     padding-inline-start: var(--glass-full-screen-cover-padding-inline-start, var(--glass-space-safe-area-left));
     padding-inline-end: var(--glass-full-screen-cover-padding-inline-end, var(--glass-space-safe-area-right));
   }
