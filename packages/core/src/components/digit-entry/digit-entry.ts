@@ -426,15 +426,17 @@ export class GlassDigitEntry extends FormAssociatedMixin(GlassElement) {
   #extend(event: KeyboardEvent, filled: number): void {
     const anchor = this.#anchor ?? this.#start;
     const head = this.#anchor === null ? this.#start : this.#head;
+    // The last digit, or the empty cell when it started there: from it there is nothing to select at the end.
+    const last = Math.max(anchor, filled - 1);
     let next: number;
     if (event.key === 'ArrowLeft') next = head - 1;
     else if (event.key === 'ArrowRight') next = head + 1;
     else if (event.key === 'Home' || event.key === 'ArrowUp') next = 0;
-    else if (event.key === 'End' || event.key === 'ArrowDown') next = filled - 1;
+    else if (event.key === 'End' || event.key === 'ArrowDown') next = last;
     else return;
     event.preventDefault();
     if (filled === 0) return;
-    next = Math.max(0, Math.min(next, filled - 1));
+    next = Math.max(0, Math.min(next, last));
     const start = Math.min(anchor, next);
     const end = Math.min(Math.max(anchor, next) + 1, filled);
     this.nativeControl?.setSelectionRange(start, end);

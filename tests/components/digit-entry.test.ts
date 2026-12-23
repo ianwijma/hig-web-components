@@ -341,6 +341,23 @@ test('Shift with a move key selects digits from where it started, and back', asy
   expect((await read()).active).toEqual([1]);
 });
 
+test('Shift+Right and Shift+End in the empty cell select nothing, so typing adds a digit', async () => {
+  for (const key of ['Shift+ArrowRight', 'Shift+End', 'Shift+ArrowDown']) {
+    await mount('<form><glass-digit-entry length="6" name="code" value="123" aria-label="Code"></glass-digit-entry></form>');
+    await input().focus();
+    expect((await read()).active).toEqual([3]);
+    await page.keyboard.press(key);
+    expect([key, (await read()).active]).toEqual([key, [3]]);
+    // Over the last digit and back again.
+    await page.keyboard.press('Shift+ArrowLeft');
+    expect((await read()).active).toEqual([2]);
+    await page.keyboard.press(key);
+    expect([key, (await read()).active]).toEqual([key, [3]]);
+    await page.keyboard.type('4');
+    expect([key, (await read()).value]).toEqual([key, '1234']);
+  }
+});
+
 test('touch: the hit area is at least 44 high in every size, and a tap makes its cell the active one', async () => {
   await context.close();
   context = await browser.newContext({ hasTouch: true, isMobile: engineName !== 'firefox' });
