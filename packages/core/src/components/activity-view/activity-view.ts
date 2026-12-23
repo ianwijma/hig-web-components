@@ -160,6 +160,8 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
   #hasPreview = false;
   /** The last copy of this open failed: the sheet says so. */
   #failed = false;
+  /** Counts the opens, so a copy that ends after its sheet closed says nothing. */
+  #session = 0;
 
   constructor() {
     super();
@@ -366,6 +368,11 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
   }
 
   protected override didOpen(): void {
+    this.#session++;
+    if (this.#failed) {
+      this.#failed = false;
+      this.requestUpdate();
+    }
     this.#prepare();
     super.didOpen();
     const first = this.renderRoot.querySelector<HTMLElement>('glass-collection-item, .row') ?? this.#actions().find((button) => !isBlocked(button));
@@ -387,9 +394,13 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
     if (!this.modalLayer.open) return;
     const words = [this.text, this.#href()].filter((part) => part !== '');
     switch (id) {
-      case 'copy':
+      case 'copy': {
         // A link is copied as the link alone, so it can be pasted in an address bar.
-        if (!(await this.#copy(this.#href() || this.text))) {
+        const session = this.#session;
+        const copied = await this.#copy(this.#href() || this.text);
+        // Closed while the browser was copying (and perhaps opened again): the result is not about what is on screen now.
+        if (!this.modalLayer.open || session !== this.#session) return;
+        if (!copied) {
           // The sheet stays open and says so: the user can try again or pick something else.
           this.#failed = true;
           this.requestUpdate();
@@ -397,6 +408,7 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
           return;
         }
         break;
+      }
       case 'mail':
         this.#launch(`mailto:?subject=${encodeURIComponent(this.heading)}&body=${encodeURIComponent(words.join('\n\n'))}`);
         break;

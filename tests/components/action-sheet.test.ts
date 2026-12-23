@@ -199,6 +199,18 @@ test('an own cancel button takes the place of the built-in one, with its value',
   expect(Math.round((await h.box('[part="cancel"]', true)).height)).toBe(48);
 });
 
+test('a popover that a tap outside does not close has the built-in cancel button', async () => {
+  await h.openPage(TABLET);
+  for (const closedby of ['closerequest', 'none']) {
+    await h.mount(markup(`closedby="${closedby}"`));
+    await show();
+    expect(await h.state('placement-anchored')).toBe(true);
+    expect((await h.box('[part="cancel"]', true)).height).toBeGreaterThan(0);
+    await h.page.evaluate(() => (document.getElementById('d')!.shadowRoot!.querySelector('[part="cancel"]') as HTMLElement).click());
+    expect(await h.closed()).toBe('cancel');
+  }
+});
+
 test('an own cancel button is shown in the popover too', async () => {
   await h.openPage(TABLET);
   await h.mount(markup('', `${ACTIONS}<glass-button button-role="cancel" value="keep">Keep editing</glass-button>`));
@@ -391,7 +403,8 @@ test('opened from a sheet it stacks on it: the sheet stays, and gets the focus b
   await h.page.waitForFunction(() => document.activeElement?.id === 'opener');
 });
 
-test('the clear level on a light page: white text and labels, readable on the dim (S21-m)', async () => {
+// The colour only, not a contrast: on a white page white text on this level is below 4.5:1 (G24b-t, S21-m).
+test('the clear level on a light page: the text and the labels are white, like the alert (S21-m)', async () => {
   await h.mount(markup('glass-level="clear"', `${ACTIONS}<button id="n">Native</button>`));
   await show();
   const colours = await call((el) => {

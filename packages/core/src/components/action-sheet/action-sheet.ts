@@ -102,7 +102,7 @@ export class GlassActionSheet extends GlassAnchoredDialogBase {
   @property({ attribute: 'cancel-label' })
   accessor cancelLabel = '';
 
-  /** When the built-in cancel button is drawn: `automatic` (not in a popover, as on iPad, where a tap outside cancels) or `always`. A cancel button of the app is always shown. */
+  /** When the built-in cancel button is drawn: `automatic` (not in a popover that a tap outside closes, as on iPad) or `always`. A cancel button of the app is always shown. */
   @property({ attribute: 'cancel-button', reflect: true })
   accessor cancelButton: GlassActionSheetCancelButton = 'automatic';
 
@@ -159,7 +159,8 @@ export class GlassActionSheet extends GlassAnchoredDialogBase {
   /** Whether the built-in cancel button is drawn. */
   #showsCancel(): boolean {
     if (this.#ownCancel()) return false;
-    return this.cancelButton === 'always' || this.placement !== 'anchored';
+    // A popover that a tap outside does not close needs the button: touch has no other way to cancel.
+    return this.cancelButton === 'always' || this.placement !== 'anchored' || this.closedBy !== 'any';
   }
 
   #has(name: 'heading' | 'message'): boolean {

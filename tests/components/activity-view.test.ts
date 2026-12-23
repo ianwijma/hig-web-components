@@ -343,9 +343,40 @@ test('the renderer switches live: the sheet stays open and keeps the focus', asy
   for (const renderer of ['svg', 'webgl', 'css']) {
     await h.page.evaluate((value) => document.getElementById('d')!.setAttribute('renderer', value), renderer);
     await h.rest();
+    // svg is Chromium only and WebGL needs a registered renderer and a backdrop: what is not available steps down to css.
+    const active = await call((el) => (el.shadowRoot!.querySelector('glass-surface') as unknown as { activeRenderer: string }).activeRenderer);
+    expect(active).toBe(engineName === 'chromium' && renderer !== 'css' ? 'svg' : 'css');
     expect(await call((el) => el.open)).toBe(true);
     expect(await h.active()).toBe('copy');
   }
+});
+
+test('a copy that fails after its sheet closed says nothing, also not on the next open', async () => {
+  await h.page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => new Promise((_resolve, reject) => Object.assign(window, { __refuse: () => reject(new Error('no')) })) },
+    });
+    document.execCommand = () => false;
+  });
+  await h.mount(markup('share="apple"'));
+  const refuse = (): Promise<void> => h.page.evaluate(() => (window as unknown as { __refuse(): void }).__refuse());
+  const error = (): Promise<boolean> => call(async (el) => (await el.updateComplete, el.shadowRoot!.querySelector('[part="error"]') !== null));
+  // It fails while the sheet is closed.
+  await share();
+  await choose('copy');
+  await call((el) => el.close('x'));
+  await refuse();
+  await share();
+  expect(await error()).toBe(false);
+  // It fails after the sheet was opened again.
+  await choose('copy');
+  await call((el) => el.close('x'));
+  await share();
+  await refuse();
+  await h.page.waitForTimeout(50);
+  expect(await error()).toBe(false);
+  expect(await call((el) => el.open)).toBe(true);
 });
 
 test('forced colours: a popover without an arrow, with a line around it', async () => {
