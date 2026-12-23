@@ -832,6 +832,20 @@ describe('accessibility', () => {
     expect(result.violations).toEqual([]);
   });
 
+  test('a right click on an item of the open menu does not bring the browser menu', async () => {
+    await apple();
+    for (const html of [markup(), pageWide()]) {
+      await mount(html);
+      await watchContextMenu();
+      await select(0, 5);
+      await page.keyboard.press('Shift+F10');
+      await waitOpen();
+      await settled();
+      await page.click('#copy', { button: 'right' });
+      expect(await cancelled()).toBe(true);
+    }
+  });
+
   test('the target gets no aria-haspopup', async () => {
     await apple();
     await mount();

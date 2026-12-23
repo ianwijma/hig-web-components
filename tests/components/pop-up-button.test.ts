@@ -922,6 +922,25 @@ describe('review findings', () => {
     expect(await labelText()).toBe('Conference');
   });
 
+  test('items appended one by one: a later checked item wins, and a reset goes back to it', async () => {
+    await mount(`<form id="f"><glass-pop-up-button id="b" platform="ios" name="fruit">Fruit<glass-menu slot="menu" id="m" platform="ios" label="Fruit"></glass-menu></glass-pop-up-button></form>`);
+    for (const item of ['value="a">Apple', 'value="p">Pear', 'value="z" checked>Plum']) {
+      await page.evaluate((rest) => document.getElementById('m')!.insertAdjacentHTML('beforeend', `<glass-menu-item type="radio" ${rest}</glass-menu-item>`), item);
+      await frames();
+    }
+    expect(await val()).toBe('z');
+    expect(await formData()).toBe('fruit=z');
+    await page.evaluate(() => (document.getElementById('b') as Pop).setAttribute('value', 'a'));
+    await frames();
+    expect(await val()).toBe('a');
+    await page.evaluate(() => {
+      document.getElementById('b')!.removeAttribute('value');
+      (document.getElementById('f') as HTMLFormElement).reset();
+    });
+    await frames();
+    expect(await val()).toBe('z');
+  });
+
   test('with a value attribute, checking an item from code makes it the value, without events', async () => {
     await mount(formMarkup('value="a"'));
     await recordEvents();

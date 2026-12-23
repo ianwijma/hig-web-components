@@ -60,9 +60,10 @@ export interface MenuTriggerOptions {
   onOpen: (open: MenuTriggerOpen) => void;
   /**
    * Whether the menu can open now. A false answer opens nothing and leaves the event alone (the browser menu stays). `event` is
-   * the `contextmenu`, `keydown` or `pointerdown` event, so a host can refuse an editable target.
+   * the `contextmenu`, `keydown` or `pointerdown` event and `path` its composed path, so a host can refuse an editable target.
+   * Read the path from `path`: a long press asks after the `pointerdown` is over, when `composedPath()` of it is empty.
    */
-  canOpen?: (trigger: HTMLElement, reason: MenuTriggerReason, event: Event) => boolean;
+  canOpen?: (trigger: HTMLElement, reason: MenuTriggerReason, event: Event, path: readonly EventTarget[]) => boolean;
   /** CSS selector of descendants of the bound element that are the trigger (delegation). Unset: the bound element is the trigger. */
   targets?: string | (() => string | undefined);
   /** The `contextmenu` event opens the menu. Default true. */
@@ -98,6 +99,18 @@ function eventElement(event: Event): Element | null {
 }
 
 /**
+ * The trigger that owns a press for its long press: with nested bound elements the innermost one, whose listener runs first.
+ */
+const claims = new WeakMap<Event, MenuTrigger>();
+
+/** What a press hit, read while its `pointerdown` was being dispatched. */
+interface Press {
+  readonly event: Event;
+  readonly hit: Element | null;
+  readonly path: readonly EventTarget[];
+}
+
+/**
  * Binds a menu host to its trigger element and tells it when to open. See the file comment. The host is the menu: it supplies the
  * root to search, the settings to resolve and the element that captures the pointer.
  */
@@ -111,6 +124,8 @@ export class MenuTrigger {
   #protected = false;
   /** Our long press opened the menu and no new press came since. */
   #longPressed = false;
+  /** The last press on the bound element, for the long press. */
+  #press: Press | null = null;
   /** Watches the root for a trigger that is added or replaced later. Only while connected. */
   readonly #rootObserver = new MutationObserver(() => this.bind());
 
@@ -189,6 +204,7 @@ export class MenuTrigger {
     bound?.removeEventListener('pointerdown', this.#onPointerDown);
     bound?.removeEventListener('contextmenu', this.#onContextMenu);
     bound?.removeEventListener('keydown', this.#onKeyDown);
+    this.#press = null;
     if (bound && this.#protected) this.#restore(bound);
     this.#protected = false;
     this.#bound = null;
@@ -204,11 +220,9 @@ export class MenuTrigger {
     return hit && bound.contains(hit) ? hit : null;
   }
 
-  /** Asks `canOpen`, then the callback. Returns whether the menu was asked for. */
-  #open(trigger: HTMLElement, reason: MenuTriggerReason, event: Event, x: number, y: number): boolean {
-    if (this.#options.canOpen && !this.#options.canOpen(trigger, reason, event)) return false;
-    this.#options.onOpen({ trigger, reason, x, y });
-    return true;
+  /** Asks `canOpen`. */
+  #allowed(trigger: HTMLElement, reason: MenuTriggerReason, event: Event, path: readonly EventTarget[]): boolean {
+    return this.#options.canOpen?.(trigger, reason, event, path) ?? true;
   }
 
   /**
@@ -228,10 +242,13 @@ export class MenuTrigger {
   #onLongPress(bound: HTMLElement, event: PointerEvent): void {
     // The element may have left the page while the finger was down, or the binding changed.
     if (!bound.isConnected || bound !== this.#bound || !read(this.#options.longPress)) return;
-    const trigger = this.#resolve(eventElement(event));
+    const press = this.#press;
+    // Not ours: a bound element inside this one claimed the press.
+    if (press?.event !== event || claims.get(event) !== this) return;
+    const trigger = this.#resolve(press.hit);
     // Open already: the browser's `contextmenu` of this same press came first and opened it.
-    if (!trigger || this.#host.matches(':popover-open')) return;
-    if (!this.#open(trigger, 'long-press', event, event.clientX, event.clientY)) return;
+    if (!trigger || this.#host.matches(':popover-open') || !this.#allowed(trigger, 'long-press', event, press.path)) return;
+    this.#options.onOpen({ trigger, reason: 'long-press', x: event.clientX, y: event.clientY });
     this.#longPressed = this.#host.matches(':popover-open');
     this.#keepOpenThroughRelease(event.pointerId);
   }
@@ -251,7 +268,7 @@ export class MenuTrigger {
     }
     const trigger = this.#resolve(from);
     if (!trigger) return;
-    if (this.#options.canOpen && !this.#options.canOpen(trigger, 'pointer', event)) return;
+    if (!this.#allowed(trigger, 'pointer', event, event.composedPath())) return;
     const mouse = event as MouseEvent;
     this.#options.onOpen({ trigger, reason: 'pointer', x: mouse.clientX, y: mouse.clientY });
     if (!this.#host.matches(':popover-open')) return;
@@ -261,8 +278,14 @@ export class MenuTrigger {
   }
 
   /** A new press: a `contextmenu` after it is no longer the follow-up of a long press. */
-  readonly #onPointerDown = (): void => {
+  readonly #onPointerDown = (event: Event): void => {
     this.#longPressed = false;
+    // The listener on the host is only for the line above.
+    if (event.currentTarget !== this.#bound || !read(this.#options.longPress)) return;
+    const press: Press = { event, hit: eventElement(event), path: event.composedPath() };
+    this.#press = press;
+    const trigger = this.#resolve(press.hit);
+    if (trigger && !claims.has(event) && this.#allowed(trigger, 'long-press', event, press.path)) claims.set(event, this);
   };
 
   readonly #onKeyDown = (event: Event): void => {
@@ -276,7 +299,7 @@ export class MenuTrigger {
     if (!trigger) return;
     // The trigger itself, or an element inside it that is not a field: a key from a field is that field's.
     if (target !== trigger && !(target instanceof Element && trigger.contains(target) && !target.matches(EDITABLE))) return;
-    if (this.#options.canOpen && !this.#options.canOpen(trigger, 'keyboard', key)) return;
+    if (!this.#allowed(trigger, 'keyboard', key, key.composedPath())) return;
     const rect = trigger.getBoundingClientRect();
     this.#options.onOpen({ trigger, reason: 'keyboard', x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     if (this.#host.matches(':popover-open')) key.preventDefault();

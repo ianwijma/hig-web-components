@@ -160,7 +160,7 @@ export class GlassContextMenu extends GlassMenu {
     keyboard: () => openPaths(this.#setting()).keyboard,
     longPress: () => openPaths(this.#setting()).longPress,
     protect: () => openPaths(this.#setting()).protect,
-    canOpen: (_trigger, _reason, event) => this.#canOpen(event),
+    canOpen: (_trigger, _reason, _event, path) => this.#canOpen(path),
     onOpen: (open) => this.#open(open),
   });
 
@@ -211,9 +211,9 @@ export class GlassContextMenu extends GlassMenu {
     return resolveSetting(this, 'contextMenu');
   }
 
-  /** The browser keeps its menu for an editable target: the event's composed target is the real element, also inside a shadow root. */
-  #canOpen(event: Event): boolean {
-    for (const node of event.composedPath()) {
+  /** The browser keeps its menu for an editable target: the composed path starts at the real element, also inside a shadow root. */
+  #canOpen(path: readonly EventTarget[]): boolean {
+    for (const node of path) {
       if (!(node instanceof HTMLElement)) continue;
       if (node.matches(EDITABLE) || node.isContentEditable) return false;
       // Past the bound element nothing counts any more.

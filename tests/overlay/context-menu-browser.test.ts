@@ -657,6 +657,77 @@ test('no visible enabled item: nothing opens and the browser menu stays; items e
   expect(await cancelled()).toBe(true);
 });
 
+test('apple: a long press on an editable element inside the target opens nothing', async () => {
+  await mount(markup('context-menu="apple"').replace('>A note</div>', '><input id="field" aria-label="Field" style="width:180px;height:80px"></div>'));
+  await holdOn('#field');
+  expect(await isOpen()).toBe(false);
+  await page.mouse.up();
+});
+
+test('apple: a long press finds the targets and the editable elements inside a shadow root', async () => {
+  await mount('<div id="shell"></div>');
+  await page.evaluate((items) => {
+    const root = document.getElementById('shell')!.attachShadow({ mode: 'open' });
+    root.innerHTML = `<div id="list" style="position:absolute;left:100px;top:100px;width:300px">
+        <div class="row" style="height:60px">One</div>
+        <div class="row" style="height:60px"><input aria-label="Field" style="height:40px"></div>
+      </div>
+      <glass-context-menu id="inside" for="list" targets=".row" label="Row" context-menu="apple">${items}</glass-context-menu>`;
+  }, ITEMS);
+  const open = (): Promise<boolean> => page.evaluate(() => document.getElementById('shell')!.shadowRoot!.getElementById('inside')!.matches(':popover-open'));
+  await holdOn('#shell input');
+  expect(await open()).toBe(false);
+  await page.mouse.up();
+  await holdOn('#shell .row >> nth=0');
+  expect(await open()).toBe(true);
+  await page.mouse.up();
+});
+
+test('apple: with nested targets a long press opens the menu of the innermost one only', async () => {
+  await mount(`<div id="outer" style="position:absolute;left:100px;top:100px;width:300px;height:300px">
+      <div id="inner" style="width:150px;height:100px">Inner</div>
+    </div>
+    <glass-context-menu id="cm" for="inner" label="Inner" context-menu="apple">${ITEMS}</glass-context-menu>
+    <glass-context-menu id="om" for="outer" label="Outer" context-menu="apple"><glass-menu-item>Out</glass-menu-item></glass-context-menu>`);
+  const open = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('glass-context-menu:popover-open')].map((menu) => menu.id));
+  // A finger: the browser sends no `pointerleave` to the outer element when the first menu covers the page, as it does for a mouse.
+  await page.evaluate(() => {
+    const box = document.getElementById('inner')!.getBoundingClientRect();
+    document.getElementById('inner')!.dispatchEvent(
+      new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, composed: true, clientX: box.x + 20, clientY: box.y + 20 }),
+    );
+  });
+  await page.waitForTimeout(700);
+  expect(await open()).toEqual(['cm']);
+  await page.keyboard.press('Escape');
+  await closed();
+  // Outside the inner target the outer menu still answers.
+  await page.mouse.move(350, 350);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  expect(await open()).toEqual(['om']);
+  await page.mouse.up();
+});
+
+test('a submenu hides disabled items and shows no shortcuts, as its context menu does (S19-n)', async () => {
+  await mount(markup());
+  await page.evaluate(() => {
+    window.glassContextMenu.defineMenu();
+    document.getElementById('cm')!.innerHTML = `<glass-menu-item id="more">More<glass-menu slot="submenu" id="sub" label="More">
+      <glass-menu-item id="on" shortcut="mod+e">On</glass-menu-item><glass-menu-item id="off" disabled>Off</glass-menu-item></glass-menu></glass-menu-item>`;
+  });
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await waitFocus('more');
+  await page.keyboard.press('ArrowRight');
+  await waitFocus('on');
+  const result = await page.evaluate(() => ({
+    hidden: document.getElementById('off')!.matches(':state(menu-hidden)'),
+    shortcut: document.getElementById('on')!.shadowRoot!.querySelector('glass-kbd') !== null,
+  }));
+  expect(result).toEqual({ hidden: true, shortcut: false });
+});
+
 test('without a label the menu is named by its trigger, on a pointer open too', async () => {
   await mount(markup().replace(' label="Note"', ''));
   await page.click('#note', { button: 'right' });

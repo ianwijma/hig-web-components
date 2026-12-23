@@ -361,8 +361,18 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
 
   /** The items changed (an item added, checked or renamed, a value changed). */
   readonly #onItemsMutation = (records: MutationRecord[]): void => {
-    const selected = this.selectedItem;
     const radios = this.#radios();
+    // Until a value was chosen and without a default the markup decides: a checked item that is added later (markup that is parsed or
+    // appended item by item) wins over the first item that was selected for want of one, and a reset goes back to it.
+    if (!this.#touched && this.#default() === null) {
+      const nodes = records.flatMap((record) => [...record.addedNodes]);
+      const added = radios.filter((item) => isChecked(item) && nodes.some((node) => node.contains(item))).at(-1);
+      if (added) {
+        for (const item of radios) if (item !== added && isChecked(item)) item.checked = false;
+        this.#initial = itemValue(added);
+      }
+    }
+    const selected = this.selectedItem;
     const isNew = (item: ItemLike): boolean => item !== selected && isChecked(item);
     // An item checked from code that is not the selected one is a new value (a checked item wins, like `option.selected = true`),
     // whatever the default. `oldValue === null`: the item was not checked before (markup that reflects again does not count).

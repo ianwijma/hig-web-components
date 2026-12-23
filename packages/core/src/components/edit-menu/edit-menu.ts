@@ -184,6 +184,7 @@ export class GlassEditMenu extends GlassMenu {
     this.addEventListener('click', this.#onClick, true);
     this.addEventListener('beforetoggle', this.#onBeforeToggle);
     this.addEventListener('toggle', this.#onToggle);
+    this.addEventListener('contextmenu', this.#onContextMenuWhileOpen);
     this.#sync();
   }
 
@@ -192,6 +193,7 @@ export class GlassEditMenu extends GlassMenu {
     this.removeEventListener('click', this.#onClick, true);
     this.removeEventListener('beforetoggle', this.#onBeforeToggle);
     this.removeEventListener('toggle', this.#onToggle);
+    this.removeEventListener('contextmenu', this.#onContextMenuWhileOpen);
     this.#triggerBinding.disconnect();
     this.#targetObserver.disconnect();
     this.#listen(false);
@@ -488,6 +490,11 @@ export class GlassEditMenu extends GlassMenu {
     requestAnimationFrame(() => {
       if (!this.matches(':popover-open') && saved.range && stayed()) this.#restoreSelection(saved);
     });
+  };
+
+  /** The browser's menu is not wanted over the open menu (a right click on an item, or on its backdrop). */
+  readonly #onContextMenuWhileOpen = (event: Event): void => {
+    if (this.matches(':popover-open')) event.preventDefault();
   };
 
   // Item clicks

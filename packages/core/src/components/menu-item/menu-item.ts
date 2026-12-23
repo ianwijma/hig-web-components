@@ -288,6 +288,13 @@ export class GlassMenuItem extends GlassElement {
     return this.closest(MENU_OWNER_SELECTOR) as MenuOwner | null;
   }
 
+  /** The menu a submenu belongs to in the end: it decides what is hidden, also in its submenus (S19-n). */
+  #rootOwner(): MenuOwner | null {
+    let owner = this.#owner();
+    for (let outer = owner; outer; outer = outer.parentElement?.closest(MENU_OWNER_SELECTOR) as MenuOwner | null) owner = outer;
+    return owner;
+  }
+
   #section(): SectionOwner | null {
     const section = this.closest('glass-menu-section') as SectionOwner | null;
     // A section of an outer menu (this item is in a submenu inside it) is not this item's section.
@@ -306,7 +313,7 @@ export class GlassMenuItem extends GlassElement {
     this.setCustomState('checked', toggle && this.checked);
     this.setCustomState('disabled', this.disabled);
     // A menu that hides unavailable items (S19) takes a disabled item out of the layout, so the accessibility tree and the arrow keys skip it.
-    this.setCustomState('menu-hidden', this.disabled && this.#owner()?._hideDisabledItems === true);
+    this.setCustomState('menu-hidden', this.disabled && this.#rootOwner()?._hideDisabledItems === true);
     this.setCustomState('destructive', this.destructive);
     this.setCustomState('submenu', submenu !== null);
     this.setCustomState('expanded', submenu !== null && this._submenuOpen);
@@ -471,7 +478,7 @@ export class GlassMenuItem extends GlassElement {
       ><span class="content" part="content"
         ><span class="label" part="label"><slot></slot></span
         ><span class="subtitle" part="subtitle"><slot name="subtitle" @slotchange=${this.#onSubtitleSlot}></slot></span></span
-      >${this.shortcut && this.#owner()?._hideShortcuts !== true ? html`<glass-kbd class="shortcut" part="shortcut" keys=${this.shortcut}></glass-kbd>` : nothing}${this._submenu
+      >${this.shortcut && this.#rootOwner()?._hideShortcuts !== true ? html`<glass-kbd class="shortcut" part="shortcut" keys=${this.shortcut}></glass-kbd>` : nothing}${this._submenu
         ? html`<glass-tabler-icon class="chevron" part="chevron" text-style="footnote" aria-hidden="true" .icon=${tablerChevronRight}></glass-tabler-icon>`
         : nothing}</div
     ><slot name="submenu" @slotchange=${this.#onSubmenuSlot}></slot
