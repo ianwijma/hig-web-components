@@ -273,22 +273,26 @@ export abstract class GlassDialogBase extends GlassElement {
   protected didClose(): void {}
 
   /**
-   * The element of the content that has the focus, also when it sits inside the shadow root of a control (the input of a
-   * `glass-text-field`); `null` when the focus is not in the content.
+   * The focus of the content, also when it sits inside the shadow root of a control (the input of a `glass-text-field`): the
+   * control as the content holds it and the element that has the focus (the same one without a shadow root). `null` when the
+   * focus is not in the content.
    */
-  #focusedContent(): Element | null {
+  #focusedContent(): { control: Element; focused: Element } | null {
     let active: Element | null = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     // Out of the shadow roots until it is a node of the tree of this element. The own shadow root (dialog, scroller) comes out
     // as this element itself, which is not content.
     let node: Node | null = active;
     while (node && node.getRootNode() !== this.getRootNode()) node = (node.getRootNode() as Partial<ShadowRoot>).host ?? null;
-    return node && node !== this && this.contains(node) ? active : null;
+    return active && node && node !== this && this.contains(node) ? { control: node as Element, focused: active } : null;
   }
 
   /** @internal Scrolls the focused control of the content into view (the on-screen keyboard came up or changed). */
   protected revealFocusedContent(): void {
-    this.#focusedContent()?.scrollIntoView({ block: 'nearest' });
+    const content = this.#focusedContent();
+    // The whole control first (its frame reaches past the input inside), then the focused element, for a control that is taller than the room.
+    content?.control.scrollIntoView({ block: 'nearest' });
+    content?.focused.scrollIntoView({ block: 'nearest' });
   }
 
   /**
