@@ -345,6 +345,46 @@ test('the focus goes to the last item of the path when code takes its column awa
   expect(await page.evaluate(() => document.activeElement?.localName)).toBe('button');
 });
 
+test('the focus stays in the view when code removes the focused item', async () => {
+  const docs = (children: string) => `[{ id: 'docs', label: 'Docs', children: [${children}] }, { id: 'readme', label: 'Readme' }]`;
+  await mount('value="notes"');
+  await row('notes').click();
+  await settled();
+  // The next item, else the previous one, takes the focus.
+  await run(`view.items = ${docs(`{ id: 'reports', label: 'Reports' }, { id: 'later', label: 'Later' }`)}`);
+  expect(await look()).toMatchObject({ focus: 'later', value: 'docs' });
+  await run(`view.items = ${docs(`{ id: 'reports', label: 'Reports' }`)}`);
+  expect(await look()).toMatchObject({ focus: 'reports', value: 'docs' });
+  // Nothing is left in the column: the item it belongs to.
+  await run(`view.items = ${docs('')}`);
+  expect(await look()).toMatchObject({ focus: 'docs', value: 'docs', events: '' });
+});
+
+test('several ids that are set, or restored, before the items wait for them', async () => {
+  const several = () => page.evaluate(() => (document.querySelector('glass-column-view') as ViewEl & { selectedValues: string[] }).selectedValues);
+  for (const early of [`view.selectedValues = ['notes', 'reports', 'beach']`, `view.formStateRestoreCallback('["notes","reports","beach"]', 'restore')`]) {
+    await mount('selection="multiple" name="file"', { items: '[]', wrapper: '<form>%</form>' });
+    await run(early);
+    // In the same task as the items: the form has them all at once.
+    expect(await run(`view.items = ${ITEMS}; return new FormData(document.querySelector('form')).getAll('file')`)).toEqual(['reports', 'notes']);
+    expect(await several()).toEqual(['reports', 'notes']);
+    expect(await look()).toMatchObject({ selected: ['docs', 'reports'], events: '' });
+  }
+  // A value that is set after them is the only one.
+  await mount('selection="multiple"', { items: '[]' });
+  await run(`view.selectedValues = ['notes', 'reports']; view.value = 'readme'`);
+  await run(`view.items = ${ITEMS}`);
+  expect(await several()).toEqual(['readme']);
+});
+
+test('a change handler that goes to another item wins', async () => {
+  await mount();
+  await run(`view.addEventListener('change', () => (view.value = 'beach'))`);
+  await row('docs').click();
+  await settled();
+  expect(await look()).toMatchObject({ value: 'beach', path: ['photos', 'beach'], events: 'input:docs change:beach' });
+});
+
 test('a change handler that sets another value wins: input and change fire once', async () => {
   for (const act of ['click', 'Enter'] as const) {
     await mount();

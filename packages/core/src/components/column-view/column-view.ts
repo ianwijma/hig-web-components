@@ -184,6 +184,8 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
   #rawValue = '';
   /** The selected ids when there is more than one, in the order of their column. The first one is `value`. */
   #several: readonly string[] = [];
+  /** The ids that were set while there were no items yet. */
+  #waiting: readonly string[] | null = null;
   /** True while the view writes `value` together with {@link #several}. */
   #applying = false;
   /** True when a list told about a choice during the click or key that is being handled now. */
@@ -217,6 +219,8 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
    * items and fires no event; ids of another column than the first one, and ids no item has, are left out.
    */
   get selectedValues(): string[] {
+    // Ids that wait for their items read back as set.
+    if (this.#waiting && this.items.length === 0) return this.selection === 'multiple' ? [...this.#waiting] : this.#waiting.slice(0, 1);
     if (this.selection === 'multiple' && this.#several.length > 1 && this.#several[0] === this.value) return [...this.#several];
     return this.value === '' ? [] : [this.value];
   }
@@ -224,8 +228,12 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
   set selectedValues(ids: readonly string[]) {
     const entries = this.#entries();
     const first = ids.find((id) => entries.has(id));
-    // Nothing is known yet: the first one waits for its item, like `value`.
-    if (first === undefined) this.#apply(this.items.length === 0 ? ids.slice(0, 1) : []);
+    if (this.items.length === 0) {
+      // Nothing is known yet: they all wait, `value` is the first one. The items that come say which of them are in one column.
+      this.#apply(ids.slice(0, 1));
+      this.#waiting = ids.length > 0 ? [...ids] : null;
+      this.syncFormState();
+    } else if (first === undefined) this.#apply([]);
     else this.#apply(this.#siblings(first).filter((id) => ids.includes(id)));
   }
 
@@ -237,6 +245,7 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
   /** Writes the selection. A view that is not `multiple` keeps the first one. */
   #apply(ids: readonly string[]): void {
     this.#several = this.selection === 'multiple' && ids.length > 1 ? [...ids] : [];
+    this.#waiting = null;
     this.#applying = true;
     this.value = ids[0] ?? '';
     this.#applying = false;
@@ -335,6 +344,7 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
 
   override formResetCallback(): void {
     this.#several = [];
+    this.#waiting = null;
     super.formResetCallback();
     this.#applyValidity();
   }
@@ -343,8 +353,14 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     super.requestUpdate(name, oldValue, options);
     // Not while the base classes construct: the private fields do not exist yet.
+    // At once, so a form that is read in the same task has them.
+    if (name === 'items' && #valueSet in this && this.#waiting && this.items.length > 0) this.selectedValues = this.#waiting;
     if (name === 'value' && #valueSet in this) {
       const value = this.value;
+      if (!this.#applying && this.#waiting) {
+        this.#waiting = null;
+        this.syncFormState();
+      }
       // Setting the value it has already (a framework does that on every render) asks for nothing.
       this.#valueSet = this.#rawValue !== (this.#lastPath.at(-1) ?? '');
       // `value` is the first of several: setting it back keeps them all, like a `multiple` list. Another one is the only one.
@@ -436,10 +452,11 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
       const ids = depth === path.length - 1 ? this.selectedValues : path.slice(depth, depth + 1);
       if (list && !sameIds(list.selectedValues, ids)) list.selectedValues = ids;
     });
-    // The column with the focus went away (code did that: the user's own choice is in a column that stays).
+    // The column with the focus went away, or has no item left that can take it (code did that: the user's own choice is in a column that
+    // stays). When only the focused item went, the list gives the focus to the one next to it.
     const focused = this.#focusedColumn;
     this.#focusedColumn = null;
-    if (focused && (focused.leaving || !this.#columns.includes(focused))) this.focus({ preventScroll: true });
+    if (focused && (focused.leaving || !this.#columns.includes(focused) || focused.items.every((item) => item.disabled))) this.focus({ preventScroll: true });
     this.#applyWidths();
     this.#applyValidity();
     this.#animate(changed);
