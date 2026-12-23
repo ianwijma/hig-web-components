@@ -59,6 +59,8 @@ export { GlassComboBox } from './components/combo-box/combo-box';
 export type { GlassComboBoxFilter } from './components/combo-box/combo-box';
 export { GlassTokenField } from './components/token-field/token-field';
 export type { GlassTokenFieldFilter } from './components/token-field/token-field';
+export { GlassDigitEntry } from './components/digit-entry/digit-entry';
+export { GlassKeyboardAccessory } from './components/keyboard-accessory/keyboard-accessory';
 export { GlassTextView } from './components/text-view/text-view';
 export type { GlassTextViewWrap } from './components/text-view/text-view';
 export { GlassProgressBase } from './bases/progress-base';
@@ -341,8 +343,8 @@ export {
   onTitlebarGeometryChange,
 } from './layout/insets';
 export type { GlassInsets, GlassSafeArea, GlassTitlebarArea } from './layout/insets';
-export { KEYBOARD_INSET_PROPERTY, readKeyboardInset, trackKeyboardInset } from './layout/keyboard-inset';
-export type { KeyboardInsetOptions, KeyboardInsetView } from './layout/keyboard-inset';
+export { isKeyboardOpen, KEYBOARD_INSET_PROPERTY, MIN_KEYBOARD_HEIGHT, readKeyboardInset, trackKeyboardInset } from './layout/keyboard-inset';
+export type { KeyboardInsetOptions, KeyboardInsetView, KeyboardOpenView } from './layout/keyboard-inset';
 export { getWindowState, onWindowStateChange } from './layout/window-state';
 export type { GlassWindowState } from './layout/window-state';
 export { PressController, PRESS_SCALE } from './interaction/press';

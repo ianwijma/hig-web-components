@@ -310,6 +310,12 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'collection-gap', ios: 2, macos: 12, ref: 'S15 PROVISIONAL, no Apple number' },
   { name: 'carousel-gap', ios: 12, macos: 16, ref: 'S15 PROVISIONAL, no Apple number' },
   { name: 'carousel-inset', ios: 20, macos: 20, ref: 'S15 PROVISIONAL, no Apple number' },
+  // Digit entry (S26): the gap between two digit cells. The HIG page is tvOS only and has no numbers.
+  { name: 'digit-entry-gap', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
+  // Keyboard accessory (S26): the room round the bar (to the keyboard and to the sides), the padding at its ends and the gap between its items.
+  { name: 'keyboard-accessory-margin', ios: 8, macos: 8, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'keyboard-accessory-inline', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'keyboard-accessory-gap', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -685,6 +691,24 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'column-view-width', ios: 240, macos: 200, ref: 'S17, PROVISIONAL' },
   { name: 'column-view-min', ios: 120, macos: 100, ref: 'S17, PROVISIONAL' },
   { name: 'column-view-max', ios: 480, macos: 480, ref: 'S17, PROVISIONAL' },
+
+  // Digit entry (S26). The HIG page (tvOS only) has no numbers, so every value is PROVISIONAL: one cell by control size, its digit and
+  // the dot of a secure digit. They follow the text settings, because a cell is a box round one digit. iOS medium is as wide as a
+  // hit target (44) and as high as a text field (52); macOS sits one step above its text field, so the digits read as a code.
+  { name: 'digit-entry-width-small', ios: 36, macos: 24, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-width-medium', ios: 44, macos: 30, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-width-large', ios: 52, macos: 38, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-height-small', ios: 44, macos: 28, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-height-medium', ios: 52, macos: 36, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-height-large', ios: 62, macos: 46, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-text-small', ios: 20, macos: 15, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-text-medium', ios: 24, macos: 18, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-text-large', ios: 30, macos: 24, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-dot-small', ios: 10, macos: 8, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
+  { name: 'digit-entry-dot-medium', ios: 12, macos: 9, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
+  { name: 'digit-entry-dot-large', ios: 15, macos: 12, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
+  // Keyboard accessory (S26): the least height of the bar, a little lower than the tab accessory. It grows with its content.
+  { name: 'keyboard-accessory-height', ios: 48, macos: 36, ref: 'S26 PROVISIONAL, no Apple number' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
@@ -883,6 +907,10 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-table-row-height',
   'size-progress-bar-thickness',
   'size-progress-ring-stroke',
+  'size-digit-entry-width',
+  'size-digit-entry-height',
+  'size-digit-entry-text',
+  'size-digit-entry-dot',
   'font-button-label-size',
   'font-button-label-line-height',
   'font-button-label-weight',
