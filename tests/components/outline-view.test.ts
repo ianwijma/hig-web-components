@@ -838,6 +838,20 @@ test('rows changing alone (expandedIds untouched) hides a selected row and the r
   expect(await events()).toEqual([]);
 });
 
+test('a click on the empty toggle space of a row without children selects the row', async () => {
+  await mount('selection="single"', { expanded: ['docs'] });
+  // The empty slot has no height of its own: click where the triangle of a row with children would be.
+  const point = await page.evaluate(() => {
+    const row = document.querySelector('glass-outline-view')!.shadowRoot!.querySelector('tr[data-id="notes"]')!;
+    const slot = row.querySelector('.toggle')!.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    return { x: slot.left + slot.width / 2, y: box.top + box.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
+  await settled();
+  expect(await page.evaluate(() => (document.querySelector('glass-outline-view') as OutlineEl).selectedIds)).toEqual(['notes']);
+});
+
 // --- Touch ---
 
 test('on touch the toggle target is centred on the toggle, and the targets of neighbouring rows do not overlap', async () => {
@@ -850,7 +864,7 @@ test('on touch the toggle target is centred on the toggle, and the targets of ne
   // Chromium and WebKit emulate the coarse pointer; Firefox does not, so its coarse rules are made unconditional and checked the same way.
   const pointer = await forceCoarsePointer(page, 'glass-outline-view');
   if (engineName === 'chromium') expect(pointer.native).toBe(true);
-  if (!pointer.native) expect(pointer.forced.some((rule) => rule.includes('.toggle::before'))).toBe(true);
+  if (!pointer.native) expect(pointer.forced.some((rule) => rule.includes('.toggle.operable::before'))).toBe(true);
   const result = await page.evaluate(() => {
     const root = document.querySelector('glass-outline-view')!.shadowRoot!;
     // `reports` is at level 2: its toggle has room on both sides inside the cell.

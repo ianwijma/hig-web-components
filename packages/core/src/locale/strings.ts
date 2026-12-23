@@ -66,6 +66,12 @@ export const DEFAULT_MOVE_TO_END_LABEL = 'Move to end';
 /** The word before the column label in the accessible name of a column resize handle (S16): "Resize Name". English, one constant. */
 export const DEFAULT_RESIZE_LABEL = 'Resize';
 
+/**
+ * The description of an item of a column view that has items below it (S17): a listbox option cannot carry `aria-expanded`, so this
+ * tells a screen reader that choosing it opens a column. English, one constant. The app replaces it with `opens-label`.
+ */
+export const DEFAULT_OPENS_COLUMN_LABEL = 'Opens a column';
+
 /** The start of the sort announcement of a table (S16): "Sorted by Name, ascending". English, one constant. */
 export const DEFAULT_SORTED_BY_LABEL = 'Sorted by';
 

@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassPanel, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassPanel, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -200,7 +200,37 @@ function Field({ mode }: { mode: string }) {
   );
 }
 
+const FILES = [
+  { id: 'docs', label: 'Docs', children: [{ id: 'notes', label: 'Notes' }] },
+  { id: 'readme', label: 'Readme' },
+];
+
+/** A tree and a column view that share one controlled value (S17). */
+function Hierarchy() {
+  const [file, setFile] = useState('notes');
+  fixture.seen.state = file;
+  const choose = (name: string) => (e: { currentTarget: { value: string } }) => {
+    bump(name);
+    setFile(e.currentTarget.value);
+  };
+  return (
+    <div>
+      <GlassTree id="tree" aria-label="Tree" selection="single" value={file} onChange={choose('tree')}>
+        <GlassTreeItem value="docs" expanded>
+          Docs
+          <GlassTreeItem id="tree-notes" value="notes">
+            Notes
+          </GlassTreeItem>
+        </GlassTreeItem>
+        <GlassTreeItem value="readme">Readme</GlassTreeItem>
+      </GlassTree>
+      <GlassColumnView id="columns" label="Columns" items={FILES} value={file} onChange={choose('columns')} />
+    </div>
+  );
+}
+
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
+  hierarchy: () => <Hierarchy />,
   field: (o) => <Field mode={o.mode as string} />,
   // property or attribute, for each kind of prop
   props: (o) => (

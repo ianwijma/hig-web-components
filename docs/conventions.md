@@ -960,7 +960,7 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Look: tokens `table-*`, `outline-indent`, `size-outline-disclosure` (the chevron box, 20 macOS, 24 iOS) and `width-outline-disclosure-stroke` (2) in `metrics.ts`, all PROVISIONAL (S16-a). The header text is the secondary label colour, as on macOS (S16-e). Axe exceptions in `tests/visual/support/axe.ts` (D: S16-e, S16-i): the header cells (`thead th`) of `glass-table` and `glass-outline-view`, light mode only (about 3.4:1 on white, as S10-m and S32-r); and the cells of a selected row while the table has focus (white on the accent, about 3.5:1, as the list, S13-i and S13-p), both modes. Rows that are not selected, and an unfocused selection, are still checked. Both platforms draw the same look (S16-f). Selected row: accent fill, white text, as the list (S13-b).
 - Stories (G20): Default, States, Sizes, Sorting, plus LongTable (table) and Nested (outline). Tests: `tests/components/table.test.ts` and `outline-view.test.ts` with fixtures.
 
-## 49. Panels (S22)
+## 50. Panels (S22)
 
 - `GlassPanelBase` (`src/bases/panel-base.ts`) extends `GlassDialogBase` (section 30) for `glass-panel` (solid) and `glass-hud-panel` (dark glass). A subclass answers `renderSurface(frame)`: the box around the title bar and the content, with the class and the part `surface`.
 - Modeless (D: S22-a): the Dialog base has the hook `isModeless()`, the modal layer the option `modeless` (section 25). Such a dialog is a manual popover that is never modal. It closes no other dialog when it opens, and has a parent only when its host sits inside another dialog.
@@ -971,3 +971,34 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Stories: `stories/overlay/panel-preview.ts` (never shipped) puts panels in 320 by 300 frames. The HUD stories have a dark page in both schemes, as in section 48. `Live` opens the real thing.
 - Tests: `tests/components/panel.test.ts` in 3 engines (page stays usable, place, moving, resizing, focus, order, modals next to a panel, settings, motion, axe). The finger test runs in Chromium only (CDP).
 - Known gaps: a panel that opens while a modal is open is drawn above its dim layer, out of reach (a press on it does nothing); put a panel that belongs to a modal inside it. See also S22-open-1, S22-known-1 and S22-known-2 in open-questions.md.
+
+## 49. Tree and column view (S17)
+
+### Tree
+
+- Tags: `glass-tree` (C3-09, on `GlassListBase`) and its child `glass-tree-item` (on `GlassRowBase`), nested to any depth (D: S17-a). HTML has no tree, so the roles are on `ElementInternals`: `tree`, `treeitem` with `aria-level`, `aria-setsize`, `aria-posinset` and `aria-expanded`, and a `group` in the shadow tree of an item around the items below it. The name of an item comes from its content; browsers leave the `group` out. Do not put an `aria-label` for the title on it: axe `label-content-name-mismatch` then compares it with the text of the items below too.
+- A nested item sets `slot="items"` on itself, so the title and the items below it are told apart (also for `itemValue`).
+- Hooks added to `GlassListCore` for it: `listItemDisabled` (items that are closed away are skipped), `ignoreListClick` (the triangle is no selection click) and `selectRows(rows, { user })`, on `ListboxController.selectByUser`. `PressController` has `ignore` and the row base `ignorePress`: a press on a nested item does not light the ones around it.
+- Keyboard: APG tree view. Right opens or goes to the first item below, Left closes or goes up (swapped in right-to-left text), Enter toggles an item with children, `*` opens the siblings. One Tab stop, also with `selection="none"`.
+- Opening fires no event; a close settles the selection and the focus (D: S17-c). A selection from code on a hidden item is settled after the task, so code may select first and open the way after.
+- The host of an item holds the items below it, so `content-visibility` and the focus ring are on the row box. `focusIndicatorMissing` in the visual tests therefore also accepts an outline on a part of the focused element's own shadow tree.
+- Motion: `state` for the height and fade of the items (JS, like the disclosure base). Reduce Motion: the fade only.
+
+### Column view
+
+- `glass-column-view` (C3-08) is data-driven like the table (D: S17-b). Every column is a `glass-list` of `glass-list-row`s in the shadow root, so selection, typing and the keys within a column are the ones of section 31. The view adds Left and Right, the path and the form value. The lists are drawn with `platform="macos"` (D: S17-e); the row height, text and insets of the platform of the view are handed down as private custom properties.
+- `value` is the id of the last selected item, `selectedPath` all of them. The `input` of an inner list stops at the view, which fires its own `input` and `change` once. An unknown id is no selection; while `items` is empty a value waits.
+- `selection="multiple"` (D: S17-l, S17-m): several items of one column, in `selectedValues`. The inner lists are `multiple` lists whose selection still follows the focus (the internal `_followsFocus` of `GlassListCore`), so arrows, clicks and taps browse and only Shift, Control or Command and Space extend. Enter always chooses the one item.
+- Focus: when code takes away the column that has the focus, or its last item, it goes to the last item of the path. When only the focused item goes, the one next to it takes it (section 19).
+- A column keeps its elements and scroll position as long as it shows the items of the same parent, also when `items` is replaced (loading a level on `change`).
+- Accessibility: a `group` of listboxes, each named by its parent item and one Tab stop (D: S17-g). What scrolls has `tabindex="-1"`, because Firefox makes a scroll box a Tab stop.
+- Widths: `ResizeHandleController` per column (section 38), `column-width`, `fixed`, tokens `column-view-*` (D: S17-h). No event.
+- Motion: `enter` (slide and fade) and `exit` (fade, the column stays in the template with `data-leaving` and `inert` until it ends). Not for columns that new data brings.
+- Stories whose rows use `content-visibility` must fit the window, or the picture has empty rows: `sideBySide()` in `stories/template.ts` puts the rows of a States story next to each other.
+- Tests: `tests/components/tree.test.ts` and `column-view.test.ts` with fixtures, in three engines.
+
+### Both
+
+- Settings: the items of a tree are light children, which a host's settings do not reach (section 4). `glass-tree` has `static slottedArea = true`, so `resolveSetting` counts it as an area for its slotted items (`motion="none"` on the tree holds for them). The tree draws its items again when `control-size` or `motion` changes. Both test files check platform, control size, motion, accent and colour scheme at all four steps.
+- Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or that column of the column view has focus. Add no other exception without a decision.
+- Nested items and Tab: browsers skip everything inside a shadow host with a negative `tabindex`. `RovingFocusController` therefore gives an item that holds the active one no `tabindex`. An item above the Tab stop is given one when it is pressed or focused from code.
