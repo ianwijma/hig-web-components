@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassAlert, GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -356,6 +356,15 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
       </GlassButton>
     </GlassAlert>
   ),
+  // S21: both dialogs through the wrappers, with a value, an object property (`files`) and `onClose`
+  'action-sheet': () => (
+    <GlassActionSheet id="sheet" heading="Keep?" platform="ios" onClose={() => bump('close')}>
+      <GlassButton id="save" value="save">
+        Save
+      </GlassButton>
+    </GlassActionSheet>
+  ),
+  'activity-view': () => <GlassActivityView id="view" heading="Trip" share="apple" platform="ios" files={[new File(['a'], 'a.txt')]} onClose={() => bump('close')} />,
   slots: () => (
     <GlassButton id="btn">
       <GlassTablerIcon id="icon" slot="icon" icon={tablerHome} />

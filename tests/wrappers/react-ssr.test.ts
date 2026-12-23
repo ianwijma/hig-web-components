@@ -8,6 +8,8 @@ import { renderToString } from 'react-dom/server';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
 import {
   GlassAccordion,
+  GlassActionSheet,
+  GlassActivityView,
   GlassBackdrop,
   GlassBadge,
   GlassBox,
@@ -197,6 +199,17 @@ test('GlassFullScreenCover: closedby and open become attributes, the server regi
   expect(a['aria-label']).toBe('Camera');
   expect(html).not.toContain('[object');
   expect(customElements.get('glass-full-screen-cover')).toBeUndefined();
+});
+
+test('GlassActionSheet and GlassActivityView: primitives become attributes, files and source are dropped, the server registers nothing', () => {
+  const sheet = renderToString(createElement(GlassActionSheet, { heading: 'Keep?', presentation: 'popover', cancelLabel: 'Stop' }, 'Buttons'));
+  expect(attrs(sheet, 'glass-action-sheet')).toMatchObject({ heading: 'Keep?', presentation: 'popover', 'cancel-label': 'Stop' });
+  const view = renderToString(createElement(GlassActivityView, { heading: 'Trip', url: '/trip', exclude: 'mail', files: [], share: 'apple' }));
+  const a = attrs(view, 'glass-activity-view');
+  expect(a).toMatchObject({ heading: 'Trip', url: '/trip', exclude: 'mail', share: 'apple' });
+  expect('files' in a).toBe(false);
+  expect(customElements.get('glass-action-sheet')).toBeUndefined();
+  expect(customElements.get('glass-activity-view')).toBeUndefined();
 });
 
 test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {

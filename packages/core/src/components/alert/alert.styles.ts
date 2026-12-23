@@ -1,7 +1,7 @@
 import { css } from 'lit';
 
 /**
- * Styles of `glass-alert` (S12). Every value is a token (`--glass-alert-*`, `--glass-space-alert`, `--glass-size-alert-width`,
+ * Styles of `glass-alert` (S12), next to `choiceButtonStyles` (the look of the buttons, shared with the action sheet). Every value is a token (`--glass-alert-*`, `--glass-space-alert`, `--glass-size-alert-width`,
  * `--glass-radius-alert`, the font tokens). iOS and macOS differ in token values only, except two rules: the macOS icon row and the
  * scrim colour, which follow the custom states `platform-ios` and `platform-macos`.
  *
@@ -154,56 +154,6 @@ export const alertStyles = css`
     order: 1;
   }
 
-  /* A glass-button here has the alert's height, a capsule shape and, on iOS, the headline label. The tokens reach the button through the slot. */
-  ::slotted(glass-button) {
-    --glass-size-control-height: var(--glass-alert-button-height);
-    --glass-radius-control: var(--glass-radius-capsule);
-  }
-  :host(:state(platform-ios)) ::slotted(glass-button) {
-    --glass-font-button-label-size: var(--glass-font-headline-size);
-    --glass-font-button-label-line-height: var(--glass-font-headline-line-height);
-    --glass-font-button-label-weight: var(--glass-font-headline-weight);
-    --glass-font-button-label-tracking: var(--glass-font-headline-tracking);
-  }
-  /* A native button gets a plain capsule on the same grid. */
-  ::slotted(button) {
-    box-sizing: border-box;
-    min-block-size: var(--glass-alert-button-height);
-    margin: 0;
-    padding-block: 0;
-    padding-inline: var(--glass-space-button-inline);
-    border: 0;
-    border-radius: var(--glass-radius-capsule);
-    background: var(--glass-color-fill-tertiary);
-    color: var(--glass-color-accent-text);
-    font: inherit;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  ::slotted(button[button-role='primary']) {
-    background: var(--glass-color-accent-solid);
-    color: var(--glass-color-background);
-  }
-
-  /* The clear level draws a dark dim (G8b-d), and the surface turns the label tokens light for it (G24b-t); the buttons inherit them through the slot.
-     In light mode the other buttons (not primary) take the same light label as the heading and the message (D: S12-r), not the dark-blue and
-     dark-red text shades. In dark mode they keep the accent and red text shades. Their fills are light-dark() tokens, so they resolve as in dark
-     mode while the dim is drawn. A primary button keeps its filled look. Not under Reduce Transparency or Increase Contrast: \`glass-dimmed\` is off there.
-     The scheme is read here, before the buttons switch theirs to dark: \`color\` of the row is the light label in light mode and an empty colour
-     (\`none\` in every channel) in dark mode. A button mixes it over its own text shade, and an empty colour takes the channels of the shade. */
-  .surface:state(glass-dimmed) .buttons {
-    /* glass-allow-value: the empty colour (no channel) is the dark-mode side of a scheme switch, not a colour; it is never drawn */
-    color:light-dark(var(--glass-color-label), rgb(none none none / none));
-    --_accent-text: var(--glass-color-accent-text);
-    --_red-text: var(--glass-color-red-text);
-  }
-  .surface:state(glass-dimmed) ::slotted(:is(glass-button, button):not([button-role='primary'])) {
-    color-scheme: dark;
-    --glass-color-accent-text: color-mix(in srgb, currentcolor 100%, var(--_accent-text));
-    --glass-color-red-text: color-mix(in srgb, currentcolor 100%, var(--_red-text));
-  }
-
   /* Forced colours: system colours and a line around the alert. */
   @media (forced-colors: active) {
     dialog[part='dialog'] {
@@ -216,11 +166,6 @@ export const alertStyles = css`
     .body {
       forced-color-adjust: auto;
       color: CanvasText;
-    }
-    ::slotted(button) {
-      background: ButtonFace;
-      color: ButtonText;
-      border: var(--glass-width-stroke) solid ButtonText;
     }
   }
 `;

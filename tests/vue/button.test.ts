@@ -26,6 +26,25 @@ test('S12 B1: a `value` prop on the buttons of an alert (a property) is what the
   expect(await h.page.evaluate(() => (document.getElementById('alert') as HTMLElement & { returnValue: string }).returnValue)).toBe('keep');
 });
 
+test('S21: the action sheet and the activity view work through the wrappers: value, `files` as a property, @close', async () => {
+  await h.mount('Dialogs');
+  const result = await h.page.evaluate(async () => {
+    type Dialog = HTMLElement & { show(): Promise<boolean>; close(value: string): Promise<boolean>; returnValue: string };
+    const sheet = document.getElementById('sheet') as Dialog;
+    await sheet.show();
+    const closed = new Promise((resolve) => sheet.addEventListener('close', resolve, { once: true }));
+    document.getElementById('save')!.click();
+    await closed;
+    const view = document.getElementById('view') as Dialog;
+    await view.show();
+    const activities = [...view.shadowRoot!.querySelectorAll('glass-collection-item')].map((item) => item.textContent!.trim());
+    await view.close('x');
+    return { value: sheet.returnValue, activities };
+  });
+  expect(result).toEqual({ value: 'save', activities: ['Save'] });
+  await h.page.waitForFunction(() => document.getElementById('closes')!.textContent === '2');
+});
+
 test('B9: @submit.prevent on the form gets one submit with the button name and value', async () => {
   await h.mount('ButtonForms');
   await h.page.locator('#b-plain').click();
