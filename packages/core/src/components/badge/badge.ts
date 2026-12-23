@@ -3,6 +3,7 @@ import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { announce } from '../../a11y/announce';
 import { isHiddenFromAssistiveTech } from '../../a11y/aria';
+import { notifyNameText } from '../../a11y/name-text';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { devWarn } from '../../config/dev';
 import { explicitDir } from '../../bases/icon-base';
@@ -184,8 +185,14 @@ export class GlassBadge extends GlassElement {
     this.setCustomState('dir-ltr', dir === 'ltr');
   }
 
+  /** @internal The text of the anchored content and of the badge (its `label`, else what it shows), for a row's name. */
+  _nameText(content: string): string {
+    return `${content} ${this.label || this.#compute().text}`;
+  }
+
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    if (changed.has('count') || changed.has('text') || changed.has('max') || changed.has('label')) notifyNameText(this);
     const target = this.#target;
     // Once per badge, also when the dot only appears later (the count is removed).
     if (!this.#warnedDot && target.kind === 'dot' && !this.label && this.getAttribute('aria-hidden') !== 'true') {

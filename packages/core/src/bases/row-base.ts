@@ -1,5 +1,6 @@
 import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import type { GlassNameTextSource } from '../a11y/name-text';
 import { GlassDisclosureChevron } from '../components/disclosure-chevron/disclosure-chevron';
 import { GlassTablerIcon } from '../components/tabler-icon/tabler-icon';
 import { GlassElement, type GlassPlatform } from '../glass-element';
@@ -197,9 +198,8 @@ export abstract class GlassRowBase extends GlassElement {
 
   /**
    * @internal Called by the `glass-swipe-actions` of the row: names the row by all of its own content (leading, title, subtitle,
-   * trailing, accessory; not the actions), for a row whose name would otherwise be empty (a focusable `listitem`) or would take in
-   * the actions (an open `option`). The name is on `ElementInternals`, so an `aria-label` of the app wins. It follows the content
-   * while it is on.
+   * trailing, accessory; not the actions), for a row whose name would otherwise be empty (a focusable `listitem`). The name is on
+   * `ElementInternals`, so an `aria-label` of the app wins. It follows the content while it is on.
    */
   _setContentLabel(on: boolean): void {
     if (!on) {
@@ -216,6 +216,11 @@ export abstract class GlassRowBase extends GlassElement {
     this.#applyContentLabel();
   }
 
+  /** @internal Called by an element in the row whose `name`, `label` or `count` changed: those are not seen by the observer. */
+  _nameTextChanged(): void {
+    if (this.#labelObserver) this.#applyContentLabel();
+  }
+
   #applyContentLabel(): void {
     // In the order of the slots in the template, which is the order of a name from content. The swipe actions have their own slot.
     const parts: string[] = [];
@@ -228,12 +233,20 @@ export abstract class GlassRowBase extends GlassElement {
     if (this.internals.ariaLabel !== label) this.internals.ariaLabel = label;
   }
 
-  /** What a node adds to a name from content: its text, the `aria-label` or `alt` of an element, nothing when it is hidden. */
+  /**
+   * What a node adds to a name from content: its text; the `aria-label`, the own name text (avatar, icon, badge) or the `alt` of
+   * an element; nothing when it is hidden.
+   */
   #nameText(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
     if (!(node instanceof Element) || node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true') return '';
-    const own = node.getAttribute('aria-label') || node.getAttribute('alt');
-    return own ? ` ${own} ` : Array.from(node.childNodes, (child) => this.#nameText(child)).join('');
+    const label = node.getAttribute('aria-label');
+    if (label) return ` ${label} `;
+    const content = () => Array.from(node.childNodes, (child) => this.#nameText(child)).join('');
+    const source = node as Element & Partial<GlassNameTextSource>;
+    if (source._nameText) return ` ${source._nameText(content())} `;
+    const alt = node.getAttribute('alt');
+    return alt ? ` ${alt} ` : content();
   }
 
   /** The selection the row had when it first connected: what a form reset goes back to. */

@@ -505,8 +505,9 @@ export class GlassSwipeActions extends GlassElement {
     const has = this.#hasLeading || this.#hasTrailing;
     if (findRowOwner(row)?.rowsSelectable === true) {
       this.#tabindexAdded = false;
-      // An option takes its name from its content, which takes in the actions of an open side (closed sides are inert).
-      row._setContentLabel(has && this.open !== '');
+      // An option keeps the natural name from its content, closed and open (S14-m): no label of ours, also not one left from
+      // before the list became selectable.
+      row._setContentLabel(false);
       return;
     }
     const free = !row.disabled && row.accessory !== 'disclosure';

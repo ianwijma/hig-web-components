@@ -893,8 +893,7 @@ test('axe: a selectable list is clean closed; open, only the buttons inside an o
   await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('leading'));
   await settle();
   // An option holds no controls (APG), and the revealed actions are controls inside the open row: axe `nested-interactive` (S14).
-  // The name of an open option is the content of the row only, so axe also finds the visible text of the actions missing from it.
-  expect(await axe()).toEqual(['label-content-name-mismatch: #r0', 'nested-interactive: #r0']);
+  expect(await axe()).toEqual(['nested-interactive: #r0']);
 }, 60_000);
 
 test('an option of a selectable list: the closed actions are not in the accessibility tree and the name of the option does not hold their text', async () => {
@@ -947,36 +946,43 @@ test('a static row that the actions made focusable is named by its content, and 
   expect(await rowNames('listitem')).toEqual(['', '']);
 });
 
-test('an option with swipe actions is named by all of its own content, closed and open, never by the actions', async () => {
+test('an option with swipe actions keeps the natural name from its content, closed and open', async () => {
   if (engineName !== 'chromium') return;
   await mount(markup({ list: 'selection="single"', actions: RICH_ROW }));
   expect(await rowNames('option')).toEqual(['Ann Message 0 Lunch 3 unread']);
   await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
   await settle();
-  expect(await rowNames('option')).toEqual(['Ann Message 0 Lunch 3 unread']);
-  // The name follows the content while the row is open.
-  await page.evaluate(() => {
-    document.querySelector('#r0 img')!.setAttribute('alt', 'Bob');
-    document.querySelector('#r0 [slot="trailing"]')!.textContent = '4 unread';
-  });
-  await afterRender();
-  expect(await rowNames('option')).toEqual(['Bob Message 0 Lunch 4 unread']);
-  // Closed again: the name comes from the content, with no label of ours.
+  // Open, the revealed group is content of the option too (S14-m): Chromium takes its label, which comes first in the row.
+  expect(await rowNames('option')).toEqual(['Message actions Ann Message 0 Lunch 3 unread']);
   await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).close());
   await settle();
-  expect(await rowNames('option')).toEqual(['Bob Message 0 Lunch 4 unread']);
-  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('leading'));
-  await settle();
+  expect(await rowNames('option')).toEqual(['Ann Message 0 Lunch 3 unread']);
+});
+
+test('the name of a focusable static row follows the name, label and count of the elements in it', async () => {
+  if (engineName !== 'chromium') return;
+  await page.evaluate(() => window.glassSwipe.defineNamed());
+  const content = `<glass-avatar slot="leading" name="Ann Lee"></glass-avatar><glass-tabler-icon slot="trailing" label="Flagged"></glass-tabler-icon><span slot="trailing"><glass-badge count="3"></glass-badge></span>${ACTIONS}`;
+  await mount(markup({ actions: content }));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Ann Lee Message 0 Flagged 3', '']);
+  await page.evaluate(() => document.querySelector('#r0 glass-avatar')!.setAttribute('name', 'Bob Ray'));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Bob Ray Message 0 Flagged 3', '']);
+  await page.evaluate(() => document.querySelector('#r0 glass-tabler-icon')!.setAttribute('label', 'Pinned'));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Bob Ray Message 0 Pinned 3', '']);
+  // A property, not the attribute: neither of the three reflects.
+  await page.evaluate(() => ((document.querySelector('#r0 glass-badge') as HTMLElement & { count: number }).count = 120));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Bob Ray Message 0 Pinned 99+', '']);
+  // Slotted content that changes is picked up too, and an `aria-label` of the app still wins.
+  await page.evaluate(() => document.querySelector('#r0 glass-tabler-icon')!.remove());
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Bob Ray Message 0 99+', '']);
   await page.evaluate(() => document.getElementById('r0')!.setAttribute('aria-label', 'Mail from Ann'));
   await afterRender();
-  expect(await rowNames('option')).toEqual(['Mail from Ann']);
-  // Without the actions the name comes from the content again.
-  await page.evaluate(() => {
-    document.getElementById('r0')!.removeAttribute('aria-label');
-    document.querySelector('glass-swipe-actions')!.remove();
-  });
-  await afterRender();
-  expect(await rowNames('option')).toEqual(['Bob Message 0 Lunch 4 unread']);
+  expect(await rowNames('listitem')).toEqual(['Mail from Ann', '']);
 });
 
 test('without a row the element warns once and does nothing', async () => {
