@@ -6,27 +6,15 @@ import {
   GlassFormSheet,
   GlassFullScreenCover,
   GlassPageSheet,
-  registerRenderer,
   resetConfig,
-  setGlassBackdrop,
-  webglRenderer,
+  resolveSetting,
 } from '../../packages/core/src/index';
 
 const api = {
   configure,
   resetConfig,
+  resolveSetting,
   defineAll: () => define(GlassConfig, GlassPageSheet, GlassFormSheet, GlassFullScreenCover),
-  /** Registers the WebGL renderer and declares a one-colour page backdrop, so that `webgl` can be drawn. */
-  useWebgl: () => {
-    registerRenderer(webglRenderer);
-    const canvas = document.createElement('canvas');
-    canvas.width = 8;
-    canvas.height = 8;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = 'rgb(255, 150, 20)';
-    context.fillRect(0, 0, 8, 8);
-    setGlassBackdrop(canvas);
-  },
 };
 
 declare global {

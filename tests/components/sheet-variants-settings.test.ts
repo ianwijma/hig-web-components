@@ -2,6 +2,8 @@
 // steps (component, `<glass-config>` area, global `configure()`, default). The cover is not glass and has no drag, so only platform,
 // colour scheme and motion apply to it. `contrast` and `transparency` are global-only settings: their steps are the root attribute,
 // `configure()`, the media query (contrast only: no engine emulates Reduce Transparency here) and the default (D: Q7).
+// `renderer` is checked as the setting the surface resolves, not as the renderer that draws: without WebGL (CI Firefox) a surface
+// that asks for `webgl` draws with CSS.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
@@ -30,10 +32,7 @@ beforeAll(async () => {
   });
   const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
   code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-  // The software rasteriser lets headless Chromium make a WebGL 2 context.
-  browser = await { chromium, webkit, firefox }[engineName].launch(
-    engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-rasterization'] } : {},
-  );
+  browser = await { chromium, webkit, firefox }[engineName].launch();
 }, 60_000);
 
 afterAll(async () => {
@@ -80,7 +79,6 @@ const STEPS: Record<Setting, { global: unknown; area: string; component: string;
 async function mount(tag: string): Promise<void> {
   await page.evaluate(async (tag) => {
     window.glassSheetVariantsSettings.defineAll();
-    window.glassSheetVariantsSettings.useWebgl();
     document.body.style.margin = '0';
     document.body.innerHTML = `<glass-config id="area"><${tag} id="s" aria-label="Test" grabber-label="Resize sheet" detents="medium large"><p>Text of the sheet.</p></${tag}></glass-config>`;
     const element = document.getElementById('s') as HTMLElement & { show(): Promise<boolean> };
@@ -120,7 +118,8 @@ async function drag(): Promise<string> {
   await page.mouse.down();
   await page.mouse.move(x, y + 40, { steps: 8 });
   const dragging = await page.evaluate(() => document.getElementById('s')!.matches(':state(dragging)'));
-  await page.waitForTimeout(300);
+  // Back to the start before the release: the last movement is upward, so the release can never dismiss the sheet.
+  await page.mouse.move(x, y, { steps: 8 });
   await page.mouse.up();
   return dragging ? 'drags' : 'still';
 }
@@ -130,11 +129,11 @@ function observe(setting: Setting): Promise<string> {
   return page.evaluate((setting) => {
     const el = document.getElementById('s')!;
     const shadow = el.shadowRoot!;
-    const surface = shadow.querySelector('glass-surface') as (HTMLElement & { activeRenderer: string }) | null;
+    const surface = shadow.querySelector('glass-surface');
     const state = (host: Element, prefix: string, names: string[]): string => names.filter((name) => host.matches(`:state(${prefix}-${name})`)).join();
     if (setting === 'platform') return state(el, 'platform', ['ios', 'macos']);
     if (setting === 'motion') return state(el, 'motion', ['full', 'reduced', 'none']);
-    if (setting === 'renderer') return surface!.activeRenderer;
+    if (setting === 'renderer') return window.glassSheetVariantsSettings.resolveSetting(surface!, 'renderer');
     if (setting === 'glassLevel') return state(surface!, 'glass-level', ['frosted', 'thick', 'regular', 'thin', 'clear']);
     // The colour scheme shows in the background: of the large look of a sheet, of the dialog of the cover.
     const background = getComputedStyle(shadow.querySelector('.opaque') ?? shadow.querySelector('dialog')!).backgroundColor;
@@ -143,15 +142,13 @@ function observe(setting: Setting): Promise<string> {
   }, setting);
 }
 
-/** Waits for the value (a surface takes a new renderer some frames later), then asserts it. */
+/** Lets the elements finish the update that a change of a setting asked for, then asserts the value. */
 async function expectValue(setting: Setting, expected: string, step: string): Promise<void> {
-  const end = Date.now() + (setting === 'renderer' ? 25_000 : 5_000);
-  let seen = await observe(setting);
-  while (seen !== expected && setting !== 'gestures' && Date.now() < end) {
-    await page.waitForTimeout(50);
-    seen = await observe(setting);
-  }
-  expect(`${step}: ${seen}`).toBe(`${step}: ${expected}`);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    await (document.getElementById('s') as HTMLElement & { updateComplete: Promise<unknown> }).updateComplete;
+  });
+  expect(`${step}: ${await observe(setting)}`).toBe(`${step}: ${expected}`);
 }
 
 const attribute = (id: 'area' | 's', name: string, value: string | null): Promise<void> =>
