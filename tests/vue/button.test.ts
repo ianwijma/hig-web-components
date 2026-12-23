@@ -45,6 +45,21 @@ test('S21: the action sheet and the activity view work through the wrappers: val
   await h.page.waitForFunction(() => document.getElementById('closes')!.textContent === '2');
 });
 
+test('S22: a panel works through the wrapper: place, size, labels, @close', async () => {
+  await h.mount('Dialogs');
+  const result = await h.page.evaluate(async () => {
+    const panel = document.getElementById('panel') as HTMLElement & { show(): Promise<boolean>; close(): Promise<boolean> };
+    await panel.show();
+    const dialog = panel.shadowRoot!.querySelector('dialog')!;
+    const buttons = [...panel.shadowRoot!.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'));
+    const box = [dialog.style.getPropertyValue('--_x'), dialog.offsetWidth];
+    await panel.close();
+    return { buttons, box };
+  });
+  expect(result).toEqual({ buttons: ['Verplaats', 'Close'], box: ['40', 300] });
+  await h.page.waitForFunction(() => document.getElementById('closes')!.textContent === '1');
+});
+
 test('B9: @submit.prevent on the form gets one submit with the button name and value', async () => {
   await h.mount('ButtonForms');
   await h.page.locator('#b-plain').click();

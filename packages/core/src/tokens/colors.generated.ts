@@ -43,6 +43,8 @@ export const colorTokenStyles = css`
   --glass-color-scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.2));
   --glass-color-alert-scrim: light-dark(rgb(41 41 58 / 0.23), rgb(41 41 58 / 0.23));
   --glass-color-sheet-grabber: light-dark(rgb(204 204 204), rgb(51 51 51));
+  --glass-color-panel-background: light-dark(rgb(255 255 255), rgb(30 30 30));
+  --glass-color-panel-stroke: light-dark(rgb(255 255 255 / 0), rgb(255 255 255 / 0.2));
   --glass-color-selection-inactive: light-dark(rgb(220 220 220), rgb(70 70 70));
   --glass-color-selection-text: light-dark(rgb(255 255 255), rgb(255 255 255));
   --glass-color-field-fill-ios: light-dark(rgb(120 120 128 / 0.16), rgb(118 118 128 / 0.12));

@@ -7,7 +7,7 @@ import { GlassActivityView } from '../../packages/core/src/components/activity-v
 import { releaseStartPoint } from './sheet-preview';
 
 /** What the layer needs of a preview. */
-interface Framed extends HTMLElement {
+export interface Framed extends HTMLElement {
   dialog(): HTMLDialogElement | null;
 }
 
@@ -15,7 +15,7 @@ interface Framed extends HTMLElement {
  * The modal layer of a preview: the dialog opens as a plain (non-modal) dialog inside the frame, with no top layer,
  * no scroll lock and no stack. It answers what the dialog base asks of a layer.
  */
-class PreviewLayer {
+export class PreviewLayer {
   open = false;
   returnValue = '';
   readonly modal = true;
@@ -26,6 +26,8 @@ class PreviewLayer {
   }
 
   setModal(): void {}
+
+  raise(): void {}
 
   async show(): Promise<boolean> {
     const dialog = this.#host.dialog();
@@ -113,7 +115,7 @@ function frame(content: TemplateResult): TemplateResult {
 }
 
 /** A dialog in a frame takes no focus: the page has many of them, and the keyboard run of the stories starts from the start of the page. */
-function dropFocus(host: HTMLElement): void {
+export function dropFocus(host: HTMLElement): void {
   const inside = (document.activeElement && host.contains(document.activeElement) ? document.activeElement : host.shadowRoot?.activeElement) as HTMLElement | null;
   if (!inside) return;
   inside.blur();

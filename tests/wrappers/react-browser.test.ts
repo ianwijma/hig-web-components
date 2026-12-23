@@ -915,6 +915,21 @@ describe('action sheet and activity view (S21)', () => {
   });
 });
 
+describe('panel (S22)', () => {
+  test('opens at the place and size of its props, leaves the page usable and calls onClose once', async () => {
+    await mount('panel');
+    const box = await page.evaluate(async () => {
+      const panel = document.getElementById('panel') as HTMLElement & { show(): Promise<boolean> };
+      await panel.show();
+      const dialog = panel.shadowRoot!.querySelector('dialog')!;
+      return [dialog.style.getPropertyValue('--_x'), dialog.style.getPropertyValue('--_y'), dialog.offsetWidth, dialog.matches(':modal'), document.activeElement!.id];
+    });
+    expect(box).toEqual(['40', '30', 300, false, 'field']);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.reactFixture.counts.close === 1);
+  });
+});
+
 describe('slots', () => {
   test('a child with slot="icon" lands in the icon slot, other children in the default slot', async () => {
     await mount('slots');

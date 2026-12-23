@@ -119,6 +119,7 @@ export abstract class GlassDialogBase extends GlassElement {
       },
       exitMotion: () => this.#exitMotion(),
       switchable: () => this.isSwitchable(),
+      modeless: () => this.isModeless(),
       modalChanged: () => this.didChangeModal(),
     });
     // A `returnValue` set before `define()` is an own property that hides the accessor: move it into our state.
@@ -254,6 +255,15 @@ export abstract class GlassDialogBase extends GlassElement {
    * what a modal does (the inert page, the scroll lock, Esc and light dismiss). Default: `false`, a native modal.
    */
   protected isSwitchable(): boolean {
+    return false;
+  }
+
+  /**
+   * Read when the dialog opens: whether it never blocks the page (a floating panel). It is in the top layer, the page stays usable
+   * (not inert, no scroll lock, no scrim), a click on the page does not close it, and Esc closes it only while the focus is inside.
+   * Default: `false`, a modal.
+   */
+  protected isModeless(): boolean {
     return false;
   }
 

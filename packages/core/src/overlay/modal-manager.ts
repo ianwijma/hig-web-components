@@ -32,6 +32,8 @@ export interface ManagedModal {
   readonly closing: boolean;
   /** Lets go of the modal without events: the lock, the slot and the listeners. Used when its dialog left the document. */
   release(): void;
+  /** Puts a dialog that is not modal above the others that are not modal. */
+  raise?(): void;
 }
 
 /** One open dialog on the stack and the one it was opened in. */
@@ -116,7 +118,7 @@ export function modalsOver(modal: ManagedModal): ManagedModal[] {
   return index === -1 ? [] : stack.slice(index + 1).map((entry) => entry.modal);
 }
 
-/** Moves a dialog that became modal again to the top of the stack: `showModal()` put it on top of the top layer. Its parent stays. */
+/** Moves a dialog to the top of the stack: it entered the top layer again (`ModalController.raise()`). Its parent stays. */
 export function raiseModal(modal: ManagedModal): void {
   const index = stack.findIndex((entry) => entry.modal === modal);
   if (index === -1) return;
@@ -191,13 +193,15 @@ export function flatContains(ancestor: Node, node: Node | null): boolean {
  * close. When the host is inside one, only those are returned (the caller waits for them). Otherwise the parent is
  * found by {@link parentFor}. Without one, every modal that blocks is closed; a dialog that is open without being
  * modal stays (D: S11-o), unless it is inside one that closes (that one closes it first).
+ *
+ * `blocks` is whether the dialog that opens is a modal. One that is not (a panel, S22) closes nothing.
  */
-export function modalsToClose(host: HTMLElement, opener: Element | null): ManagedModal[] {
+export function modalsToClose(host: HTMLElement, opener: Element | null, blocks = true): ManagedModal[] {
   prune();
   if (stack.length === 0) return [];
   const closingParents = stack.filter(({ modal }) => modal.closing && flatContains(modal.dialog, host)).map((entry) => entry.modal);
   if (closingParents.length > 0) return closingParents.reverse();
-  if (parentFor(host, opener)) return [];
+  if (!blocks || parentFor(host, opener)) return [];
   return stack
     .filter((entry) => entry.modal.modal)
     .map((entry) => entry.modal)

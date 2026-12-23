@@ -186,6 +186,7 @@ export const metricTokenStyles = css`
   --glass-radius-popover: 38px;
   --glass-radius-sheet: 38px;
   --glass-radius-alert: 34px;
+  --glass-radius-panel: 26px;
   --glass-radius-menu-item: 100px;
   --glass-radius-menu-tile: 20px;
   --glass-radius-small: 12px;
@@ -338,6 +339,12 @@ export const metricTokenStyles = css`
   --glass-size-activity-item-width: 76px;
   --glass-size-activity-row-height: 48px;
   --glass-size-activity-preview: 40px;
+  --glass-size-panel-title-bar: 44px;
+  --glass-size-panel-width: 300px;
+  --glass-size-panel-min-width: 180px;
+  --glass-size-panel-min-height: 100px;
+  --glass-size-panel-resize-edge: 6px;
+  --glass-size-panel-resize-corner: 20px;
   --glass-size-split-pane-width: 320px;
   --glass-size-split-pane-min-width: 200px;
   --glass-size-split-pane-max-width: 480px;
@@ -423,6 +430,9 @@ export const metricTokenStyles = css`
   --glass-tip-close-size: 28px;
   --glass-collection-lift-scale: 1.05;
   --glass-shadow-collection-lift: 0 8px 24px rgb(0 0 0 / 0.25);
+  --glass-shadow-panel: 0 5px 20px rgb(0 0 0 / 0.3), 0 0 1px rgb(0 0 0 / 0.8);
+  --glass-shadow-panel-inactive: 0 2px 8px rgb(0 0 0 / 0.2), 0 0 1px rgb(0 0 0 / 0.8);
+  --glass-panel-from-scale: 0.96;
   --glass-app-icon-radius-ratio: 0.2237;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
@@ -615,6 +625,7 @@ export const metricTokenStyles = css`
   --glass-radius-popover: 20px;
   --glass-radius-sheet: 16px;
   --glass-radius-alert: 10px;
+  --glass-radius-panel: 15px;
   --glass-radius-menu-item: 8px;
   --glass-radius-menu-tile: 20px;
   --glass-radius-small: 6px;
@@ -767,6 +778,12 @@ export const metricTokenStyles = css`
   --glass-size-activity-item-width: 64px;
   --glass-size-activity-row-height: 28px;
   --glass-size-activity-preview: 32px;
+  --glass-size-panel-title-bar: 31px;
+  --glass-size-panel-width: 260px;
+  --glass-size-panel-min-width: 140px;
+  --glass-size-panel-min-height: 80px;
+  --glass-size-panel-resize-edge: 6px;
+  --glass-size-panel-resize-corner: 16px;
   --glass-size-split-pane-width: 320px;
   --glass-size-split-pane-min-width: 200px;
   --glass-size-split-pane-max-width: 480px;
@@ -852,6 +869,9 @@ export const metricTokenStyles = css`
   --glass-tip-close-size: 20px;
   --glass-collection-lift-scale: 1.03;
   --glass-shadow-collection-lift: 0 6px 18px rgb(0 0 0 / 0.25);
+  --glass-shadow-panel: 0 5px 20px rgb(0 0 0 / 0.3), 0 0 1px rgb(0 0 0 / 0.8);
+  --glass-shadow-panel-inactive: 0 2px 8px rgb(0 0 0 / 0.2), 0 0 1px rgb(0 0 0 / 0.8);
+  --glass-panel-from-scale: 0.96;
   --glass-app-icon-radius-ratio: 0.2237;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));

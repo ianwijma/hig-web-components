@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassPanel, GlassSurface, GlassSwitch, GlassTablerIcon, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -365,6 +365,12 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
     </GlassActionSheet>
   ),
   'activity-view': () => <GlassActivityView id="view" heading="Trip" share="apple" platform="ios" files={[new File(['a'], 'a.txt')]} onClose={() => bump('close')} />,
+  // S22: a panel with its place and size as numbers, and `onClose`
+  panel: () => (
+    <GlassPanel id="panel" heading="Fonts" x={40} y={30} width={300} onClose={() => bump('close')}>
+      <input id="field" />
+    </GlassPanel>
+  ),
   slots: () => (
     <GlassButton id="btn">
       <GlassTablerIcon id="icon" slot="icon" icon={tablerHome} />
