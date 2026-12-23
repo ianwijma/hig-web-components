@@ -471,6 +471,7 @@ export class GlassSwipeActions extends GlassElement {
     row._setSwipeOffset?.(null);
     if (this.#tabindexAdded && row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
     this.#tabindexAdded = false;
+    row._setContentLabel?.(false);
     this.#removeShortcuts();
     this.#boundRow = null;
   }
@@ -504,6 +505,8 @@ export class GlassSwipeActions extends GlassElement {
     const has = this.#hasLeading || this.#hasTrailing;
     if (findRowOwner(row)?.rowsSelectable === true) {
       this.#tabindexAdded = false;
+      // An option takes its name from its content, which would take in the actions.
+      row._setContentLabel(has);
       return;
     }
     const free = !row.disabled && row.accessory !== 'disclosure';
@@ -514,6 +517,8 @@ export class GlassSwipeActions extends GlassElement {
       if (row.getAttribute('tabindex') === '0') row.removeAttribute('tabindex');
       this.#tabindexAdded = false;
     }
+    // A `listitem` takes no name from its content, so the Tab stop we added would be unnamed.
+    row._setContentLabel(this.#tabindexAdded);
   }
 
   /** The element that takes the focus of the row: the row, or the native button of an action row. */
@@ -643,6 +648,7 @@ export class GlassSwipeActions extends GlassElement {
     // glass-allow-value: the width that the swipe has revealed so far, measured from the pointer, not a design value
     this.style.setProperty('--_reveal-trailing', `${Math.max(-position, 0)}px`);
     this.setCustomState('full-swipe', this.#armed(position) !== null);
+    this.setCustomState('moved', position !== 0);
   }
 
   /** The side whose full swipe is armed at this offset, or `null`. */

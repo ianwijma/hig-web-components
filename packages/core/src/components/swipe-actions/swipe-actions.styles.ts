@@ -44,6 +44,10 @@ export const swipeActionsStyles = css`
   .side[hidden] {
     display: none;
   }
+  /* A selectable list only (the closed sides are inert there): at rest they are behind the row, so nothing shows them as text of the option. */
+  :host(:not(:state(moved))) .side[inert] {
+    visibility: hidden;
+  }
   .leading {
     inset-inline-start: 0;
     min-inline-size: var(--_reveal-leading, 0);

@@ -180,12 +180,44 @@ export abstract class GlassRowBase extends GlassElement {
 
   /** The value of the row: `value`, else the trimmed text of the title slot. */
   get itemValue(): string {
-    if (this.value !== '') return this.value;
+    return this.value !== '' ? this.value : this.#slotText('');
+  }
+
+  /** The trimmed text of the light children in a slot (`''` is the default slot, which holds the title). */
+  #slotText(slot: string): string {
     let text = '';
     for (const node of this.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE || (node instanceof Element && !node.hasAttribute('slot'))) text += node.textContent ?? '';
+      const inSlot = node instanceof Element ? (node.getAttribute('slot') ?? '') === slot : node.nodeType === Node.TEXT_NODE && slot === '';
+      if (inSlot) text += node.textContent ?? '';
     }
     return text.replace(/\s+/g, ' ').trim();
+  }
+
+  #labelObserver: MutationObserver | undefined;
+
+  /**
+   * @internal Called by the `glass-swipe-actions` of the row: names the row by its own text (title and subtitle), for a row whose
+   * name would otherwise be empty (a focusable `listitem`) or would take in the actions (an `option`). The name is on
+   * `ElementInternals`, so an `aria-label` of the app wins. It follows the text while it is on.
+   */
+  _setContentLabel(on: boolean): void {
+    if (!on) {
+      if (!this.#labelObserver) return;
+      this.#labelObserver.disconnect();
+      this.#labelObserver = undefined;
+      this.internals.ariaLabel = null;
+      return;
+    }
+    if (!this.#labelObserver) {
+      this.#labelObserver = new MutationObserver(() => this.#applyContentLabel());
+      this.#labelObserver.observe(this, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['slot'] });
+    }
+    this.#applyContentLabel();
+  }
+
+  #applyContentLabel(): void {
+    const label = [this.#slotText(''), this.#slotText('subtitle')].filter(Boolean).join(' ') || null;
+    if (this.internals.ariaLabel !== label) this.internals.ariaLabel = label;
   }
 
   /** The selection the row had when it first connected: what a form reset goes back to. */

@@ -890,7 +890,8 @@ test('axe: a selectable list is clean closed; open, only the buttons inside an o
   await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('leading'));
   await settle();
   // An option holds no controls (APG), and the revealed actions are controls inside the open row: axe `nested-interactive` (S14).
-  expect(await axe()).toEqual(['nested-interactive: #r0']);
+  // The name of the option is the text of the row only, so axe also finds the visible text of the actions missing from it.
+  expect(await axe()).toEqual(['label-content-name-mismatch: #r0', 'nested-interactive: #r0']);
 }, 60_000);
 
 test('an option of a selectable list: the closed actions are not in the accessibility tree and the name of the option does not hold their text', async () => {
@@ -901,6 +902,65 @@ test('an option of a selectable list: the closed actions are not in the accessib
   const names = nodes.filter((node) => !node.ignored).map((node) => node.name?.value ?? '');
   expect(names.some((name) => /Delete|Flag|Unread/.test(name))).toBe(false);
   expect(nodes.filter((node) => !node.ignored && node.role?.value === 'option').map((node) => node.name?.value)).toContain('Message 0');
+});
+
+/** The names of the rows (not the plain one) with a role, from the accessibility tree of Chromium. */
+async function rowNames(role: 'listitem' | 'option'): Promise<string[]> {
+  const session = await context.newCDPSession(page);
+  const { nodes } = (await session.send('Accessibility.getFullAXTree')) as { nodes: { role?: { value: string }; name?: { value: string }; ignored?: boolean }[] };
+  await session.detach();
+  return nodes.filter((node) => !node.ignored && node.role?.value === role).map((node) => node.name?.value ?? '').filter((name) => name !== 'Plain');
+}
+
+const afterRender = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+/** A row with a title, a subtitle and a trailing value before its actions. */
+const FULL_ROW = `<span slot="subtitle">Lunch</span><span slot="trailing">09:41</span>${ACTIONS}`;
+
+test('a static row that the actions made focusable is named by its title and subtitle, and has the shortcuts', async () => {
+  if (engineName !== 'chromium') return;
+  await mount(markup({ actions: FULL_ROW }));
+  // The second row is the plain one: a `listitem` without actions has no name.
+  expect(await rowNames('listitem')).toEqual(['Message 0 Lunch', '']);
+  expect(await shortcuts()).toBe('ArrowLeft ArrowRight');
+  // The name follows the text.
+  await page.evaluate(() => {
+    const row = document.getElementById('r0')!;
+    row.firstChild!.textContent = 'Renamed';
+    row.querySelector('[slot="subtitle"]')!.textContent = 'Dinner';
+  });
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Renamed Dinner', '']);
+  // An `aria-label` of the app wins.
+  await page.evaluate(() => document.getElementById('r0')!.setAttribute('aria-label', 'Mail from Ann'));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Mail from Ann', '']);
+  // Without the actions the row has no Tab stop and no name of ours.
+  await page.evaluate(() => {
+    document.getElementById('r0')!.removeAttribute('aria-label');
+    document.querySelector('glass-swipe-actions')!.remove();
+  });
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['', '']);
+});
+
+test('an option with swipe actions is named by the text of the row only, closed and open', async () => {
+  if (engineName !== 'chromium') return;
+  await mount(markup({ list: 'selection="single"', actions: FULL_ROW }));
+  expect(await rowNames('option')).toEqual(['Message 0 Lunch']);
+  await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));
+  await settle();
+  expect(await rowNames('option')).toEqual(['Message 0 Lunch']);
+  await page.evaluate(() => document.getElementById('r0')!.setAttribute('aria-label', 'Mail from Ann'));
+  await afterRender();
+  expect(await rowNames('option')).toEqual(['Mail from Ann']);
+  // Without the actions the name comes from the content again.
+  await page.evaluate(() => {
+    document.getElementById('r0')!.removeAttribute('aria-label');
+    document.querySelector('glass-swipe-actions')!.remove();
+  });
+  await afterRender();
+  expect(await rowNames('option')).toEqual(['Message 0 Lunch 09:41']);
 });
 
 test('without a row the element warns once and does nothing', async () => {
