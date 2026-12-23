@@ -985,6 +985,29 @@ test('the name of a focusable static row follows the name, label and count of th
   expect(await rowNames('listitem')).toEqual(['Mail from Ann', '']);
 });
 
+test('a badge that shows nothing adds nothing to the name of a focusable static row, not even its label', async () => {
+  if (engineName !== 'chromium') return;
+  await page.evaluate(() => window.glassSwipe.defineNamed());
+  await mount(markup({ actions: `<span slot="trailing"><glass-badge count="0" label="0 unread"></glass-badge></span>${ACTIONS}` }));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Message 0', '']);
+  const count = (value: number) => page.evaluate((next) => ((document.querySelector('#r0 glass-badge') as HTMLElement & { count: number }).count = next), value);
+  await count(3);
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Message 0 0 unread', '']);
+  await count(0);
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Message 0', '']);
+});
+
+test('an icon without a label stays out of the name of a focusable static row', async () => {
+  if (engineName !== 'chromium') return;
+  await page.evaluate(() => window.glassSwipe.defineNamed());
+  await mount(markup({ actions: `<glass-tabler-icon slot="trailing"></glass-tabler-icon>${ACTIONS}` }));
+  await afterRender();
+  expect(await rowNames('listitem')).toEqual(['Message 0', '']);
+});
+
 test('without a row the element warns once and does nothing', async () => {
   await mount('<glass-swipe-actions><glass-button slot="trailing">Delete</glass-button></glass-swipe-actions>');
   expect(warnings.filter((text) => text.includes('swipe-actions slot'))).toHaveLength(1);

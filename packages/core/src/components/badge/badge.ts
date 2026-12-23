@@ -187,7 +187,10 @@ export class GlassBadge extends GlassElement {
 
   /** @internal The text of the anchored content and of the badge (its `label`, else what it shows), for a row's name. */
   _nameText(content: string): string {
-    return `${content} ${this.label || this.#compute().text}`;
+    // A badge that shows nothing (a count of 0 or less) adds nothing, not even its label.
+    const shown = this.#compute();
+    if (shown.kind === 'empty') return content;
+    return `${content} ${this.label || shown.text}`;
   }
 
   protected override updated(changed: PropertyValues): void {
