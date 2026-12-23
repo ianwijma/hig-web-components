@@ -7,6 +7,18 @@
 /** The default accessible name of a close button (sheet close button, grabber, tip X). English, one constant. */
 export const DEFAULT_CLOSE_LABEL = 'Close';
 
+/** The default label of the cancel button of an action sheet (S21). English, one constant. The app replaces it with `cancel-label`. */
+export const DEFAULT_CANCEL_LABEL = 'Cancel';
+
+/** The default accessible name of the activity view (S21). English, one constant. The app replaces it with `label`. */
+export const DEFAULT_SHARE_LABEL = 'Share';
+
+/** The default labels of the built-in activities of the activity view (S21). English. The app replaces them with `copy-label`, `mail-label`, `message-label` and `save-label`. */
+export const DEFAULT_ACTIVITY_LABELS = { copy: 'Copy', mail: 'Mail', message: 'Message', save: 'Save' } as const;
+
+/** What the activity view shows and announces when a copy failed (S21). English, one constant. The app replaces it with `copy-error-label`. */
+export const DEFAULT_COPY_ERROR_LABEL = 'Could not copy';
+
 /** The default accessible name of the increase button of a stepper (S23-d). English, one constant. */
 export const DEFAULT_INCREASE_LABEL = 'Increase';
 
