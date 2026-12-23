@@ -3,6 +3,7 @@ import { property } from 'lit/decorators.js';
 import { GlassDialogBase } from '../../bases/dialog-base';
 import { devWarn } from '../../config/dev';
 import { define } from '../../define';
+import { choiceButtonStyles, isBlocked, prepareButton, roleOf, slottedElements, valueOf } from '../../interaction/choice-buttons';
 import type { MotionMap } from '../../motion/motion-map';
 import { GlassButton } from '../button/button';
 import { GlassSurface } from '../surface/surface';
@@ -96,7 +97,7 @@ export class GlassAlert extends GlassDialogBase {
   /** @internal The elements the template uses and the buttons the `alert()` helper makes. `define(GlassAlert)` registers them first (G26-e). */
   static dependencies = [GlassSurface, GlassButton];
 
-  static override styles: CSSResultGroup = [GlassDialogBase.styles, alertStyles];
+  static override styles: CSSResultGroup = [GlassDialogBase.styles, choiceButtonStyles, alertStyles];
 
   /** The alert scales from a little larger and fades in (`spring.snappy`), and fades out. Reduce Motion drops the scale, `none` the fade. The CSS transitions of the dialog play it. */
   static override motion: MotionMap = {
@@ -129,8 +130,7 @@ export class GlassAlert extends GlassDialogBase {
 
   /** The elements in the default slot: the buttons. */
   #buttons(): HTMLElement[] {
-    const slot = this.renderRoot?.querySelector<HTMLSlotElement>('slot:not([name])');
-    return (slot?.assignedElements({ flatten: true }) ?? []).filter((element): element is HTMLElement => element instanceof HTMLElement);
+    return slottedElements(this.renderRoot?.querySelector<HTMLSlotElement>('slot:not([name])'));
   }
 
   /** Watches the slotted content: text that is put into an empty `<span slot="heading">` later makes no `slotchange`. */
@@ -218,14 +218,8 @@ export class GlassAlert extends GlassDialogBase {
     });
   }
 
-  /** A `glass-button` without `variant` gets `bordered`. A `glass-button` or native `<button>` without `type` gets `button` (it must not submit a form around the alert). */
   #prepareButtons(): void {
-    for (const button of this.#buttons()) {
-      const glass = button.localName === 'glass-button';
-      if (!glass && button.localName !== 'button') continue;
-      if (glass && !button.hasAttribute('variant')) button.setAttribute('variant', 'bordered');
-      if (!button.hasAttribute('type')) button.setAttribute('type', 'button');
-    }
+    for (const button of this.#buttons()) prepareButton(button);
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -513,31 +507,6 @@ function showAlert(options: GlassAlertOptions): Promise<string | null> {
 }
 
 export { alert as glassAlert };
-
-/** The role of a button: the attribute, else the property of a `glass-button` that was set but not rendered yet. */
-function roleOf(button: HTMLElement): string {
-  return button.getAttribute('button-role') ?? (button as HTMLElement & { buttonRole?: string }).buttonRole ?? 'normal';
-}
-
-/** What a button chooses: its `value` property when it is a non-empty string (a `glass-button` property that frameworks set does not reflect), else the `value` attribute, else its trimmed text. */
-function valueOf(button: HTMLElement): string {
-  const property = (button as HTMLElement & { value?: unknown }).value;
-  if (typeof property === 'string' && property !== '') return property;
-  const value = button.getAttribute('value');
-  return value !== null && value !== '' ? value : (button.textContent ?? '').trim();
-}
-
-/** A button that cannot be pressed: disabled (own, `aria-disabled`) or loading. */
-function isBlocked(button: HTMLElement): boolean {
-  const state = button as HTMLElement & { disabled?: boolean; loading?: boolean };
-  return (
-    button.hasAttribute('disabled') ||
-    state.disabled === true ||
-    button.getAttribute('aria-disabled') === 'true' ||
-    button.hasAttribute('loading') ||
-    state.loading === true
-  );
-}
 
 /** The width a button needs for its label on one line: the text, the padding and any visible icon, in layout px. */
 function neededWidth(button: HTMLElement): number {

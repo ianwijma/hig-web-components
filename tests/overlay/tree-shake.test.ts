@@ -115,6 +115,33 @@ test('importing GlassAlert registers nothing: alert() defines the tags when it i
   expect(topLevelCalls).toEqual([]);
 });
 
+const ACTION_SHEET_MARKERS = ['placement-anchored', 'cancel-label'];
+const ACTIVITY_VIEW_MARKERS = ['placement-anchored', 'web-share', 'mailto:'];
+
+test('importing GlassActionSheet ships the sheet and the modal code, and no share, collection, popover layer or detent code', async () => {
+  const code = await bundle('./tree-shake-action-sheet.ts');
+  for (const marker of [...ACTION_SHEET_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  for (const marker of ['mailto:', 'glass-reorder', '--glass-popover-anchor-', '--glass-sheet-offset']) expect(code).not.toContain(marker);
+});
+
+test('importing other parts of the package ships no action sheet or activity view code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  for (const marker of ['placement-anchored', 'cancel-label', 'mailto:']) expect(code).not.toContain(marker);
+});
+
+for (const [name, entry, markers] of [
+  ['GlassActionSheet', './tree-shake-action-sheet.ts', ACTION_SHEET_MARKERS],
+  ['GlassActivityView', './tree-shake-activity-view.ts', ACTIVITY_VIEW_MARKERS],
+] as const) {
+  // The activity view brings the collection and its menu, a large bundle: more than the default 5 seconds on a busy machine.
+  test(`importing ${name} registers nothing and runs nothing`, async () => {
+    const code = await bundle(entry);
+    for (const marker of markers) expect(code).toContain(marker);
+    expect(code).not.toContain('customElements.define');
+    expect(code.split('\n').filter((line) => /^(?:document|window|globalThis|navigator)\./.test(line))).toEqual([]);
+  }, 20_000);
+}
+
 test('importing the modal layer and announce() in Bun without a DOM does not throw', async () => {
   expect(typeof (globalThis as { document?: unknown }).document).toBe('undefined');
   const modal = await import('../../packages/core/src/overlay/modal');
