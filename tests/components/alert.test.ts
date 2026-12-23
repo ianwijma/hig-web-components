@@ -258,6 +258,26 @@ test('a native button works as a choice too', async () => {
   expect(await onAlert((el) => el.returnValue)).toBe('yes');
 });
 
+test('native buttons: a destructive one is red, a disabled one is dimmed', async () => {
+  await mount(alertMarkup('', '<button id="n">Keep</button><button id="r" button-role="destructive" disabled>Delete</button>'));
+  await open();
+  const looks = await page.evaluate(() => {
+    const read = (id: string): string[] => {
+      const style = getComputedStyle(document.getElementById(id)!);
+      return [style.color, style.opacity];
+    };
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--glass-color-red-text)';
+    document.getElementById('a')!.append(probe);
+    const red = getComputedStyle(probe).color;
+    probe.remove();
+    return { red, normal: read('n'), destructive: read('r') };
+  });
+  expect(looks.destructive).toEqual([looks.red, '0.5']);
+  expect(looks.normal[0]).not.toBe(looks.red);
+  expect(looks.normal[1]).toBe('1');
+});
+
 // Esc and the backdrop
 
 test('Esc fires cancel and closes with the value of the cancel button', async () => {

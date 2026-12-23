@@ -295,8 +295,8 @@ Columns:
 | C4-14 | Sheets | `glass-form-sheet` | Sheets (form sheet) | Small centred sheet in regular width | yes | enter/exit, drag | `<dialog>` | no | C4-12 base | iPadOS, visionOS |
 | C4-15 | Sheets | `glass-full-screen-cover` | Sheets (full-screen modal) | Covers the whole screen | no | enter/exit | `<dialog>` | no | C4-12 base | iOS |
 | C4-16 | Dialogs | `glass-alert` | Alerts | Title, message, up to 3 buttons, `alert()` helper | yes | enter/exit | `<dialog>` | no | G15, C1-01, C0-01 | all |
-| C4-17 | Dialogs | `glass-action-sheet` | Action sheets | Choices; bottom stack or popover | yes | enter/exit | `<dialog>` | no | C4-12 base, C4-01, C1-01 | iOS, watchOS, visionOS (macOS as alert) |
-| C4-18 | Dialogs | `glass-activity-view` | Activity views | Share: Web Share first, own sheet on config | yes | enter/exit | `navigator.share` | no | C4-12 base, C3-05 | iOS, visionOS (macOS share menu) |
+| C4-17 | Dialogs | `glass-action-sheet` | Action sheets | Choices; bottom stack or popover | yes | enter/exit | `<dialog>` (built in S21, S21-a to S21-g) | no | C4-12 base, C4-01, C1-01 | iOS, watchOS, visionOS (macOS as alert) |
+| C4-18 | Dialogs | `glass-activity-view` | Activity views | Share: Web Share first, own sheet on config | yes | enter/exit | `navigator.share`, else `<dialog>` (built in S21, S21-h to S21-l) | no | C4-12 base, C3-05 | iOS, visionOS (macOS share menu) |
 | C4-19 | Panels | `glass-panel` | Panels | Floating movable, resizable panel | no | enter/exit, drag | `<dialog>` non-modal | no | G15, G16 | macOS |
 | C4-20 | Panels | `glass-hud-panel` | Panels (HUD) | Dark translucent panel for media apps | yes | enter/exit, drag | `<dialog>` non-modal | no | C4-19 base, C0-01 | macOS |
 | C4-21 | Menus | `glass-command-palette` | extra | Spotlight-style search and run commands | yes | enter/exit, state | `<dialog>` + listbox | no | G15, C2-04, C3-01 | all |
@@ -415,6 +415,7 @@ Variants are separate tags; these rows share code through one base.
 | Disclosure base | C3-11, C3-12, C3-13 |
 | Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`). Users built so far: C4-01 (S09), C4-02 (S10). | C4-01, C4-02, C4-09, C4-10, C4-21 |
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. Built in S12: `glass-alert` (C4-16, `components/alert/`) is the second user (`alertdialog`, label and description from the heading and message) and the `alert()` / `glassAlert` helper; see conventions section 44. |
+| Anchored dialog base (`packages/core/src/bases/anchored-dialog-base.ts`, `GlassAnchoredDialogBase`, extends the Dialog base; hooks `resolvePlacement()`, `drawsTail()`). Built in S21: a modal dialog at the bottom edge, at its source with an arrow, or in the middle; see conventions section 48. | C4-17, C4-18 |
 | Tab item base | C5-08, C5-09. Built in S34: `GlassTabItemBase` in `packages/core/src/bases/tab-item-base.ts`; `glass-search-tab` (S35) extends it and adds the expanded state (D: S35-l). C5-16 `glass-tab-view` does not use `GlassSegmentedBase`: it reuses `glass-segment` and the segmented styles (D: S35-i). |
 | Toolbar base (`packages/core/src/bases/toolbar-base.ts`, `GlassToolbarBase`, extends `GlassEffectGroup`; hooks `scrollEdge` and the `static styles` of each bar). Users built so far: C5-01, C5-02, C5-03 (S32); C5-04 `glass-toolbar-group` extends the button group (C1-04), not this base. | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Pane base | C5-14, C5-15 |

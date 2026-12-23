@@ -87,6 +87,12 @@ export type { GlassDetentChangeDetail, GlassDetentSettleDetail, GlassSheetGrabbe
 export { GlassAlert } from './components/alert/alert';
 export { alert, glassAlert } from './components/alert/alert';
 export type { GlassAlertAction, GlassAlertButtonLayout, GlassAlertOptions } from './components/alert/alert';
+export { GlassAnchoredDialogBase } from './bases/anchored-dialog-base';
+export type { GlassDialogPlacement } from './bases/anchored-dialog-base';
+export { GlassActionSheet } from './components/action-sheet/action-sheet';
+export type { GlassActionSheetCancelButton, GlassActionSheetPresentation } from './components/action-sheet/action-sheet';
+export { GlassActivityView } from './components/activity-view/activity-view';
+export type { GlassActivityPresentation } from './components/activity-view/activity-view';
 export { GlassButtonGroup } from './components/button-group/button-group';
 export type { GlassButtonGroupOrientation } from './components/button-group/button-group';
 export { GlassSurface } from './components/surface/surface';
