@@ -176,9 +176,10 @@ export const tableStyles = [
       th[data-align='end']:has(> [part='divider']) > .sort {
         padding-inline-end: calc(var(--_glass-divider-hit) / 2);
       }
-      /* The handle of the last column is inside it: the label, aligned either way or centred, ends before the handle. Never more
-         than the cell has, so the button does not grow past a narrow column. */
-      th:last-child:has(> [part='divider']) > .sort {
+      /* The handle of the last column is inside it: an end-aligned or centred label ends before the handle. Never more
+         than the cell has, so the button does not grow past a narrow column. The padding applies to end- and centre-aligned
+         last columns only (S16-l). */
+      th:last-child:is([data-align='end'], [data-align='center']):has(> [part='divider']) > .sort {
         padding-inline-end: min(var(--_glass-divider-hit), calc(100% - var(--glass-space-table-cell-inline)));
       }
       /* In a narrow column the sort indicator gives way before the label is cut. */

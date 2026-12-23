@@ -1464,12 +1464,12 @@ for (const platform of ['macos', 'ios']) {
           const labels = await touchLabels();
           expect(labels.map((label) => label.width)).toEqual(widths);
           for (const [index, label] of labels.entries()) {
-            // The last column keeps 44 for its handle, which lies inside it.
+            // An end or centre last column keeps 44 for its handle, which lies inside it (S16-l).
             const last = index === labels.length - 1;
             expect(label.height).toBe(44);
-            if (last) expect(label.boxEnd).toBeGreaterThanOrEqual(43.9);
-            // Only a narrow last column has too little room for its label.
-            if (last && label.cut) {
+            if (last && align !== 'start') expect(label.boxEnd).toBeGreaterThanOrEqual(43.9);
+            // Only such a narrow last column has too little room for its label.
+            if (last && align !== 'start' && label.cut) {
               expect(label.width).toBeLessThan(120);
               continue;
             }
@@ -1538,6 +1538,21 @@ for (const platform of ['macos', 'ios']) {
       });
     }
   }
+}
+
+// S16-l: only an end or centre label keeps the handle width free, so a start label has the room of a middle column.
+for (const dir of ['ltr', 'rtl']) {
+  test(`on touch a start-aligned last column keeps its label width (ios, ${dir})`, async () => {
+    await mountTouch(`platform="ios" dir="${dir}"`, {
+      columns: `[120, 97, 97].map((width, i) => ({ key: 'c' + i, label: 'Modified', sortable: true, width }))`,
+      rows: `[{ id: 'x', cells: { c0: 1, c1: 2, c2: 3 } }]`,
+    });
+    const [, middle, last] = await touchLabels();
+    expect([middle!.width, last!.width]).toEqual([97, 97]);
+    expect([middle!.cut, last!.cut]).toEqual([false, false]);
+    const room = (label: typeof middle) => label!.width - label!.start - label!.boxEnd;
+    expect(room(last)).toBeCloseTo(room(middle), 0);
+  });
 }
 
 for (const dir of ['ltr', 'rtl']) {
