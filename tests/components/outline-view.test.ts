@@ -638,7 +638,7 @@ test('a form reset and a value set before the first render are settled when the 
   expect(await page.evaluate(() => (document.querySelector('glass-outline-view') as OutlineEl).value)).toBe('docs');
 });
 
-test('empty rows keep the selection and value waiting; the rows that come take it when the id is there, drop it when it is not', async () => {
+test('rows going to empty drop the selection like glass-list; an id set while the rows are empty waits, and the rows that come take it when the id is there, drop it when it is not', async () => {
   await mount('selection="single" name="files"', { expanded: ['docs'], wrapper: '<form>%</form>' });
   const state = () =>
     page.evaluate(() => {
@@ -650,6 +650,15 @@ test('empty rows keep the selection and value waiting; the rows that come take i
     outline.value = 'notes';
     await outline.updateComplete;
     outline.rows = [];
+    await outline.updateComplete;
+  });
+  await settled();
+  // The selected row went with the rows (a nested row counts too): nothing is selected.
+  expect(await state()).toEqual({ ids: [], value: '', form: [] });
+  // Now the rows are empty: an id set from code waits for its rows.
+  await page.evaluate(async () => {
+    const outline = document.querySelector('glass-outline-view') as OutlineEl;
+    outline.value = 'notes';
     await outline.updateComplete;
   });
   await settled();
@@ -691,9 +700,9 @@ test('required while the rows are empty: the waiting id is submitted, but valueM
   await mount('selection="single" name="files" required', { expanded: ['docs'], wrapper: '<form>%</form>' });
   await page.evaluate(async () => {
     const outline = document.querySelector('glass-outline-view') as OutlineEl;
-    outline.value = 'notes';
-    await outline.updateComplete;
     outline.rows = [];
+    await outline.updateComplete;
+    outline.value = 'notes';
     await outline.updateComplete;
   });
   await settled();

@@ -211,7 +211,7 @@ export class GlassOutlineView extends GlassTableBase {
   }
 
   /** Every row of the tree, also the ones that are closed away. */
-  protected override knownRowIds(): Set<string> {
+  protected override knownRowIds(rows: readonly GlassTableRow[] = this.rows): Set<string> {
     const ids = new Set<string>();
     const walk = (rows: readonly GlassTableRow[]): void => {
       for (const row of rows) {
@@ -219,7 +219,7 @@ export class GlassOutlineView extends GlassTableBase {
         walk(row.children ?? []);
       }
     };
-    walk(this.rows);
+    walk(rows);
     return ids;
   }
 

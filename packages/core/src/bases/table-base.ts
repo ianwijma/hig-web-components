@@ -380,8 +380,8 @@ export abstract class GlassTableCore extends GlassElement {
   }
 
   /** The ids of the rows the table has, which the selection may name. Default: the rows. A tree adds the rows below them. */
-  protected knownRowIds(): Set<string> {
-    return new Set(this.rows.map((row) => row.id));
+  protected knownRowIds(rows: readonly GlassTableRow[] = this.rows): Set<string> {
+    return new Set(rows.map((row) => row.id));
   }
 
   /** A body row. A subclass wraps or replaces it; the keyboard needs `data-id` and the roving tabindex needs a `<tr>` in `<tbody>`. */
@@ -511,10 +511,15 @@ export abstract class GlassTableCore extends GlassElement {
     if (changed.has('columns')) this.#columnsChanged();
     if (changed.has('rows')) {
       this.#checkIds();
-      // Like `glass-list`: a row that is gone leaves the selection (no event: this is a change from code). Not at the first update,
-      // where rows may still come after the selection, and not while the rows are empty (a reload, a loading state): the selection
-      // waits for its rows, like the value of `glass-list`, and is checked when rows come.
-      if (this.hasUpdated && this.rows.length > 0 && this.selectedIds.length > 0) {
+      // Like `glass-list`: a row that is gone leaves the selection (no event: this is a change from code), also when every row is
+      // gone (the list reads its selection from its rows, so none is left). Not at the first update, where rows may still come
+      // after the selection. An id set while the rows are empty (it is not the id of a row that went) waits for its rows, like a
+      // value set on `glass-list` before its rows are there, and is checked when rows come.
+      const before = changed.get('rows') as readonly GlassTableRow[] | undefined;
+      if (this.hasUpdated && this.rows.length === 0 && before && before.length > 0 && this.selectedIds.length > 0) {
+        const gone = this.knownRowIds(before);
+        if (this.selectedIds.some((id) => gone.has(id))) this.selectedIds = this.selectedIds.filter((id) => !gone.has(id));
+      } else if (this.hasUpdated && this.rows.length > 0 && this.selectedIds.length > 0) {
         const known = this.knownRowIds();
         if (this.selectedIds.some((id) => !known.has(id))) this.selectedIds = this.selectedIds.filter((id) => known.has(id));
       }
@@ -1008,8 +1013,8 @@ export abstract class GlassTableBase extends FormAssociatedMixin(GlassTableCore)
   override formResetCallback(): void {
     this.#whileApplying(() => super.formResetCallback());
     const initial = this.#initialIds ?? (this.defaultValue ? [this.defaultValue] : []);
-    // A row that is gone since is not selected again. While the rows are empty (a loading state) the selection waits for them, as
-    // it does when the rows go to empty: the rows that come keep the ids they have and drop the others.
+    // A row that is gone since is not selected again. While the rows are empty (a loading state) the selection waits for them, like
+    // an id set while the rows are empty: the rows that come keep the ids they have and drop the others.
     const known = this.hasUpdated && this.rows.length > 0 ? this.knownRowIds() : null;
     this.selectedIds = known ? initial.filter((id) => known.has(id)) : [...initial];
     // A subclass settles the selection (an outline view hides rows) before the form value is written from it.

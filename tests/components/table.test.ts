@@ -470,6 +470,30 @@ test('a double click on a column without width gives back the width it had at th
   expect(await widthsNow()).toEqual({ a: 150, b: 250 });
 });
 
+test('a double click on a column without width, after another column grew far past the table, gives back its natural width and not the 40 px minimum', async () => {
+  await mount('', {
+    wrapper: '<div style="inline-size: 400px">%</div>',
+    columns: `[{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }]`,
+    rows: `[{ id: 'x', cells: { a: 'A', b: 'B' } }]`,
+  });
+  // Two columns without widths share the table.
+  const natural = await widthsNow();
+  expect(natural).toEqual({ a: 200, b: 200 });
+  // The first resize freezes the widths. Grow `b` well past the table: nothing is left over for `a`.
+  await handle('b').focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowRight');
+  await settled();
+  const grown = await widthsNow();
+  expect(grown.b).toBeGreaterThan(600);
+  // Without the natural width, `a` would take the room that is left (none) and fall to the minimum.
+  await handle('a').dblclick();
+  await settled();
+  const after = await widthsNow();
+  expect(after.a).toBeGreaterThanOrEqual(40);
+  expect(after.a).toBe(natural.a);
+  expect(after.b).toBe(grown.b);
+});
+
 // --- The width model: every column within its limits on screen, and the three aria values in order and true ---
 
 /** Every column as it is on screen (the header cell, not rounded) and the aria values of its handle; where the table and the host are. */
@@ -1164,19 +1188,31 @@ test('rows changing drops selected ids whose row is gone: selectedIds, value, fo
   expect(await events()).toEqual([]);
 });
 
-test('empty rows keep the selection and value waiting; the rows that come take it when the id is there, drop it when it is not', async () => {
+test('rows going to empty drop the selection like glass-list (no event); an id set while the rows are empty waits and is taken or dropped when rows come', async () => {
   await mountForm('selection="single"');
   const state = () =>
     page.evaluate(() => {
       const table = document.querySelector('glass-table') as TableEl;
       return { ids: table.selectedIds, value: table.value, form: [...new FormData(document.querySelector('form')!).entries()] };
     });
-  // A reload: the selection is there, the rows go to [] (loading), then the data comes.
+  // glass-list reads its selection from its rows: when all rows are removed nothing is selected, `value` is '' and the form is empty.
   await page.evaluate(async () => {
     const table = document.querySelector('glass-table') as TableEl;
     table.value = 'b';
     await table.updateComplete;
+    const events: string[] = [];
+    (window as unknown as { events: string[] }).events = events;
+    for (const type of ['input', 'change']) table.addEventListener(type, () => events.push(type));
     table.rows = [];
+    await table.updateComplete;
+  });
+  await settled();
+  expect(await state()).toEqual({ ids: [], value: '', form: [] });
+  expect(await events()).toEqual([]);
+  // Now the rows are empty: an id set from code waits for its rows.
+  await page.evaluate(async () => {
+    const table = document.querySelector('glass-table') as TableEl;
+    table.value = 'b';
     await table.updateComplete;
   });
   await settled();
@@ -1236,9 +1272,9 @@ test('required while the rows are empty: the waiting id is submitted, but valueM
   await mountForm('selection="single" required');
   await page.evaluate(async () => {
     const table = document.querySelector('glass-table') as TableEl;
-    table.value = 'b';
-    await table.updateComplete;
     table.rows = [];
+    await table.updateComplete;
+    table.value = 'b';
     await table.updateComplete;
   });
   await settled();
