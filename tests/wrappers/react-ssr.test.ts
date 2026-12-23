@@ -45,7 +45,10 @@ import {
   GlassSegmentedControl,
   GlassSeparator,
   GlassSheet,
+  GlassPageSheet,
+  GlassFormSheet,
   GlassAlert,
+  GlassFullScreenCover,
   GlassSkeleton,
   GlassSlider,
   GlassSpinner,
@@ -157,6 +160,26 @@ test('GlassSheet: primitives become attributes (closedby is lower case), the det
   expect(customElements.get('glass-sheet')).toBeUndefined();
 });
 
+test('GlassPageSheet and GlassFormSheet: primitives become attributes, the detent event handler is not printed, the server registers nothing', () => {
+  expect(typeof GlassPageSheet).toBe('function');
+  expect(typeof GlassFormSheet).toBe('function');
+  for (const [wrapper, tag] of [
+    [GlassPageSheet, 'glass-page-sheet'],
+    [GlassFormSheet, 'glass-form-sheet'],
+  ] as const) {
+    const html = renderToString(createElement(wrapper, { detent: 'medium', grabberLabel: 'Resize sheet', closedBy: 'none', open: true, 'aria-label': 'Sheet', onGlassDetentChange: () => {} }, 'Content'));
+    const a = attrs(html, tag);
+    expect(a.detent).toBe('medium');
+    expect(a['grabber-label']).toBe('Resize sheet');
+    expect(a.closedby).toBe('none');
+    expect(a.open).toBe('');
+    expect(a['aria-label']).toBe('Sheet');
+    expect(html).not.toContain('onglass');
+    expect(html).not.toContain('[object');
+    expect(customElements.get(tag)).toBeUndefined();
+  }
+});
+
 test('GlassAlert: heading, message and button-layout become attributes, the server registers nothing', () => {
   const html = renderToString(
     createElement(GlassAlert, { heading: 'Delete?', message: 'No undo.', buttonLayout: 'vertical', closedBy: 'any', open: true }, 'Buttons'),
@@ -169,6 +192,16 @@ test('GlassAlert: heading, message and button-layout become attributes, the serv
   expect(a.open).toBe('');
   expect(html).not.toContain('[object');
   expect(customElements.get('glass-alert')).toBeUndefined();
+});
+
+test('GlassFullScreenCover: closedby and open become attributes, the server registers nothing', () => {
+  const html = renderToString(createElement(GlassFullScreenCover, { closedBy: 'none', open: true, 'aria-label': 'Camera' }, 'Content'));
+  const a = attrs(html, 'glass-full-screen-cover');
+  expect(a.closedby).toBe('none');
+  expect(a.open).toBe('');
+  expect(a['aria-label']).toBe('Camera');
+  expect(html).not.toContain('[object');
+  expect(customElements.get('glass-full-screen-cover')).toBeUndefined();
 });
 
 test('GlassActionSheet and GlassActivityView: primitives become attributes, files and source are dropped, the server registers nothing', () => {

@@ -2,8 +2,10 @@
 import {
   configure,
   define,
+  GlassButton,
   GlassSheet,
   GlassSurface,
+  GlassTextField,
   registerRenderer,
   resetConfig,
   setGlassBackdrop,
@@ -14,7 +16,7 @@ import { getWebglSurfaceCanvas, getWebglSurfaceMode } from '../../packages/core/
 const api = {
   configure,
   resetConfig,
-  defineAll: () => define(GlassSheet, GlassSurface),
+  defineAll: () => define(GlassSheet, GlassSurface, GlassButton, GlassTextField),
   /** Registers the WebGL renderer and declares a one-colour page backdrop (`setGlassBackdrop` with a canvas). */
   useWebgl: (color: string) => {
     registerRenderer(webglRenderer);
