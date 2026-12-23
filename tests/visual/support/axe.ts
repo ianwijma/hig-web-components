@@ -218,6 +218,22 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
       ],
     },
   },
+  // The same selected list row inside a column view (S17-k): the entry of the list above cannot reach a row in the shadow root of the view.
+  // Only the title of a selected row while the view has focus, in both modes; every other row and an unfocused selection are still checked.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-column-view:focus-within', 'glass-list-row:state(selected)', '.title'] },
+  },
+  // The selected item of a focused macOS tree has the colours of the selected list row (S17-k, S13-i, S13-p): its title (a path into its
+  // shadow root) and the plain text of its subtitle and trailing detail, in both modes. An unfocused selection is still checked.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-tree:focus-within glass-tree-item:state(selected):state(platform-macos)', '.title'] },
+  },
+  {
+    rule: 'color-contrast',
+    selector: secondaryText('glass-tree:focus-within glass-tree-item:state(selected):state(platform-macos)', ['subtitle', 'trailing']),
+  },
   // The title of a window toolbar in an inactive window takes the tertiary label colour, as macOS does (S32-e); that is about 1.7:1 on white
   // in light mode (S32-s). Only a plain text title (the same test as `secondaryText`: no link, button, glass control, role, tab stop or colour
   // of its own) of a bar whose window is inactive, light mode only. An active window, the items and everything else in the bar are still checked.

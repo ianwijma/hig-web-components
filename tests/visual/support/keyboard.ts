@@ -72,7 +72,8 @@ export async function tabSequence(page: Page, options: TabSequenceOptions = {}):
 
 /**
  * True when no focus indicator shows: neither the deepest focused element nor any shadow host above it
- * (a ring on the host, `:host(:focus-visible)`) has a visible outline or a box shadow. An outline that is
+ * (a ring on the host, `:host(:focus-visible)`) has a visible outline or a box shadow, and no part in the shadow
+ * tree of the focused element has a visible outline (a tree item draws its ring on its row). An outline that is
  * `none`, zero wide or transparent does not count.
  */
 export async function focusIndicatorMissing(page: Page): Promise<boolean> {
@@ -87,11 +88,12 @@ export async function focusIndicatorMissing(page: Page): Promise<boolean> {
     // Computed colours are fully transparent as `rgba(r, g, b, 0)` or `color(... / 0)`.
     const transparent = (colour: string) =>
       colour === 'transparent' || /^rgba\(.*,\s*0(\.0+)?\)$/.test(colour) || /\/\s*0(\.0+)?\)$/.test(colour);
-    return !chain.some((element) => {
+    const outlined = (element: Element) => {
       const style = getComputedStyle(element);
-      const outline =
-        style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && !transparent(style.outlineColor);
-      return outline || style.boxShadow !== 'none';
-    });
+      return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && !transparent(style.outlineColor);
+    };
+    if (chain.some((element) => outlined(element) || getComputedStyle(element).boxShadow !== 'none')) return false;
+    // A focused host may draw the ring on a part of its own shadow tree: a tree item holds the items below it, so its ring goes round its row.
+    return ![...(chain.at(-1)?.shadowRoot?.querySelectorAll('*') ?? [])].some(outlined);
   });
 }

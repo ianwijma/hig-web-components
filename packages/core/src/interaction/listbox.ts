@@ -91,6 +91,16 @@ export class ListboxController implements ReactiveController {
     this.#options.onSelectionChange?.(this.selected);
   }
 
+  /**
+   * Selects exactly these options as an act of the user (a key the host handles itself, a tree item that closes over a selected child):
+   * when that changes the selection the host dispatches `input` and then `change`. A single listbox keeps only the first.
+   */
+  selectByUser(items: HTMLElement[]): void {
+    const list = this.#multiple ? items : items.slice(0, 1);
+    this.#commit(list);
+    this.#anchor = list[0] ?? null;
+  }
+
   /** Applies `aria-selected` and the roving tabindex again. Call it after the options changed. */
   sync(): void {
     this.roving.sync();

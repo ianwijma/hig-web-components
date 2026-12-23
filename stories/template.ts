@@ -146,6 +146,22 @@ export function statesStory(config: ComponentStories): StoryObj {
   };
 }
 
+/**
+ * Puts the rows of a States story side by side, as many as fit at `minWidth` px each. For tall elements whose rows use `content-visibility`:
+ * the browser draws those only near the window, so a story taller than the window would have empty rows in its picture.
+ */
+export function sideBySide(story: StoryObj, minWidth: number): StoryObj {
+  return {
+    ...story,
+    render: (args, context) => {
+      const root = (story.render as unknown as (a: unknown, c: unknown) => HTMLElement)(args, context);
+      root.style.display = 'grid';
+      root.style.gridTemplateColumns = `repeat(auto-fill, minmax(min(100%, ${minWidth}px), 1fr))`;
+      return root;
+    },
+  };
+}
+
 /** Sizes story: a grid of platform (iOS, macOS rows) by size (columns: `config.sizes`, default every control size). */
 export function sizesStory(config: ComponentStories): StoryObj {
   const { attribute, values } = config.sizes ?? { attribute: 'control-size', values: CONTROL_SIZES };

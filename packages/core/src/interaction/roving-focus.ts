@@ -243,7 +243,11 @@ export class RovingFocusController implements ReactiveController {
   }
 
   #apply(next: HTMLElement | null, items: HTMLElement[]): void {
-    for (const item of items) item.tabIndex = item === next ? 0 : -1;
+    for (const item of items) {
+      // An item that holds the active one (a tree item) gets no tabindex: Tab skips all that is inside a shadow host with a negative one.
+      if (next && item !== next && item.contains(next)) item.removeAttribute('tabindex');
+      else item.tabIndex = item === next ? 0 : -1;
+    }
     if (next) this.#lastIndex = items.indexOf(next);
     if (next === this.#active) return;
     this.#active = next;

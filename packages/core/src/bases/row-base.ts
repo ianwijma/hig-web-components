@@ -3,6 +3,7 @@ import { property } from 'lit/decorators.js';
 import type { GlassNameTextSource } from '../a11y/name-text';
 import { GlassDisclosureChevron } from '../components/disclosure-chevron/disclosure-chevron';
 import { GlassTablerIcon } from '../components/tabler-icon/tabler-icon';
+import type { GlassElementClass } from '../define';
 import { GlassElement, type GlassPlatform } from '../glass-element';
 import { tablerCheck, tablerInfoCircle } from '../icons/tabler';
 import { FocusRingController } from '../interaction/focus-ring';
@@ -120,7 +121,7 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  */
 export abstract class GlassRowBase extends GlassElement {
   /** @internal The elements the template uses. `define()` registers them first (G26-e). */
-  static dependencies = [GlassDisclosureChevron, GlassTablerIcon];
+  static dependencies: readonly GlassElementClass[] = [GlassDisclosureChevron, GlassTablerIcon];
 
   /** The row itself is the focus target in a selectable list; nothing in the shadow tree should take its focus. */
   static override shadowRootOptions: ShadowRootInit = { ...GlassElement.shadowRootOptions, delegatesFocus: false };
@@ -146,6 +147,7 @@ export abstract class GlassRowBase extends GlassElement {
     new PressController(this, {
       onChange: (pressed) => this.setCustomState('pressed', pressed),
       disabled: () => this.disabled || !this.#pressable,
+      ignore: (event) => this.ignorePress(event),
       // The list decides what a key does. A row only shows the pointer press.
       keys: [],
     });
@@ -339,6 +341,11 @@ export abstract class GlassRowBase extends GlassElement {
    */
   protected get pressable(): boolean {
     return this.#owner?.rowsSelectable === true || this.#actionable;
+  }
+
+  /** True for a pointer press inside the row that is not a press of the row: one on a row nested in it (a tree item). Default: never. */
+  protected ignorePress(_event: PointerEvent): boolean {
+    return false;
   }
 
   /** The owner of the row (its list), or `null` when the row is on its own. */

@@ -356,6 +356,9 @@ export const metricTokenStyles = css`
   --glass-size-table-column-min: 40px;
   --glass-size-outline-indent: 20px;
   --glass-size-outline-disclosure: 24px;
+  --glass-size-column-view-width: 240px;
+  --glass-size-column-view-min: 120px;
+  --glass-size-column-view-max: 480px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
@@ -778,6 +781,9 @@ export const metricTokenStyles = css`
   --glass-size-table-column-min: 40px;
   --glass-size-outline-indent: 15px;
   --glass-size-outline-disclosure: 20px;
+  --glass-size-column-view-width: 200px;
+  --glass-size-column-view-min: 100px;
+  --glass-size-column-view-max: 480px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;

@@ -137,11 +137,10 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
     multiple: () => this.selection === 'multiple',
     // Single selection follows focus (P19: NSTableView, Finder); multiple does not.
     selectionFollowsFocus: () => this.listSelectionFollowsFocus,
-    isDisabled: (item) => (item as Partial<GlassRowBase>).disabled === true || this.listFormDisabled,
+    isDisabled: (item) => this.listItemDisabled(item),
     isSelectable: (item) => this.listItemSelectable(item),
     onSelectionChange: () => this.#selectionChanged(),
-    // A control inside the row (the detail button, or one in the trailing or accessory slot) is not a selection click.
-    ignoreClick: (event) => fromInsideRow(event, this),
+    ignoreClick: (event) => this.ignoreListClick(event),
   });
 
   constructor() {
@@ -209,6 +208,19 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
     return true;
   }
 
+  /** True for an item the keyboard skips and the user cannot select. Default: a disabled row, or every row of a disabled list. A tree adds the items that are closed away. */
+  protected listItemDisabled(item: HTMLElement): boolean {
+    return (item as Partial<GlassRowBase>).disabled === true || this.listFormDisabled;
+  }
+
+  /**
+   * True for a click that is not a selection click. Default: one on a control inside the row (the detail button, or one in the trailing
+   * or accessory slot), or one in a nested list. A tree adds the disclosure triangle.
+   */
+  protected ignoreListClick(event: Event): boolean {
+    return fromInsideRow(event, this);
+  }
+
   /**
    * Sets the role of the container and what goes with it, on the `ElementInternals` of the host. Default: `listbox` (with
    * `aria-multiselectable` and `aria-required`) for a selectable list, `list` otherwise, and `aria-disabled`. A subclass that puts
@@ -257,6 +269,13 @@ export abstract class GlassListCore extends GlassElement implements GlassRowOwne
   /** Selects the rows with these values, from code. Fires no event. */
   protected selectValues(values: readonly string[]): void {
     this.#selectValues(values);
+  }
+
+  /** Selects exactly these rows. With `user` it is an act of the user: a change fires `input` and then `change`. From code it fires nothing. */
+  protected selectRows(rows: GlassRowBase[], { user = false }: { user?: boolean } = {}): void {
+    if (!this.listSelectable) return;
+    if (user) this.#listbox.selectByUser(rows);
+    else this.#listbox.select(rows);
   }
 
   /** Runs `action` while the list writes `value` itself, so the write is not read as a request to select. */
