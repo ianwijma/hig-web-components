@@ -30,6 +30,7 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S19-known-1 | Known limit (S19-i): with `editMenu: apple`, iOS Safari still shows its own selection callout next to `glass-edit-menu`, because the page cannot hide it (`-webkit-touch-callout: none` covers links and images only, not selected text). Both menus can show at once. | open, no fix known |
 | S19-known-2 | Known limit (S19): `glass-edit-menu` cannot reach a text control inside a closed shadow root; such a control only gets the menu for page-wide document selections. | open |
 | S19-open-1 | Found in S19, likely true for every menu: a destructive (red) menu item on `clear` glass in light mode fails the contrast check. Which colour should it take there? Nothing is changed for it. | open, decide with the owner |
+
 ## To be confirmed
 
 Prototype questions. The owner asked to skip these for now (2026-12-13). Proposals by the lead; not decisions.
