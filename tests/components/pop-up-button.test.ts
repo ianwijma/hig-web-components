@@ -63,6 +63,7 @@ interface Pop extends Updatable {
   selectedItem: (HTMLElement & { checked: boolean }) | null;
   validity: ValidityState;
   checkValidity(): boolean;
+  setCustomValidity(message: string): void;
   formResetCallback(): void;
   formStateRestoreCallback(state: string | null, mode: 'restore' | 'autocomplete'): void;
   showMenu(): void;

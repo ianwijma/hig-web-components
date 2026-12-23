@@ -1,8 +1,12 @@
-import type { PropertyValues } from 'lit';
+import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { GlassPreferencesController } from '../../a11y/preferences';
 import { popoverBaseStyles } from '../../bases/popover-base';
 import { resolveSetting } from '../../config/resolve';
 import { MenuTrigger, type MenuTriggerOpen, type MenuTriggerReason } from '../../interaction/menu-trigger';
+import { MotionController } from '../../motion/motion-controller';
+import type { MotionMap } from '../../motion/motion-map';
+import { materialTokenStyles } from '../../tokens/material.generated';
 import { GlassMenu } from '../menu/menu';
 import { menuStyles } from '../menu/menu.styles';
 import { contextMenuStyles } from './context-menu.styles';
@@ -12,6 +16,9 @@ type ShowPopover = (options?: { source?: Element }) => void;
 
 /** Elements that keep the browser's own menu (cut, copy, paste, spelling): the text fields and editable regions. */
 const EDITABLE = 'input, textarea, select, [contenteditable]';
+
+/** How far the preview grows when it lifts (S19-6). PROVISIONAL: the kit has the radius and the shadow but no lift scale. */
+const LIFT_SCALE = 1.05;
 
 /**
  * Which open paths the `contextMenu` setting turns on (S19-4). This is the one place that maps the setting to behaviour:
@@ -61,8 +68,15 @@ function openPaths(setting: 'browser' | 'apple'): { contextEvent: boolean; keybo
  * Accessibility: the APG menu pattern (there is no APG "context menu" pattern) and the Shift+F10 / ContextMenu key convention. The
  * trigger gets no `aria-haspopup`: it keeps its own role, and a context menu is not announced on it.
  *
- * Not built yet: the preview of the pressed element (the lift, the dim and the blur behind it, S19-6). The hook is
- * `showPreview()`, which does nothing today.
+ * Preview lift (only with `context-menu="apple"`, S19-6): the page behind is dimmed (`--glass-color-context-scrim`, black at 0.23) and
+ * blurred through the `::backdrop` of the menu popover, so a click on the dimmed page is the browser's light dismiss. An element in the
+ * `preview` slot (a copy of the row, an image) is drawn in the top layer above the dim, at the place and size of the trigger (kept
+ * inside the window, mirrored in right-to-left text), radius 30, the kit shadow, and lifts to 1.05 with the `press` motion
+ * (`spring.snappy`; `motion-press` changes it). The menu then opens anchored to the trigger on every path, so it sits above or below the preview. Without a
+ * `preview` child only the dim and the blur show (the trigger is not copied). The preview is `aria-hidden` and `inert`: it never takes
+ * focus, the menu is the interactive part. Reduce Motion: a fade, no scale; `motion="none"`: no animation. Reduce Transparency (media
+ * query or `transparency` setting): dim only, no blur. Forced colours: no dim, no blur, the preview gets a `CanvasText` border. The
+ * dim and the preview go away with the menu (Esc, an item, light dismiss). `browser` mode draws none of this.
  *
  * Server rendering: before the tag is defined the items are plain text on the page. Hide them until then with
  * `glass-context-menu:not(:defined) { display: none; }` in the page's CSS.
@@ -84,11 +98,15 @@ function openPaths(setting: 'browser' | 'apple'): { contextEvent: boolean; keybo
  * @tagname glass-context-menu
  *
  * @slot - The items and sections of the menu.
+ * @slot preview - Content lifted above the dimmed page (a copy of the pressed row, an image), only with `context-menu="apple"`. It takes the place and size of the trigger, is `aria-hidden` and never takes focus.
  * @csspart surface - The glass surface behind the items.
  * @csspart body - The padded content box.
  * @csspart menu - The `role="menu"` box that holds the items.
  * @csspart panel - The box round the surface and the body.
+ * @csspart preview - The lifted box that holds the `preview` slot (radius 30, shadow). Open only while the menu shows a preview.
  * @cssstate submenu - The menu is the submenu of an item.
+ * @cssstate lifted - The menu opened with the dim behind it (`context-menu="apple"`); it stays set until the next open.
+ * @cssstate reduced-transparency - Reduce Transparency is on (media query or the `transparency` setting): the dim has no blur.
  * @cssstate covered - A submenu of this menu is open (iOS dims this menu behind it).
  * @cssstate has-toggle - A checkbox or radio item is in the menu.
  * @fires beforetoggle - Before it opens or closes. Native `ToggleEvent`; `source` is the element that opened it.
@@ -105,6 +123,7 @@ function openPaths(setting: 'browser' | 'apple'): { contextEvent: boolean; keybo
  * @attr {'css' | 'svg' | 'webgl' | 'auto'} renderer - Glass method (setting).
  * @attr {'auto' | 'ios' | 'macos'} platform - Platform look (setting).
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
+ * @attr {'auto' | 'none' | 'smooth' | 'snappy' | 'bouncy'} motion-press - The lift of the preview (setting). Default `snappy`.
  */
 export class GlassContextMenu extends GlassMenu {
   static override tagName = 'glass-context-menu';
@@ -113,7 +132,14 @@ export class GlassContextMenu extends GlassMenu {
   protected static override hideDisabledItems = true;
   protected static override hideShortcuts = true;
 
-  static override styles = [...popoverBaseStyles, menuStyles, contextMenuStyles];
+  /** The material tokens are there for the blur of the backdrop (the glass surface in the shadow root has its own copy). */
+  static override styles = [...popoverBaseStyles, materialTokenStyles, menuStyles, contextMenuStyles];
+
+  /** `enter` and `exit` are the menu's; `press` is the lift of the preview (S19-6). */
+  static override motion: MotionMap = {
+    ...GlassMenu.motion,
+    press: { token: 'spring.snappy' },
+  };
 
   /** Id of the target element, looked up in the same root as this element. */
   @property({ attribute: 'for' })
@@ -135,7 +161,13 @@ export class GlassContextMenu extends GlassMenu {
     onOpen: (open) => this.#open(open),
   });
 
+  readonly #motion = new MotionController(this);
+  /** Reduce Transparency (media query or setting) for the `reduced-transparency` state: the dim keeps no blur. */
+  readonly #preferences = new GlassPreferencesController(this);
+
   #trigger: HTMLElement | null = null;
+  /** Set by `#open` for the open that follows: it is an `apple` open, so the dim shows (read and cleared in `beforetoggle`). */
+  #lifting = false;
   /** The element that had focus when the menu opened, for the focus return when the trigger cannot take focus. */
   #before: Element | null = null;
 
@@ -185,27 +217,90 @@ export class GlassContextMenu extends GlassMenu {
     return !this.matches(':popover-open');
   }
 
-  /** Pointer: at the pointer. Keyboard and long press: anchored to the trigger (placement `bottom`). */
+  /** A `preview` child is there: with `apple` the menu then sits beside the preview, so it is anchored to the trigger on every path. */
+  #hasPreview(): boolean {
+    return this.querySelector(':scope > [slot="preview"]') !== null;
+  }
+
+  /** Pointer: at the pointer. Keyboard and long press: anchored to the trigger (placement `bottom`). With a preview (`apple`): always anchored. */
   #open({ trigger, reason, x, y }: MenuTriggerOpen): void {
     this.#before = document.activeElement;
     this.#trigger = trigger;
+    const lift = this.#setting() === 'apple';
+    this.#lifting = lift;
     try {
-      if (reason === 'pointer') this.showPopoverAt({ x, y }, { source: trigger });
+      if (reason === 'pointer' && !(lift && this.#hasPreview())) this.showPopoverAt({ x, y }, { source: trigger });
       else (this.showPopover as ShowPopover).call(this, { source: trigger });
     } catch {
       // Not connected, or the browser has no popover: nothing to open.
     }
+    this.#lifting = false;
     this.showPreview(trigger, reason);
   }
 
   /**
-   * Hook for the preview lift of the pressed element (apple, S19-6): the dim and blur behind it and the lifted copy. Not built; it is
-   * called after every open and does nothing.
+   * The preview lift of the pressed element (apple, S19-6), called after every open: draws the `preview` slot above the dim at the
+   * place of the trigger and lifts it. The dim and the blur are the `::backdrop` of the menu (state `lifted`), not drawn here. A
+   * subclass may replace it.
    */
-  protected showPreview(_trigger: HTMLElement, _reason: MenuTriggerReason): void {}
+  protected showPreview(trigger: HTMLElement, _reason: MenuTriggerReason): void {
+    const box = this.renderRoot?.querySelector<HTMLElement>('.preview');
+    if (!box || !this.hasCustomState('lifted') || !this.#hasPreview() || !this.matches(':popover-open')) return;
+    const rect = trigger.getBoundingClientRect();
+    const view = document.documentElement;
+    const margin = Number.parseFloat(getComputedStyle(this).getPropertyValue('--glass-space-menu-window-margin')) || 8;
+    const width = Math.min(rect.width, view.clientWidth - 2 * margin);
+    const height = Math.min(rect.height, view.clientHeight - 2 * margin);
+    const left = Math.min(Math.max(rect.left, margin), view.clientWidth - width - margin);
+    const top = Math.min(Math.max(rect.top, margin), view.clientHeight - height - margin);
+    // The box is placed with logical insets, so in right-to-left text the inline start is the right edge.
+    const inlineStart = getComputedStyle(this).direction === 'rtl' ? view.clientWidth - left - width : left;
+    box.style.setProperty('--_glass-preview-inline-start', String(CSS.px(inlineStart)));
+    box.style.setProperty('--_glass-preview-block-start', String(CSS.px(top)));
+    box.style.setProperty('--_glass-preview-inline-size', String(CSS.px(width)));
+    box.style.setProperty('--_glass-preview-block-size', String(CSS.px(height)));
+    // A run of an earlier open may have left a scale or an opacity behind; each open starts clean.
+    this.#motion.stop();
+    box.style.scale = '';
+    box.style.opacity = '';
+    try {
+      box.showPopover();
+    } catch {
+      return;
+    }
+    // Reduce Motion: a fade, no scale (Q12). `motion="none"` (or `motion-press="none"`): no lift, no fade, the preview just shows.
+    const mode = this.#motion.modeFor('press');
+    if (mode === 'full') void this.#motion.run('press', { scale: LIFT_SCALE }, { target: box, from: { scale: 1 } });
+    else if (mode === 'reduced') void this.#motion.run('press', { opacity: 1 }, { target: box, from: { opacity: 0 } });
+  }
+
+  /** The preview goes away with the menu. */
+  #hidePreview(): void {
+    this.#motion.stop();
+    const box = this.renderRoot?.querySelector<HTMLElement>('.preview');
+    if (!box?.matches(':popover-open')) return;
+    try {
+      box.hidePopover();
+    } catch {
+      // Already hidden.
+    }
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    this.setCustomState('reduced-transparency', this.#preferences.value.reducedTransparency);
+  }
+
+  protected override render(): TemplateResult {
+    // The preview is its own top layer box, shown after the menu so it is above the dim (the `::backdrop` of the menu). Inert: no focus,
+    // no pointer, and `aria-hidden`: the menu is the interactive part.
+    return html`${super.render()}<div class="preview" part="preview" popover="manual" aria-hidden="true" inert><slot name="preview"></slot></div>`;
+  }
 
   readonly #onBeforeToggle = (event: Event): void => {
     const toggle = event as Event & { newState?: string; source?: Element | null };
+    if (toggle.newState === 'open') this.setCustomState('lifted', this.#lifting);
+    else if (toggle.newState === 'closed') this.#hidePreview();
     // An open the page started itself (`showPopover({ source })`): that source is the trigger.
     if (toggle.newState === 'open' && toggle.source instanceof HTMLElement) this.#trigger = toggle.source;
     if (toggle.newState === 'open' && !this.#before) this.#before = document.activeElement;

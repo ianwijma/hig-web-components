@@ -397,3 +397,158 @@ test('the trigger gets no aria-haspopup', async () => {
   await mount(markup());
   expect(await page.evaluate(() => document.getElementById('note')!.hasAttribute('aria-haspopup'))).toBe(false);
 });
+
+// Preview lift [S19-6]: dim and blur on the ::backdrop, the `preview` slot lifted in the top layer
+
+const PREVIEW = '<div slot="preview" id="pv" style="background:white;color:black;padding:8px">A note copy</div>';
+const previewMarkup = (attrs = 'context-menu="apple"', around: [string, string] = ['', '']): string => markup(attrs, around).replace('</glass-context-menu>', `${PREVIEW}</glass-context-menu>`);
+
+/** What the dim, the blur and the preview box look like right now. */
+const lift = (): Promise<{ lifted: boolean; dim: string; blur: string; box: boolean; boxOpen: boolean; scale: string; opacity: string; radius: string; rect: { x: number; y: number; width: number; height: number } }> =>
+  page.evaluate(() => {
+    const menu = document.getElementById('cm')!;
+    const back = getComputedStyle(menu, '::backdrop');
+    const box = menu.shadowRoot!.querySelector<HTMLElement>('.preview')!;
+    const style = getComputedStyle(box);
+    return {
+      lifted: CSS.supports('selector(:state(x))') ? menu.matches(':state(lifted)') : false,
+      dim: back.backgroundColor,
+      blur: back.backdropFilter || (back as unknown as { webkitBackdropFilter: string }).webkitBackdropFilter || 'none',
+      box: box.checkVisibility(),
+      boxOpen: box.matches(':popover-open'),
+      scale: style.scale,
+      opacity: style.opacity,
+      radius: style.borderStartStartRadius,
+      rect: box.getBoundingClientRect().toJSON(),
+    };
+  });
+
+test('apple + preview: the page is dimmed and blurred and the preview is lifted at the trigger with radius 30', async () => {
+  await mount(previewMarkup());
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await settled();
+  const state = await lift();
+  expect(state.lifted).toBe(true);
+  expect(state.dim).toBe('rgba(0, 0, 0, 0.23)');
+  expect(state.blur).toContain('blur(');
+  expect(state.boxOpen).toBe(true);
+  expect(state.box).toBe(true);
+  expect(state.radius).toBe('30px');
+  expect(Number.parseFloat(state.scale)).toBeCloseTo(1.05, 1);
+  const target = (await page.locator('#note').boundingBox())!;
+  expect(Math.abs(state.rect.x + state.rect.width / 2 - (target.x + target.width / 2))).toBeLessThan(20);
+  expect(Math.abs(state.rect.y + state.rect.height / 2 - (target.y + target.height / 2))).toBeLessThan(20);
+});
+
+test('apple without a preview child: dim and blur only, no preview box', async () => {
+  await mount(markup('context-menu="apple"'));
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await settled();
+  const state = await lift();
+  expect(state.dim).toBe('rgba(0, 0, 0, 0.23)');
+  expect(state.blur).toContain('blur(');
+  expect(state.boxOpen).toBe(false);
+});
+
+test('browser mode: no dim, no blur, no preview (even with a preview child)', async () => {
+  await mount(previewMarkup('context-menu="browser"'));
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await settled();
+  const state = await lift();
+  expect(state.lifted).toBe(false);
+  expect(state.dim).not.toBe('rgba(0, 0, 0, 0.23)');
+  expect(state.blur).toBe('none');
+  expect(state.boxOpen).toBe(false);
+});
+
+test('Reduce Transparency (setting): the dim stays, the blur goes', async () => {
+  await mount(previewMarkup());
+  await page.evaluate(() => window.glassContextMenu.configure({ transparency: 'reduced' }));
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await settled();
+  const state = await lift();
+  expect(state.dim).toBe('rgba(0, 0, 0, 0.23)');
+  expect(state.blur).toBe('none');
+  expect(state.boxOpen).toBe(true);
+});
+
+test('Reduce Motion: the preview fades in with no scale', async () => {
+  await mount(previewMarkup());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await settled();
+  const state = await lift();
+  expect(state.boxOpen).toBe(true);
+  expect(Number.parseFloat(state.scale === 'none' ? '1' : state.scale)).toBe(1);
+  expect(state.opacity).toBe('1');
+});
+
+test('motion="none": the preview shows at once with no scale', async () => {
+  await mount(previewMarkup('context-menu="apple" motion="none"'));
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  const state = await lift();
+  expect(state.boxOpen).toBe(true);
+  expect(Number.parseFloat(state.scale === 'none' ? '1' : state.scale)).toBe(1);
+});
+
+test('light dismiss: a click on the dimmed page closes the menu, the dim and the preview', async () => {
+  await mount(previewMarkup());
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await settled();
+  await page.mouse.click(20, 600);
+  await page.waitForFunction(() => !document.getElementById('cm')!.matches(':popover-open'));
+  const state = await lift();
+  expect(state.boxOpen).toBe(false);
+  // The backdrop belongs to the open popover: closed, it is not rendered (nothing of the dim is left in the top layer).
+  expect(await page.evaluate(() => document.getElementById('cm')!.matches(':popover-open'))).toBe(false);
+});
+
+test('Esc and a chosen item remove the dim and the preview', async () => {
+  await mount(previewMarkup());
+  for (const close of ['Escape', 'Enter']) {
+    await page.click('#note', { button: 'right' });
+    await waitOpen();
+    await waitFocus('copy');
+    expect((await lift()).boxOpen).toBe(true);
+    await page.keyboard.press(close);
+    await page.waitForFunction(() => !document.getElementById('cm')!.matches(':popover-open'));
+    expect((await lift()).boxOpen).toBe(false);
+    expect(await isOpen()).toBe(false);
+  }
+});
+
+test('the preview is aria-hidden, inert and takes no focus; the first menu item keeps it', async () => {
+  await mount(previewMarkup(), );
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await waitFocus('copy');
+  const info = await page.evaluate(() => {
+    const box = document.getElementById('cm')!.shadowRoot!.querySelector<HTMLElement>('.preview')!;
+    const content = document.getElementById('pv')!;
+    return { hidden: box.getAttribute('aria-hidden'), inert: box.inert, focusable: content.tabIndex, hit: document.elementFromPoint(box.getBoundingClientRect().x + 4, box.getBoundingClientRect().y + 4)?.id ?? '' };
+  });
+  expect(info.hidden).toBe('true');
+  expect(info.inert).toBe(true);
+  expect(info.focusable).toBe(-1);
+  expect(info.hit).not.toBe('pv');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.id ?? '')).not.toBe('pv');
+});
+
+test('the preview opens next to the menu on the keyboard path and in right-to-left text', async () => {
+  await mount(previewMarkup('context-menu="apple"', ['<div dir="rtl">', '</div>']));
+  await page.focus('#note');
+  await page.keyboard.press('Shift+F10');
+  await waitOpen();
+  await settled();
+  const [box, target] = await page.evaluate(() => [document.getElementById('cm')!.shadowRoot!.querySelector('.preview')!, document.getElementById('note')!].map((el) => el.getBoundingClientRect().toJSON()));
+  expect(Math.abs(box!.x + box!.width / 2 - (target!.x + target!.width / 2))).toBeLessThan(20);
+  expect(Math.abs(box!.y + box!.height / 2 - (target!.y + target!.height / 2))).toBeLessThan(20);
+});

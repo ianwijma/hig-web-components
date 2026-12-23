@@ -127,7 +127,8 @@ export const Sizes: StoryObj = {
 
 /**
  * `context-menu="apple"`: a press and hold opens the menu too (iOS Safari fires no `contextmenu`), and the area blocks the system
- * callout and text selection. Press and hold the area with a finger or the mouse. The preview lift of the pressed element is not built yet.
+ * callout and text selection. Press and hold the area with a finger or the mouse. With a `preview` child the pressed element lifts
+ * (see `ApplePreview`); without one the page behind is dimmed and blurred.
  */
 export const Apple: StoryObj = {
   tags: ['focusable'],
@@ -140,6 +141,40 @@ export const Apple: StoryObj = {
     const target = area('story-apple', 'Press and hold here');
     target.style.position = 'relative';
     root.append(stage, target, contextMenu(NOTE, 'story-apple', { 'context-menu': 'apple' }));
+    return root;
+  },
+};
+
+/**
+ * `context-menu="apple"` with a `preview` child, open: the page behind is dimmed (black at 0.23) and blurred, the pressed note is
+ * drawn lifted above it (radius 30, shadow, 1.05 scale) and the menu sits below it. Reduce Motion fades the preview without scale,
+ * Reduce Transparency keeps the dim and drops the blur. In your own page the app puts a copy of the pressed element in the slot.
+ */
+export const ApplePreview: StoryObj = {
+  // The menu is open (a popover takes Tab with it, as the other open menu stories); `Apple` covers the keyboard.
+  tags: ['keyboard-exempt'],
+  render: () => {
+    register();
+    const root = document.createElement('div');
+    root.setAttribute('style', 'position: relative; padding: var(--glass-space-content); min-block-size: 420px;');
+    const stage = glassPage();
+    stage.setAttribute('style', 'position: absolute; inset: 0;');
+    const target = area('story-preview', 'A note', 'position: relative; inline-size: 240px; block-size: 90px; background: Canvas; color: CanvasText;');
+    const menu = contextMenu(NOTE, 'story-preview', { 'context-menu': 'apple', platform: 'ios' });
+    const copy = document.createElement('div');
+    copy.slot = 'preview';
+    copy.setAttribute('style', 'display: grid; place-items: center; block-size: 100%; background: Canvas; color: CanvasText;');
+    copy.textContent = 'A note';
+    menu.append(copy);
+    root.append(stage, target, menu);
+    const open = menu as HTMLElement & { updateComplete: Promise<unknown> };
+    void open.updateComplete.then(() =>
+      requestAnimationFrame(() => {
+        // The same path as a long press: anchored to the target, the dim and the preview follow.
+        const box = target.getBoundingClientRect();
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: box.x + 20, clientY: box.y + 20, button: 2 }));
+      }),
+    );
     return root;
   },
 };
