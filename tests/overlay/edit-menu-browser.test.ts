@@ -40,14 +40,14 @@ afterAll(async () => {
 
 const warnings: string[] = [];
 
-/** Runs a test on a fresh page. */
-function test(name: string, run: () => Promise<void>): void {
+/** Runs a test on a fresh page. With `hasTouch` the page takes real touch input (`page.touchscreen`). */
+function test(name: string, run: () => Promise<void>, options: { hasTouch?: boolean } = {}): void {
   bunTest(
     name,
     async () => {
       await context?.close();
       warnings.length = 0;
-      context = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+      context = await browser.newContext({ viewport: { width: 1024, height: 768 }, ...options });
       page = await context.newPage();
       page.on('console', (message) => {
         if (message.type() === 'warning') warnings.push(message.text());
@@ -487,7 +487,57 @@ describe('items of the app [S19-8]', () => {
     expect(await page.evaluate(() => (window as unknown as { clicked: string[] }).clicked)).toEqual(['copy']);
     expect(await page.evaluate(() => (window as unknown as { written: number }).written)).toBe(0);
     expect(await page.evaluate(() => (document.getElementById('ta') as HTMLTextAreaElement).value)).toBe('hello world');
-    expect(await selection()).toEqual([0, 5]);
+  });
+
+  test('what an item handler does to the text stays: a cut, then typing goes where the app left the caret', async () => {
+    await apple();
+    await mount();
+    await page.evaluate(() => {
+      document.getElementById('copy')!.addEventListener('click', () => {
+        const ta = document.getElementById('ta') as HTMLTextAreaElement;
+        ta.setRangeText('', ta.selectionStart, ta.selectionEnd, 'end');
+      });
+    });
+    await select(0, 5);
+    await page.keyboard.press('Shift+F10');
+    await waitOpen();
+    await page.click('#copy');
+    await waitClosed();
+    await waitFocusId('ta');
+    await page.waitForTimeout(100);
+    await page.keyboard.type('X');
+    expect(await page.evaluate(() => (document.getElementById('ta') as HTMLTextAreaElement).value)).toBe('X world');
+  });
+
+  test('a selection an item handler made is not undone', async () => {
+    await apple();
+    await mount();
+    await page.evaluate(() => {
+      document.getElementById('app')!.addEventListener('click', () => (document.getElementById('ta') as HTMLTextAreaElement).select());
+    });
+    await select(0, 5);
+    await page.keyboard.press('Shift+F10');
+    await waitOpen();
+    await waitFocusId('app');
+    await page.keyboard.press('Enter');
+    await waitClosed();
+    await page.waitForTimeout(100);
+    expect(await selection()).toEqual([0, 11]);
+  });
+
+  test('a page-wide menu dismissed by a click in another field leaves that field usable', async () => {
+    await apple();
+    await mount(`${pageWide()}<input id="other" aria-label="Other" />`);
+    await selectPara();
+    const para = (await page.locator('#para').boundingBox())!;
+    await page.mouse.click(para.x + 20, para.y + 8, { button: 'right' });
+    await waitOpen();
+    await settled();
+    await page.click('#other');
+    await waitClosed();
+    await page.waitForTimeout(100);
+    await page.keyboard.type('abc');
+    expect(await page.locator('#other').inputValue()).toBe('abc');
   });
 
   test('the built-in items and their label attributes are gone', async () => {
@@ -635,6 +685,74 @@ describe('iOS bar [S19-8]', () => {
     await waitClosed();
     expect(await page.evaluate(() => (window as unknown as { clicked: number }).clicked)).toBe(1);
   });
+});
+
+// Real touch input: the light dismiss of the browser takes part, which synthetic pointer events leave out.
+
+describe('iOS bar with real touch', () => {
+  /** A tap away from every control and from the bar. */
+  const tapBlank = (): Promise<void> => page.touchscreen.tap(60, 60);
+  /** A page area under `tapBlank` that a tap cannot select in, so the tap keeps the selection (like the chrome of an app). */
+  const BLANK = '<div style="position:fixed;z-index:1;left:0;top:0;width:120px;height:120px;user-select:none;-webkit-user-select:none"></div>';
+
+  test(
+    'a tap outside the open bar closes it and does not open it again, the next tap does',
+    async () => {
+      await apple();
+      await mount(BLANK + pageWide().replace('platform="macos"', 'platform="ios"'));
+      await selectPara();
+      // Opened by the key, so the first open does not depend on a tap.
+      await page.keyboard.press('Shift+F10');
+      await waitOpen();
+      await settled();
+      // Every open from here: a reopen can be closed again by the same tap, so the end state alone does not show it.
+      await page.evaluate(() => {
+        const w = window as unknown as { opens: number };
+        w.opens = 0;
+        document.getElementById('em')!.addEventListener('beforetoggle', (event) => {
+          if ((event as Event & { newState?: string }).newState === 'open') w.opens++;
+        });
+        // The task the bar opens in after a release waits until the whole tap is over, its dismiss too. Without this the order of
+        // the two varies from run to run in the emulated tap.
+        const real = window.setTimeout.bind(window);
+        window.setTimeout = ((run: () => void, ms?: number) => real(run, ms || 100)) as typeof window.setTimeout;
+      });
+      await tapBlank();
+      await page.waitForTimeout(500);
+      expect(await isOpen()).toBe(false);
+      expect(await page.evaluate(() => (window as unknown as { opens: number }).opens)).toBe(0);
+      // The next tap opens it again. The text is selected again because WebKit drops a document selection while focus is in the menu.
+      await selectPara();
+      await tapBlank();
+      await waitOpen();
+    },
+    { hasTouch: true },
+  );
+
+  test(
+    'a for target rendered after the menu gets the touch listeners',
+    async () => {
+      await apple();
+      await mount(markup().replace('platform="macos"', 'platform="ios"').replace('for="ta"', 'for="late"'));
+      await page.evaluate(() => {
+        const late = document.createElement('textarea');
+        late.id = 'late';
+        late.value = 'late text';
+        late.setAttribute('aria-label', 'Late');
+        late.style.cssText = 'position:absolute;left:300px;top:600px';
+        document.body.append(late);
+      });
+      // A real touch first: the settle path follows touch presses only.
+      await tapBlank();
+      await page.evaluate(() => {
+        const late = document.getElementById('late') as HTMLTextAreaElement;
+        late.focus();
+        late.setSelectionRange(0, 4);
+      });
+      await waitOpen();
+    },
+    { hasTouch: true },
+  );
 });
 
 // Accessibility

@@ -164,6 +164,19 @@ export class GlassEditMenu extends GlassMenu {
   #lastPointer = '';
   #settleTimer: ReturnType<typeof setTimeout> | undefined;
   #quietUntil = 0;
+  /** The invoker of the open: the menu core gives focus back to it. */
+  #source: HTMLElement | null = null;
+  /** An item of the app was activated during this open: the selection is the app's now. */
+  #activated = false;
+  /** The last press was outside the open menu: it light dismisses it, and it must not open it again. */
+  #outsidePress = false;
+  /** Focus was in the menu when it began to close. */
+  #focusInside = false;
+  /** Attaches the listeners when the `for` target comes (or goes) later. */
+  readonly #targetObserver = new MutationObserver(() => {
+    this.#triggerBinding.bind();
+    this.#listen(this.#wantsListeners());
+  });
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -180,10 +193,12 @@ export class GlassEditMenu extends GlassMenu {
     this.removeEventListener('beforetoggle', this.#onBeforeToggle);
     this.removeEventListener('toggle', this.#onToggle);
     this.#triggerBinding.disconnect();
+    this.#targetObserver.disconnect();
     this.#listen(false);
     clearTimeout(this.#settleTimer);
     this.#saved = null;
     this.#scope = null;
+    this.#source = null;
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -239,9 +254,11 @@ export class GlassEditMenu extends GlassMenu {
     if (!this.isConnected) return;
     if (this.#on()) {
       this.#triggerBinding.connect();
+      this.#targetObserver.observe(this.getRootNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ['id'] });
       this.#listen(this.#wantsListeners());
     } else {
       this.#triggerBinding.disconnect();
+      this.#targetObserver.disconnect();
       this.#listen(false);
       clearTimeout(this.#settleTimer);
     }
@@ -414,6 +431,7 @@ export class GlassEditMenu extends GlassMenu {
 
   #show(source: HTMLElement, at: { x: number; y: number } | DOMRectReadOnly, scope: HTMLElement): void {
     this.#scope = scope;
+    this.#source = source;
     try {
       this.showPopoverAt(at, { source });
     } catch {
@@ -426,9 +444,15 @@ export class GlassEditMenu extends GlassMenu {
   /** The target and the bar or the list are decided at every open, whoever opens the popover (the page can call `showPopover` too). */
   readonly #onBeforeToggle = (event: Event): void => {
     const toggle = event as Event & { newState?: string };
-    if (toggle.newState !== 'open') return;
+    if (toggle.newState !== 'open') {
+      // Read now: the menu core and the browser move focus before `toggle`.
+      this.#focusInside = this.contains(document.activeElement);
+      return;
+    }
     const scope = this.#scope ?? this.#scopeFor(null);
     this.#saved = scope ? this.#read(scope) : null;
+    this.#activated = false;
+    this.#outsidePress = false;
     this.#expanded = false;
     this.#placeMore();
     this.setCustomState('bar', this.resolvedPlatform === 'ios');
@@ -441,28 +465,44 @@ export class GlassEditMenu extends GlassMenu {
     this.#quietUntil = performance.now() + QUIET_AFTER_CLOSE_MS;
     if (toggle.newState !== 'closed') return;
     const saved = this.#saved;
+    const source = this.#source;
     this.#saved = null;
     this.#scope = null;
+    this.#source = null;
     this.setCustomState('bar', false);
     this.#expanded = false;
-    if (!saved) return;
-    // Esc, Tab, a dismiss or an item: the selection stays. Focus goes back only when it was in the menu (or nowhere); the menu core may
-    // have returned it to the target already, which in WebKit drops a document selection, so the range comes back in every case.
+    // The selection comes back only for a close from inside the menu (Esc). Not after an item (the app may have changed the text or the
+    // selection) and not after a light dismiss (the user is somewhere else now).
+    if (!saved || this.#activated || this.#outsidePress || !this.#focusInside) return;
+    // Focus that moved on (Tab) stays where it is.
+    const stayed = (): boolean => {
+      const active = document.activeElement;
+      return !active || active === document.body || this.contains(active) || active === source || active === saved.scope || active === saved.control;
+    };
+    if (!stayed()) return;
+    // The menu core may have returned focus to the target already, which in WebKit drops a document selection.
     const active = document.activeElement;
     if (!active || active === document.body || this.contains(active)) this.#focusScope(saved);
-    else if (active === saved.scope || active === saved.control || saved.range) this.#restoreSelection(saved);
-    // The browser's own focus return (to the invoker, after this event) can collapse a document selection again. A page-wide scope is the
-    // document element, so the range comes back whatever holds focus.
+    else this.#restoreSelection(saved);
+    // The browser's own focus return (to the invoker, after this event) can collapse a document selection again.
     requestAnimationFrame(() => {
-      if (!this.matches(':popover-open') && saved.range && (document.activeElement === saved.scope || saved.scope === document.documentElement)) this.#restoreSelection(saved);
+      if (!this.matches(':popover-open') && saved.range && stayed()) this.#restoreSelection(saved);
     });
   };
 
-  // The chevron click
+  // Item clicks
 
-  /** Capture: the chevron expands the bar and stops the click, so the item does not close the menu. */
+  /**
+   * Capture, so before the handlers of the app. An item of the app is noted as activated (a submenu parent only opens its submenu). The
+   * chevron expands the bar and stops the click, so the item does not close the menu.
+   */
   readonly #onClick = (event: Event): void => {
-    if (!this.#more || !event.composedPath().includes(this.#more)) return;
+    const path = event.composedPath();
+    if (!this.#more || !path.includes(this.#more)) {
+      const item = path.find((node): node is HTMLElement => node instanceof HTMLElement && node.localName === 'glass-menu-item');
+      if (item && !item.hasAttribute('disabled') && !item.querySelector(':scope > glass-menu')) this.#activated = true;
+      return;
+    }
     event.stopPropagation();
     event.preventDefault();
     this.#expand();
@@ -527,12 +567,16 @@ export class GlassEditMenu extends GlassMenu {
 
   readonly #onPointerDown = (event: Event): void => {
     this.#lastPointer = (event as PointerEvent).pointerType;
+    // Still open here: the light dismiss happens on the release.
+    this.#outsidePress = this.matches(':popover-open') && !event.composedPath().includes(this);
   };
 
   /** A touch or pen release with a selection opens the bar. After a task: the release itself must not light dismiss the new popover. */
   readonly #onPointerUp = (event: Event): void => {
     const pointerType = (event as PointerEvent).pointerType;
     if (pointerType === 'mouse' || this.resolvedPlatform !== 'ios') return;
+    // The tap that dismissed the bar does not open it again (the selection is still there).
+    if (this.#outsidePress) return;
     const scope = this.#touchScope(event);
     if (!scope) return;
     setTimeout(() => {
