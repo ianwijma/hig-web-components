@@ -1,5 +1,6 @@
 import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import type { GlassNameTextSource } from '../a11y/name-text';
 import { GlassDisclosureChevron } from '../components/disclosure-chevron/disclosure-chevron';
 import { GlassTablerIcon } from '../components/tabler-icon/tabler-icon';
 import { GlassElement, type GlassPlatform } from '../glass-element';
@@ -39,6 +40,23 @@ let owners: WeakSet<Element> | undefined;
 /** Marks an element as an owner of rows (the list base does it in its constructor). */
 export function registerRowOwner(owner: Element): void {
   (owners ??= new WeakSet()).add(owner);
+}
+
+// Created on first use: nothing runs when the module is imported (D: Q24).
+let rowKinds: Set<string> | undefined;
+
+/**
+ * Tells the lists that a row tag is a row that is no option (S14-u): the list lays it out (platform, last visible row, the box of a
+ * section) but leaves it out of `rows`, the value, the selection and the keyboard. A row such as `glass-form-row` calls it when it
+ * connects, so a list does not have to import it (and its code does not end up in an app that has no form rows).
+ */
+export function registerRowKind(tagName: string): void {
+  (rowKinds ??= new Set()).add(tagName);
+}
+
+/** The tags of the rows that are no options, registered so far (S14-u). */
+export function rowKindTags(): readonly string[] {
+  return rowKinds ? [...rowKinds] : [];
 }
 
 /** The nearest ancestor that owns rows, or `null`. Rows and sections are light DOM children, so the walk is plain. */
@@ -89,7 +107,6 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * @slot subtitle - A second line under the title, in the secondary label colour.
  * @slot trailing - A detail value or a control after the title.
  * @slot accessory - Replaces the built-in accessory.
- *
  * @cssstate selected - The row is selected (only in a selectable list).
  * @cssstate pressed - A pointer is pressing the row.
  * @cssstate disabled - The row is disabled.
@@ -164,12 +181,72 @@ export abstract class GlassRowBase extends GlassElement {
 
   /** The value of the row: `value`, else the trimmed text of the title slot. */
   get itemValue(): string {
-    if (this.value !== '') return this.value;
+    return this.value !== '' ? this.value : this.#slotText('');
+  }
+
+  /** The trimmed text of the light children in a slot (`''` is the default slot, which holds the title). */
+  #slotText(slot: string): string {
     let text = '';
     for (const node of this.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE || (node instanceof Element && !node.hasAttribute('slot'))) text += node.textContent ?? '';
+      const inSlot = node instanceof Element ? (node.getAttribute('slot') ?? '') === slot : node.nodeType === Node.TEXT_NODE && slot === '';
+      if (inSlot) text += node.textContent ?? '';
     }
     return text.replace(/\s+/g, ' ').trim();
+  }
+
+  #labelObserver: MutationObserver | undefined;
+
+  /**
+   * @internal Called by the `glass-swipe-actions` of the row: names the row by all of its own content (leading, title, subtitle,
+   * trailing, accessory; not the actions), for a row whose name would otherwise be empty (a focusable `listitem`). The name is on
+   * `ElementInternals`, so an `aria-label` of the app wins. It follows the content while it is on.
+   */
+  _setContentLabel(on: boolean): void {
+    if (!on) {
+      if (!this.#labelObserver) return;
+      this.#labelObserver.disconnect();
+      this.#labelObserver = undefined;
+      this.internals.ariaLabel = null;
+      return;
+    }
+    if (!this.#labelObserver) {
+      this.#labelObserver = new MutationObserver(() => this.#applyContentLabel());
+      this.#labelObserver.observe(this, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['slot', 'alt', 'aria-label', 'aria-hidden', 'hidden'] });
+    }
+    this.#applyContentLabel();
+  }
+
+  /** @internal Called by an element in the row whose `name`, `label` or `count` changed: those are not seen by the observer. */
+  _nameTextChanged(): void {
+    if (this.#labelObserver) this.#applyContentLabel();
+  }
+
+  #applyContentLabel(): void {
+    // In the order of the slots in the template, which is the order of a name from content. The swipe actions have their own slot.
+    const parts: string[] = [];
+    for (const slot of ['leading', '', 'subtitle', 'trailing', 'accessory']) {
+      for (const node of this.childNodes) {
+        if ((node instanceof Element ? (node.getAttribute('slot') ?? '') : '') === slot) parts.push(this.#nameText(node));
+      }
+    }
+    const label = parts.join(' ').replace(/\s+/g, ' ').trim() || null;
+    if (this.internals.ariaLabel !== label) this.internals.ariaLabel = label;
+  }
+
+  /**
+   * What a node adds to a name from content: its text; the `aria-label`, the own name text (avatar, icon, badge) or the `alt` of
+   * an element; nothing when it is hidden.
+   */
+  #nameText(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    if (!(node instanceof Element) || node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true') return '';
+    const label = node.getAttribute('aria-label');
+    if (label) return ` ${label} `;
+    const content = () => Array.from(node.childNodes, (child) => this.#nameText(child)).join('');
+    const source = node as Element & Partial<GlassNameTextSource>;
+    if (source._nameText) return ` ${source._nameText(content())} `;
+    const alt = node.getAttribute('alt');
+    return alt ? ` ${alt} ` : content();
   }
 
   /** The selection the row had when it first connected: what a form reset goes back to. */
@@ -192,6 +269,34 @@ export abstract class GlassRowBase extends GlassElement {
   _setLastVisible(last: boolean): void {
     this.setCustomState('last-visible', last);
   }
+
+  /**
+   * @internal True for a row that takes `glass-swipe-actions` (S14): it renders the `swipe-actions` slot and can be moved
+   * sideways. Only the list row does; every other row built on this base leaves it out.
+   */
+  get _supportsSwipeActions(): boolean {
+    return false;
+  }
+
+  /**
+   * @internal Called by the `glass-swipe-actions` of the row: moves the row box sideways by `px` along the inline axis, in
+   * physical px (positive is to the right). The caller does the right-to-left mirroring. `null` puts the row back.
+   */
+  _setSwipeOffset(px: number | null): void {
+    this.#swipeOffset = px === null || px === 0 ? null : px;
+    this.#applySwipeOffset();
+  }
+
+  #swipeOffset: number | null = null;
+
+  #applySwipeOffset(): void {
+    const row = this.renderRoot?.querySelector<HTMLElement>('.row');
+    if (row) row.style.translate = this.#swipeOffset === null ? '' : `${this.#swipeOffset}px 0`;
+  }
+
+  readonly #onSwipeSlot = (event: Event): void => {
+    this.setCustomState('swipe-actions', (event.target as HTMLSlotElement).assignedElements().length > 0);
+  };
 
   /** Removes the row with the exit animation: it fades and closes its height first (Reduce Motion: only a fade). */
   async exit(): Promise<void> {
@@ -272,6 +377,8 @@ export abstract class GlassRowBase extends GlassElement {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    // The row box can be a new element (an action row has another template): it keeps the swipe offset.
+    if (this.#swipeOffset !== null) this.#applySwipeOffset();
     if (changed.has('selected')) this.#owner?.rowSelectedChanged(this);
   }
 
@@ -308,9 +415,10 @@ export abstract class GlassRowBase extends GlassElement {
     // and Enter and Space click it. The click reaches the host (native, composed), once. The trailing part and the accessory
     // sit beside the button, so a control in them (a switch) is not inside a button. The styles stretch the button over the
     // whole row, so a pointer anywhere on the row (but on such a control) activates it.
+    const swipe = this._supportsSwipeActions ? html`<slot name="swipe-actions" @slotchange=${this.#onSwipeSlot}></slot>` : nothing;
     if (this.#actionable) {
-      return html`<div class="row" part="row"><button class="action" part="action" type="button" ?disabled=${this.disabled}><div class="leading" part="leading"><slot name="leading"></slot></div><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div></button><div class="tail"><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
+      return html`${swipe}<div class="row" part="row"><button class="action" part="action" type="button" ?disabled=${this.disabled}><div class="leading" part="leading"><slot name="leading"></slot></div><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div></button><div class="tail"><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
     }
-    return html`<div class="row" part="row"><div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
+    return html`${swipe}<div class="row" part="row"><div class="leading" part="leading"><slot name="leading"></slot></div><div class="main"><div class="content" part="content"><div class="title" part="title"><slot></slot></div><div class="subtitle" part="subtitle"><slot name="subtitle"></slot></div></div><div class="trailing" part="trailing"><slot name="trailing"></slot></div>${mark}<div class="accessory" part="accessory"><slot name="accessory">${this.#renderAccessory()}</slot></div></div></div>`;
   }
 }

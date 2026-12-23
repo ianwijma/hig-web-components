@@ -1,6 +1,7 @@
 import { css, html, svg, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
+import { notifyNameText } from '../a11y/name-text';
 import { GlassPreferencesController } from '../a11y/preferences';
 import { devWarn } from '../config/dev';
 import { GlassElement } from '../glass-element';
@@ -238,6 +239,16 @@ export abstract class GlassAvatarBase extends GlassElement {
       this.internals.role = 'none';
       this.internals.ariaLabel = null;
     }
+  }
+
+  /** @internal The accessible name, for a row that computes its name from content. */
+  _nameText(): string {
+    return this.label || this.name || '';
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    if (changed.has('name') || changed.has('label')) notifyNameText(this);
   }
 
   protected override firstUpdated(changed: PropertyValues): void {

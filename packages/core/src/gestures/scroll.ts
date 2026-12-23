@@ -45,11 +45,11 @@ import { RUBBER_BAND_COEFFICIENT, rubberBand } from './rubber-band';
 import { VelocityTracker } from './velocity';
 
 /** Pause in ms without wheel input after which the content springs back. */
-const WHEEL_IDLE_MS = 120;
+export const WHEEL_IDLE_MS = 120;
 /** Distance in px that still counts as sitting at an edge (fractional scroll positions). */
 const EDGE_TOLERANCE = 1;
 /** A line of `deltaMode` 1 in px. */
-const WHEEL_LINE_PX = 16;
+export const WHEEL_LINE_PX = 16;
 
 /** Events that a scroller bounced for: the same event bubbles to an outer scroller, which must not bounce as well. */
 let bouncedEvents: WeakSet<Event> | undefined;

@@ -16,6 +16,13 @@ export const listStyles = css`
   :host {
     --_glass-list-bg: var(--glass-color-background);
     --_glass-list-box-bg: transparent;
+    /*
+     * The opaque fill behind a row: a row with swipe actions paints it, so the actions do not show through (S14). It is what the
+     * row would show without actions. A row that is a child of the list sits on the list background; a row in a section sits on
+     * the box of the section (set on the sections below), which is transparent in a plain list.
+     */
+    --_glass-row-bg: var(--_glass-list-bg);
+    --_glass-row-bg-boxed: var(--_glass-list-bg);
     --_glass-list-box-radius: 0;
     --_glass-list-box-inset: 0;
     --_glass-list-box-border: 0;
@@ -49,6 +56,10 @@ export const listStyles = css`
   :host(:state(disabled)) {
     opacity: var(--glass-opacity-disabled);
   }
+  /* The rows of a section sit on its box (the custom property inherits through the slot into the section's rows). */
+  ::slotted(glass-list-section) {
+    --_glass-row-bg: var(--_glass-row-bg-boxed);
+  }
   /* macOS plain: the line runs under the whole row, not from the title. */
   :host(:state(platform-macos):state(variant-plain)) {
     --_glass-row-sep-main: 0;
@@ -62,6 +73,7 @@ export const listStyles = css`
   :host(:state(grouped)) {
     --_glass-list-bg: var(--glass-color-background-grouped);
     --_glass-list-box-bg: var(--glass-color-background-grouped-secondary);
+    --_glass-row-bg-boxed: var(--glass-color-background-grouped-secondary);
     --_glass-list-section-gap: var(--glass-space-content);
     --_glass-list-header-position: static;
     --_glass-list-header-bg: transparent;
