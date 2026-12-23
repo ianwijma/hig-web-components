@@ -257,6 +257,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'segmented-inline', ios: 6, macos: 10, ref: 'D10:99 / D10:331' },
   // Rating (S24): the gap between two stars. PROVISIONAL, Apple gives no number.
   { name: 'rating-star-gap', ios: 8, macos: 4, ref: 'S24 PROVISIONAL, no Apple number' },
+  // Wheel pickers (S27): the room beside the text inside a wheel, and the gap between two wheels. PROVISIONAL, the kit has no wheel.
+  { name: 'wheel-inline', ios: 8, macos: 6, ref: 'S27 PROVISIONAL, no Apple number' },
+  { name: 'wheel-gap', ios: 4, macos: 2, ref: 'S27 PROVISIONAL, no Apple number' },
   // Toolbars (S32). The padding of the top bar is `bar-inline` on the sides and `toolbar-block-end` below (iOS 0/16/10/16, macOS
   // 0/8/8/8, D10:154 / D10:367); a regular horizontal size class (the iPad bar, 0/10/10/10, D10:158) uses `toolbar-inline-regular`.
   // The iPad has no platform value of its own, so its kit numbers follow the size class (S32 own mapping). The bottom bar is
@@ -579,6 +582,13 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // Rating (S24). The star icon. PROVISIONAL: Apple's rating indicator has no number; the star is the size of the
   // iOS 24 / macOS 16 symbol steps.
   { name: 'rating-star', ios: 24, macos: 16, ref: 'S24 PROVISIONAL, no Apple number' },
+
+  // Wheel pickers (S27). PROVISIONAL: the kit has no wheel (D10:148, D10:712). The iOS row is 32 and the wheel about 216 high
+  // (hig/05 2.4, unverified): the height is not a token, it follows from the row and the angle between two rows. macOS has no wheel
+  // picker, so it keeps the shape with a macOS row. Both follow the text settings, so a row always fits its text. The width is the
+  // widest the picker gets (320 is the old iPhone width UIPickerView is built for).
+  { name: 'wheel-row-height', ios: 32, macos: 24, scales: true, ref: 'hig/05 2.4 unverified / S27 PROVISIONAL' },
+  { name: 'wheel-picker-width', ios: 320, macos: 260, scales: true, ref: 'S27 PROVISIONAL, no Apple number' },
 
   // Widget (S46-b). iOS: Apple's HIG Widgets page, "Specifications", iOS table, row 393x852 pt (iPhone 15/16, the
   // iPhone class the iOS tokens assume; accessory sizes from the same row). Extra large exists only on iPad: iPad table,

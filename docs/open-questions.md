@@ -27,6 +27,9 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S20-open-1 | S20: on iPhone the page behind a sheet shrinks a little and gets rounded top corners while the sheet is up. Should the sheets do this to the page behind them? Nothing is built for it; it would need a hook on the app's page, not only on the sheet. | open, decide with the owner |
 | S20-known-1 | Known limit (S20): no real screen reader run was done for `glass-page-sheet`, `glass-form-sheet` and `glass-full-screen-cover`. Role, name, modal state and focus were checked through the accessibility tree only. | open, needs a run by hand |
 | S17-known-1 | Known limit (S17): on a coarse pointer the resize handle of a column of `glass-column-view` is 28 px wide, not 44, because it runs along the whole column beside the chevrons (S17-h). The triangle of a `glass-tree-item` is capped at the row height, like the outline view (S16-known-1). In a `multiple` column view several items cannot be selected by touch alone (S17-m). | open, decide with the owner |
+| S27-open-1 | S27: the owner has not confirmed the choices of the wheel pickers that Apple does not settle: a listbox and not a spinbutton per wheel (S27-a), `<option>` and `<optgroup>` for the choices (S27-b), the value at the release (S27-d) and the provisional sizes (S27-l). | open, decide with the owner |
+| S27-known-1 | Known limit (S27): the date wheels show Gregorian months in a locale whose calendar has other ones (Persian, Islamic, Hebrew, S27-j). Real wheels for them need calendar maths that `Temporal` brings; it is not in the browser floor. | open, when `Temporal` is in the floor |
+| S27-known-2 | Known limit (S27): no real screen reader and no real iPhone run was done for the wheel pickers. Roles, names and the active option were checked through the accessibility tree and axe, touch through Chromium's own touch input. | open, needs a run by hand |
 
 ## To be confirmed
 

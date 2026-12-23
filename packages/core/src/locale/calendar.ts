@@ -58,6 +58,43 @@ export function getCalendar(locale: string): string {
   return getDateTimeFormat(locale).resolvedOptions().calendar;
 }
 
+/** Calendars that count the same days and months as the Gregorian one and differ in the year at most. */
+const GREGORIAN_LIKE = ['gregory', 'iso8601', 'buddhist', 'roc', 'japanese'];
+
+/**
+ * The locale to format the parts of a Gregorian date with. A locale whose calendar has other months (Persian, Islamic, Hebrew, ...)
+ * gets the Gregorian calendar, because its month names would not fit the months of the value. The others keep their own year.
+ */
+export function gregorianLocale(locale: string): string {
+  if (GREGORIAN_LIKE.includes(getCalendar(locale))) return locale;
+  return new Intl.Locale(normalizeLocale(locale), { calendar: 'gregory' }).toString();
+}
+
+/** A part of a date or time that has a name. */
+export type GlassDateField = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'dayPeriod';
+
+const fieldNames: LazyCache<Intl.DisplayNames> = {};
+
+/** The name of a part of a date in a locale, for example `month` or `maand`. The English word where the browser has no names. */
+export function getDateFieldName(locale: string, field: GlassDateField): string {
+  const tag = normalizeLocale(locale);
+  try {
+    return cached(fieldNames, tag, () => new Intl.DisplayNames(tag, { type: 'dateTimeField' })).of(field) ?? field;
+  } catch {
+    return field;
+  }
+}
+
+const relativeFormats: LazyCache<Intl.RelativeTimeFormat> = {};
+
+/** The word for the current day in a locale, starting with a capital: `Today`, `Vandaag`. */
+export function getTodayName(locale: string): string {
+  const tag = normalizeLocale(locale);
+  const word = cached(relativeFormats, tag, () => new Intl.RelativeTimeFormat(tag, { numeric: 'auto' })).format(0, 'day');
+  const [first = '', ...rest] = word;
+  return first.toLocaleUpperCase(tag) + rest.join('');
+}
+
 /**
  * Returns the first day of the week of a locale: 1 is Monday, 7 is Sunday.
  * Uses `Intl.Locale` week info and falls back to a small CLDR table where it is missing.
