@@ -45,7 +45,9 @@ function openPaths(setting: 'browser' | 'apple'): { contextEvent: boolean; keybo
  *
  * Opening:
  * - a right click, Control-click, or the long press of Android and desktop touch screens (the `contextmenu` event): the menu opens
- *   at the pointer and flips at the window edges. The browser's menu is cancelled only when this menu opens;
+ *   at the pointer and flips at the window edges. The browser's menu is cancelled only when this menu opens: not when the page
+ *   cancels `beforetoggle`, and not when no item is visible and enabled (then nothing opens). A right click while it is open opens
+ *   it anew for what was hit;
  * - the ContextMenu key or Shift+F10 while the target has focus (the WAI-ARIA convention): the menu opens anchored to the target
  *   and the first item takes focus. The target needs a tab stop for the keyboard to work;
  * - a long press (the pointer held 500 ms without moving more than 10 px, the `long-press-duration` and `long-press-movement`
@@ -175,6 +177,7 @@ export class GlassContextMenu extends GlassMenu {
     super.connectedCallback();
     this.addEventListener('beforetoggle', this.#onBeforeToggle);
     this.addEventListener('toggle', this.#onToggle);
+    this.addEventListener('contextmenu', this.#onContextMenuWhileOpen);
     this.#triggerBinding.connect();
   }
 
@@ -182,6 +185,7 @@ export class GlassContextMenu extends GlassMenu {
     super.disconnectedCallback();
     this.removeEventListener('beforetoggle', this.#onBeforeToggle);
     this.removeEventListener('toggle', this.#onToggle);
+    this.removeEventListener('contextmenu', this.#onContextMenuWhileOpen);
     this.#triggerBinding.disconnect();
     this.#before = null;
   }
@@ -214,8 +218,34 @@ export class GlassContextMenu extends GlassMenu {
       // Past the bound element nothing counts any more.
       if (node === this.#triggerBinding.element) break;
     }
-    return !this.matches(':popover-open');
+    return true;
   }
+
+  /** An item of this menu (not of a submenu) that shows and can be chosen. */
+  #hasItems(): boolean {
+    return [...this.querySelectorAll<HTMLElement & { disabled?: boolean }>('glass-menu-item')].some((item) => {
+      if (item.closest('glass-menu, glass-context-menu') !== this || item.disabled || item.hasAttribute('disabled')) return false;
+      if (item.getAttribute('aria-disabled') === 'true') return false;
+      const hidden = item.closest('[hidden]');
+      return !hidden || !this.contains(hidden) || hidden === this;
+    });
+  }
+
+  /**
+   * A `contextmenu` that reaches this element while it is open: from inside the menu, or from its backdrop. The browser menu is
+   * not wanted over an open menu; over the backdrop the element under the pointer gets its own menu.
+   */
+  readonly #onContextMenuWhileOpen = (event: Event): void => {
+    if (!this.matches(':popover-open')) return;
+    const bound = this.#triggerBinding.element;
+    if (event.composedPath()[0] === this && bound) {
+      const { clientX, clientY } = event as MouseEvent;
+      const root = this.getRootNode() as Document | ShadowRoot;
+      const under = root.elementsFromPoint(clientX, clientY).find((element) => element !== this && !this.contains(element));
+      if (under && bound.contains(under)) this.#triggerBinding.contextMenu(event, under);
+    }
+    event.preventDefault();
+  };
 
   /** A `preview` child is there: with `apple` the menu then sits beside the preview, so it is anchored to the trigger on every path. */
   #hasPreview(): boolean {
@@ -224,7 +254,9 @@ export class GlassContextMenu extends GlassMenu {
 
   /** Pointer: at the pointer. Keyboard and long press: anchored to the trigger (placement `bottom`). With a preview (`apple`): always anchored. */
   #open({ trigger, reason, x, y }: MenuTriggerOpen): void {
-    this.#before = document.activeElement;
+    // Asked for again while open (a right click on another row): close, then open anew. The focus to go back to stays.
+    if (this.matches(':popover-open')) this.hidePopover();
+    else this.#before = document.activeElement;
     this.#trigger = trigger;
     const lift = this.#setting() === 'apple';
     this.#lifting = lift;
@@ -235,6 +267,12 @@ export class GlassContextMenu extends GlassMenu {
       // Not connected, or the browser has no popover: nothing to open.
     }
     this.#lifting = false;
+    // Judged after `beforetoggle`, where the page adapts the items for this row: an empty panel is no menu.
+    if (this.matches(':popover-open') && !this.#hasItems()) this.hidePopover();
+    if (!this.matches(':popover-open')) {
+      this.#before = null;
+      return;
+    }
     this.showPreview(trigger, reason);
   }
 

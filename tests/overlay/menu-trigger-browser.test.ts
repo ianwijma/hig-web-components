@@ -98,6 +98,21 @@ test('without targets the bound element is the trigger: a right click reports th
   expect(await cancelled()).toBe(true);
 });
 
+test('a host that does not open keeps the browser menu and the key', async () => {
+  await mount(`<button id="btn" style="margin:100px">Press</button><glass-trigger-host for="btn" stays-closed></glass-trigger-host>`);
+  await watchContextMenu();
+  await page.click('#btn', { button: 'right' });
+  expect(await opens()).toHaveLength(1);
+  expect(await cancelled()).toBe(false);
+  const prevented = await page.evaluate(() => {
+    const event = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
+    document.getElementById('btn')!.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(await opens()).toHaveLength(2);
+  expect(prevented).toBe(false);
+});
+
 test('targets: the row that was hit becomes the trigger, also when a child of it was hit; a hit outside every row opens nothing and keeps the browser menu', async () => {
   await mount(`${LIST}<glass-trigger-host for="list" targets=".row"></glass-trigger-host>`);
   await page.click('#inner2', { button: 'right' });

@@ -230,7 +230,8 @@ export abstract class GlassPopoverBase extends GlassElement {
    * that opens. `null` for a script call without a source. The menu (S10) names itself by it and returns focus to it.
    */
   protected get layerAnchor(): Element | null {
-    return this.#layer.anchor;
+    // A point open has no element anchor, but its `source` is still the invoker.
+    return this.#layer.pointSource ?? this.#layer.anchor;
   }
 
   /**

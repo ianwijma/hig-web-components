@@ -552,3 +552,90 @@ test('the preview opens next to the menu on the keyboard path and in right-to-le
   expect(Math.abs(box!.x + box!.width / 2 - (target!.x + target!.width / 2))).toBeLessThan(20);
   expect(Math.abs(box!.y + box!.height / 2 - (target!.y + target!.height / 2))).toBeLessThan(20);
 });
+
+// The browser menu and the accessible name
+
+const triggerId = (): Promise<string | undefined> => page.evaluate(() => (document.getElementById('cm') as unknown as { trigger: Element | null }).trigger?.id);
+const closed = (): Promise<unknown> => page.waitForFunction(() => !document.getElementById('cm')!.matches(':popover-open'));
+
+test('a right click on a second row while open cancels the browser menu and opens for that row', async () => {
+  for (const attrs of ['', 'context-menu="apple"']) {
+    await mount(LIST.replace('targets=".row"', `targets=".row" ${attrs}`));
+    await watchContextMenu();
+    await page.click('#row1', { button: 'right', position: { x: 5, y: 5 } });
+    await waitOpen();
+    await settled();
+    // Left of the menu that row 1 opened, so the pointer is on the row (or the dim over it), not on the menu.
+    const row = (await page.locator('#row2').boundingBox())!;
+    const menu = await menuRect();
+    const x = row.x + 2;
+    expect(x < menu.x || row.y + row.height - 3 < menu.y).toBe(true);
+    await page.mouse.click(x, row.y + row.height - 3, { button: 'right' });
+    await page.waitForTimeout(200);
+    expect(await cancelled()).toBe(true);
+    expect(await isOpen()).toBe(true);
+    expect(await triggerId()).toBe('row2');
+  }
+});
+
+test('apple: the contextmenu that follows our own long press is cancelled and leaves the menu where it is', async () => {
+  await mount(markup('context-menu="apple"'));
+  await holdOn('#note');
+  await waitOpen();
+  await settled();
+  const before = await menuRect();
+  const prevented = await page.evaluate(() => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 310, clientY: 210 });
+    document.getElementById('note')!.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  await page.mouse.up();
+  await settled();
+  expect(prevented).toBe(true);
+  expect(await isOpen()).toBe(true);
+  // WebKit may still report a fraction of the open scale: compare to the pixel.
+  const after = await menuRect();
+  expect(Math.abs(after.x - before.x)).toBeLessThan(1);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+});
+
+test('a cancelled beforetoggle opens nothing and keeps the browser menu', async () => {
+  await mount(markup());
+  await page.evaluate(() => document.getElementById('cm')!.addEventListener('beforetoggle', (event) => event.preventDefault()));
+  await watchContextMenu();
+  await page.click('#note', { button: 'right' });
+  expect(await isOpen()).toBe(false);
+  expect(await cancelled()).toBe(false);
+});
+
+test('no visible enabled item: nothing opens and the browser menu stays; items enabled in beforetoggle count', async () => {
+  await mount(markup());
+  await page.evaluate(() => {
+    document.getElementById('cm')!.innerHTML =
+      '<glass-menu-item id="a" disabled>A</glass-menu-item><glass-menu-item id="b" hidden>B</glass-menu-item>';
+  });
+  await watchContextMenu();
+  await page.click('#note', { button: 'right' });
+  await closed();
+  expect(await cancelled()).toBe(false);
+  await page.evaluate(() => {
+    document.getElementById('cm')!.addEventListener('beforetoggle', (event) => {
+      if ((event as Event & { newState: string }).newState === 'open') document.getElementById('a')!.removeAttribute('disabled');
+    });
+  });
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  expect(await cancelled()).toBe(true);
+});
+
+test('without a label the menu is named by its trigger, on a pointer open too', async () => {
+  await mount(markup().replace(' label="Note"', ''));
+  await page.click('#note', { button: 'right' });
+  await waitOpen();
+  await waitFocus('copy');
+  const names = await page.evaluate(() => {
+    const box = document.getElementById('cm')!.shadowRoot!.querySelector('.menu') as Element & { ariaLabelledByElements?: Element[] | null };
+    return box.ariaLabelledByElements?.map((element) => element.id) ?? [];
+  });
+  expect(names).toEqual(['note']);
+});

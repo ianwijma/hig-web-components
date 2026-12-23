@@ -10,7 +10,8 @@
  *   (the iOS long press callout and text selection). The earlier inline values come back on unbind.
  * - Open paths, each opt-in (a boolean, or a function read at each event, so a setting can change live):
  *   - `contextMenu`: the `contextmenu` event (right click, Control-click, the long press of Android and desktop touch). Skipped
- *     when already `defaultPrevented`; `preventDefault()` only when the menu opens, so the browser menu stays otherwise.
+ *     when already `defaultPrevented`; `preventDefault()` only when the host is open after the callback, so the browser menu stays
+ *     otherwise. The `contextmenu` that follows our own long press is cancelled and opens nothing again. The same for the keys.
  *   - `longPress`: a held primary pointer (`attachLongPress`, with the resolved `longPressDuration` and `longPressMovement`).
  *   - `keyboard`: the ContextMenu key and Shift+F10 on the trigger, not inside an editable field (the WAI-ARIA convention).
  * - Pointer capture through the release (S46-p): a press that opens an `auto` popover ends with a `pointerup` outside it,
@@ -108,6 +109,8 @@ export class MenuTrigger {
   /** The inline values of the bound element before it was protected, restored on unbind. */
   #saved: [string, string, string][] = [];
   #protected = false;
+  /** Our long press opened the menu and no new press came since. */
+  #longPressed = false;
   /** Watches the root for a trigger that is added or replaced later. Only while connected. */
   readonly #rootObserver = new MutationObserver(() => this.bind());
 
@@ -123,12 +126,14 @@ export class MenuTrigger {
 
   /** Binds now and watches the root of the host for a trigger that comes later. Call it when the host connects. */
   connect(): void {
+    this.#host.addEventListener('pointerdown', this.#onPointerDown);
     this.bind();
     this.#rootObserver.observe(this.#host.getRootNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ['id'] });
   }
 
   /** Unbinds and stops watching. Call it when the host disconnects. */
   disconnect(): void {
+    this.#host.removeEventListener('pointerdown', this.#onPointerDown);
     this.#rootObserver.disconnect();
     this.#unbind();
   }
@@ -149,6 +154,7 @@ export class MenuTrigger {
       disabled: () => !read(this.#options.longPress),
       onLongPress: (event) => this.#onLongPress(found, event),
     });
+    found.addEventListener('pointerdown', this.#onPointerDown);
     found.addEventListener('contextmenu', this.#onContextMenu);
     found.addEventListener('keydown', this.#onKeyDown);
   }
@@ -180,6 +186,7 @@ export class MenuTrigger {
     const bound = this.#bound;
     this.#detachLongPress?.();
     this.#detachLongPress = undefined;
+    bound?.removeEventListener('pointerdown', this.#onPointerDown);
     bound?.removeEventListener('contextmenu', this.#onContextMenu);
     bound?.removeEventListener('keydown', this.#onKeyDown);
     if (bound && this.#protected) this.#restore(bound);
@@ -222,20 +229,40 @@ export class MenuTrigger {
     // The element may have left the page while the finger was down, or the binding changed.
     if (!bound.isConnected || bound !== this.#bound || !read(this.#options.longPress)) return;
     const trigger = this.#resolve(eventElement(event));
-    if (!trigger) return;
-    if (this.#open(trigger, 'long-press', event, event.clientX, event.clientY)) this.#keepOpenThroughRelease(event.pointerId);
+    // Open already: the browser's `contextmenu` of this same press came first and opened it.
+    if (!trigger || this.#host.matches(':popover-open')) return;
+    if (!this.#open(trigger, 'long-press', event, event.clientX, event.clientY)) return;
+    this.#longPressed = this.#host.matches(':popover-open');
+    this.#keepOpenThroughRelease(event.pointerId);
   }
 
-  readonly #onContextMenu = (event: Event): void => {
+  readonly #onContextMenu = (event: Event): void => this.contextMenu(event, eventElement(event));
+
+  /**
+   * A `contextmenu` event that hit `from`. The bound element's own listener calls it; a host calls it for an event that reached
+   * the host instead (its backdrop) but belongs to an element under it. The browser menu is cancelled only when the menu opened.
+   */
+  contextMenu(event: Event, from: Element | null): void {
     if (event.defaultPrevented || !read(this.#options.contextMenu)) return;
-    const trigger = this.#resolve(eventElement(event));
+    // The browser's own `contextmenu` for the press our long press already answered.
+    if (this.#longPressed && this.#host.matches(':popover-open')) {
+      event.preventDefault();
+      return;
+    }
+    const trigger = this.#resolve(from);
     if (!trigger) return;
     if (this.#options.canOpen && !this.#options.canOpen(trigger, 'pointer', event)) return;
-    event.preventDefault();
     const mouse = event as MouseEvent;
     this.#options.onOpen({ trigger, reason: 'pointer', x: mouse.clientX, y: mouse.clientY });
+    if (!this.#host.matches(':popover-open')) return;
+    event.preventDefault();
     // A right click opens on the press: its release must not dismiss the menu either. A key has no pointer.
     if (event instanceof PointerEvent) this.#keepOpenThroughRelease(event.pointerId);
+  }
+
+  /** A new press: a `contextmenu` after it is no longer the follow-up of a long press. */
+  readonly #onPointerDown = (): void => {
+    this.#longPressed = false;
   };
 
   readonly #onKeyDown = (event: Event): void => {
@@ -250,8 +277,8 @@ export class MenuTrigger {
     // The trigger itself, or an element inside it that is not a field: a key from a field is that field's.
     if (target !== trigger && !(target instanceof Element && trigger.contains(target) && !target.matches(EDITABLE))) return;
     if (this.#options.canOpen && !this.#options.canOpen(trigger, 'keyboard', key)) return;
-    key.preventDefault();
     const rect = trigger.getBoundingClientRect();
     this.#options.onOpen({ trigger, reason: 'keyboard', x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    if (this.#host.matches(':popover-open')) key.preventDefault();
   };
 }

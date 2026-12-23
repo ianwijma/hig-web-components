@@ -170,6 +170,8 @@ export class PopoverController implements ReactiveController {
   #command: Event | null = null;
   /** Anchor that carries the name now. */
   #active: Element | null = null;
+  /** The invoker of the open point or rectangle popover: it has no element anchor, but it has a source. */
+  #pointSource: Element | null = null;
   /** `requestAnimationFrame` id while a toggle in this frame is not rendered yet, else 0. */
   #frame = 0;
   /** `requestAnimationFrame` id until the first frame after connecting is rendered, else 0. */
@@ -276,6 +278,7 @@ export class PopoverController implements ReactiveController {
     this.#release();
     this.#once = null;
     this.#invoker = null;
+    this.#pointSource = null;
     if (this.#frame !== 0) cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     if (this.#settle !== 0) cancelAnimationFrame(this.#settle);
@@ -297,6 +300,11 @@ export class PopoverController implements ReactiveController {
   /** The anchor that is used now (while open) or would be used on the next open. `null` when there is none. */
   get anchor(): Element | null {
     return this.#active ?? this.#resolve();
+  }
+
+  /** The `source` of the point or rectangle open that is open or under way, else `null`. It is no anchor: nothing is placed by it. */
+  get pointSource(): Element | null {
+    return this.#pointSource;
   }
 
   /**
@@ -454,6 +462,7 @@ export class PopoverController implements ReactiveController {
     // A point or rectangle (`show({ at })`) wins over every element anchor and gives no arrow.
     const point = this.#point;
     const anchor = point ? null : this.#resolve();
+    this.#pointSource = point ? this.#invoker : null;
     // Both are for this open only: a cancelled open (another `beforetoggle` listener) must not leave them behind.
     this.#once = null;
     this.#invoker = null;
@@ -504,6 +513,7 @@ export class PopoverController implements ReactiveController {
     this.#release();
     this.#once = null;
     this.#invoker = null;
+    this.#pointSource = null;
   };
 
   #resolve(): Element | null {

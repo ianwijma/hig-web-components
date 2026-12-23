@@ -17,11 +17,18 @@ export class GlassTriggerHost extends GlassElement {
     keyboard: () => !this.hasAttribute('no-keyboard'),
     protect: () => !this.hasAttribute('no-protect'),
     canOpen: (trigger) => !this.hasAttribute('blocked') && !trigger.hasAttribute('data-nope'),
-    onOpen: (open: MenuTriggerOpen) => window.__opens.push({ id: open.trigger.id, reason: open.reason, x: Math.round(open.x), y: Math.round(open.y) }),
+    onOpen: (open: MenuTriggerOpen) => {
+      window.__opens.push({ id: open.trigger.id, reason: open.reason, x: Math.round(open.x), y: Math.round(open.y) });
+      // Open as a real menu does, long enough for the helper to see it, unless `stays-closed`.
+      if (this.hasAttribute('stays-closed')) return;
+      this.showPopover();
+      queueMicrotask(() => this.hidePopover());
+    },
   });
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.popover = 'manual';
     this.binding.connect();
   }
 
