@@ -17,6 +17,7 @@ export const tableStyles = [
       --_glass-table-selection-bg: var(--glass-color-selection-inactive);
       --_glass-table-selection-text: var(--glass-color-label);
       --_glass-table-separator: var(--glass-color-separator);
+      --_glass-table-header: var(--glass-size-table-header-height);
       display: block;
       box-sizing: border-box;
       color: var(--glass-color-label);
@@ -60,7 +61,7 @@ export const tableStyles = [
       inset-block-start: 0;
       z-index: 1;
       box-sizing: border-box;
-      block-size: var(--glass-size-table-header-height);
+      block-size: var(--_glass-table-header);
       padding-block: 0;
       padding-inline: var(--glass-space-table-cell-inline);
       border-block-end: var(--glass-width-separator) solid var(--_glass-table-separator);
@@ -74,8 +75,8 @@ export const tableStyles = [
       text-align: start;
       vertical-align: middle;
       white-space: nowrap;
-      /* The grown touch target of a narrow sort button stays inside its own cell: sticky cells paint over each other, so a target
-         that spilled out would cover the resize handle of the cell before it. */
+      /* Nothing of a header leaves its cell: sticky cells paint over each other, so what spilled out of a narrow one would cover
+         the resize handle of the cell before it. */
       overflow: clip;
     }
     th[data-align='center'],
@@ -93,7 +94,6 @@ export const tableStyles = [
       text-overflow: ellipsis;
     }
     .sort {
-      position: relative;
       display: inline-flex;
       align-items: center;
       gap: var(--glass-space-disclosure-gap);
@@ -119,23 +119,55 @@ export const tableStyles = [
     .sort:disabled {
       cursor: not-allowed;
     }
-    /* A larger target on touch, centred on the button (the way the chip remove button does it); the look keeps its size. The block
-       size stops at the header height, so the target does not reach into the first row. The resize handle comes later in the cell and
-       is above it where they meet. */
-    @media (pointer: coarse) {
-      .sort::before {
-        content: '';
-        position: absolute;
-        inset: auto;
-        inset-inline-start: calc(50% - max(100%, var(--glass-size-hit-target)) / 2);
-        inset-block-start: calc(50% - max(100%, min(var(--glass-size-hit-target), var(--glass-size-table-header-height))) / 2);
-        inline-size: max(100%, var(--glass-size-hit-target));
-        block-size: max(100%, min(var(--glass-size-hit-target), var(--glass-size-table-header-height)));
-      }
-    }
     .sort:focus-visible {
       outline: auto;
       outline-offset: var(--glass-width-focus-ring);
+    }
+    /* Touch (S16-j): the header is as high as the hit target and the sort button is its whole cell, less the resize handle, so the
+       two targets never overlap. The button itself is the target (Firefox does not hit-test a pseudo element that sticks out of a
+       button in the block direction). In a column narrower than two hit targets the handle keeps its width and the sort button
+       gets what is left; at the hit target and below, the handle has the whole cell. */
+    @media (pointer: coarse) {
+      :host {
+        --_glass-table-header: max(var(--glass-size-table-header-height), var(--glass-size-hit-target));
+      }
+      /* The line under the header is drawn over the cell, not as its border: the cell clips at its border, and the button has
+         the full height. */
+      th {
+        border-block-end-width: 0;
+      }
+      th::after {
+        content: '';
+        position: absolute;
+        inset-block-end: 0;
+        inset-inline: 0;
+        border-block-end: var(--glass-width-separator) solid var(--_glass-table-separator);
+        pointer-events: none;
+      }
+      th:has(> .sort) {
+        padding-inline: 0;
+      }
+      th > .sort {
+        display: flex;
+        inline-size: 100%;
+        block-size: var(--_glass-table-header);
+        padding-inline: var(--glass-space-table-cell-inline);
+      }
+      th:has(> [part='divider']) > .sort {
+        inline-size: calc(100% - var(--_glass-divider-hit));
+        padding-inline-end: 0;
+      }
+      /* An end-aligned label sits against the handle: it needs no room at its start, and would be cut with it. */
+      th[data-align='end']:has(> [part='divider']) > .sort {
+        padding-inline-start: 0;
+      }
+      th[data-align='center'] > .sort {
+        justify-content: center;
+      }
+      /* The button fills the cell, which clips: its ring is drawn inside it. */
+      .sort:focus-visible {
+        outline-offset: calc(var(--glass-width-focus-ring) * -1);
+      }
     }
     .indicator {
       flex: none;
@@ -167,6 +199,8 @@ export const tableStyles = [
     /* A resize handle sits at the inline end of its header cell, inside the cell. */
     [part='divider'] {
       inset-inline-end: 0;
+      /* A column narrower than the handle: the handle does not reach into the cell before it. */
+      max-inline-size: 100%;
     }
     /* The header cell clips (so the touch target of a sort button stays in its cell): the focus ring of a handle is drawn inside the
        handle, the way list rows draw theirs inside the row. */
@@ -188,6 +222,8 @@ export const tableStyles = [
     tbody > tr {
       outline-offset: calc(var(--glass-width-focus-ring) * -1);
       cursor: default;
+      /* A row scrolled into view by the keyboard stops below the sticky header. */
+      scroll-margin-block-start: var(--_glass-table-header);
     }
     tbody > tr[aria-disabled='true'] {
       opacity: var(--glass-opacity-disabled);
