@@ -681,6 +681,10 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // The box of the outline disclosure chevron. The chevron fills a quarter of the box in width and half in height, so a 20 box draws a
   // chevron 5 wide and 10 tall, about the AppKit outline disclosure chevron; iOS 24 for the 44 row. The box may be wider than the indent.
   { name: 'outline-disclosure', ios: 24, macos: 20, ref: 'S16, PROVISIONAL, about the AppKit outline disclosure chevron' },
+  // Column view (S17). The kit has no column view, so the width of a column and its limits are our own values, PROVISIONAL.
+  { name: 'column-view-width', ios: 240, macos: 200, ref: 'S17, PROVISIONAL' },
+  { name: 'column-view-min', ios: 120, macos: 100, ref: 'S17, PROVISIONAL' },
+  { name: 'column-view-max', ios: 480, macos: 480, ref: 'S17, PROVISIONAL' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */

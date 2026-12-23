@@ -18,6 +18,24 @@ const dispatch = (id: string, checked: boolean, types: string[]) =>
 
 const checked = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLInputElement).checked, id);
 
+test('S17: a tree and a column view on one v-model follow each other', async () => {
+  await h.mount('Hierarchy');
+  const values = () =>
+    h.page.evaluate(() => {
+      const of = (id: string) => document.getElementById(id) as unknown as { value: string; selectedPath?: string[] };
+      return { state: window.vueFixture.state.file, tree: of('tree').value, columns: of('columns').selectedPath };
+    });
+  expect(await values()).toEqual({ state: 'notes', tree: 'notes', columns: ['docs', 'notes'] });
+  await h.page.locator('#columns glass-list-row[value="readme"]').click();
+  await h.settle();
+  expect(await values()).toEqual({ state: 'readme', tree: 'readme', columns: ['readme'] });
+  await h.page.locator('#tree glass-tree-item[value="notes"]').click();
+  await h.settle();
+  expect(await values()).toEqual({ state: 'notes', tree: 'notes', columns: ['docs', 'notes'] });
+  expect((await h.state()).events).toEqual(['columns', 'tree']);
+  expect(h.messages).toEqual([]);
+});
+
 test('B4: a click updates the v-model', async () => {
   await h.mount('Model');
   await h.page.locator('#sw').click();
