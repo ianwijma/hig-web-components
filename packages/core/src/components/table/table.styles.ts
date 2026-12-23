@@ -123,17 +123,26 @@ export const tableStyles = [
       outline: auto;
       outline-offset: var(--glass-width-focus-ring);
     }
-    /* Touch (S16-j): the header is as high as the hit target and the sort button is its whole cell, less the resize handle, so the
-       two targets never overlap. The button itself is the target (Firefox does not hit-test a pseudo element that sticks out of a
-       button in the block direction). In a column narrower than two hit targets the handle keeps its width and the sort button
-       gets what is left; at the hit target and below, the handle has the whole cell. */
+    /* Touch (S16-j, S16-k): the header is as high as the hit target. The sort button is its whole cell (the button itself is the
+       target: Firefox does not hit-test a pseudo element that sticks out of a button in the block direction), and the resize handles
+       lie on top of it, each centred on a column border. Where a handle lies the tap is the handle's, the rest is the sort button's.
+       In a column of one hit target or less the handles have the whole cell. */
     @media (pointer: coarse) {
       :host {
         --_glass-table-header: max(var(--glass-size-table-header-height), var(--glass-size-hit-target));
       }
-      /* The line under the header is drawn over the cell, not as its border: the cell clips at its border, and the button has
-         the full height. */
+      /* The head is sticky as a whole and is the one stacking context: sticky cells would each be one, and the next cell would
+         cover the half of a handle that reaches into it. */
+      thead {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 1;
+      }
+      /* The line under the header is drawn over the cell, not as its border, so the button has the full height. */
       th {
+        position: relative;
+        z-index: auto;
+        overflow: visible;
         border-block-end-width: 0;
       }
       th::after {
@@ -151,20 +160,31 @@ export const tableStyles = [
         display: flex;
         inline-size: 100%;
         block-size: var(--_glass-table-header);
-        padding-inline: var(--glass-space-table-cell-inline);
-      }
-      th:has(> [part='divider']) > .sort {
-        inline-size: calc(100% - var(--_glass-divider-hit));
-        padding-inline-end: 0;
-      }
-      /* An end-aligned label sits against the handle: it needs no room at its start, and would be cut with it. */
-      th[data-align='end']:has(> [part='divider']) > .sort {
-        padding-inline-start: 0;
+        /* Room only at the side the label is aligned to: a narrow column needs the rest for its label. */
+        padding-inline: var(--glass-space-table-cell-inline) 0;
       }
       th[data-align='center'] > .sort {
         justify-content: center;
+        padding-inline: 0;
       }
-      /* The button fills the cell, which clips: its ring is drawn inside it. */
+      th[data-align='end'] > .sort {
+        padding-inline: 0 var(--glass-space-table-cell-inline);
+      }
+      /* An end-aligned label ends where the half of the handle in its cell starts. */
+      th[data-align='end']:has(> [part='divider']) > .sort {
+        padding-inline-end: calc(var(--_glass-divider-hit) / 2);
+      }
+      /* In a narrow column the sort indicator gives way before the label is cut. */
+      .sort > .indicator {
+        flex: 0 9999 auto;
+        min-inline-size: 0;
+      }
+      /* Half in its own cell, half in the next one. The last column has no next cell: its handle stays inside. */
+      th:not(:last-child) > [part='divider'] {
+        inset-inline-end: calc(var(--_glass-divider-hit) / -2);
+        max-inline-size: none;
+      }
+      /* The button fills the cell: its ring is drawn inside it, so the next cell does not cover it. */
       .sort:focus-visible {
         outline-offset: calc(var(--glass-width-focus-ring) * -1);
       }
@@ -196,13 +216,13 @@ export const tableStyles = [
     :host(:state(motion-none)) .indicator {
       transition: none;
     }
-    /* A resize handle sits at the inline end of its header cell, inside the cell. */
+    /* A resize handle sits at the inline end of its header cell, inside the cell (on touch: across the border, above). */
     [part='divider'] {
       inset-inline-end: 0;
       /* A column narrower than the handle: the handle does not reach into the cell before it. */
       max-inline-size: 100%;
     }
-    /* The header cell clips (so the touch target of a sort button stays in its cell): the focus ring of a handle is drawn inside the
+    /* The header cell clips (with a fine pointer) and the head is at the edge of the table: the focus ring of a handle is drawn inside the
        handle, the way list rows draw theirs inside the row. */
     [part='divider']:focus-visible {
       outline-offset: calc(var(--glass-width-focus-ring) * -1);

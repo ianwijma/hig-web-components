@@ -1371,72 +1371,145 @@ async function mountTouch(attributes: string, options: { columns?: string; rows?
   if (!pointer.native) expect(pointer.forced.some((rule) => rule.includes('.sort'))).toBe(true);
 }
 
-// S16-j: the header is 44 high on touch, and the two targets of a header cell do not overlap. Every column of a table has the same
-// alignment, so the first and the last column are checked for both.
+/**
+ * What a tap reaches along the header row, at the middle and just inside its top and bottom: runs of `[target, width]` in reading
+ * order, sampled once in every px. `sN` is the sort button of column N, `hN` its handle, `-` anything else.
+ */
+function touchRuns() {
+  return page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    const cells = [...root.querySelectorAll<HTMLElement>('th')];
+    const rects = cells.map((th) => th.getBoundingClientRect());
+    const left = Math.min(...rects.map((rect) => rect.left));
+    const right = Math.max(...rects.map((rect) => rect.right));
+    const { top, bottom } = rects[0]!;
+    const rtl = getComputedStyle(document.querySelector('glass-table')!).direction === 'rtl';
+    const nameAt = (x: number, y: number) => {
+      const hit = root.elementFromPoint(x, y);
+      const index = cells.findIndex((th) => th.contains(hit));
+      if (index < 0) return '-';
+      if (hit!.closest('[part="divider"]')) return `h${index}`;
+      return hit!.closest('button') ? `s${index}` : '-';
+    };
+    // Whole px (the cells sit on whole px here): for a point between two px Chromium and WebKit hit what touches either of them.
+    return [(top + bottom) / 2, top, bottom - 1].map((y) => {
+      const runs: [string, number][] = [];
+      for (let i = 0; i < Math.round(right - left); i++) {
+        const name = nameAt(rtl ? right - i - 1 : left + i, y);
+        const last = runs.at(-1);
+        if (last?.[0] === name) last[1]++;
+        else runs.push([name, 1]);
+      }
+      return runs;
+    });
+  });
+}
+
+/** Per header cell: its height, whether the label is cut, and where the label is (px from the inline start and end of the cell). */
+function touchLabels() {
+  return page.evaluate(() => {
+    const root = document.querySelector('glass-table')!.shadowRoot!;
+    const rtl = getComputedStyle(document.querySelector('glass-table')!).direction === 'rtl';
+    const textOf = (node: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect();
+    };
+    return [...root.querySelectorAll<HTMLElement>('th')].map((th, index) => {
+      const cell = th.getBoundingClientRect();
+      const label = th.querySelector('.label')!;
+      const box = label.getBoundingClientRect();
+      const text = textOf(label);
+      const icon = th.querySelector('.indicator')!.getBoundingClientRect();
+      const numbers = textOf(root.querySelectorAll('tbody td')[index]!);
+      const from = (rect: DOMRect) => (rtl ? cell.right - rect.right : rect.left - cell.left);
+      const to = (rect: DOMRect) => (rtl ? rect.left - cell.left : cell.right - rect.right);
+      return {
+        width: Math.round(cell.width),
+        height: cell.height,
+        cut: text.width - box.width > 0.1,
+        textWidth: text.width,
+        start: from(text),
+        end: to(text),
+        // The label and its indicator as one group: how far its centre is from the centre of the cell.
+        offCentre: Math.abs((Math.min(text.left, icon.left) + Math.max(text.right, icon.right)) / 2 - (cell.left + cell.right) / 2),
+        gapToNumbers: to(text) - to(numbers),
+        numbersStart: from(numbers),
+      };
+    });
+  });
+}
+
+// S16-j and S16-k: the header is 44 high on touch, a handle is 44 wide and centred on the column border (the last one inside its cell),
+// and the rest of each cell is its sort button. The runs below are the whole header row, so nothing can overlap or be left out.
 for (const platform of ['macos', 'ios']) {
   for (const dir of ['ltr', 'rtl']) {
-    for (const align of ['start', 'end']) {
-      test(`on touch the sort button and the resize handle do not overlap and are 44 high (${platform}, ${dir}, ${align})`, async () => {
-        const widths = [120, 88, 70, 40, 120];
-        await mountTouch(`platform="${platform}" dir="${dir}" selection="single"`, {
+    for (const align of ['start', 'center', 'end']) {
+      const touchTable = (widths: number[]) =>
+        mountTouch(`platform="${platform}" dir="${dir}" selection="single"`, {
           columns: `${JSON.stringify(widths)}.map((width, i) => ({ key: 'c' + i, label: 'Size', sortable: true, align: '${align}', width }))`,
-          rows: `[{ id: 'x', cells: { c0: 1, c1: 2, c2: 3, c3: 4, c4: 5 } }]`,
+          rows: `[{ id: 'x', cells: { c0: 1, c1: 2, c2: 3, c3: 4 } }]`,
         });
-        const result = await page.evaluate(() => {
-          const root = document.querySelector('glass-table')!.shadowRoot!;
-          return [...root.querySelectorAll<HTMLElement>('th')].map((th) => {
-            const button = th.querySelector('button')!;
-            const handle = th.querySelector<HTMLElement>('[part="divider"]')!;
-            const cell = th.getBoundingClientRect();
-            const sort = button.getBoundingClientRect();
-            const grip = handle.getBoundingClientRect();
-            const at = (x: number, y = cell.top + cell.height / 2) => {
-              const hit = root.elementFromPoint(x, y) as HTMLElement | null;
-              if (hit === handle) return 'handle';
-              if (hit?.closest('button') === button) return 'sort';
-              return hit?.closest('tr')?.dataset.id ?? 'other';
-            };
-            const sortX = sort.left + sort.width / 2;
-            const gripX = grip.left + grip.width / 2;
-            return {
-              column: Math.round(cell.width),
-              cut: button.querySelector('.label')!.scrollWidth > button.querySelector('.label')!.clientWidth,
-              header: cell.height,
-              sortWidth: Math.round(sort.width),
-              sortHeight: sort.height,
-              handleWidth: Math.round(grip.width),
-              overlap: Math.max(0, Math.round(Math.min(sort.right, grip.right) - Math.max(sort.left, grip.left))),
-              // The centre, the top and the bottom of each target, and both its sides.
-              sortHits: [at(sortX), at(sortX, cell.top + 1), at(sortX, cell.bottom - 1), at(sort.left + 1), at(sort.right - 1)],
-              handleHits: [at(gripX), at(gripX, cell.top + 1), at(gripX, cell.bottom - 1), at(grip.left + 1), at(grip.right - 1)],
-              below: at(sortX, cell.bottom + 2),
-            };
-          });
-        });
-        expect(result.map((cell) => cell.column)).toEqual(widths);
-        for (const cell of result) {
-          expect(cell.header).toBe(44);
-          expect(cell.sortHeight).toBe(44);
-          expect(cell.handleWidth).toBe(Math.min(44, cell.column));
-          expect(cell.handleHits).toEqual(Array(5).fill('handle'));
-          // A short label stays whole in a column of 120.
-          if (cell.column >= 120) expect(cell.cut).toBe(false);
-          if (cell.column > 44) {
-            expect(cell.sortWidth).toBe(cell.column - 44);
-            expect(cell.overlap).toBe(0);
-            expect(cell.sortHits).toEqual(Array(5).fill('sort'));
-            expect(cell.below).toBe('x');
-          } else {
-            // The smallest column (40): the handle wins, so the column can be widened again by touch.
-            // It covers the whole cell (`handleWidth` and `handleHits` above), so no tap reaches the sort button.
-            expect(cell.handleWidth).toBe(cell.column);
-            expect(cell.sortHits).not.toContain('sort');
+
+      test(`on touch the handles are 44 wide across the column borders and the rest sorts; labels stay whole (${platform}, ${dir}, ${align})`, async () => {
+        await touchTable([120, 88, 70, 120]);
+        const runs: [string, number][] = [['s0', 98], ['h0', 44], ['s1', 44], ['h1', 44], ['s2', 26], ['h2', 44], ['s3', 54], ['h3', 44]];
+        expect(await touchRuns()).toEqual([runs, runs, runs]);
+        const pad = platform === 'ios' ? 16 : 8;
+        // Each width as the first, a middle and the last column.
+        for (const widths of [[120, 88, 70, 120], [70, 120, 88], [88, 70, 70]]) {
+          await touchTable(widths);
+          const labels = await touchLabels();
+          expect(labels.map((label) => label.width)).toEqual(widths);
+          for (const label of labels) {
+            expect(label.height).toBe(44);
+            expect(label.cut).toBe(false);
+            expect(label.textWidth).toBeGreaterThan(15);
+            // Inside its own cell.
+            expect(label.start).toBeGreaterThanOrEqual(-0.1);
+            expect(label.end).toBeGreaterThanOrEqual(-0.1);
+            if (align === 'start') {
+              expect(label.start).toBeCloseTo(pad, 0);
+              expect(label.start).toBeCloseTo(label.numbersStart, 0);
+            } else if (align === 'center') {
+              expect(label.offCentre).toBeLessThan(0.6);
+            } else {
+              // The label ends where its handle starts: 6 (iOS) or 14 (macOS) before its numbers.
+              expect(label.end).toBeCloseTo(22, 0);
+              expect(label.gapToNumbers).toBeCloseTo(22 - pad, 0);
+            }
           }
         }
+      });
+
+      test(`on touch the handles win over the sort button in a column of the minimum width (${platform}, ${dir}, ${align})`, async () => {
+        // In the middle: the two handles share the cell and its own one wins where they meet, so the column can be widened by touch.
+        await touchTable([120, 40, 120]);
+        const middle: [string, number][] = [['s0', 98], ['h0', 40], ['h1', 44], ['s2', 54], ['h2', 44]];
+        expect(await touchRuns()).toEqual([middle, middle, middle]);
+        // Last: its own handle is as wide as the cell. First: half its handle is in the next cell, and 18 is left for sorting.
+        await touchTable([40, 120, 40]);
+        const ends: [string, number][] = [['s0', 18], ['h0', 44], ['s1', 76], ['h1', 22], ['h2', 40]];
+        expect(await touchRuns()).toEqual([ends, ends, ends]);
       });
     }
   }
 }
+
+test('on touch the header stays above the rows when the table scrolls, with its targets', async () => {
+  await mountTouch('platform="macos" selection="single"', {
+    rows: `Array.from({ length: 30 }, (_, i) => ({ id: 'r' + i, cells: { name: 'Item ' + i, size: i, kind: 'Doc' } }))`,
+    wrapper: '<div id="scroller" style="block-size: 200px; overflow: auto">%</div>',
+  });
+  const before = await touchRuns();
+  const top = await page.evaluate(() => {
+    const scroller = document.querySelector('#scroller')!;
+    scroller.scrollTop = 250;
+    return document.querySelector('glass-table')!.shadowRoot!.querySelector('th')!.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  expect(top).toBeCloseTo(0, 0);
+  expect(await touchRuns()).toEqual(before);
+});
 
 test('on touch a column without a handle gives its sort button the whole cell, and the focus ring is drawn inside it', async () => {
   await mountTouch('platform="macos"', { columns: `[{ key: 'n', label: 'N', sortable: true, resizable: false, width: 40 }]`, rows: `[{ id: 'x', cells: { n: 'X' } }]` });
@@ -1469,18 +1542,20 @@ test('a row scrolled into view by the keyboard stops below the sticky header', a
   await row('r0').click();
   await page.keyboard.press('End');
   await settled();
-  for (let i = 0; i < 29; i++) await page.keyboard.press('ArrowUp');
-  await settled();
+  // Measured after every step: an engine may centre a row it scrolls to, so only some steps end under the header without the margin.
+  const gaps: number[] = [];
+  for (let i = 0; i < 29; i++) {
+    await page.keyboard.press('ArrowUp');
+    await settled();
+    gaps.push(
+      await page.evaluate(() => {
+        const root = document.querySelector('glass-table')!.shadowRoot!;
+        return (root.activeElement as HTMLElement).getBoundingClientRect().top - root.querySelector('th')!.getBoundingClientRect().bottom;
+      }),
+    );
+  }
   expect(await focusedRow()).toBe('r0');
-  // Down and up again from the middle: the row with the focus is never under the header.
-  for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowDown');
-  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowUp');
-  await settled();
-  const gap = await page.evaluate(() => {
-    const root = document.querySelector('glass-table')!.shadowRoot!;
-    return (root.activeElement as HTMLElement).getBoundingClientRect().top - root.querySelector('th')!.getBoundingClientRect().bottom;
-  });
-  expect(gap).toBeGreaterThanOrEqual(-0.5);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(-0.5);
 });
 
 test('the header cell clips, so the focus ring of a resize handle is drawn inside the handle and the ring of a sort button fits the cell', async () => {

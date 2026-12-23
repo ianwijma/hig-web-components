@@ -13,9 +13,10 @@ import { tableStyles } from './table.styles';
  *   selection), so this is the one custom event; the decision is in `custom-events.json` and the manifest.
  * - **Resizing.** Every column has a handle at its inline end (`resizable: false` takes it away): a drag, or Left and Right on the focused
  *   handle (Shift for larger steps, Home and End for the smallest and largest width). No event is fired, and `columns` is never changed.
- * - **Touch.** On a coarse pointer the header is as high as the hit target (44) and the sort button fills its header cell up to the
- *   resize handle (44 wide), so the two never overlap; an end-aligned header label therefore stops short of its numbers. In a column
- *   of 44 or less the handle has the whole cell: widen the column to sort by touch.
+ * - **Touch.** On a coarse pointer the header is as high as the hit target (44). The touch target of a resize handle is 44 wide and
+ *   centred on the column border, half in the next header cell (the last column has no next cell: its handle stays inside); the rest of
+ *   a header cell is the sort button. In a column of 44 or less (a last column of 66 or less) the handles have the whole cell: widen the
+ *   column to sort by touch.
  * - **Selection.** `selection="single"` or `"multiple"` makes the table a `grid` with a roving focus; a user change fires native `input`
  *   and `change`, like `glass-list`.
  * - **Form.** With a `name` a selectable table sends one entry per selected row (its id), supports `required`, reset and restore.
