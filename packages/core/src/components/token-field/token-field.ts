@@ -131,7 +131,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
   readonly #preferences = new GlassPreferencesController(this);
 
   /** Before the list: the list names its listbox from the input, so the input has to be named first. */
-  readonly #label = new GlassLabelController(this, () => this.#input);
+  readonly #label = new GlassLabelController(this, () => this.#input, { ownInvalid: () => this.#ownInvalid() });
 
   readonly #list = new SuggestionListController(this, {
     input: () => this.#input,
@@ -387,8 +387,13 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
     this.#syncInvalid();
   };
 
+  /** Invalid by validity, once the user has touched the field. */
+  #ownInvalid(): boolean {
+    return this.#interacted && this.willValidate && !this.internals.validity.valid;
+  }
+
   #syncInvalid(): void {
-    const invalid = this.#interacted && this.willValidate && !this.internals.validity.valid;
+    const invalid = this.#ownInvalid();
     this.setCustomState('invalid', invalid);
     // Like the text field (S08): the input tells assistive technology that the value is not valid.
     const input = this.#input;

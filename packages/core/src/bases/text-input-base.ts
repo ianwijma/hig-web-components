@@ -116,7 +116,7 @@ export abstract class GlassTextInputBase extends FormAssociatedMixin(GlassElemen
   constructor() {
     super();
     // The controllers register themselves with the host.
-    new GlassLabelController(this, () => this.nativeControl);
+    new GlassLabelController(this, () => this.nativeControl, { ownInvalid: () => this.#ownInvalid() });
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
     // A failed check or a submit fires `invalid` on the host: from then on the field shows it, like `:user-invalid`.
     this.addEventListener('invalid', this.#onInvalid);
@@ -325,10 +325,15 @@ export abstract class GlassTextInputBase extends FormAssociatedMixin(GlassElemen
     this.#syncInvalid();
   };
 
-  /** `invalid` follows validity once the user has touched the field: it left the field, or a check or submit failed. */
+  /** Invalid by validity, once the user has touched the field: it left the field, or a check or submit failed. */
+  #ownInvalid(): boolean {
+    const control = this.nativeControl;
+    return this.#interacted && !!control && control.willValidate && !control.validity.valid;
+  }
+
   #syncInvalid(): void {
     const control = this.nativeControl;
-    const invalid = this.#interacted && !!control && control.willValidate && !control.validity.valid;
+    const invalid = this.#ownInvalid();
     this.setCustomState('invalid', invalid);
     if (control) syncAriaInvalid(this, control, invalid);
   }

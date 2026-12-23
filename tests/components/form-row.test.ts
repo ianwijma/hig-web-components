@@ -278,6 +278,27 @@ for (const tag of ['glass-text-field', 'glass-token-field']) {
     await settled();
     expect(await innerInvalid(tag)).toBeNull();
   });
+
+  test(`removing the row's invalid keeps the inner input of ${tag} invalid while its own validity says so`, async () => {
+    await mount(IN_LIST(`<glass-form-row><label slot="label">Nick</label><${tag}></${tag}></glass-form-row>`));
+    // Touched while valid, then required: the control is invalid by itself and the row (no event) is not.
+    await focusAndBlur(tag);
+    await page.evaluate((t) => (document.querySelector(t) as HTMLElement & { required: boolean }).required = true, tag);
+    await settled();
+    expect(await attr(tag, 'aria-invalid')).toBeNull();
+    expect(await innerInvalid(tag)).toBe('true');
+    await page.evaluate(() => document.querySelector('glass-form-row')!.setAttribute('invalid', ''));
+    await settled();
+    expect(await attr(tag, 'aria-invalid')).toBe('true');
+    await page.evaluate(() => document.querySelector('glass-form-row')!.removeAttribute('invalid'));
+    await settled();
+    // The row holds nothing any more: what stays comes from the control's own validity.
+    expect(await attr(tag, 'aria-invalid')).toBeNull();
+    expect(await innerInvalid(tag)).toBe('true');
+    await page.evaluate((t) => (document.querySelector(t) as HTMLElement & { required: boolean }).required = false, tag);
+    await settled();
+    expect(await innerInvalid(tag)).toBeNull();
+  });
 }
 
 test('a wrapper around a glass control that is defined late: the row links again once the field is defined', async () => {

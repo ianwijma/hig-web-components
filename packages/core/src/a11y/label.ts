@@ -164,7 +164,7 @@ function warnOwnAria(control: Element): void {
  *
  * `aria-invalid` on the host (for example from a form row) is forwarded to the control, so the inner control reports the state.
  * Without it on the host nothing is written, and an `aria-invalid` the component sets itself stays. The helper takes back only
- * the value it forwarded.
+ * the value it forwarded. A component with its own validity passes `ownInvalid`: the control then follows {@link syncAriaInvalid}.
  *
  * The helper owns three properties of the control: `aria-label`, `aria-labelledby` (with
  * `ariaLabelledByElements`) and `aria-describedby` (with `ariaDescribedByElements`). On every update it
@@ -215,6 +215,11 @@ export interface GlassLabelOptions {
    * labels, and is left out when a wrapping label already holds the host.
    */
   innerLabel?: () => Element | null | undefined;
+  /**
+   * Whether the component's own validity says invalid. The control then keeps `aria-invalid="true"` when the host drops
+   * its `aria-invalid`. Read on every update of the wiring.
+   */
+  ownInvalid?: () => boolean;
 }
 
 /** A wiring: `stop` unwires, `update` reads the host and the fallbacks again. */
@@ -292,7 +297,11 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
     if (describing.length > 0) setAriaElements(control, 'ariaDescribedByElements', describing);
     else clearElements(control, 'ariaDescribedByElements', 'aria-describedby');
     const invalid = host.getAttribute('aria-invalid');
-    if (invalid !== null) {
+    if (options.ownInvalid) {
+      const own = options.ownInvalid();
+      syncAriaInvalid(host, control, own);
+      forwardedInvalid = !own && invalid !== null;
+    } else if (invalid !== null) {
       control.setAttribute('aria-invalid', invalid);
       forwardedInvalid = true;
     } else if (forwardedInvalid) {
