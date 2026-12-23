@@ -101,7 +101,7 @@ function eventElement(event: Event): Element | null {
 /**
  * The trigger that owns a press for its long press: with nested bound elements the innermost one, whose listener runs first.
  */
-const claims = new WeakMap<Event, MenuTrigger>();
+let claims: WeakMap<Event, MenuTrigger> | undefined;
 
 /** What a press hit, read while its `pointerdown` was being dispatched. */
 interface Press {
@@ -244,7 +244,7 @@ export class MenuTrigger {
     if (!bound.isConnected || bound !== this.#bound || !read(this.#options.longPress)) return;
     const press = this.#press;
     // Not ours: a bound element inside this one claimed the press.
-    if (press?.event !== event || claims.get(event) !== this) return;
+    if (press?.event !== event || claims?.get(event) !== this) return;
     const trigger = this.#resolve(press.hit);
     // Open already: the browser's `contextmenu` of this same press came first and opened it.
     if (!trigger || this.#host.matches(':popover-open') || !this.#allowed(trigger, 'long-press', event, press.path)) return;
@@ -285,6 +285,7 @@ export class MenuTrigger {
     const press: Press = { event, hit: eventElement(event), path: event.composedPath() };
     this.#press = press;
     const trigger = this.#resolve(press.hit);
+    claims ??= new WeakMap();
     if (trigger && !claims.has(event) && this.#allowed(trigger, 'long-press', event, press.path)) claims.set(event, this);
   };
 
