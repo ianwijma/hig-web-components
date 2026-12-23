@@ -431,6 +431,76 @@ test('motion: a new column slides in and one that goes fades out; Reduce Motion 
   expect(await open('none')).toMatchObject({ opening: false, moved: false, left: 1 });
 });
 
+test('settings resolve at all four steps: default, configure(), area, view; and a change is live', async () => {
+  await page.evaluate(() => window.glassColumns.defineConfig());
+  /** The row height, the accent and scheme of a row, and whether a new column moves. */
+  const read = () =>
+    page.evaluate(async () => {
+      const view = document.querySelector('glass-column-view') as ViewEl;
+      const root = view.shadowRoot!;
+      const first = root.querySelector('glass-list-row')!;
+      const style = getComputedStyle(first);
+      const height = Math.round(first.shadowRoot!.querySelector('.row')!.getBoundingClientRect().height);
+      const accent = style.getPropertyValue('--glass-color-accent').trim();
+      const scheme = style.colorScheme;
+      view.value = '';
+      await view.updateComplete;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      view.value = 'docs';
+      await view.updateComplete;
+      const moves = [...root.querySelectorAll('.scroller')].at(-1)!.getAnimations().length > 0;
+      return { height, accent, scheme, moves };
+    });
+  const steps = async (global: Record<string, string>, area: string, own: string) => {
+    await page.evaluate((settings) => (window.glassColumns.resetConfig(), window.glassColumns.configure(settings)), global);
+    await mount(own, { wrapper: `<glass-config ${area}>%</glass-config>` });
+    return read();
+  };
+  const byDefault = await steps({}, '', '');
+  expect(byDefault).toMatchObject({ height: 24, moves: true });
+  const global = { platform: 'macos', controlSize: 'large', motion: 'none', accent: 'teal', colorScheme: 'dark' };
+  const byGlobal = await steps(global, '', '');
+  expect(byGlobal).toMatchObject({ height: 28, moves: false });
+  const area = 'control-size="small" motion="full" accent="crimson" color-scheme="light"';
+  const byArea = await steps(global, area, '');
+  expect(byArea).toMatchObject({ height: 20, moves: true });
+  const byView = await steps(global, area, 'platform="ios" motion="none" accent="purple" color-scheme="dark"');
+  expect(byView).toMatchObject({ height: 44, moves: false });
+  expect(new Set([byDefault.accent, byGlobal.accent, byArea.accent, byView.accent]).size).toBe(4);
+  expect([byGlobal.scheme, byArea.scheme, byView.scheme]).toEqual(['dark', 'light', 'dark']);
+  await run(`view.setAttribute('platform', 'macos'); view.setAttribute('control-size', 'medium'); view.setAttribute('motion', 'full')`);
+  expect(await read()).toMatchObject({ height: 24, moves: true });
+}, 30000);
+
+test('the global settings: Increase Contrast, Reduce Transparency and the Apple focus ring', async () => {
+  const line = () => page.evaluate(() => getComputedStyle(document.querySelector('glass-column-view')!.shadowRoot!.querySelector('.column')!).borderInlineEndColor);
+  await mount();
+  const plain = await line();
+  for (const settings of [{ contrast: 'more' }, { transparency: 'reduced' }] as const) {
+    await page.evaluate((value) => (window.glassColumns.resetConfig(), window.glassColumns.configure(value)), settings);
+    await settled();
+    expect(await line()).not.toBe(plain);
+  }
+  await page.evaluate(() => (window.glassColumns.resetConfig(), window.glassColumns.configure({ focusRing: 'apple' })));
+  await settled();
+  await press('Tab');
+  const shadow = await page.evaluate(() => getComputedStyle(document.querySelector('glass-column-view')!.shadowRoot!.querySelector('glass-list-row')!.shadowRoot!.querySelector('.row')!).boxShadow);
+  expect(shadow).not.toBe('none');
+});
+
+test('the browser exposes the columns as named listboxes with their options', async () => {
+  if (engineName !== 'chromium') return;
+  await mount('value="docs"');
+  const session = await context.newCDPSession(page);
+  type Node = { ignored: boolean; role?: { value: string }; name?: { value: string }; description?: { value: string }; properties?: { name: string; value: { value: unknown } }[] };
+  const { nodes } = (await session.send('Accessibility.getFullAXTree')) as { nodes: Node[] };
+  const of = (role: string) => nodes.filter((node) => !node.ignored && node.role?.value === role);
+  expect(of('listbox').map((node) => node.name?.value)).toEqual(['Files', 'Docs']);
+  const docs = of('option').find((node) => node.name?.value === 'Docs')!;
+  expect(docs.description?.value).toBe('Opens a column');
+  expect(docs.properties?.find((entry) => entry.name === 'selected')?.value.value).toBe(true);
+});
+
 test('axe finds nothing, also with columns that scroll', async () => {
   const many = `[{ id: 'a', label: 'A', children: Array.from({ length: 40 }, (_, i) => ({ id: 'y' + i, label: 'Y' + i })) }, ...Array.from({ length: 40 }, (_, i) => ({ id: 'x' + i, label: 'X' + i }))]`;
   await mount('value="y3" style="block-size: 160px"', { items: many, wrapper: '<main id="storybook-root">%</main>' });

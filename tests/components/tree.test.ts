@@ -473,6 +473,62 @@ test('motion: the height and the fade run, Reduce Motion only fades, none is ins
   expect((await states('none')).opening.animations).toBe(false);
 });
 
+test('settings resolve at all four steps: default, configure(), area, tree; and a change is live', async () => {
+  await page.evaluate(() => window.glassTree.defineConfig());
+  /** The row height, the accent as drawn in the checkmark or fill, the direction of the triangle, and whether opening an item moves. */
+  const read = () =>
+    page.evaluate(async () => {
+      const item = document.querySelector('glass-tree-item') as ItemEl;
+      const root = item.shadowRoot!;
+      const accent = getComputedStyle(item).getPropertyValue('--glass-color-accent').trim();
+      const scheme = getComputedStyle(item).colorScheme;
+      item.expanded = !item.expanded;
+      await item.updateComplete;
+      const moves = root.querySelector('.items')!.getAnimations().length > 0;
+      return { height: Math.round(root.querySelector('.row')!.getBoundingClientRect().height), accent, scheme, moves };
+    });
+  type Settings = Record<string, string>;
+  const steps = async (global: Settings, area: string, own: string) => {
+    await page.evaluate((settings) => (window.glassTree.resetConfig(), window.glassTree.configure(settings)), global);
+    await mount(own, { wrapper: `<glass-config ${area}>%</glass-config>` });
+    return read();
+  };
+  // Default: a mouse is macOS, medium, full motion.
+  const byDefault = await steps({}, '', '');
+  expect(byDefault).toMatchObject({ height: 24, moves: true });
+  const global = { platform: 'macos', controlSize: 'large', motion: 'none', accent: 'teal', colorScheme: 'dark' };
+  const byGlobal = await steps(global, '', '');
+  expect(byGlobal).toMatchObject({ height: 28, moves: false });
+  const byArea = await steps(global, 'control-size="small" motion="full" accent="crimson" color-scheme="light"', '');
+  expect(byArea).toMatchObject({ height: 20, moves: true });
+  const byTree = await steps(global, 'control-size="small" motion="full" accent="crimson" color-scheme="light"', 'platform="ios" motion="none" accent="purple" color-scheme="dark"');
+  expect(byTree).toMatchObject({ height: 44, moves: false });
+  expect(new Set([byDefault.accent, byGlobal.accent, byArea.accent, byTree.accent]).size).toBe(4);
+  expect([byGlobal.scheme, byArea.scheme, byTree.scheme]).toEqual(['dark', 'light', 'dark']);
+  // Live, on the tree.
+  await run(`tree.setAttribute('platform', 'macos'); tree.setAttribute('control-size', 'medium'); tree.setAttribute('motion', 'full')`);
+  expect(await read()).toMatchObject({ height: 24, moves: true });
+});
+
+test('the global settings: Increase Contrast, Reduce Transparency and the Apple focus ring', async () => {
+  const line = () => page.evaluate(() => getComputedStyle(document.querySelector('glass-tree-item')!.shadowRoot!.querySelector('.main')!).borderBlockEndColor);
+  await mount('platform="ios"');
+  const plain = await line();
+  for (const settings of [{ contrast: 'more' }, { transparency: 'reduced' }] as const) {
+    await page.evaluate((value) => (window.glassTree.resetConfig(), window.glassTree.configure(value)), settings);
+    await settled();
+    expect(await line()).not.toBe(plain);
+  }
+  await page.evaluate(() => (window.glassTree.resetConfig(), window.glassTree.configure({ focusRing: 'apple' })));
+  await settled();
+  await press('Tab');
+  const ring = await page.evaluate(() => {
+    const style = getComputedStyle(document.querySelector('glass-tree-item')!.shadowRoot!.querySelector('.row')!);
+    return [style.outlineStyle, style.boxShadow !== 'none'];
+  });
+  expect(ring).toEqual(['none', true]);
+});
+
 test('axe finds nothing', async () => {
   await mount('selection="single" value="notes" platform="macos"', { open: ['docs', 'reports'], wrapper: '<main id="storybook-root">%</main>' });
   expect(await axeViolations(page)).toEqual([]);

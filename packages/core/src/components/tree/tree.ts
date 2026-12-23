@@ -1,7 +1,7 @@
 import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { GlassListBase } from '../../bases/list-base';
 import type { GlassRowBase } from '../../bases/row-base';
-import type { GlassControlSize } from '../../glass-element';
+import { resolveSetting } from '../../config/resolve';
 import { isComposing } from '../../interaction/key-map';
 import { resolveDirection } from '../../locale/resolve';
 import { listStyles } from '../list/list.styles';
@@ -50,7 +50,11 @@ export class GlassTree extends GlassListBase implements GlassTreeItemOwner {
 
   static override styles = [listStyles, treeStyles];
 
-  #controlSize: GlassControlSize | undefined;
+  /** @internal A setting on the tree (`motion`, `control-size`, ...) holds for its items too. */
+  static slottedArea = true;
+
+  /** The settings the items draw with, as of the last update. */
+  #itemSettings: string | undefined;
   #settleQueued = false;
   #tabStopQueued = false;
   #changeQueued = false;
@@ -161,10 +165,10 @@ export class GlassTree extends GlassListBase implements GlassTreeItemOwner {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
-    // The items take the size step from the tree: they draw again when it changes.
-    const size = this.resolvedControlSize;
-    if (this.#controlSize !== undefined && this.#controlSize !== size) for (const item of this.#items()) item.requestUpdate();
-    this.#controlSize = size;
+    // The items take these from the tree: they draw again when one changes.
+    const settings = `${this.resolvedControlSize} ${resolveSetting(this, 'motion')}`;
+    if (this.#itemSettings !== undefined && this.#itemSettings !== settings) for (const item of this.#items()) item.requestUpdate();
+    this.#itemSettings = settings;
   }
 
   protected override render(): TemplateResult {

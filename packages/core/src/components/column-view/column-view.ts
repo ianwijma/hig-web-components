@@ -104,6 +104,7 @@ const ROOT_KEY = 'root';
  *
  * @cssstate resizing - A resize handle is being dragged.
  * @cssstate more-contrast - Increase Contrast is on (media query or the `contrast` setting). The lines are stronger.
+ * @cssstate reduced-transparency - Reduce Transparency is on (media query or the `transparency` setting). The lines are stronger.
  *
  * @fires input - The user chose an item. Native event, composed. Not fired when code sets `value`.
  * @fires change - The user chose an item. Native event. Not fired when code sets `value`.
@@ -325,6 +326,7 @@ export class GlassColumnView extends FormAssociatedMixin(GlassElement) {
     this.#plan(path, this.hasUpdated && !changed.has('items'));
     this.#hasPreview = this.querySelector(':scope > [slot="preview"]') !== null;
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
+    this.setCustomState('reduced-transparency', this.#preferences.value.reducedTransparency);
     const count = this.fixed ? 0 : this.#columns.filter((column) => !column.leaving).length;
     for (const [depth, resizer] of this.#resizers) {
       if (depth < count) continue;

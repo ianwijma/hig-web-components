@@ -972,5 +972,6 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 
 ### Both
 
+- Settings: the items of a tree are light children, which a host's settings do not reach (section 4). `glass-tree` has `static slottedArea = true`, so `resolveSetting` counts it as an area for its slotted items (`motion="none"` on the tree holds for them). The tree draws its items again when `control-size` or `motion` changes. Both test files check platform, control size, motion, accent and colour scheme at all four steps.
 - Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or the column view has focus. Add no other exception without a decision.
 - Nested items and Tab: browsers skip everything inside a shadow host with a negative `tabindex`. `RovingFocusController` therefore gives an item that holds the active one no `tabindex`. An item above the Tab stop is given one when it is pressed or focused from code.

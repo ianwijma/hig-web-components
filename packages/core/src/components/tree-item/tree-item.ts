@@ -3,7 +3,6 @@ import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { GlassRowBase } from '../../bases/row-base';
 import type { GlassElementClass } from '../../define';
-import type { GlassControlSize } from '../../glass-element';
 import { tablerCheck } from '../../icons/tabler';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
@@ -20,8 +19,6 @@ const ITEMS_SLOT = 'items';
 
 /** What an item asks of the tree it is in. */
 export interface GlassTreeItemOwner {
-  /** The size step of the tree: an item without its own `control-size` takes it. */
-  readonly resolvedControlSize?: GlassControlSize;
   /** The user clicked the triangle of an item. `deep`: with everything below it (Alt or Option). */
   treeItemToggled?(item: GlassTreeItem, deep: boolean): void;
   /** `expanded` of an item changed, from code or by the user, and is about to be drawn. */
@@ -93,13 +90,6 @@ export class GlassTreeItem extends GlassRowBase {
   /** The item this one is directly below, or `null` for an item at the top level. */
   get parentItem(): GlassTreeItem | null {
     return this.parentElement instanceof GlassTreeItem ? this.parentElement : null;
-  }
-
-  /** The size step in use. An item without its own `control-size` takes the one of its tree. */
-  override get resolvedControlSize(): GlassControlSize {
-    const own = this.controlSize;
-    if (own === 'small' || own === 'medium' || own === 'large') return own;
-    return this.#tree?.resolvedControlSize ?? super.resolvedControlSize;
   }
 
   /** @internal Called by the tree: where the item stands. */

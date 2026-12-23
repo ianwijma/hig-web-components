@@ -29,7 +29,8 @@ export const columnViewStyles = [
     :host([hidden]) {
       display: none;
     }
-    :host(:state(more-contrast)) {
+    :host(:state(more-contrast)),
+    :host(:state(reduced-transparency)) {
       --_glass-column-separator: var(--glass-color-label-tertiary);
     }
     .base {
