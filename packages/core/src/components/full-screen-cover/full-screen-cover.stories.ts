@@ -91,6 +91,8 @@ export const Sizes = framesStory([
     name: 'landscape insets',
     attributes: { style: '--glass-full-screen-cover-padding-inline-start: 47px; --glass-full-screen-cover-padding-inline-end: 47px;' },
   },
+  // A regular-width (tablet) window: the cover still fills all of it.
+  { name: 'regular width', attributes: { style: 'inline-size: 768px;' } },
 ]);
 
 // Global modes: the setting is global, so each mode is its own story.
