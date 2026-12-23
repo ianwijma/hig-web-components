@@ -27,7 +27,9 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S20-open-1 | S20: on iPhone the page behind a sheet shrinks a little and gets rounded top corners while the sheet is up. Should the sheets do this to the page behind them? Nothing is built for it; it would need a hook on the app's page, not only on the sheet. | open, decide with the owner |
 | S20-known-1 | Known limit (S20): no real screen reader run was done for `glass-page-sheet`, `glass-form-sheet` and `glass-full-screen-cover`. Role, name, modal state and focus were checked through the accessibility tree only. | open, needs a run by hand |
 | S17-known-1 | Known limit (S17): on a coarse pointer the resize handle of a column of `glass-column-view` is 28 px wide, not 44, because it runs along the whole column beside the chevrons (S17-h). The triangle of a `glass-tree-item` is capped at the row height, like the outline view (S16-known-1). In a `multiple` column view several items cannot be selected by touch alone (S17-m). | open, decide with the owner |
-
+| S19-known-1 | Known limit (S19-i): with `editMenu: apple`, iOS Safari still shows its own selection callout next to `glass-edit-menu`, because the page cannot hide it (`-webkit-touch-callout: none` covers links and images only, not selected text). Both menus can show at once. | open, no fix known |
+| S19-known-2 | Known limit (S19): `glass-edit-menu` cannot reach a text control inside a closed shadow root; such a control only gets the menu for page-wide document selections. | open |
+| S19-open-1 | Found in S19, likely true for every menu: a destructive (red) menu item on `clear` glass in light mode fails the contrast check. Which colour should it take there? Nothing is changed for it. | open, decide with the owner |
 ## To be confirmed
 
 Prototype questions. The owner asked to skip these for now (2026-12-13). Proposals by the lead; not decisions.
@@ -38,7 +40,9 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | Glass level by size | Should a large glass surface look frostier than a small one at the same level? G8a did this; G8b levels do not. | A level looks the same at every size; the app picks a thicker level for large surfaces | The owner chose the level values from one picture; a hidden size rule would make a level look different from that picture |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
 | S23 follow-ups | Slider tick marks, min and max symbols beyond the `leading` and `trailing` slots, a vertical slider, a circular slider, a stepper that wraps (`wraps`) | Not built in S23 (decision S23-h). Revisit when an app asks | The task asked for the plain slider and stepper; each of these needs its own look and keyboard rules |
+| S19-follow-1 | A pull-down button with its own primary action and the menu on long press (HIG, Safari Tabs) | Not built in S19 (decision S19-l). Revisit when an app asks | A different behaviour that needs its own tag or attribute |
 
+The S19 Menus 2 questions were answered on 2026-12-23 and moved to decisions.md (S19-a to S19-w).
 The S07 Toggles questions were answered on 2026-12-18 and moved to decisions.md (S07-a to S07-h).
 The S41 Progress questions were answered on 2026-12-18 and moved to decisions.md (S41-a to S41-i).
 The S12 Alert questions were answered on 2026-12-23 and moved to decisions.md (S12-a to S12-q).
