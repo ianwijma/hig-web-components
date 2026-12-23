@@ -731,6 +731,8 @@ for (const scheme of ['light', 'dark'] as const) {
       document.documentElement.lang = 'en';
       document.title = 'Form row';
     });
+    // The error fades in: axe must see it at full strength, not on the way there.
+    await page.evaluate(() => Promise.all([...document.querySelectorAll('glass-form-row')].flatMap((row) => row.shadowRoot!.getAnimations()).map((animation) => animation.finished)));
     expect(await axeViolations(page)).toEqual([]);
   });
 }

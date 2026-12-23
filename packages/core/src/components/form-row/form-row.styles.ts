@@ -40,6 +40,11 @@ export const formRowStyles = css`
     min-inline-size: min-content;
     max-inline-size: 100%;
     color: var(--_glass-form-row-secondary);
+    /*
+     * The line under the row takes room from the padding, as in a list row: on macOS a control of 24px (a text input in
+     * WebKit) plus the padding fills the whole row height, and the line would make the row 1px higher than the token.
+     */
+    margin-block: calc(var(--glass-width-separator) / -2);
   }
   .control ::slotted(*) {
     min-inline-size: 0;
