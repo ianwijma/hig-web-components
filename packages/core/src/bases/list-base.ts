@@ -4,8 +4,10 @@ import { GlassPreferencesController } from '../a11y/preferences';
 import { devWarn } from '../config/dev';
 import { GlassElement, type GlassPlatform } from '../glass-element';
 import { ListboxController } from '../interaction/listbox';
+import { isControl } from '../interaction/inner-control';
 import type { RovingFocusController } from '../interaction/roving-focus';
 import { FormAssociatedMixin, type GlassFormValue } from '../mixins/form-associated';
+import { applySelectionValidity, parseSelectionState } from '../mixins/selection-form';
 import { findRowOwner, GlassRowBase, registerRowOwner, type GlassRowOwner } from './row-base';
 
 /** The list style. `automatic` is `inset-grouped` on iOS and `plain` on macOS (S13). */
@@ -16,32 +18,8 @@ export type GlassListSelection = 'none' | 'single' | 'multiple';
 
 const VARIANTS: readonly GlassListVariant[] = ['automatic', 'plain', 'grouped', 'inset-grouped'];
 
-/** The message of `valueMissing`, like the one a native `<select required>` shows. */
-const REQUIRED_MESSAGE = 'Please select an item in the list.';
-
 /** The attribute the listbox controller keeps on every option. */
 const SELECTED_ATTRIBUTE = 'aria-selected';
-
-/** Roles of a control that can be used on its own, so a click on it is not a click on the row. */
-const CONTROL_ROLES: readonly string[] = [
-  'button', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'textbox', 'searchbox', 'combobox', 'link',
-  'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option',
-];
-
-/** Native elements a user can operate: a click or key on them is theirs. A `label` forwards its click to its control. */
-const NATIVE_CONTROLS = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"])';
-
-/** True for an interactive control: a native one, editable text, an element with a control role, or a glass control. */
-function isControl(element: Element): boolean {
-  if (element.matches(NATIVE_CONTROLS)) return true;
-  if (element instanceof HTMLElement && element.isContentEditable) return true;
-  // The role of a glass element is set on its `ElementInternals`, unless the author gave one.
-  const given = element.getAttribute('role');
-  if (given !== null) return CONTROL_ROLES.includes(given.trim().split(/\s+/)[0] ?? '');
-  if (!element.localName.startsWith('glass-')) return false;
-  const role = (element as unknown as { internals?: ElementInternals }).internals?.role;
-  return role != null && CONTROL_ROLES.includes(role);
-}
 
 /**
  * True when the event came from something that is not the row of `list` itself: a control between the target and the row,
@@ -706,13 +684,8 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassListCore) {
   /** Called by the browser when it restores the form state (history navigation, autofill): the selected values. */
   override formStateRestoreCallback(state: string | File | FormData | null, _mode: 'restore' | 'autocomplete'): void {
     // Not `super`: it would write the state into `value`.
-    if (typeof state !== 'string') return;
-    try {
-      const values: unknown = JSON.parse(state);
-      if (Array.isArray(values)) this.selectValues(values.filter((value): value is string => typeof value === 'string'));
-    } catch {
-      // A state this list did not write: nothing to restore.
-    }
+    const values = parseSelectionState(state);
+    if (values) this.selectValues(values);
   }
 
   /** One entry per selected row, under the `name` of the list. */
@@ -745,18 +718,11 @@ export abstract class GlassListBase extends FormAssociatedMixin(GlassListCore) {
 
   #applyValidity(): void {
     if (!this.hasUpdated) return;
-    const flags: ValidityStateFlags = {};
-    let message = '';
-    if (this.#customMessage) {
-      flags.customError = true;
-      message = this.#customMessage;
-    }
     const rows = this.cachedRows;
-    if (this.required && this.selection !== 'none' && !this.formDisabled && !rows.some((row) => this.isRowSelected(row))) {
-      flags.valueMissing = true;
-      message ||= REQUIRED_MESSAGE;
-    }
-    if (flags.customError || flags.valueMissing) this.internals.setValidity(flags, message, rows[0]);
-    else this.internals.setValidity({});
+    applySelectionValidity(this.internals, {
+      customMessage: this.#customMessage,
+      valueMissing: this.required && this.selection !== 'none' && !this.formDisabled && !rows.some((row) => this.isRowSelected(row)),
+      anchor: rows[0],
+    });
   }
 }

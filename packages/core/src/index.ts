@@ -67,6 +67,12 @@ export { GlassProgressCircle } from './components/progress-circle/progress-circl
 export { GlassSkeleton } from './components/skeleton/skeleton';
 export type { GlassSkeletonShape } from './components/skeleton/skeleton';
 export { GlassRefreshControl, GlassRefreshEvent } from './components/refresh-control/refresh-control';
+export { GlassCollection } from './components/collection/collection';
+export type { GlassCollectionLayout, GlassCollectionSelection } from './components/collection/collection';
+export { GlassCollectionItem } from './components/collection-item/collection-item';
+export type { GlassCollectionMoreButton, GlassCollectionMoveCommand, GlassCollectionReorder } from './components/collection-item/collection-item';
+export { GlassCarousel } from './components/carousel/carousel';
+export type { GlassCarouselControls, GlassCarouselSnap } from './components/carousel/carousel';
 export { GlassImage } from './components/image/image';
 export type { GlassImageFit, GlassImageRadius } from './components/image/image';
 export { GlassAvatarBase } from './bases/avatar-base';
@@ -228,6 +234,8 @@ export type {
   MotionRunOptions,
   MotionValues,
 } from './motion/motion-controller';
+export { createFlipRecord, FLIP_EPSILON, isMovedByApp, measure as flipMeasure, planFlip, play as flipPlay, playPlan as playFlipPlan } from './motion/flip';
+export type { FlipMotion, FlipOrigin, FlipPlan, FlipPlayOptions, FlipRecord, FlipRect, FlipSnapshot } from './motion/flip';
 export { MOTION_KEYS } from './motion/motion-map';
 export type { MotionEntry, MotionKey, MotionMap } from './motion/motion-map';
 export {
@@ -319,6 +327,8 @@ export { FocusRingController, focusRingStyles } from './interaction/focus-ring';
 export type { FocusRingControllerOptions } from './interaction/focus-ring';
 export { RovingFocusController } from './interaction/roving-focus';
 export type { RovingFocusControllerOptions } from './interaction/roving-focus';
+export { GridFocusController } from './interaction/grid-focus';
+export type { GridFocusControllerOptions, GridMove } from './interaction/grid-focus';
 export { ListboxController } from './interaction/listbox';
 export type { ListboxControllerOptions } from './interaction/listbox';
 export { Typeahead, TYPEAHEAD_TIMEOUT_MS } from './interaction/typeahead';

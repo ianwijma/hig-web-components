@@ -15,6 +15,9 @@ import {
   GlassCheckbox,
   GlassChip,
   GlassCard,
+  GlassCarousel,
+  GlassCollection,
+  GlassCollectionItem,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -343,6 +346,29 @@ test('S09: the popover, tooltip and popover tip print the `popover` attribute, s
   expect(attrs(renderToString(createElement(GlassPopover, { popover: 'manual' })), 'glass-popover').popover).toBe('manual');
   // An inline tip is content in the page flow: no `popover`, so it stays visible.
   expect('popover' in attrs(renderToString(createElement(GlassInlineTip, null, 'Visible')), 'glass-inline-tip')).toBe(false);
+});
+
+test('S15: the collection and carousel print their props as attributes and no function', () => {
+  const collection = renderToString(
+    createElement(
+      GlassCollection,
+      { label: 'Photos', layout: 'row', selection: 'multiple', reorderable: true, moreButton: 'always', moveEarlierLabel: 'Earlier', onGlassReorder: () => {} },
+      createElement(GlassCollectionItem, { value: 'a', selected: true }, 'A'),
+    ),
+  );
+  expect(attrs(collection, 'glass-collection')).toEqual({
+    label: 'Photos',
+    layout: 'row',
+    selection: 'multiple',
+    reorderable: '',
+    'more-button': 'always',
+    'move-earlier-label': 'Earlier',
+  });
+  expect(attrs(collection, 'glass-collection-item')).toEqual({ value: 'a', selected: '' });
+  const carousel = renderToString(createElement(GlassCarousel, { label: 'Featured', controls: 'always', snap: 'center', previousLabel: 'Back' }, createElement('div', null, 'One')));
+  expect(attrs(carousel, 'glass-carousel')).toEqual({ label: 'Featured', controls: 'always', snap: 'center', 'previous-label': 'Back' });
+  expect(carousel).toContain('<div>One</div>');
+  expect(customElements.get('glass-collection')).toBeUndefined();
 });
 
 test('S41: the progress components print their props as attributes and no function', () => {

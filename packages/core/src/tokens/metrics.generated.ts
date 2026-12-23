@@ -171,6 +171,9 @@ export const metricTokenStyles = css`
   --glass-space-sidebar-indent: 20px;
   --glass-space-sidebar-row-inline: 10px;
   --glass-space-sidebar-row-gap: 8px;
+  --glass-space-collection-gap: 2px;
+  --glass-space-carousel-gap: 12px;
+  --glass-space-carousel-inset: 20px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 1000px;
   --glass-radius-field: 26px;
@@ -212,6 +215,9 @@ export const metricTokenStyles = css`
   --glass-size-scroll-edge: 48px;
   --glass-size-scrollbar-thin: 8px;
   --glass-size-disclosure-button: 24px;
+  --glass-size-collection-item-min-size: 96px;
+  --glass-size-carousel-item-size: 280px;
+  --glass-size-carousel-button-size: 32px;
   --glass-size-switch-track-width-small: 44px;
   --glass-size-switch-track-width-medium: 64px;
   --glass-size-switch-track-width-large: 80px;
@@ -395,6 +401,8 @@ export const metricTokenStyles = css`
   --glass-tip-gap: 12px;
   --glass-tip-icon-size: 34px;
   --glass-tip-close-size: 28px;
+  --glass-collection-lift-scale: 1.05;
+  --glass-shadow-collection-lift: 0 8px 24px rgb(0 0 0 / 0.25);
   --glass-app-icon-radius-ratio: 0.2237;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
@@ -572,6 +580,9 @@ export const metricTokenStyles = css`
   --glass-space-sidebar-indent: 12px;
   --glass-space-sidebar-row-inline: 8px;
   --glass-space-sidebar-row-gap: 4px;
+  --glass-space-collection-gap: 12px;
+  --glass-space-carousel-gap: 16px;
+  --glass-space-carousel-inset: 20px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 6px;
   --glass-radius-field: 6px;
@@ -613,6 +624,9 @@ export const metricTokenStyles = css`
   --glass-size-scroll-edge: 48px;
   --glass-size-scrollbar-thin: 8px;
   --glass-size-disclosure-button: 24px;
+  --glass-size-collection-item-min-size: 96px;
+  --glass-size-carousel-item-size: 320px;
+  --glass-size-carousel-button-size: 32px;
   --glass-size-switch-track-width-small: 44px;
   --glass-size-switch-track-width-medium: 54px;
   --glass-size-switch-track-width-large: 64px;
@@ -796,6 +810,8 @@ export const metricTokenStyles = css`
   --glass-tip-gap: 8px;
   --glass-tip-icon-size: 24px;
   --glass-tip-close-size: 20px;
+  --glass-collection-lift-scale: 1.03;
+  --glass-shadow-collection-lift: 0 6px 18px rgb(0 0 0 / 0.25);
   --glass-app-icon-radius-ratio: 0.2237;
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));

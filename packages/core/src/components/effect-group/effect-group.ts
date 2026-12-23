@@ -25,11 +25,11 @@ import {
   clusterReach,
   type LocalRect,
   nearestWithin,
-  parseTranslate,
 } from '../../glass/group-cluster';
 import { getConnectedSurfaces } from '../../glass/redraw';
 import { createShape, type GlassShape } from '../../glass/shape';
 import { installShapeSupport } from '../../glass/shape-render';
+import { createFlipRecord, type FlipPlan, type FlipRecord, isPlaying, planFlip, playPlan } from '../../motion/flip';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import type { MotionTokenName } from '../../tokens/motion';
@@ -40,8 +40,6 @@ import { effectGroupStyles } from './effect-group.styles';
 /** The channel a ghost's spring runs: 0 is the shape not there yet (or gone), 1 is the shape at its own rect. */
 const PROGRESS = '--glass-effect-group-progress';
 
-/** A slide or a rect shift below this many px is measuring noise. */
-const MOVE_EPSILON = 0.5;
 /** Frames in a row without a change before the loop stops (spec 4). */
 const IDLE_FRAMES = 2;
 /** Reads that still count a membership change, order change or member resize as a reason to slide. */
@@ -62,8 +60,6 @@ const MUTATION_OPTIONS: MutationObserverInit = {
 };
 /** Frames a replaced shape surface or a member waiting for its shape surface stays at most (a surface that never draws must not hold the loop). */
 const MAX_WAIT_FRAMES = 30;
-/** The properties that move an element: a running animation or transition on one of them on a slide target means the app animates the move. */
-const MOVEMENT = /^(translate|transform|scale|rotate|offset|inset|left|top|right|bottom|margin)/i;
 /** The properties that fade an element: a running animation or transition on one of them on a fade target means the app fades it. */
 const FADING = /^(opacity|all)$/i;
 /** Used when the token cannot be read (the group is not styled yet). The same value as the token `--glass-space-effect-group`. */
@@ -119,31 +115,6 @@ interface Entry {
   waiting: number;
 }
 
-/** The slide a target has: where it was laid out last, and the animation that is moving it. */
-interface SlideRecord {
-  x: number;
-  y: number;
-  /** The layout size of the target when it was last measured. */
-  w: number;
-  h: number;
-  known: boolean;
-  anim: Animation | null;
-  /** The computed `translate` of the target without the animation, in px. */
-  under: { x: number; y: number };
-}
-
-interface SlidePlan {
-  readonly target: HTMLElement;
-  readonly record: SlideRecord;
-  /** The offset the new slide starts from, relative to the new layout position. */
-  readonly fromX: number;
-  readonly fromY: number;
-  /** How far the glass is shifted this frame so it stays with the content (which starts at `from`). */
-  readonly shiftX: number;
-  readonly shiftY: number;
-  readonly under: { x: number; y: number };
-}
-
 /** A shape that is appearing or leaving, with the hidden element its spring runs on. */
 interface Ghost {
   readonly el: HTMLElement;
@@ -173,7 +144,7 @@ interface Shown {
 interface Frame {
   shown: Shown[];
   events: FrameEvent[];
-  slides: SlidePlan[];
+  slides: FlipPlan[];
   animating: boolean;
   spacing: number;
 }
@@ -208,20 +179,8 @@ interface Retiring {
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
-/** The animation plays (or is about to start). A paused or finished one does not move anything. */
-function isPlaying(animation: Animation): boolean {
-  return animation.playState === 'running' || animation.pending;
-}
-
 function hasRunningAnimation(element: Element): boolean {
   return element.getAnimations().some(isPlaying);
-}
-
-/** True when the animation moves the element (a transform, an offset or a margin). Others (a fade) do not count. */
-function movesElement(animation: Animation): boolean {
-  if ('transitionProperty' in animation) return MOVEMENT.test((animation as CSSTransition).transitionProperty);
-  const keyframes = (animation.effect as KeyframeEffect | null)?.getKeyframes?.() ?? [];
-  return keyframes.some((keyframe) => Object.keys(keyframe).some((name) => MOVEMENT.test(name)));
 }
 
 /** True when the animation fades the element (an opacity animation or a transition of `opacity`). */
@@ -311,7 +270,7 @@ export class GlassEffectGroup extends GlassElement {
   /** Members that were released since the last frame. A member that joins again in the same task did not leave. */
   readonly #limbo = new Map<GroupMember, Entry>();
   readonly #ghosts = new Map<GroupMember, Ghost>();
-  readonly #slides = new Map<HTMLElement, SlideRecord>();
+  readonly #slides = new Map<HTMLElement, FlipRecord>();
   /** The opacity animation that fades in the content of an appearing member, by slide target. */
   readonly #fades = new Map<HTMLElement, Animation>();
   readonly #pool: HTMLElement[] = [];
@@ -899,44 +858,12 @@ export class GlassEffectGroup extends GlassElement {
       record.anim?.cancel();
     }
     const mode = this.#motion.modeFor('morph');
+    const origin = { x: originX, y: originY, sx, sy };
     for (const target of targets) {
       let record = this.#slides.get(target);
-      if (!record) this.#slides.set(target, (record = { x: 0, y: 0, w: 0, h: 0, known: false, anim: null, under: { x: 0, y: 0 } }));
-      const own = record.anim && isPlaying(record.anim) ? record.anim : null;
-      if (!own) record.anim = null;
-      const rect = target.getBoundingClientRect();
-      // Where our own slide has the target right now; the layout position is what is left.
-      let ax = 0;
-      let ay = 0;
-      if (own) {
-        const current = parseTranslate(getComputedStyle(target).translate);
-        ax = current.x - record.under.x;
-        ay = current.y - record.under.y;
-      }
-      const x = (rect.left - originX) / sx - ax;
-      const y = (rect.top - originY) / sy - ay;
-      if (slide && mode === 'full' && record.known && (Math.abs(record.x - x) > MOVE_EPSILON || Math.abs(record.y - y) > MOVE_EPSILON)) {
-        const foreign = target.getAnimations().some((animation) => animation !== own && isPlaying(animation) && movesElement(animation));
-        if (!foreign) {
-          const dx = record.x - x;
-          const dy = record.y - y;
-          frame.slides.push({
-            target,
-            record,
-            // Continue from where the target is drawn now, so a slide that is cut short starts from its current place.
-            fromX: ax + dx,
-            fromY: ay + dy,
-            shiftX: dx,
-            shiftY: dy,
-            under: own ? record.under : parseTranslate(getComputedStyle(target).translate),
-          });
-        }
-      }
-      record.x = x;
-      record.y = y;
-      record.w = target.offsetWidth;
-      record.h = target.offsetHeight;
-      record.known = true;
+      if (!record) this.#slides.set(target, (record = createFlipRecord()));
+      const plan = planFlip(target, record, origin, slide && mode === 'full');
+      if (plan) frame.slides.push(plan);
     }
   }
 
@@ -1072,16 +999,9 @@ export class GlassEffectGroup extends GlassElement {
   }
 
   /** Starts one slide: the target jumped to its new place and is animated back from where it was (token easing, no hard-coded time). */
-  #slide(plan: SlidePlan, shifts: Map<HTMLElement, { x: number; y: number }>): void {
-    const data = MOTION_TOKEN_DATA[this.#motion.tokenFor('morph') as MotionTokenName];
-    if (!data) return;
-    plan.record.anim?.cancel();
-    plan.record.under = plan.under;
-    plan.record.anim = plan.target.animate(
-      [{ translate: `${plan.fromX}px ${plan.fromY}px` }, { translate: '0px 0px' }],
-      { duration: data.settle * 1000, easing: data.easing, composite: 'add' },
-    );
-    shifts.set(plan.target, { x: plan.shiftX, y: plan.shiftY });
+  #slide(plan: FlipPlan, shifts: Map<HTMLElement, { x: number; y: number }>): void {
+    const shift = playPlan(plan, this.#motion.tokenFor('morph') as MotionTokenName);
+    if (shift) shifts.set(plan.target, shift);
   }
 
   /** Fades the content of an appearing member in over the settle time of `morph`, the same as the glass spring (token easing, no hard-coded time). */

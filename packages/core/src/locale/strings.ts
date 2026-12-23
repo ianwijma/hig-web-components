@@ -12,3 +12,37 @@ export const DEFAULT_INCREASE_LABEL = 'Increase';
 
 /** The default accessible name of the decrease button of a stepper (S23-d). English, one constant. */
 export const DEFAULT_DECREASE_LABEL = 'Decrease';
+
+/** The default accessible name of the previous button of a carousel (S15, OC-8). English, one constant. */
+export const DEFAULT_PREVIOUS_LABEL = 'Previous';
+
+/** The default accessible name of the next button of a carousel (S15, OC-8). English, one constant. */
+export const DEFAULT_NEXT_LABEL = 'Next';
+
+/**
+ * The default label of one carousel slide (S15, OC-8): a template. `{index}` is the 1-based number of the slide and `{count}`
+ * the number of slides, so the default reads "2 of 5". English, one constant. The app replaces it with `slide-label`.
+ */
+export const DEFAULT_SLIDE_LABEL = '{index} of {count}';
+
+/**
+ * The default announcement when a collection item was moved by keyboard (S15, OC-8): a template read out through the live
+ * region. `{item}` is the label of the item, `{index}` its new 1-based position and `{count}` the number of items, so the
+ * default reads "Sunset, moved to position 3 of 12". English, one constant. The app replaces it with `move-label`.
+ */
+export const DEFAULT_MOVE_LABEL = '{item}, moved to position {index} of {count}';
+
+/** The default accessible name of the "more" button on a reorderable collection item (S15, OC-3, OC-8). English, one constant. The app replaces it with `more-label`. */
+export const DEFAULT_MORE_LABEL = 'More';
+
+/** The default label of the menu entry that moves a collection item one place earlier (S15, OC-3, OC-8). English, one constant. The app replaces it with `move-earlier-label`. */
+export const DEFAULT_MOVE_EARLIER_LABEL = 'Move earlier';
+
+/** The default label of the menu entry that moves a collection item one place later (S15, OC-3, OC-8). English, one constant. The app replaces it with `move-later-label`. */
+export const DEFAULT_MOVE_LATER_LABEL = 'Move later';
+
+/** The default label of the menu entry that moves a collection item to the start (S15, OC-3, OC-8). English, one constant. The app replaces it with `move-to-start-label`. */
+export const DEFAULT_MOVE_TO_START_LABEL = 'Move to start';
+
+/** The default label of the menu entry that moves a collection item to the end (S15, OC-3, OC-8). English, one constant. The app replaces it with `move-to-end-label`. */
+export const DEFAULT_MOVE_TO_END_LABEL = 'Move to end';
