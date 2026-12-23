@@ -248,6 +248,38 @@ test('a glass control: the inner input is reported invalid (host aria-invalid is
   expect(await inner()).toBeNull();
 });
 
+/** The `aria-invalid` of the inner input of a glass control. */
+const innerInvalid = (tag: string) => page.evaluate((t) => document.querySelector(t)!.shadowRoot!.querySelector('input')!.getAttribute('aria-invalid'), tag);
+
+/** Focuses the inner input and leaves it again: the control syncs its own validity on blur. */
+async function focusAndBlur(tag: string) {
+  await page.evaluate((t) => {
+    const input = document.querySelector(t)!.shadowRoot!.querySelector('input')!;
+    input.focus();
+    input.blur();
+  }, tag);
+  await settled();
+}
+
+for (const tag of ['glass-text-field', 'glass-token-field']) {
+  test(`an invalid row keeps the inner input of a valid ${tag} invalid after focus and blur`, async () => {
+    await mount(IN_LIST(`<glass-form-row invalid><label slot="label">Nick</label><${tag}></${tag}></glass-form-row>`));
+    expect(await innerInvalid(tag)).toBe('true');
+    await focusAndBlur(tag);
+    expect(await innerInvalid(tag)).toBe('true');
+  });
+
+  test(`without a form row ${tag} sets and clears aria-invalid from its own validity`, async () => {
+    await mount(`<${tag} aria-label="Nick" required></${tag}>`);
+    expect(await innerInvalid(tag)).toBeNull();
+    await focusAndBlur(tag);
+    expect(await innerInvalid(tag)).toBe('true');
+    await page.evaluate((t) => (document.querySelector(t) as HTMLElement & { required: boolean }).required = false, tag);
+    await settled();
+    expect(await innerInvalid(tag)).toBeNull();
+  });
+}
+
 test('a wrapper around a glass control that is defined late: the row links again once the field is defined', async () => {
   await mount(IN_LIST('<glass-form-row><label slot="label">Nick</label><div><glass-text-field></glass-text-field></div><span slot="help">Help</span></glass-form-row>'), 'base');
   // Not defined yet: the row wired the div, which a label cannot name.

@@ -2,7 +2,7 @@ import { html, nothing, type CSSResultGroup, type PropertyValues, type TemplateR
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { ref } from 'lit/directives/ref.js';
-import { GlassLabelController } from '../a11y/label';
+import { GlassLabelController, syncAriaInvalid } from '../a11y/label';
 import { GlassPreferencesController } from '../a11y/preferences';
 import { GlassElement } from '../glass-element';
 import { FocusRingController } from '../interaction/focus-ring';
@@ -330,9 +330,7 @@ export abstract class GlassTextInputBase extends FormAssociatedMixin(GlassElemen
     const control = this.nativeControl;
     const invalid = this.#interacted && !!control && control.willValidate && !control.validity.valid;
     this.setCustomState('invalid', invalid);
-    if (!control) return;
-    if (invalid) control.setAttribute('aria-invalid', 'true');
-    else control.removeAttribute('aria-invalid');
+    if (control) syncAriaInvalid(this, control, invalid);
   }
 
   /** True while the control has the focus. For a subclass. */

@@ -118,6 +118,16 @@ function clearElements(control: Element, property: GlassAriaElementProperty, att
   control.removeAttribute(attr);
 }
 
+/**
+ * For a component that syncs `aria-invalid` on its inner control from its own validity: writes `"true"` while invalid.
+ * Otherwise the control gets the `aria-invalid` of the host (a form row may hold the field invalid), or none.
+ */
+export function syncAriaInvalid(host: Element, control: Element, invalid: boolean): void {
+  const value = invalid ? 'true' : host.getAttribute('aria-invalid');
+  if (value === null) control.removeAttribute('aria-invalid');
+  else control.setAttribute('aria-invalid', value);
+}
+
 /** Warns in dev builds when a control handed to the helper has own naming or description ARIA. */
 function warnOwnAria(control: Element): void {
   const own: [string, boolean][] = [

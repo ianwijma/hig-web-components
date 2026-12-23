@@ -1404,6 +1404,31 @@ test('an open row that becomes disabled closes, and its actions cannot be clicke
   expect(await offset()).toBe(0);
 });
 
+test('a row that is disabled while a full swipe commits clicks nothing and settles closed', async () => {
+  await mount(markup());
+  await logEvents();
+  // The commit sets `open` at once and clicks one task later: the observer runs in between.
+  await page.evaluate(() => {
+    const swipe = document.querySelector('glass-swipe-actions')!;
+    new MutationObserver((_, observer) => {
+      if (swipe.getAttribute('open') !== 'trailing') return;
+      observer.disconnect();
+      (window as unknown as { log: string[] }).log.push('disabled');
+      document.getElementById('r0')!.setAttribute('disabled', '');
+    }).observe(swipe, { attributes: true, attributeFilter: ['open'] });
+  });
+  const { row } = await widths();
+  await drag(-(row * 0.8));
+  await page.waitForTimeout(200);
+  await settle();
+  const log = await readLog();
+  expect(log).toContain('disabled');
+  expect(log.filter((entry) => entry === 'click' || entry.startsWith('action:'))).toEqual([]);
+  expect(await page.evaluate(() => window.clicks)).toEqual([]);
+  expect(await openOf()).toBe('');
+  expect(await offset()).toBe(0);
+});
+
 test('Escape inside an open row still closes it', async () => {
   await mount(markup());
   await page.evaluate(() => (document.querySelector('glass-swipe-actions') as SwipeEl).show('trailing'));

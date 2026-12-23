@@ -2,7 +2,7 @@ import { html, type CSSResultGroup, type PropertyDeclaration, type PropertyValue
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { setAria } from '../../a11y/aria';
-import { GlassLabelController } from '../../a11y/label';
+import { GlassLabelController, syncAriaInvalid } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { textInputStyles } from '../../bases/text-input-base.styles';
 import { GlassElement } from '../../glass-element';
@@ -392,9 +392,7 @@ export class GlassTokenField extends FormAssociatedMixin(GlassElement) {
     this.setCustomState('invalid', invalid);
     // Like the text field (S08): the input tells assistive technology that the value is not valid.
     const input = this.#input;
-    if (!input) return;
-    if (invalid) input.setAttribute('aria-invalid', 'true');
-    else input.removeAttribute('aria-invalid');
+    if (input) syncAriaInvalid(this, input, invalid);
   }
 
   /**

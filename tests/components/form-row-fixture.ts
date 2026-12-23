@@ -8,9 +8,10 @@ import { GlassListSection } from '../../packages/core/src/components/list-sectio
 import { GlassSidebar } from '../../packages/core/src/components/sidebar/sidebar';
 import { GlassSwitch } from '../../packages/core/src/components/switch/switch';
 import { GlassTextField } from '../../packages/core/src/components/text-field/text-field';
+import { GlassTokenField } from '../../packages/core/src/components/token-field/token-field';
 
 const api = {
-  defineAll: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow, GlassSwitch, GlassTextField),
+  defineAll: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow, GlassSwitch, GlassTextField, GlassTokenField),
   defineBase: () => define(GlassList, GlassListRow, GlassListSection, GlassFormRow),
   defineSidebar: () => define(GlassSidebar),
   defineSwitch: () => define(GlassSwitch),
