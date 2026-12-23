@@ -14,9 +14,10 @@ import { tableStyles } from './table.styles';
  * - **Resizing.** Every column has a handle at its inline end (`resizable: false` takes it away): a drag, or Left and Right on the focused
  *   handle (Shift for larger steps, Home and End for the smallest and largest width). No event is fired, and `columns` is never changed.
  * - **Touch.** On a coarse pointer the header is as high as the hit target (44). The touch target of a resize handle is 44 wide and
- *   centred on the column border, half in the next header cell (the last column has no next cell: its handle stays inside); the rest of
- *   a header cell is the sort button. In a column of 44 or less (a last column of 66 or less) the handles have the whole cell: widen the
- *   column to sort by touch.
+ *   centred on the column border, half in the next header cell (the last column has no next cell: its handle stays inside, and its
+ *   label ends before it); the rest of a header cell is the sort button. With a handle on each side, a middle column of 44 or less and
+ *   a last column of 66 or less have no touch target for sorting (keys and a screen reader still sort): widen the column. The first
+ *   column keeps a strip at every width.
  * - **Selection.** `selection="single"` or `"multiple"` makes the table a `grid` with a roving focus; a user change fires native `input`
  *   and `change`, like `glass-list`.
  * - **Form.** With a `name` a selectable table sends one entry per selected row (its id), supports `required`, reset and restore.

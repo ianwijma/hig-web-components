@@ -1429,6 +1429,8 @@ function touchLabels() {
         height: cell.height,
         cut: text.width - box.width > 0.1,
         textWidth: text.width,
+        // The box the label is drawn (and cut) in: how far it ends from the inline end of the cell.
+        boxEnd: to(box),
         start: from(text),
         end: to(text),
         // The label and its indicator as one group: how far its centre is from the centre of the cell.
@@ -1461,8 +1463,16 @@ for (const platform of ['macos', 'ios']) {
           await touchTable(widths);
           const labels = await touchLabels();
           expect(labels.map((label) => label.width)).toEqual(widths);
-          for (const label of labels) {
+          for (const [index, label] of labels.entries()) {
+            // The last column keeps 44 for its handle, which lies inside it.
+            const last = index === labels.length - 1;
             expect(label.height).toBe(44);
+            if (last) expect(label.boxEnd).toBeGreaterThanOrEqual(43.9);
+            // Only a narrow last column has too little room for its label.
+            if (last && label.cut) {
+              expect(label.width).toBeLessThan(120);
+              continue;
+            }
             expect(label.cut).toBe(false);
             expect(label.textWidth).toBeGreaterThan(15);
             // Inside its own cell.
@@ -1472,11 +1482,12 @@ for (const platform of ['macos', 'ios']) {
               expect(label.start).toBeCloseTo(pad, 0);
               expect(label.start).toBeCloseTo(label.numbersStart, 0);
             } else if (align === 'center') {
-              expect(label.offCentre).toBeLessThan(0.6);
+              // Centred in the cell, in the last column in the space before the handle.
+              expect(Math.abs(label.offCentre - (last ? 22 : 0))).toBeLessThan(0.6);
             } else {
-              // The label ends where its handle starts: 6 (iOS) or 14 (macOS) before its numbers.
-              expect(label.end).toBeCloseTo(22, 0);
-              expect(label.gapToNumbers).toBeCloseTo(22 - pad, 0);
+              // The label ends where its handle starts: before a last column, 6 (iOS) or 14 (macOS) before its numbers.
+              expect(label.end).toBeCloseTo(last ? 44 : 22, 0);
+              expect(label.gapToNumbers).toBeCloseTo((last ? 44 : 22) - pad, 0);
             }
           }
         }
@@ -1494,6 +1505,60 @@ for (const platform of ['macos', 'ios']) {
       });
     }
   }
+}
+
+// The last handle lies inside its cell, so the label of the last column has to end before it.
+for (const platform of ['macos', 'ios']) {
+  for (const dir of ['ltr', 'rtl']) {
+    for (const align of ['end', 'center']) {
+      test(`on touch a tap on the label of the last column sorts it (${platform}, ${dir}, ${align})`, async () => {
+        // A centred label needs a longer text to reach the handle, and a wider column to clear the handle of the column before.
+        const [text, width] = align === 'end' ? ['Size', 96] : ['Date modified', platform === 'ios' ? 180 : 150];
+        await mountTouch(`platform="${platform}" dir="${dir}"`, {
+          columns: `[{ key: 'n', label: 'Name', width: 120 }, { key: 's', label: '${text}', sortable: true, align: '${align}', width: ${width} }]`,
+          rows: `[{ id: 'x', cells: { n: 'X', s: 1 } }]`,
+        });
+        const label = await page.evaluate(() => {
+          const root = document.querySelector('glass-table')!.shadowRoot!;
+          const th = root.querySelectorAll('th')[1]!;
+          const range = document.createRange();
+          range.selectNodeContents(th.querySelector('.label')!);
+          const text = range.getBoundingClientRect();
+          const cell = th.getBoundingClientRect();
+          const rtl = getComputedStyle(document.querySelector('glass-table')!).direction === 'rtl';
+          const x = (text.left + text.right) / 2;
+          const y = (text.top + text.bottom) / 2;
+          return { x, y, end: rtl ? text.left - cell.left : cell.right - text.right, sorts: !!root.elementFromPoint(x, y)!.closest('button') };
+        });
+        expect(label.sorts).toBe(true);
+        expect(label.end).toBeGreaterThanOrEqual(43.9);
+        await page.touchscreen.tap(label.x, label.y);
+        await settled();
+        expect(await events()).toEqual(['glass-sort']);
+      });
+    }
+  }
+}
+
+for (const dir of ['ltr', 'rtl']) {
+  test(`on touch a tap below the header hits the row, not a resize handle (${dir})`, async () => {
+    await mountTouch(`platform="macos" dir="${dir}"`, {
+      columns: `[{ key: 'name', label: 'Name', sortable: true, width: 160 }, { key: 'size', label: 'Size', sortable: true, align: 'end', width: 96 }]`,
+    });
+    const hits = await page.evaluate(() => {
+      const root = document.querySelector('glass-table')!.shadowRoot!;
+      // The handle across the first column border, and the handle inside the last column that has one.
+      return [...root.querySelectorAll<HTMLElement>('[part="divider"]')].map((handle) => {
+        const rect = handle.getBoundingClientRect();
+        const hit = root.elementFromPoint(rect.left + rect.width / 2, handle.closest('th')!.getBoundingClientRect().bottom + 2)!;
+        return [hit.closest('[part="divider"]') === null, hit.closest('td') !== null, hit.closest('tr')?.dataset.id];
+      });
+    });
+    expect(hits).toEqual([
+      [true, true, 'a'],
+      [true, true, 'a'],
+    ]);
+  });
 }
 
 test('on touch the header stays above the rows when the table scrolls, with its targets', async () => {
@@ -1523,8 +1588,11 @@ test('on touch a column without a handle gives its sort button the whole cell, a
       focused: root.activeElement === button,
       ring: parseFloat(getComputedStyle(button).outlineOffset),
       line: getComputedStyle(root.querySelector('th')!, '::after').borderBottomWidth,
+      // The last column, but with no handle: no room is kept for one.
+      paddingEnd: getComputedStyle(button).paddingInlineEnd,
     };
   });
+  expect(result.paddingEnd).toBe('0px');
   expect(result.size).toEqual([40, 44]);
   // WebKit does not Tab to a button.
   if (engineName !== 'webkit') {

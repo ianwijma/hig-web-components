@@ -126,7 +126,9 @@ export const tableStyles = [
     /* Touch (S16-j, S16-k): the header is as high as the hit target. The sort button is its whole cell (the button itself is the
        target: Firefox does not hit-test a pseudo element that sticks out of a button in the block direction), and the resize handles
        lie on top of it, each centred on a column border. Where a handle lies the tap is the handle's, the rest is the sort button's.
-       In a column of one hit target or less the handles have the whole cell. */
+       Where handles cover all of a cell it cannot be tapped to sort (keys and a screen reader still sort): with a handle on each
+       side, a middle column of one hit target (44) or less and a last column of one and a half (66) or less. The first column has
+       only its own half handle over it, so it keeps a strip at every width (18 at the minimum of 40). */
     @media (pointer: coarse) {
       :host {
         --_glass-table-header: max(var(--glass-size-table-header-height), var(--glass-size-hit-target));
@@ -173,6 +175,11 @@ export const tableStyles = [
       /* An end-aligned label ends where the half of the handle in its cell starts. */
       th[data-align='end']:has(> [part='divider']) > .sort {
         padding-inline-end: calc(var(--_glass-divider-hit) / 2);
+      }
+      /* The handle of the last column is inside it: the label, aligned either way or centred, ends before the handle. Never more
+         than the cell has, so the button does not grow past a narrow column. */
+      th:last-child:has(> [part='divider']) > .sort {
+        padding-inline-end: min(var(--_glass-divider-hit), calc(100% - var(--glass-space-table-cell-inline)));
       }
       /* In a narrow column the sort indicator gives way before the label is cut. */
       .sort > .indicator {
