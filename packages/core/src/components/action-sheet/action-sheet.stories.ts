@@ -22,7 +22,7 @@ const TEXT = { heading: HEADING, message: MESSAGE };
 
 const DRAFT = '<glass-button button-role="destructive" value="delete">Delete draft</glass-button><glass-button value="save">Save draft</glass-button>';
 const OWN_CANCEL = `${DRAFT}<glass-button button-role="cancel" value="keep">Keep editing</glass-button>`;
-const NATIVE = '<button value="save">Save draft</button><button value="copy">Copy text</button>';
+const NATIVE = '<button value="save">Save draft</button><button value="copy" disabled>Copy text</button><button value="delete" button-role="destructive">Delete draft</button>';
 const MANY = Array.from({ length: 9 }, (_, index) => `<glass-button value="${index}">Folder ${index + 1}</glass-button>`).join('');
 
 function story(frames: readonly DialogFrame[]): StoryObj {
@@ -53,6 +53,8 @@ export const Presentations = story([
   { name: 'popover', attributes: { ...TEXT, presentation: 'popover' }, content: DRAFT },
   { name: 'popover above its source', attributes: { ...TEXT, presentation: 'popover', 'source-at': 'bottom' }, content: DRAFT },
   { name: 'popover near an edge', attributes: { ...TEXT, presentation: 'popover', 'source-at': 'end' }, content: DRAFT },
+  { name: 'popover, own cancel button', attributes: { ...TEXT, presentation: 'popover' }, content: OWN_CANCEL },
+  { name: 'popover, cancel-button="always"', attributes: { ...TEXT, presentation: 'popover', 'cancel-button': 'always' }, content: DRAFT },
   { name: 'alert', attributes: { ...TEXT, presentation: 'alert' }, content: DRAFT },
 ]);
 

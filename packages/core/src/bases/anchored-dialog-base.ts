@@ -3,6 +3,7 @@ import { property } from 'lit/decorators.js';
 import { GlassPreferencesController } from '../a11y/preferences';
 import { resolveSetting } from '../config/resolve';
 import type { GlassSurfaceTail } from '../glass/renderer';
+import { readInsets } from '../layout/insets';
 import { SIZE_CLASS_BREAKPOINT_HORIZONTAL } from '../layout/size-class';
 import type { MotionMap } from '../motion/motion-map';
 import { GlassDialogBase } from './dialog-base';
@@ -63,7 +64,8 @@ export abstract class GlassAnchoredDialogBase extends GlassDialogBase {
         inset: 0;
         margin: auto;
         block-size: fit-content;
-        max-block-size: calc(100% - 2 * var(--_margin));
+        /* Centred, so the larger of the two insets counts on both sides. */
+        max-block-size: calc(100% - 2 * max(var(--_margin), var(--glass-space-safe-area-top), var(--glass-space-safe-area-bottom)));
         overflow: visible;
         outline: none;
         -webkit-tap-highlight-color: transparent;
@@ -109,6 +111,7 @@ export abstract class GlassAnchoredDialogBase extends GlassDialogBase {
         --_from-translate: 0 calc(100% + var(--_edge));
         inset: auto 0 var(--_edge) 0;
         margin: 0 auto;
+        max-block-size: calc(100% - var(--_edge) - max(var(--_margin), var(--glass-space-safe-area-top)));
       }
       :host(:state(placement-bottom)) dialog[part='dialog'][data-closing] {
         translate: var(--_from-translate);
@@ -231,14 +234,20 @@ export abstract class GlassAnchoredDialogBase extends GlassDialogBase {
     return window.innerWidth < SIZE_CLASS_BREAKPOINT_HORIZONTAL;
   }
 
+  /** The source of the open that starts now: the argument of `show()`, else the button of the command that is on its way. The button counts once. */
+  protected takeSource(source: Element | undefined): Element | undefined {
+    const taken = source ?? this.#invoker ?? undefined;
+    this.#invoker = null;
+    return taken;
+  }
+
   /**
    * Opens the dialog as a modal. Resolves `true` when it is open, `false` when something refused it.
    *
    * @param source - The element an anchored dialog points at, for this open. Default: the `commandfor` button that opens it, else the `source` property.
    */
   override show(source?: Element): Promise<boolean> {
-    const anchor = source ?? this.#invoker ?? this.source;
-    this.#invoker = null;
+    const anchor = this.takeSource(source) ?? this.source;
     if (!this.modalLayer.open) {
       this.#anchor = anchor;
       this.#wanted = this.resolvePlacement();
@@ -306,12 +315,14 @@ export abstract class GlassAnchoredDialogBase extends GlassDialogBase {
     const arrow = hasTail ? Math.round(px('--glass-popover-arrow-height') * dpr) / dpr : 0;
     const margin = px('--glass-space-bar-gap');
     const room = this.placementRoom();
+    const { safeArea } = readInsets(dialog);
+    const edge = { top: Math.max(margin, safeArea.top), bottom: Math.max(margin, safeArea.bottom), left: Math.max(margin, safeArea.left), right: Math.max(margin, safeArea.right) };
 
     dialog.style.removeProperty('--_room');
     const width = dialog.offsetWidth;
     const natural = dialog.offsetHeight;
-    const below = room.bottom - margin - (anchor.bottom + margin + arrow);
-    const above = anchor.top - margin - arrow - (room.top + margin);
+    const below = room.bottom - edge.bottom - (anchor.bottom + margin + arrow);
+    const above = anchor.top - margin - arrow - (room.top + edge.top);
     const isBelow = natural <= below || (natural > above && below >= above);
     const available = isBelow ? below : above;
     if (available < Math.min(natural, MIN_ANCHORED_ROOM)) return this.#centre();
@@ -319,7 +330,7 @@ export abstract class GlassAnchoredDialogBase extends GlassDialogBase {
     if (natural > available) dialog.style.setProperty('--_room', String(available));
 
     const centre = anchor.left + anchor.width / 2;
-    const left = Math.max(room.left + margin, Math.min(centre - width / 2, room.right - margin - width));
+    const left = Math.max(room.left + edge.left, Math.min(centre - width / 2, room.right - edge.right - width));
     const top = isBelow ? anchor.bottom + margin + arrow : anchor.top - margin - arrow - height;
     dialog.style.setProperty('--_x', String(Math.round(left - room.left)));
     dialog.style.setProperty('--_y', String(Math.round(top - room.top)));

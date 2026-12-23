@@ -161,14 +161,22 @@ test('the destructive action is on top and cancel is at the bottom', async () =>
 
 // Cancel
 
-for (const [name, options] of [['stack', PHONE], ['popover', TABLET], ['alert', DESKTOP]] as const) {
-  test(`cancel is always there: the button, Esc and a tap outside close the ${name} with "cancel"`, async () => {
+for (const [name, options, attributes, button] of [
+  ['stack', PHONE, '', true],
+  ['popover', TABLET, '', false],
+  ['popover with cancel-button="always"', TABLET, 'cancel-button="always"', true],
+  ['alert', DESKTOP, '', true],
+] as const) {
+  test(`there is always a way to cancel: ${button ? 'the button, ' : ''}Esc and a tap outside close the ${name} with "cancel"`, async () => {
     await h.openPage(options);
-    await h.mount(markup());
+    await h.mount(markup(attributes));
     await show();
-    await h.page.evaluate(() => (document.getElementById('d')!.shadowRoot!.querySelector('[part="cancel"]') as HTMLElement).click());
-    expect(await h.closed()).toBe('cancel');
-    await show();
+    expect((await h.box('[part="cancel"]', true)).height > 0).toBe(button);
+    if (button) {
+      await h.page.evaluate(() => (document.getElementById('d')!.shadowRoot!.querySelector('[part="cancel"]') as HTMLElement).click());
+      expect(await h.closed()).toBe('cancel');
+      await show();
+    }
     await h.page.keyboard.press('Escape');
     expect(await h.closed()).toBe('cancel');
     expect(await h.log()).toContain('cancel');
@@ -189,6 +197,59 @@ test('an own cancel button takes the place of the built-in one, with its value',
   await h.page.evaluate(() => document.querySelector('[value="keep"]')!.remove());
   await show();
   expect(Math.round((await h.box('[part="cancel"]', true)).height)).toBe(48);
+});
+
+test('an own cancel button is shown in the popover too', async () => {
+  await h.openPage(TABLET);
+  await h.mount(markup('', `${ACTIONS}<glass-button button-role="cancel" value="keep">Keep editing</glass-button>`));
+  await show();
+  expect(await h.state('placement-anchored')).toBe(true);
+  expect((await h.box('[value="keep"]')).height).toBeGreaterThan(0);
+  await h.page.click('[value="keep"]');
+  expect(await h.closed()).toBe('keep');
+});
+
+test('an own cancel button that cannot be pressed does not take the place of the built-in one', async () => {
+  await h.mount(markup('', `${ACTIONS}<glass-button button-role="cancel" value="keep" disabled>Keep editing</glass-button>`));
+  await show();
+  expect((await h.box('[part="cancel"]', true)).height).toBeGreaterThan(0);
+  await h.page.keyboard.press('Escape');
+  expect(await h.closed()).toBe('cancel');
+  // It is enabled while the sheet is open.
+  await show();
+  await h.page.evaluate(() => document.querySelector('[value="keep"]')!.removeAttribute('disabled'));
+  await h.page.waitForFunction(() => document.getElementById('d')!.shadowRoot!.querySelector('[part="cancel"]')!.getBoundingClientRect().height === 0);
+  await h.page.keyboard.press('Escape');
+  expect(await h.closed()).toBe('keep');
+});
+
+test('native buttons: a destructive one is red, a disabled one is dimmed', async () => {
+  await h.mount(markup('', '<button id="n">Save</button><button id="r" button-role="destructive">Delete</button><button id="x" disabled>Copy</button>'));
+  await show();
+  const looks = await h.page.evaluate(() => {
+    const probe = document.createElement('span');
+    document.getElementById('n')!.parentElement!.append(probe);
+    probe.style.color = 'var(--glass-color-red-text)';
+    const red = getComputedStyle(probe).color;
+    probe.remove();
+    return { red, ...Object.fromEntries(['n', 'r', 'x'].map((id) => [id, [getComputedStyle(document.getElementById(id)!).color, getComputedStyle(document.getElementById(id)!).opacity]])) } as unknown as Record<string, string[]> & { red: string };
+  });
+  expect(looks.r![0]).toBe(looks.red);
+  expect(looks.n![0]).not.toBe(looks.red);
+  expect([looks.n![1], looks.x![1]]).toEqual(['1', '0.5']);
+});
+
+test('a full stack stays inside the safe areas', async () => {
+  await h.openPage({ viewport: { width: 390, height: 500 }, hasTouch: true });
+  await h.page.evaluate(() => {
+    document.documentElement.style.setProperty('--glass-env-safe-area-inset-top', '47px');
+    document.documentElement.style.setProperty('--glass-env-safe-area-inset-bottom', '34px');
+  });
+  await h.mount(markup('', Array.from({ length: 12 }, (_, i) => `<glass-button>Folder ${i}</glass-button>`).join(''), ''));
+  await show();
+  const box = await h.box('dialog', true);
+  expect(Math.round(box.top)).toBe(47);
+  expect(Math.round(box.bottom)).toBe(500 - 34);
 });
 
 test('preventDefault on cancel keeps the sheet open, requestClose(value) keeps its value', async () => {
@@ -245,8 +306,118 @@ test('named by the heading, described by the message, axe clean', async () => {
   expect(results.violations.map((v) => v.id)).toEqual([]);
 });
 
-test('Reduce Motion and motion="none" do not move the stack', async () => {
-  for (const motion of ['reduced', 'none']) {
+for (const [presentation, options] of [['stack', PHONE], ['popover', TABLET], ['alert', DESKTOP]] as const) {
+  test(`full motion moves the ${presentation}, Reduce Motion and motion="none" do not, on enter and on exit`, async () => {
+    await h.openPage(options);
+    for (const motion of ['full', 'reduced', 'none']) {
+      await h.mount(markup(`motion="${motion}" presentation="${presentation}"`));
+      const [enter, exit] = await call(async (el) => {
+        const dialog = el.shadowRoot!.querySelector('dialog')!;
+        const watch = async (): Promise<number> => {
+          const seen = new Set<string>();
+          for (let i = 0; i < 12 && dialog.open; i++) {
+            const style = getComputedStyle(dialog);
+            seen.add(`${style.translate}|${style.scale}`);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+          return seen.size;
+        };
+        await el.show(document.getElementById('opener')!);
+        const entered = await watch();
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        const closing = el.close();
+        const exited = await watch();
+        await closing;
+        return [entered, exited];
+      });
+      if (motion === 'full') {
+        expect(enter!).toBeGreaterThan(1);
+        // Only the stack moves on exit; the popover and the alert fade.
+        if (presentation === 'stack') expect(exit!).toBeGreaterThan(1);
+      } else {
+        expect(enter!).toBe(1);
+        expect(exit!).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+}
+
+test('opened again during its exit: it stays open, at the new source, and closes once', async () => {
+  await h.openPage(TABLET);
+  await h.mount(markup());
+  await show();
+  await h.page.evaluate(async () => {
+    const other = document.createElement('button');
+    other.id = 'other';
+    other.style.cssText = 'position: fixed; top: 300px; left: 700px; width: 80px; height: 30px';
+    document.body.append(other);
+    const el = document.getElementById('d') as GlassActionSheet;
+    void el.close('first');
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await el.show(other);
+  });
+  await h.rest();
+  expect(await call((el) => el.open)).toBe(true);
+  const source = await h.box('#other');
+  const box = await h.box('dialog', true);
+  expect(Math.round(box.left + box.width / 2)).toBe(Math.round(source.left + source.width / 2));
+  expect((await h.log()).filter((entry) => entry.startsWith('close'))).toEqual([]);
+  await h.page.click('glass-button[value="save"]');
+  expect(await h.closed()).toBe('save');
+  expect((await h.log()).filter((entry) => entry.startsWith('close'))).toEqual(['close:save']);
+});
+
+test('an opener that is removed while the sheet is open: it stays usable, centred after a resize, and closes without an error', async () => {
+  await h.openPage(TABLET);
+  await h.mount(markup());
+  await show();
+  await h.page.evaluate(() => document.getElementById('opener')!.remove());
+  await h.page.setViewportSize({ width: 900, height: 800 });
+  await h.page.waitForFunction(() => document.getElementById('d')!.matches(':state(placement-centred)'));
+  await h.page.keyboard.press('Escape');
+  expect(await h.closed()).toBe('cancel');
+});
+
+test('opened from a sheet it stacks on it: the sheet stays, and gets the focus back', async () => {
+  await h.mount(`<glass-sheet id="s" aria-label="Mail">${markup('', ACTIONS, '')}</glass-sheet>`);
+  await h.page.evaluate(() => (document.getElementById('s') as unknown as { show(): Promise<boolean> }).show());
+  await h.page.waitForTimeout(700);
+  await show();
+  const open = (): Promise<boolean[]> => h.page.evaluate(() => ['s', 'd'].map((id) => (document.getElementById(id) as GlassActionSheet).open));
+  expect(await open()).toEqual([true, true]);
+  await h.page.keyboard.press('Escape');
+  expect(await h.closed()).toBe('cancel');
+  expect(await open()).toEqual([true, false]);
+  await h.page.waitForFunction(() => document.activeElement?.id === 'opener');
+});
+
+test('the clear level on a light page: white text and labels, readable on the dim (S21-m)', async () => {
+  await h.mount(markup('glass-level="clear"', `${ACTIONS}<button id="n">Native</button>`));
+  await show();
+  const colours = await call((el) => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const bytes = (colour: string): number[] => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    };
+    const label = (button: Element): string => getComputedStyle(button.shadowRoot!.querySelector('.label')!).color;
+    return [
+      getComputedStyle(el.shadowRoot!.querySelector('.heading')!).color,
+      getComputedStyle(el.shadowRoot!.querySelector('.message')!).color,
+      label(document.querySelector('[value="save"]')!),
+      label(document.querySelector('[value="delete"]')!),
+      label(el.shadowRoot!.querySelector('[part="cancel"]')!),
+      getComputedStyle(document.getElementById('n')!).color,
+    ].map(bytes);
+  });
+  for (const colour of colours) expect(colour).toEqual([255, 255, 255, 255]);
+});
+
+test('Reduce Motion by the OS does not move the stack', async () => {
+  for (const motion of ['auto']) {
+    await h.openPage({ ...PHONE, reducedMotion: 'reduce' });
     await h.mount(markup(`motion="${motion}"`));
     const moved = await call(async (el) => {
       const opened = el.show();
@@ -292,11 +463,28 @@ test('forced colours: a popover without an arrow, with a line around it', async 
 
 test('a sheet that is removed while open lets go of the page', async () => {
   await h.openPage(TABLET);
+  // Counts the resize listeners of the window that are on.
+  await h.page.evaluate(() => {
+    const on = new Set<unknown>();
+    Object.assign(window, { __resize: on });
+    const { addEventListener, removeEventListener } = window;
+    window.addEventListener = function (this: Window, type: string, listener: unknown, ...rest: unknown[]) {
+      if (type === 'resize') on.add(listener);
+      return Reflect.apply(addEventListener, window, [type, listener, ...rest]);
+    } as typeof window.addEventListener;
+    window.removeEventListener = function (this: Window, type: string, listener: unknown, ...rest: unknown[]) {
+      if (type === 'resize') on.delete(listener);
+      return Reflect.apply(removeEventListener, window, [type, listener, ...rest]);
+    } as typeof window.removeEventListener;
+  });
+  const listeners = (): Promise<number> => h.page.evaluate(() => (window as unknown as { __resize: Set<unknown> }).__resize.size);
   await h.mount(markup());
+  const before = await listeners();
   await show();
+  expect(await listeners()).toBe(before + 1);
   await h.page.evaluate(() => document.getElementById('d')!.remove());
+  expect(await listeners()).toBeLessThanOrEqual(before);
   expect(await h.page.evaluate(() => document.documentElement.style.overflow)).toBe('');
-  await h.page.setViewportSize({ width: 700, height: 700 });
 });
 
 test('no action warns in development', async () => {

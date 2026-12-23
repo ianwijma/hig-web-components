@@ -90,7 +90,7 @@ export type { GlassAlertAction, GlassAlertButtonLayout, GlassAlertOptions } from
 export { GlassAnchoredDialogBase } from './bases/anchored-dialog-base';
 export type { GlassDialogPlacement } from './bases/anchored-dialog-base';
 export { GlassActionSheet } from './components/action-sheet/action-sheet';
-export type { GlassActionSheetPresentation } from './components/action-sheet/action-sheet';
+export type { GlassActionSheetCancelButton, GlassActionSheetPresentation } from './components/action-sheet/action-sheet';
 export { GlassActivityView } from './components/activity-view/activity-view';
 export type { GlassActivityPresentation } from './components/activity-view/activity-view';
 export { GlassButtonGroup } from './components/button-group/button-group';

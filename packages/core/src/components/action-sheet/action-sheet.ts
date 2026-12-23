@@ -11,7 +11,10 @@ import { actionSheetStyles } from './action-sheet.styles';
 /** How an action sheet is shown (`presentation` attribute). */
 export type GlassActionSheetPresentation = 'auto' | 'stack' | 'popover' | 'alert';
 
-const PRESENTATIONS: readonly GlassActionSheetPresentation[] = ['auto', 'stack', 'popover', 'alert'];
+/** When the built-in cancel button is drawn (`cancel-button` attribute). */
+export type GlassActionSheetCancelButton = 'always' | 'automatic';
+
+const PRESENTATIONS:readonly GlassActionSheetPresentation[] = ['auto', 'stack', 'popover', 'alert'];
 
 /** The `returnValue` of the built-in cancel button. A fixed word: its label is translated. */
 const CANCEL_VALUE = 'cancel';
@@ -31,8 +34,10 @@ const CANCEL_VALUE = 'cancel';
  *   (else its trimmed text) as `returnValue`, without a `cancel` event. A disabled or loading button and a prevented click choose nothing.
  *   They are one column: `button-role="destructive"` on top (HIG), then the others in their own order. It is CSS `order`: the light DOM is
  *   never moved, so the Tab order is the document order. Put a destructive action first in the markup too.
- * - **Cancel.** There is always a way out: the sheet draws a cancel button at the bottom (`cancel-label`, default `Cancel`), with the
- *   `returnValue` `cancel`. A button of the app with `button-role="cancel"` takes its place, with its own value. Esc, Android Back,
+ * - **Cancel.** There is always a way out. The stack and the alert draw a cancel button at the bottom (`cancel-label`, default `Cancel`), with
+ *   the `returnValue` `cancel`. The popover has none by default, as on iPad: a tap outside cancels. `cancel-button="always"` draws it there
+ *   too. A button of the app with `button-role="cancel"` is always shown, in every presentation, and takes the place of the built-in one,
+ *   with its own value (not while it is disabled or loading). Esc, Android Back,
  *   `requestClose()` and a tap outside (`closedby="any"`) are the same choice, after a cancelable `cancel` event on the host.
  * - **Focus.** When it opens, focus goes to a slotted `[autofocus]` element, else the first enabled action that is not destructive, else the
  *   cancel button, so Return never destroys something by default. It returns to the opener afterwards.
@@ -97,6 +102,10 @@ export class GlassActionSheet extends GlassAnchoredDialogBase {
   @property({ attribute: 'cancel-label' })
   accessor cancelLabel = '';
 
+  /** When the built-in cancel button is drawn: `automatic` (not in a popover, as on iPad, where a tap outside cancels) or `always`. A cancel button of the app is always shown. */
+  @property({ attribute: 'cancel-button', reflect: true })
+  accessor cancelButton: GlassActionSheetCancelButton = 'automatic';
+
   #warned = false;
   /** Watches the slotted content: text put into an empty `<span slot="heading">`, or a role that changes, makes no `slotchange`. */
   #mutations: MutationObserver | undefined;
@@ -110,7 +119,7 @@ export class GlassActionSheet extends GlassAnchoredDialogBase {
   override connectedCallback(): void {
     super.connectedCallback();
     this.#mutations ??= new MutationObserver(() => this.requestUpdate());
-    this.#mutations.observe(this, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['button-role', 'slot'] });
+    this.#mutations.observe(this, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['button-role', 'slot', 'disabled', 'aria-disabled', 'loading'] });
   }
 
   override disconnectedCallback(): void {
@@ -142,9 +151,15 @@ export class GlassActionSheet extends GlassAnchoredDialogBase {
     return slottedElements(this.renderRoot?.querySelector<HTMLSlotElement>('slot:not([name])'));
   }
 
-  /** The app's own cancel button. Read from the children, so it is right before the slot has rendered. */
+  /** The app's own cancel button, when it can be pressed: a disabled or loading one does not take the place of the built-in one. Read from the children, so it is right before the slot has rendered. */
   #ownCancel(): HTMLElement | undefined {
-    return [...this.children].find((child): child is HTMLElement => child instanceof HTMLElement && !child.slot && roleOf(child) === 'cancel');
+    return [...this.children].find((child): child is HTMLElement => child instanceof HTMLElement && !child.slot && roleOf(child) === 'cancel' && !isBlocked(child));
+  }
+
+  /** Whether the built-in cancel button is drawn. */
+  #showsCancel(): boolean {
+    if (this.#ownCancel()) return false;
+    return this.cancelButton === 'always' || this.placement !== 'anchored';
   }
 
   #has(name: 'heading' | 'message'): boolean {
@@ -166,7 +181,7 @@ export class GlassActionSheet extends GlassAnchoredDialogBase {
           </div>
           <div class="buttons" part="buttons"><slot @slotchange=${this.#prepare}></slot></div>
         </div>
-        <div class="buttons footer" ?hidden=${this.#ownCancel() !== undefined}>
+        <div class="buttons footer" ?hidden=${!this.#showsCancel()}>
           <glass-button class="own-button" part="cancel" type="button" variant="bordered" button-role="cancel" @click=${this.#onOwnCancel}
             >${this.cancelLabel || DEFAULT_CANCEL_LABEL}</glass-button
           >

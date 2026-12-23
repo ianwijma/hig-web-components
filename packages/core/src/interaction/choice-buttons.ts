@@ -82,6 +82,12 @@ export const choiceButtonStyles = css`
     background: var(--glass-color-accent-solid);
     color: var(--glass-color-background);
   }
+  ::slotted(button[button-role='destructive']) {
+    color: var(--glass-color-red-text);
+  }
+  ::slotted(button:is(:disabled, [aria-disabled='true'])) {
+    opacity: var(--glass-opacity-disabled);
+  }
 
   /* The clear level draws a dark dim (G8b-d), and the surface turns the label tokens light for it (G24b-t); the buttons inherit them through the slot.
      In light mode the other buttons (not primary) take the same light label as the heading and the message (D: S12-r), not the dark-blue and

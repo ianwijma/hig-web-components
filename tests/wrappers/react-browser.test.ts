@@ -886,6 +886,35 @@ describe('alert buttons', () => {
   });
 });
 
+describe('action sheet and activity view (S21)', () => {
+  test('the action sheet closes with the value of a wrapped button and calls onClose once', async () => {
+    await mount('action-sheet');
+    const value = await page.evaluate(async () => {
+      const sheet = document.getElementById('sheet') as HTMLElement & { show(): Promise<boolean>; returnValue: string };
+      await sheet.show();
+      const closed = new Promise((resolve) => sheet.addEventListener('close', resolve, { once: true }));
+      document.getElementById('save')!.click();
+      await closed;
+      return sheet.returnValue;
+    });
+    expect(value).toBe('save');
+    expect(await page.evaluate(() => window.reactFixture.counts.close)).toBe(1);
+  });
+
+  test('the activity view gets `files` as a property and shares it with its own sheet', async () => {
+    await mount('activity-view');
+    const activities = await page.evaluate(async () => {
+      const view = document.getElementById('view') as HTMLElement & { show(): Promise<boolean>; close(value: string): Promise<boolean> };
+      await view.show();
+      const labels = [...view.shadowRoot!.querySelectorAll('glass-collection-item')].map((item) => item.textContent!.trim());
+      await view.close('x');
+      return labels;
+    });
+    expect(activities).toEqual(['Save']);
+    expect(await page.evaluate(() => window.reactFixture.counts.close)).toBe(1);
+  });
+});
+
 describe('slots', () => {
   test('a child with slot="icon" lands in the icon slot, other children in the default slot', async () => {
     await mount('slots');

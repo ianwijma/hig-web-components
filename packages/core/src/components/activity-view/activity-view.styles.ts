@@ -127,6 +127,15 @@ export const activityViewStyles = css`
     background: var(--glass-color-fill);
   }
 
+  .error {
+    flex: none;
+    padding-inline: var(--glass-space-bar-gap);
+    color: var(--glass-color-red-text);
+    font-size: var(--glass-font-footnote-size);
+    line-height: var(--glass-font-footnote-line-height);
+    letter-spacing: var(--glass-font-footnote-tracking);
+  }
+
   /* The actions of the app, and on macOS the built-in ones too: one row each. */
   .list {
     display: flex;
@@ -170,7 +179,10 @@ export const activityViewStyles = css`
       background: var(--glass-color-fill-tertiary);
     }
   }
-  ::slotted(button:disabled) {
+  ::slotted(button[button-role='destructive']) {
+    color: var(--glass-color-red-text);
+  }
+  ::slotted(button:is(:disabled, [aria-disabled='true'])) {
     opacity: var(--glass-opacity-disabled);
   }
 

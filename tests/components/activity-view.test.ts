@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test';
 import AxeBuilder from '@axe-core/playwright';
 import type { GlassActivityView } from '../../packages/core/src/index';
-import { DESKTOP, TABLET, useDialogs } from './anchored-dialog-harness';
+import { DESKTOP, engineName, TABLET, useDialogs } from './anchored-dialog-harness';
 
 const h = useDialogs();
 
@@ -222,10 +222,14 @@ test('copy without a clipboard API uses a field inside the modal; when that fail
   await choose('copy');
   await h.page.waitForTimeout(100);
   expect(await call((el) => el.open)).toBe(true);
-  expect(h.warnings.some((w) => /could not copy/.test(w))).toBe(true);
+  // The user sees and hears that it failed.
+  expect(await call((el) => el.shadowRoot!.querySelector('[part="error"]')!.textContent)).toBe('Could not copy');
+  await h.page.waitForFunction(() => document.getElementById('d')!.shadowRoot!.querySelector('[data-glass-announcer="assertive"]')?.textContent === 'Could not copy');
   await h.page.evaluate(() => Object.assign(window, { __result: true }));
   await choose('copy');
   expect(await h.closed()).toBe('copy');
+  await call((el) => el.updateComplete);
+  expect(await call((el) => el.shadowRoot!.querySelector('[part="error"]'))).toBe(null);
   expect(await h.page.evaluate(() => (window as unknown as { __texts: string[] }).__texts)).toEqual(['https://example.com/lake', 'https://example.com/lake']);
 });
 
@@ -302,6 +306,80 @@ test('the close button, Esc and a tap outside ask through cancel', async () => {
   await share();
   await h.page.mouse.click(3, 3);
   expect(await h.closed()).toBe('');
+});
+
+test('the button of a system share is not the source of a later open', async () => {
+  await h.openPage(TABLET);
+  await webShare('ok');
+  await h.mount(`${markup()}<button id="other" style="position: fixed; top: 20px; left: 700px; width: 80px; height: 30px">x</button>`);
+  await h.page.click('#opener');
+  await h.page.waitForFunction(() => (window as unknown as { __log: string[] }).__log.length > 0);
+  await call((el) => {
+    el.source = document.getElementById('other');
+    el.setAttribute('share', 'apple');
+    return el.show();
+  });
+  await h.rest();
+  const box = await h.box('dialog', true);
+  expect(Math.round(box.left + box.width / 2)).toBe(740);
+});
+
+test('a full sheet stays inside the safe areas', async () => {
+  await h.openPage({ viewport: { width: 390, height: 400 }, hasTouch: true });
+  await h.page.evaluate(() => {
+    document.documentElement.style.setProperty('--glass-env-safe-area-inset-top', '47px');
+    document.documentElement.style.setProperty('--glass-env-safe-area-inset-bottom', '34px');
+  });
+  await h.mount(markup('share="apple"', Array.from({ length: 12 }, (_, i) => `<button>Action ${i}</button>`).join('')));
+  await share();
+  const box = await h.box('dialog', true);
+  expect(Math.round(box.top)).toBe(47);
+  expect(Math.round(box.bottom)).toBe(400 - 34);
+});
+
+test('the renderer switches live: the sheet stays open and keeps the focus', async () => {
+  await h.mount(markup('share="apple"'));
+  await share();
+  for (const renderer of ['svg', 'webgl', 'css']) {
+    await h.page.evaluate((value) => document.getElementById('d')!.setAttribute('renderer', value), renderer);
+    await h.rest();
+    expect(await call((el) => el.open)).toBe(true);
+    expect(await h.active()).toBe('copy');
+  }
+});
+
+test('forced colours: a popover without an arrow, with a line around it', async () => {
+  // Only Chromium and Firefox emulate forced colours.
+  if (engineName === 'webkit') return;
+  await h.openPage({ ...TABLET, forcedColors: 'active' });
+  await h.mount(markup('share="apple"'));
+  await share();
+  const look = await call((el) => ({
+    tail: (el.shadowRoot!.querySelector('glass-surface') as unknown as { tail: unknown }).tail,
+    border: getComputedStyle(el.shadowRoot!.querySelector('dialog')!).borderTopStyle,
+  }));
+  expect(look).toEqual({ tail: null, border: 'solid' });
+});
+
+test('Reduce Motion: the sheet and the menu fade in without movement', async () => {
+  for (const presentation of ['sheet', 'menu']) {
+    await h.mount(markup(`share="apple" motion="reduced" presentation="${presentation}"`));
+    const [moves, fades] = await call(async (el) => {
+      await el.show(document.getElementById('opener')!);
+      const dialog = el.shadowRoot!.querySelector('dialog')!;
+      const places = new Set<string>();
+      const opacities = new Set<string>();
+      for (let i = 0; i < 12; i++) {
+        const style = getComputedStyle(dialog);
+        places.add(`${style.translate}|${style.scale}`);
+        opacities.add(style.opacity);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      return [places.size, opacities.size];
+    });
+    expect(moves).toBe(1);
+    expect(fades!).toBeGreaterThan(1);
+  }
 });
 
 test('removed during a system share: no event, and it can share again', async () => {

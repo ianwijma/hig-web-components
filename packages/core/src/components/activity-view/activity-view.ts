@@ -1,12 +1,13 @@
 import { html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { announce } from '../../a11y/announce';
 import { GlassAnchoredDialogBase, type GlassDialogPlacement } from '../../bases/anchored-dialog-base';
 import { devWarn } from '../../config/dev';
 import { resolveSetting } from '../../config/resolve';
 import { tablerCopy, tablerDownload, tablerMail, tablerMessage, tablerX } from '../../icons/tabler';
 import type { TablerIconData } from '../../icons/types';
 import { isBlocked, prepareButton, slottedElements, valueOf } from '../../interaction/choice-buttons';
-import { DEFAULT_ACTIVITY_LABELS, DEFAULT_CLOSE_LABEL, DEFAULT_SHARE_LABEL } from '../../locale/strings';
+import { DEFAULT_ACTIVITY_LABELS, DEFAULT_CLOSE_LABEL, DEFAULT_COPY_ERROR_LABEL, DEFAULT_SHARE_LABEL } from '../../locale/strings';
 import { GlassCollection } from '../collection/collection';
 import { GlassCollectionItem } from '../collection-item/collection-item';
 import { GlassIconButton } from '../icon-button/icon-button';
@@ -79,6 +80,7 @@ const SAVE_URL_LIFETIME = 60_000;
  * @csspart detail - The host name of the link, else the text.
  * @csspart close - The close button (a `glass-icon-button`).
  * @csspart activities - The row of built-in activities (a `glass-collection`).
+ * @csspart error - The line that says a copy failed.
  * @csspart list - The list of the app's actions. In the menu it holds the built-in activities too.
  *
  * @cssstate menu - The library's sheet is drawn as a share menu (macOS).
@@ -134,6 +136,10 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
   @property({ attribute: 'copy-label' })
   accessor copyLabel = '';
 
+  /** What the sheet shows and announces when the browser refuses to copy. Default `Could not copy`. */
+  @property({ attribute: 'copy-error-label' })
+  accessor copyErrorLabel = '';
+
   /** The label of the mail activity. Default `Mail`. */
   @property({ attribute: 'mail-label' })
   accessor mailLabel = '';
@@ -152,6 +158,8 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
   #shared: string | null = null;
   #menu = false;
   #hasPreview = false;
+  /** The last copy of this open failed: the sheet says so. */
+  #failed = false;
 
   constructor() {
     super();
@@ -171,10 +179,12 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
    * @param source - The element the library's popover or menu points at. Default: the `commandfor` button, else the `source` property.
    */
   override show(source?: Element): Promise<boolean> {
+    // Taken here: a share by the system does not reach the base, and its button must not be the source of a later open.
+    const from = this.takeSource(source);
     if (this.#sharing) return this.#sharing;
-    if (this.modalLayer.open || resolveSetting(this, 'share') !== 'web-share') return super.show(source);
+    if (this.modalLayer.open || resolveSetting(this, 'share') !== 'web-share') return super.show(from);
     const data = this.#shareData();
-    if (typeof navigator.share !== 'function' || navigator.canShare?.(data) === false) return super.show(source);
+    if (typeof navigator.share !== 'function' || navigator.canShare?.(data) === false) return super.show(from);
     // The call is made here, in the task of the click: the browser asks for a user action.
     let call: Promise<void>;
     try {
@@ -182,7 +192,7 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
     } catch (error) {
       call = Promise.reject(error);
     }
-    this.#sharing = this.#share(call, source);
+    this.#sharing = this.#share(call, from);
     return this.#sharing;
   }
 
@@ -306,6 +316,7 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
               )}</glass-collection
             >`
           : nothing}
+        ${this.#failed ? html`<div class="error" part="error">${this.copyErrorLabel || DEFAULT_COPY_ERROR_LABEL}</div>` : nothing}
         <div class="list" part="list">
           ${this.#menu
             ? activities.map(
@@ -348,6 +359,12 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
     for (const button of this.#actions()) prepareButton(button);
   };
 
+  protected override didClose(): void {
+    super.didClose();
+    this.#failed = false;
+    this.requestUpdate();
+  }
+
   protected override didOpen(): void {
     this.#prepare();
     super.didOpen();
@@ -373,7 +390,10 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
       case 'copy':
         // A link is copied as the link alone, so it can be pasted in an address bar.
         if (!(await this.#copy(this.#href() || this.text))) {
-          devWarn('<glass-activity-view> could not copy: the browser refused the clipboard.');
+          // The sheet stays open and says so: the user can try again or pick something else.
+          this.#failed = true;
+          this.requestUpdate();
+          announce(this.copyErrorLabel || DEFAULT_COPY_ERROR_LABEL, { politeness: 'assertive' });
           return;
         }
         break;
