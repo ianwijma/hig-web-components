@@ -63,7 +63,7 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // The toolbars (S32) have an `overflow-open` story: the overflow menu of each bar is open in its picture, so it follows the overlay wait too.
 const TOOLBAR_OPEN_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The open stories of the menu buttons, the context menu and the edit menu (S19) show a menu open in their picture: they follow the overlay wait and the menu rules.
-const S19_OPEN_STORIES = /^components-(pull-down-button--open|pop-up-button--open|context-menu--(states|sizes)|edit-menu--(states|sizes|apple-ios-bar|apple-macos-menu))$/;
+const S19_OPEN_STORIES = /^components-(pull-down-button--open|pop-up-button--open|context-menu--(states|sizes|apple-preview)|edit-menu--(states|sizes|apple-ios-bar|apple-macos-menu))$/;
 const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
 // the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
