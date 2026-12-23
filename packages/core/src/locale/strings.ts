@@ -58,3 +58,15 @@ export const DEFAULT_MOVE_TO_START_LABEL = 'Move to start';
 
 /** The default label of the menu entry that moves a collection item to the end (S15, OC-3, OC-8). English, one constant. The app replaces it with `move-to-end-label`. */
 export const DEFAULT_MOVE_TO_END_LABEL = 'Move to end';
+
+/** The word before the column label in the accessible name of a column resize handle (S16): "Resize Name". English, one constant. */
+export const DEFAULT_RESIZE_LABEL = 'Resize';
+
+/** The start of the sort announcement of a table (S16): "Sorted by Name, ascending". English, one constant. */
+export const DEFAULT_SORTED_BY_LABEL = 'Sorted by';
+
+/** The direction in the sort announcement of a table (S16). English, one constant. */
+export const DEFAULT_ASCENDING_LABEL = 'ascending';
+
+/** The direction in the sort announcement of a table (S16). English, one constant. */
+export const DEFAULT_DESCENDING_LABEL = 'descending';
