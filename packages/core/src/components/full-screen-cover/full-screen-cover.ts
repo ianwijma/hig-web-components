@@ -4,9 +4,6 @@ import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { fullScreenCoverStyles } from './full-screen-cover.styles';
 
-/** The controls of the content that can take the initial focus. */
-const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
-
 /**
  * A full-screen cover (S20, C4-15): a modal dialog that fills the whole window and hides the page behind it, for a task that needs the
  * user's full attention (SwiftUI `fullScreenCover`, UIKit `.fullScreen` with `coverVertical`). It is a native `<dialog>` in the top layer
@@ -80,7 +77,7 @@ export class GlassFullScreenCover extends GlassDialogBase {
     const leaving = this.#motion.isRunning('exit');
     this.#motion.track({ opacity: 1 }, { target: dialog });
     void this.#motion.run('enter', { y: 0 }, { target: dialog, from: leaving ? undefined : { y: this.#offscreen(dialog) } });
-    this.#initialFocus(dialog);
+    this.focusInitialContent(dialog);
   }
 
   protected override didClose(): void {
@@ -100,16 +97,5 @@ export class GlassFullScreenCover extends GlassDialogBase {
   #offscreen(dialog: HTMLElement): number {
     const rest = dialog.getBoundingClientRect().top - (this.#motion.current('y', dialog) ?? 0);
     return Math.max(0, rest) + dialog.offsetHeight;
-  }
-
-  /** The autofocus element, else the first focusable element of the content, else the dialog. */
-  #initialFocus(dialog: HTMLDialogElement): void {
-    let active: Element | null = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    // A control of the content (the autofocus one was chosen already) has it. Else the first control: the browser may have
-    // taken the scroller of the content or nothing at all, which is not a place to start.
-    if (active !== null && active !== document.body && this.contains(active)) return;
-    const first = [...this.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => !element.matches(':disabled') && !element.closest('[inert]'));
-    (first ?? dialog).focus();
   }
 }

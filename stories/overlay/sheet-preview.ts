@@ -197,9 +197,15 @@ export async function holdSheet(sheet: GlassSheet & PreviewHost, state: HeldShee
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const dialog = sheet.dialog();
   if (!dialog) return;
-  if (state.height !== undefined) dialog.style.setProperty('--glass-sheet-height', String(state.height));
-  if (state.pull !== undefined) dialog.style.setProperty('--glass-sheet-offset', String(state.pull));
-  if (state.exit !== undefined) dialog.style.setProperty('translate', `0 ${state.exit}px`);
+  const write = (): void => {
+    if (state.height !== undefined) dialog.style.setProperty('--glass-sheet-height', String(state.height));
+    if (state.pull !== undefined) dialog.style.setProperty('--glass-sheet-offset', String(state.pull));
+    if (state.exit !== undefined) dialog.style.setProperty('translate', `0 ${state.exit}px`);
+  };
+  write();
+  // A resize of the window (a full page screenshot makes one) lays the sheet out again and drops the values. This listener
+  // comes after the sheet's own, so it puts them back in the same event (the stories hold with `motion="none"`).
+  window.addEventListener('resize', write);
   const states = sheet as unknown as { setCustomState(name: string, on: boolean): void };
   if (state.dragging !== undefined) states.setCustomState('dragging', state.dragging);
   if (state.closing !== undefined) states.setCustomState('closing', state.closing);

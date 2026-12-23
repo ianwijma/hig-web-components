@@ -387,6 +387,79 @@ export function cardSheetSuite(spec: CardSheetSpec): void {
     expect(await onSheet((el) => el.shadowRoot!.querySelector('[part~="grabber"]') === null)).toBe(true);
   });
 
+  test('a change to the card during a drag drops the drag: a small move after it does not dismiss', async () => {
+    await openPage(COMPACT);
+    await mount();
+    await record();
+    await open();
+    const b = await box();
+    const x = b.left + b.width / 2;
+    const y = b.top + 20;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 80, { steps: 4 });
+    expect(await onSheet((el) => el.matches(':state(dragging)'))).toBe(true);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => (document.getElementById('s') as Sheet).matches(':state(centred)'));
+    await page.mouse.move(x, y + 95, { steps: 4 });
+    await pause(300);
+    await page.mouse.up();
+    await rest();
+    expect(await log()).toEqual([]);
+    expect(await isOpen()).toBe(true);
+    expect((await box()).top).toBeCloseTo((768 - (await box()).height) / 2, 0);
+  });
+
+  test('a glass-layout container that crosses 640px while open changes the layout, without a window resize', async () => {
+    await mount(`<div id="layout" style="container: glass-layout / inline-size; inline-size: 900px">${markup()}</div>`);
+    await open();
+    expect(await centred()).toBe(true);
+    const resize = (width: number): Promise<void> => page.evaluate((width) => void (document.getElementById('layout')!.style.inlineSize = `${width}px`), width);
+    await resize(400);
+    await page.waitForFunction(() => !(document.getElementById('s') as Sheet).matches(':state(centred)'));
+    await rest();
+    expect((await box()).bottom).toBeCloseTo(768 - 6, 0);
+    expect(await onSheet((el) => el.shadowRoot!.querySelector('[part~="grabber"]') !== null)).toBe(true);
+    await resize(900);
+    await page.waitForFunction(() => (document.getElementById('s') as Sheet).matches(':state(centred)'));
+    await rest();
+    const back = await box();
+    expect(back.top).toBeCloseTo((768 - back.height) / 2, 0);
+  });
+
+  test('a focused grabber that goes away with the card gives the focus to the dialog', async () => {
+    await openPage(COMPACT);
+    await mount();
+    await open();
+    await onSheet((el) => (el.shadowRoot!.querySelector('[part~="grabber"]') as HTMLElement).focus());
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => (document.getElementById('s') as Sheet).matches(':state(centred)'));
+    await rest();
+    expect(await onSheet((el) => el.shadowRoot!.activeElement?.tagName ?? document.activeElement?.tagName)).toBe('DIALOG');
+  });
+
+  test('the on-screen keyboard: the card keeps the whole top gap above itself', async () => {
+    await page.evaluate(() => {
+      const viewport = Object.assign(new EventTarget(), { height: 768, offsetTop: 0 });
+      Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+      (window as unknown as { __viewport: typeof viewport }).__viewport = viewport;
+    });
+    // As high as the window allows, so the keyboard squeezes it.
+    await mount();
+    await page.evaluate((tag) => document.getElementById('s')!.style.setProperty(`--${tag}-block-size`, '5000px'), spec.tag);
+    await open();
+    await page.evaluate(() => {
+      const viewport = (window as unknown as { __viewport: EventTarget & { height: number } }).__viewport;
+      viewport.height = 768 - 300;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    await page.waitForFunction(() => document.getElementById('s')!.style.getPropertyValue('--glass-env-keyboard-inset') === '300px');
+    await rest();
+    const lifted = await box();
+    expect(lifted.top).toBeCloseTo(GAP, 0);
+    expect(lifted.bottom).toBeCloseTo(768 - 300 - GAP, 0);
+  });
+
   // Esc, focus, scroll lock
 
   test('Esc is a close request through the cancel guard in both widths', async () => {

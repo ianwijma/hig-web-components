@@ -271,11 +271,26 @@ test('closedby="none" stops Esc, and close() still closes', async () => {
 });
 
 test('closedby defaults to closerequest, and a button with command="--close" closes it', async () => {
-  await mount(`${coverMarkup()}<button id="x" type="button" commandfor="c" command="--close" style="position:fixed;inset-block-start:0;inset-inline-start:0">Close</button>`);
+  await mount(coverMarkup().replace('</glass-full-screen-cover>', '<button id="x" type="button" commandfor="c" command="--close">Close</button></glass-full-screen-cover>'));
   expect(await onCover((el) => el.closedBy)).toBe('closerequest');
+  await record();
   await open();
+  await page.click('#x');
+  await closed();
+  expect(await log()).toEqual(['close']);
+});
+
+test('initial focus sees a control inside a shadow root: it keeps autofocus, and a lone one gets the focus', async () => {
+  const focused = (): Promise<string> => page.evaluate(() => document.activeElement?.id ?? '');
+  const cover = (content: string): string => `<glass-full-screen-cover id="c" aria-label="Camera">${content}</glass-full-screen-cover>`;
+  await mount(cover('<button id="first" type="button">First</button><glass-text-field id="wanted" aria-label="Name" autofocus></glass-text-field>'));
+  await open();
+  expect(await focused()).toBe('wanted');
   await onCover((el) => el.close());
   await closed();
+  await mount(cover('<p>Text</p><glass-button id="only">Only</glass-button>'));
+  await open();
+  expect(await focused()).toBe('only');
 });
 
 test('a click or a drag never dismisses it: there is no backdrop to press', async () => {

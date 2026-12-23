@@ -1,11 +1,11 @@
 // Bundled and loaded in a real browser by full-screen-cover.test.ts. Test only, never part of the library.
-import { configure, define, GlassFullScreenCover, resetConfig } from '../../packages/core/src/index';
+import { configure, define, GlassButton, GlassFullScreenCover, GlassTextField, resetConfig } from '../../packages/core/src/index';
 
 const api = {
   configure,
   resetConfig,
-  /** Defines the cover. */
-  defineAll: () => define(GlassFullScreenCover),
+  /** Defines the cover and the controls with a shadow root that the focus tests put in it. */
+  defineAll: () => define(GlassFullScreenCover, GlassButton, GlassTextField),
 };
 
 declare global {

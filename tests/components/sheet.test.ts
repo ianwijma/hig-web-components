@@ -1667,6 +1667,23 @@ test('initial focus: autofocus first, else the first control of the content, els
   expect(await focused()).toBe('DIALOG');
 });
 
+test('initial focus sees a control inside a shadow root: it keeps autofocus, and a lone one gets the focus', async () => {
+  // The host the focus is in, as the document sees it.
+  const focused = (): Promise<string> => page.evaluate(() => document.activeElement?.id ?? '');
+  const openPlain = async (): Promise<void> => {
+    expect(await onSheet((el) => el.show())).toBe(true);
+    await rest();
+  };
+  await mount(sheetMarkup('detents="medium large"', '<button id="first" type="button">First</button><glass-text-field id="wanted" aria-label="Name" autofocus></glass-text-field>'));
+  await openPlain();
+  expect(await focused()).toBe('wanted');
+  await onSheet((el) => el.close());
+  await closed();
+  await mount(sheetMarkup('detents="medium large"', '<p>Text</p><glass-button id="only">Only</glass-button>'));
+  await openPlain();
+  expect(await focused()).toBe('only');
+});
+
 // undimmed-detent: the page behind is usable up to that detent, the sheet is modal above it
 
 /** A page with a button in the top corner (out of the way of the sheet), a long filler for scrolling, and the sheet. */

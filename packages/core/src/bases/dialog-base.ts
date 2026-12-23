@@ -9,6 +9,9 @@ import { ModalController, modalStyles, type GlassModalClosedBy } from '../overla
 
 const CLOSED_BY_VALUES: readonly GlassModalClosedBy[] = ['any', 'closerequest', 'none'];
 
+/** The controls of the content that can take the initial focus. */
+const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
+
 /**
  * Base class of every `<dialog>` tag (B5): the sheet now, the form sheet, the cover, the alert and the action sheet later.
  *
@@ -268,6 +271,29 @@ export abstract class GlassDialogBase extends GlassElement {
    * exit motion (no event then). Release what `didOpen()` took (listeners, trackers, timers) here. Default: nothing.
    */
   protected didClose(): void {}
+
+  /**
+   * @internal The initial focus of a dialog that holds free content (Q15): a control of the content that already has the focus
+   * (the `autofocus` one), else the first control of the content, else the dialog. Shadow roots count on both sides: the focus
+   * may sit inside the shadow root of a control, and a control may only be focusable through `delegatesFocus`.
+   */
+  protected focusInitialContent(dialog: HTMLDialogElement): void {
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    // Out of the shadow roots until it is a node of the tree of this element. The own shadow root (dialog, scroller) comes out
+    // as this element itself, which is not content.
+    let node: Node | null = active;
+    while (node && node.getRootNode() !== this.getRootNode()) node = (node.getRootNode() as Partial<ShadowRoot>).host ?? null;
+    if (node && node !== this && this.contains(node)) return;
+    for (const element of this.querySelectorAll<HTMLElement>('*')) {
+      if (!element.matches(FOCUSABLE) && !element.shadowRoot?.delegatesFocus) continue;
+      if (element.matches(':disabled') || element.closest('[inert]')) continue;
+      element.focus();
+      // A hidden or empty control takes no focus: try the next one.
+      if (element.matches(':focus-within')) return;
+    }
+    dialog.focus();
+  }
 
   protected override render(): TemplateResult {
     // `tabindex="-1"`: a dialog with nothing focusable inside takes the focus itself, as the platform intends.

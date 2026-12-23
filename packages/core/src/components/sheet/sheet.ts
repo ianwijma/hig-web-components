@@ -31,9 +31,6 @@ const SCRIM_TO = '--glass-sheet-scrim-to';
 /** Pressing these starts no sheet drag: they use the pointer themselves (text selection, a slider, a picker). */
 const OWN_POINTER = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="image"], [type="file"])';
 
-/** The controls of the content that can take the initial focus. */
-const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
-
 /** The room a sheet lives in: see `GlassSheet.measureRoom()`. */
 export interface SheetRoom {
   /** The height the detents are a part of, in px. */
@@ -394,7 +391,7 @@ export class GlassSheet extends GlassDialogBase {
     // The page had the focus while the sheet was not modal: the sheet takes it when it becomes modal (QU5), the page is inert now.
     // (`:focus-within` is not true for the host while the focus is in its shadow root, so it is asked in two places.)
     const inside = (this.renderRoot as ParentNode & { activeElement?: Element | null }).activeElement != null || (document.activeElement !== null && this.contains(document.activeElement));
-    if (!inside) this.#initialFocus(dialog);
+    if (!inside) this.focusInitialContent(dialog);
   }
 
   /** Read when the sheet opens: with an `undimmed-detent` the sheet can become non-modal while it is open (a later change of the attribute takes effect at the next open). */
@@ -498,6 +495,9 @@ export class GlassSheet extends GlassDialogBase {
     const cardSize = this.renderRoot.querySelector('.card-size');
     this.#centred = cardSize !== null && this.usesCard();
     this.setCustomState('centred', this.#centred);
+    // The card has no grabber: the render removes it, and a focus that is on it would fall to the page.
+    const grabber = this.#grabberElement;
+    if (this.#centred && grabber && (this.renderRoot as ShadowRoot).activeElement === grabber) dialog.focus();
     const asked = cardSize ? parseFloat(getComputedStyle(cardSize).blockSize) : 0;
     const resolved: ResolvedDetent[] = this.#centred
       ? [{ id: 'card', height: Math.min(asked > 0 ? asked : Number.POSITIVE_INFINITY, Math.max(0, this.#available - 2 * this.#largeTop)), aliases: [] }]
@@ -529,9 +529,10 @@ export class GlassSheet extends GlassDialogBase {
     this.#target = this.#target ? this.#entryFor(this.#target.id) : undefined;
   }
 
-  /** A height that fits above the on-screen keyboard and below the top gap. */
+  /** A height that fits above the on-screen keyboard and below the top gap. A card keeps the gap below itself too: it sits in the middle of the room. */
   #fit(height: number): number {
-    return Math.min(height, Math.max(0, this.#available - this.#keyboard - this.#largeTop));
+    const gaps = this.#centred ? 2 * this.#largeTop : this.#largeTop;
+    return Math.min(height, Math.max(0, this.#available - this.#keyboard - gaps));
   }
 
   /**
@@ -591,7 +592,7 @@ export class GlassSheet extends GlassDialogBase {
     });
     first = false;
     window.addEventListener('resize', this.#onResize);
-    this.#initialFocus(dialog);
+    this.focusInitialContent(dialog);
     this.#warnGrabberLabel();
     this.requestUpdate();
   }
@@ -638,17 +639,6 @@ export class GlassSheet extends GlassDialogBase {
     return Math.max(0, this.measureRoom().height - rest) + reach;
   }
 
-  /** Q15: the autofocus element, else the first focusable element of the content, never the grabber, else the dialog. */
-  #initialFocus(dialog: HTMLDialogElement): void {
-    let active: Element | null = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    // A control of the content (the autofocus one was chosen already) has it. Else the content's first control: the
-    // browser may have taken the scroller of the content or nothing at all, which is not a place to start.
-    if (active !== null && active !== document.body && this.contains(active)) return;
-    const first = [...this.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => !element.matches(':disabled') && !element.closest('[inert]'));
-    (first ?? dialog).focus();
-  }
-
   readonly #onResize = (): void => {
     if (!this.modalLayer.open) return;
     this.#relayout();
@@ -663,8 +653,26 @@ export class GlassSheet extends GlassDialogBase {
     if (active instanceof HTMLElement && this.contains(active)) active.scrollIntoView({ block: 'nearest' });
   }
 
-  /** The window or the keyboard changed: heights again, and the sheet goes to its detent at the new height. */
+  /**
+   * A container (`glass-layout`) can change the size class without a window resize: the sentinel of the base tells, through
+   * the states. It lives in the shadow root, so there is nothing to clean up.
+   */
+  protected override setCustomState(name: string, on: boolean): void {
+    super.setCustomState(name, on);
+    if (name !== 'size-class-horizontal-regular' || !(this.constructor as typeof GlassSheet).card) return;
+    queueMicrotask(() => {
+      if (this.modalLayer.open && this.usesCard() !== this.#centred) this.#relayout();
+    });
+  }
+
+  /** The window, the size class or the keyboard changed: heights again, and the sheet goes to its detent at the new height. */
   #relayout(): void {
+    // Bottom sheet and card are different layouts: a drag does not carry over, its positions belong to the old one.
+    if (this.#dragging && this.usesCard() !== this.#centred) {
+      this.#dragging = false;
+      this.setCustomState('dragging', false);
+      this.#drag.cancel();
+    }
     if (this.#dragging) {
       // The finger still holds the sheet: the new heights are the bounds of the drag from now on (the sheet follows the finger
       // within them at once, and the release picks from the new detents), and the sheet does not spring anywhere yet.
