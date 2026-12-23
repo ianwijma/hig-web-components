@@ -42,6 +42,17 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
       'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"], ' +
       'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"]',
   },
+  // The action buttons of a swipe action are filled (red for destructive, the accent otherwise) with a white label, about 3.5:1
+  // (S14-j, the same fill and label as S06-a). Only the label of a glass-button directly in the swipe actions.
+  {
+    rule: 'color-contrast',
+    selector: { fromShadowDom: ['glass-swipe-actions > glass-button', '.label'] },
+  },
+  // The same fill and white label on a native `<button>` action of a swipe action (icon over label).
+  {
+    rule: 'color-contrast',
+    selector: 'glass-swipe-actions > button',
+  },
   // A toggle button that is on in a filled look (bordered-prominent, glass-prominent, or the primary role, which makes it
   // prominent) keeps Apple's accent fill with a white label, about 3.5:1 (S07-o, G24b-s, docs/conventions.md section 26).
   // Only its own label (a path into its shadow root, so slotted content is still checked) and only while on: off it
@@ -94,6 +105,14 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     scheme: 'light',
     selector: `${secondaryText('glass-list-row', ['subtitle', 'trailing'])}, ${secondaryText('glass-list-section', ['header', 'footer'])}`,
+  },
+  // The help text of a form row keeps Apple's secondary label grey, like the subtitle of a list row (S14-t, S13-i): 3.28:1 in light mode
+  // (measured: see the S14-t row of docs/decisions.md); dark mode passes. Only plain text in the `help` slot of a form row (the same test
+  // as the list text above: no link, button, glass control, role, tab stop or colour of its own); light mode only.
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: secondaryText('glass-form-row', ['help']),
   },
   // The title of a menu section keeps Apple's secondary label grey (#8a8a8e), 3.43:1 on white in light mode (S10-m, like the list
   // header, S13-i); dark mode passes. The title is `aria-hidden` (the section's `label` names the group). Only its own box (a path

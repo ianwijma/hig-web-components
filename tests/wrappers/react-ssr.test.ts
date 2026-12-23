@@ -23,6 +23,7 @@ import {
   GlassDisclosureGroup,
   GlassDisclosureTriangle,
   GlassEffectGroup,
+  GlassFormRow,
   GlassInlineTip,
   GlassInspector,
   GlassList,
@@ -49,6 +50,7 @@ import {
   GlassSplitView,
   GlassStepper,
   GlassSurface,
+  GlassSwipeActions,
   GlassSwitch,
   GlassTablerIcon,
   GlassToggleButton,
@@ -402,6 +404,29 @@ test('GlassSplitView, GlassSplitPane and GlassInspector (S36): the plain tags, t
   expect(renderToString(createElement(GlassSplitView))).toBe('<glass-split-view></glass-split-view>');
   expect(renderToString(createElement(GlassInspector))).toBe('<glass-inspector></glass-inspector>');
   expect(customElements.get('glass-split-view')).toBeUndefined();
+});
+
+test('GlassSwipeActions and GlassFormRow (S14): the plain tags, their attributes, the slotted children', () => {
+  const html = renderToString(
+    createElement(
+      GlassList,
+      null,
+      createElement(
+        GlassListRow,
+        null,
+        'Message',
+        createElement(GlassSwipeActions, { slot: 'swipe-actions', fullSwipe: 'trailing', open: 'trailing', label: 'Actions' }, createElement(GlassButton, { slot: 'trailing', buttonRole: 'destructive' }, 'Delete')),
+      ),
+      createElement(GlassFormRow, { invalid: true }, createElement('label', { slot: 'label' }, 'Name'), createElement('input', { name: 'name' }), createElement('span', { slot: 'error' }, 'Enter your name.')),
+    ),
+  );
+  expect(attrs(html, 'glass-swipe-actions')).toEqual({ slot: 'swipe-actions', 'full-swipe': 'trailing', open: 'trailing', label: 'Actions' });
+  expect(attrs(html, 'glass-form-row')).toEqual({ invalid: '' });
+  expect(html).toContain('<label slot="label">Name</label>');
+  expect(html).not.toContain('[object');
+  expect(renderToString(createElement(GlassSwipeActions))).toBe('<glass-swipe-actions></glass-swipe-actions>');
+  expect(renderToString(createElement(GlassFormRow))).toBe('<glass-form-row></glass-form-row>');
+  expect(customElements.get('glass-swipe-actions')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {

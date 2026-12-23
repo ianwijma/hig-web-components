@@ -24,6 +24,7 @@ export const metricTokenStyles = css`
   --glass-size-sheet-detent-medium: 0.5252;
   --glass-space-sheet-large-top: max(var(--glass-space-safe-area-top, 0px), 10px);
   --glass-radius-sheet-grabber: var(--glass-radius-capsule);
+  --glass-size-swipe-full-threshold: 0.6;
   --glass-font-large-title-size: calc(34 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-font-large-title-line-height: calc(41 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-font-large-title-weight: 400;
@@ -104,6 +105,8 @@ export const metricTokenStyles = css`
   --glass-space-row-inline: 16px;
   --glass-space-row-block: 8px;
   --glass-space-row-gap: 12px;
+  --glass-space-swipe-action-inline: 16px;
+  --glass-space-swipe-action-gap: 4px;
   --glass-space-bar-inline: 16px;
   --glass-space-bar-gap: 5px;
   --glass-space-content: 16px;
@@ -344,6 +347,7 @@ export const metricTokenStyles = css`
   --glass-size-sidebar-row-radius-small: 1000px;
   --glass-size-sidebar-row-radius-medium: 1000px;
   --glass-size-sidebar-row-radius-large: 1000px;
+  --glass-size-swipe-action-min-width: 74px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
@@ -513,6 +517,8 @@ export const metricTokenStyles = css`
   --glass-space-row-inline: 14px;
   --glass-space-row-block: 4px;
   --glass-space-row-gap: 8px;
+  --glass-space-swipe-action-inline: 12px;
+  --glass-space-swipe-action-gap: 2px;
   --glass-space-bar-inline: 8px;
   --glass-space-bar-gap: 8px;
   --glass-space-content: 20px;
@@ -753,6 +759,7 @@ export const metricTokenStyles = css`
   --glass-size-sidebar-row-radius-small: 5px;
   --glass-size-sidebar-row-radius-medium: 5px;
   --glass-size-sidebar-row-radius-large: 8px;
+  --glass-size-swipe-action-min-width: 64px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;

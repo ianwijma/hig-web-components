@@ -1,5 +1,6 @@
 import { css, html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { notifyNameText } from '../a11y/name-text';
 import { GlassPreferencesController } from '../a11y/preferences';
 import { isSettingExplicit, resolveSetting } from '../config/resolve';
 import { GlassElement } from '../glass-element';
@@ -178,6 +179,16 @@ export abstract class GlassIconBase extends GlassElement {
     this.setCustomState('dir-ltr', dir === 'ltr');
     this.internals.role = this.label ? 'img' : null;
     this.internals.ariaLabel = this.label || null;
+  }
+
+  /** @internal The accessible name (none: the icon is decoration), for a row that computes its name from content. */
+  _nameText(): string {
+    return this.label || '';
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    if (changed.has('label')) notifyNameText(this);
   }
 
   protected override render(): TemplateResult {

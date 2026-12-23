@@ -38,6 +38,7 @@ import {
   SIZES,
   SPACING,
   SPINNER_TICK_RATIOS,
+  SWIPE_VALUES,
   TARGET_GAPS,
   TEXT_STYLES,
   WIDTHS,
@@ -241,6 +242,7 @@ function sharedDeclarations(): string[] {
     ...OPACITIES.map((n) => `--glass-${n.name}: ${n.value};`),
     ...FIELD_WEIGHTS.map((n) => `--glass-${n.name}: ${n.value};`),
     ...SHEET_VALUES.map((n) => `${n.name}: ${n.value};`),
+    ...SWIPE_VALUES.map((n) => `${n.name}: ${n.value};`),
   ];
 }
 
