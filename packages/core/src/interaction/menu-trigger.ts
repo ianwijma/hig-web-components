@@ -243,14 +243,18 @@ export class MenuTrigger {
     // The element may have left the page while the finger was down, or the binding changed.
     if (!bound.isConnected || bound !== this.#bound || !read(this.#options.longPress)) return;
     const press = this.#press;
-    // Not ours: a bound element inside this one claimed the press.
-    if (press?.event !== event || claims?.get(event) !== this) return;
+    // Not ours: a bound element inside this one holds the claim. A released claim is free for the outer one.
+    if (press?.event !== event || (claims?.get(event) ?? this) !== this) return;
     const trigger = this.#resolve(press.hit);
     // Open already: the browser's `contextmenu` of this same press came first and opened it.
-    if (!trigger || this.#host.matches(':popover-open') || !this.#allowed(trigger, 'long-press', event, press.path)) return;
-    this.#options.onOpen({ trigger, reason: 'long-press', x: event.clientX, y: event.clientY });
-    this.#longPressed = this.#host.matches(':popover-open');
-    this.#keepOpenThroughRelease(event.pointerId);
+    if (this.#host.matches(':popover-open')) return;
+    if (trigger && this.#allowed(trigger, 'long-press', event, press.path)) {
+      this.#options.onOpen({ trigger, reason: 'long-press', x: event.clientX, y: event.clientY });
+      this.#longPressed = this.#host.matches(':popover-open');
+      this.#keepOpenThroughRelease(event.pointerId);
+    }
+    // Stayed closed (no enabled item): the press goes to a bound element around this one, as a right click does.
+    if (!this.#host.matches(':popover-open')) claims?.delete(event);
   }
 
   readonly #onContextMenu = (event: Event): void => this.contextMenu(event, eventElement(event));

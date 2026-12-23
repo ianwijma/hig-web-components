@@ -709,6 +709,24 @@ test('apple: with nested targets a long press opens the menu of the innermost on
   await page.mouse.up();
 });
 
+test('apple: an inner menu with no enabled items leaves the long press to the outer menu', async () => {
+  for (const items of ['<glass-menu-item disabled>Off</glass-menu-item>', '']) {
+    await mount(`<div id="outer" style="position:absolute;left:100px;top:100px;width:300px;height:300px">
+        <div id="inner" style="width:150px;height:100px">Inner</div>
+      </div>
+      <glass-context-menu id="cm" for="inner" label="Inner" context-menu="apple">${items}</glass-context-menu>
+      <glass-context-menu id="om" for="outer" label="Outer" context-menu="apple"><glass-menu-item>Out</glass-menu-item></glass-context-menu>`);
+    await page.evaluate(() => {
+      const box = document.getElementById('inner')!.getBoundingClientRect();
+      document.getElementById('inner')!.dispatchEvent(
+        new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, composed: true, clientX: box.x + 20, clientY: box.y + 20 }),
+      );
+    });
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => [...document.querySelectorAll('glass-context-menu:popover-open')].map((menu) => menu.id))).toEqual(['om']);
+  }
+});
+
 test('a submenu hides disabled items and shows no shortcuts, as its context menu does (S19-n)', async () => {
   await mount(markup());
   await page.evaluate(() => {
