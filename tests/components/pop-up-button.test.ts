@@ -678,7 +678,8 @@ describe('placement', () => {
         button: { left: button.left, top: button.top, bottom: button.bottom, center: button.top + button.height / 2 },
         menu: { left: menu.left, right: menu.right, top: menu.top, bottom: menu.bottom },
         row: { center: item.top + item.height / 2 },
-        viewport: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
+        // The window: the test page is in quirks mode, where the root element is only as high as its content in Firefox.
+        viewport: { width: window.innerWidth, height: window.innerHeight },
       };
     });
 

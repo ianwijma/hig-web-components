@@ -272,7 +272,8 @@ const boxOf = (): Promise<{ left: number; top: number; right: number; bottom: nu
       bottom: box.bottom,
       anchored: el.hasAttribute('data-glass-anchored'),
       point: el.hasAttribute('data-glass-point'),
-      origin: el.style.transformOrigin,
+      // Firefox writes the origin back with its third (z) value.
+      origin: el.style.transformOrigin.split(' ').slice(0, 2).join(' '),
     };
   });
 

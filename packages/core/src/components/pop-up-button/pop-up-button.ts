@@ -6,6 +6,7 @@ import type { TablerIconData } from '../../icons/types';
 import { MENU_OWNER_SELECTOR } from '../../interaction/menu-owner';
 import { MotionController } from '../../motion/motion-controller';
 import { FormAssociatedMixin, type GlassFormValue } from '../../mixins/form-associated';
+import { viewportSize } from '../../overlay/popover';
 import type { GlassMenu } from '../menu/menu';
 import { popUpButtonStyles } from './pop-up-button.styles';
 
@@ -291,7 +292,7 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
     const parsed = Number.parseFloat(getComputedStyle(menu).getPropertyValue('--glass-space-menu-window-margin'));
     const margin = Number.isFinite(parsed) ? parsed : FALLBACK_WINDOW_MARGIN;
     const buttonCenter = box.top + box.height / 2;
-    const room = document.documentElement.clientHeight - margin - height;
+    const room = viewportSize().height - margin - height;
     const top = Math.max(margin, Math.min(buttonCenter - rowCenter, Math.max(margin, room)));
     // The layer wrote `left` and `top` as a pixel position of the point: this moves the same box along the block axis, in pixels like it.
     // glass-allow-value: a viewport position computed from measured rectangles, as the point layer does

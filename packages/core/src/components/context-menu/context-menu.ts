@@ -6,6 +6,7 @@ import { resolveSetting } from '../../config/resolve';
 import { MenuTrigger, type MenuTriggerOpen, type MenuTriggerReason } from '../../interaction/menu-trigger';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
+import { viewportSize } from '../../overlay/popover';
 import { materialTokenStyles } from '../../tokens/material.generated';
 import { GlassMenu } from '../menu/menu';
 import { menuStyles } from '../menu/menu.styles';
@@ -285,14 +286,14 @@ export class GlassContextMenu extends GlassMenu {
     const box = this.renderRoot?.querySelector<HTMLElement>('.preview');
     if (!box || !this.hasCustomState('lifted') || !this.#hasPreview() || !this.matches(':popover-open')) return;
     const rect = trigger.getBoundingClientRect();
-    const view = document.documentElement;
+    const view = viewportSize();
     const margin = Number.parseFloat(getComputedStyle(this).getPropertyValue('--glass-space-menu-window-margin')) || 8;
-    const width = Math.min(rect.width, view.clientWidth - 2 * margin);
-    const height = Math.min(rect.height, view.clientHeight - 2 * margin);
-    const left = Math.min(Math.max(rect.left, margin), view.clientWidth - width - margin);
-    const top = Math.min(Math.max(rect.top, margin), view.clientHeight - height - margin);
+    const width = Math.min(rect.width, view.width - 2 * margin);
+    const height = Math.min(rect.height, view.height - 2 * margin);
+    const left = Math.min(Math.max(rect.left, margin), view.width - width - margin);
+    const top = Math.min(Math.max(rect.top, margin), view.height - height - margin);
     // The box is placed with logical insets, so in right-to-left text the inline start is the right edge.
-    const inlineStart = getComputedStyle(this).direction === 'rtl' ? view.clientWidth - left - width : left;
+    const inlineStart = getComputedStyle(this).direction === 'rtl' ? view.width - left - width : left;
     box.style.setProperty('--_glass-preview-inline-start', String(CSS.px(inlineStart)));
     box.style.setProperty('--_glass-preview-block-start', String(CSS.px(top)));
     box.style.setProperty('--_glass-preview-inline-size', String(CSS.px(width)));

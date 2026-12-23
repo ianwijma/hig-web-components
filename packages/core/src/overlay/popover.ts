@@ -414,8 +414,7 @@ export class PopoverController implements ReactiveController {
     // Layout size: a scale in progress (the open motion starts small) does not change `offsetWidth`.
     const width = host.offsetWidth;
     const height = host.offsetHeight;
-    const viewportWidth = document.documentElement.clientWidth;
-    const viewportHeight = document.documentElement.clientHeight;
+    const { width: viewportWidth, height: viewportHeight } = viewportSize();
 
     // Inline axis. The edge of the anchor that the box lines up with is kept for the scale origin.
     let edgeX = rtl ? at.right : at.left;
@@ -596,6 +595,15 @@ function splitShowArgument(argument: Element | PopoverShowOptions | undefined): 
   if (argument === undefined) return { element: undefined, options: {} };
   if (argument instanceof Element) return { element: argument, options: {} };
   return { element: undefined, options: argument };
+}
+
+/**
+ * The size of the viewport without scrollbars. In a quirks mode page (no doctype) the root element is only as high as its
+ * content (Firefox), and the body reports the viewport.
+ */
+export function viewportSize(): { width: number; height: number } {
+  const element = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+  return { width: element.clientWidth, height: element.clientHeight };
 }
 
 /** A point is a rectangle with no size. A `DOMRect` keeps its edges (also when its width or height is negative). */
