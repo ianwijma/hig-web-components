@@ -889,6 +889,111 @@ describe('default look and the variant property [S19-10]', () => {
   });
 });
 
+const frames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+describe('review findings', () => {
+  test('a menu appended later gives the label and the form value, and its items are watched', async () => {
+    await mount(`<form id="f"><glass-pop-up-button id="b" platform="ios" name="fruit">Fruit</glass-pop-up-button></form>`);
+    await page.evaluate((items) => {
+      document.getElementById('b')!.insertAdjacentHTML('beforeend', `<glass-menu slot="menu" id="m" platform="ios" label="Fruit">${items}</glass-menu>`);
+    }, ITEMS);
+    await frames();
+    expect(await labelText()).toBe('Pear');
+    expect(await formData()).toBe('fruit=p');
+    await page.evaluate(() => (document.getElementById('ip')!.textContent = 'Conference'));
+    await frames();
+    expect(await labelText()).toBe('Conference');
+  });
+
+  test('with a value attribute, checking an item from code makes it the value, without events', async () => {
+    await mount(formMarkup('value="a"'));
+    await recordEvents();
+    await page.evaluate(() => ((document.getElementById('ip') as HTMLElement & { checked: boolean }).checked = true));
+    await frames();
+    expect(await val()).toBe('p');
+    expect(await checkedIds()).toEqual(['ip']);
+    expect(await formData()).toBe('fruit=p');
+    expect(await events()).toEqual([]);
+  });
+
+  const EMPTY = `<glass-menu-item type="radio" id="e" value="">Choose one</glass-menu-item><glass-menu-item type="radio" id="ip" value="p">Pear</glass-menu-item>`;
+
+  test('value="" on an item is the empty value: sent as empty, and required fails', async () => {
+    await mount(formMarkup('required', EMPTY));
+    expect(await val()).toBe('');
+    expect(await labelText()).toBe('Choose one');
+    expect(await formData()).toBe('fruit=');
+    expect(await page.evaluate(() => (document.getElementById('b') as Pop).validity.valueMissing)).toBe(true);
+  });
+
+  test('value = "" selects the item with the empty value, also one set by property', async () => {
+    await mount(formMarkup('', EMPTY));
+    await page.evaluate(() => ((document.getElementById('b') as Pop).value = 'p'));
+    await page.evaluate(() => ((document.getElementById('b') as Pop).value = ''));
+    await frames();
+    expect(await checkedIds()).toEqual(['e']);
+    expect(await labelText()).toBe('Choose one');
+    await mount(formMarkup('', `<glass-menu-item type="radio" id="ip" value="p">Pear</glass-menu-item>`));
+    await page.evaluate(() => {
+      const item = document.createElement('glass-menu-item') as HTMLElement & { type: string; value: string };
+      item.id = 'n';
+      item.type = 'radio';
+      item.value = '';
+      item.textContent = 'None';
+      document.getElementById('m')!.append(item);
+    });
+    await frames();
+    await page.evaluate(() => ((document.getElementById('b') as Pop).value = ''));
+    await frames();
+    expect(await checkedIds()).toEqual(['n']);
+  });
+
+  test('value = "" without such an item selects nothing', async () => {
+    await mount(formMarkup());
+    await page.evaluate(() => ((document.getElementById('b') as Pop).value = ''));
+    await frames();
+    expect(await val()).toBe('');
+    expect(await checkedIds()).toEqual([]);
+    expect(await formData()).toBe('');
+  });
+
+  test('a macOS open leaves no position behind: the next open on iOS is below the button', async () => {
+    await mount(markup('', ITEMS, 'macos'));
+    await page.click('#b');
+    await waitOpen();
+    await page.keyboard.press('Escape');
+    await waitClosed();
+    await page.evaluate(() => {
+      for (const id of ['b', 'm']) document.getElementById(id)!.setAttribute('platform', 'ios');
+    });
+    await frames();
+    await page.click('#b');
+    await waitOpen();
+    await until(() => document.getElementById('m')!.getAnimations({ subtree: true }).length === 0);
+    const gap = await page.evaluate(() => document.getElementById('m')!.getBoundingClientRect().top - document.getElementById('b')!.getBoundingClientRect().bottom);
+    expect(gap).toBeGreaterThanOrEqual(-1);
+    expect(gap).toBeLessThan(40);
+  });
+
+  test('a press on the open button released elsewhere does not eat the next Enter', async () => {
+    // Nothing selected: the macOS menu opens below the button and does not cover it.
+    await mount(markup('', `<glass-menu-item id="act">Custom...</glass-menu-item>`, 'macos'));
+    await page.click('#b');
+    await waitOpen();
+    const box = (await page.locator('#b').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(10, 700);
+    await page.mouse.up();
+    if (await isOpen()) await page.keyboard.press('Escape');
+    await waitClosed();
+    await focusButton();
+    await page.keyboard.press('Enter');
+    await frames();
+    expect(await isOpen()).toBe(true);
+  });
+});
+
 const AXE_OFF = ['landmark-one-main', 'page-has-heading-one', 'region', 'color-contrast'];
 
 describe('a11y', () => {

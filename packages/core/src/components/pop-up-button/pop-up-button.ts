@@ -42,8 +42,8 @@ function itemText(item: Element): string {
 const isRadio = (item: ItemLike): boolean => (item.type ?? item.getAttribute('type')) === 'radio';
 const isChecked = (item: ItemLike): boolean => item.checked ?? item.hasAttribute('checked');
 const isDisabled = (item: ItemLike): boolean => (item.disabled ?? item.hasAttribute('disabled')) || item.getAttribute('aria-disabled') === 'true';
-/** `value` of an item, else its trimmed text, like an `<option>`. */
-const itemValue = (item: ItemLike): string => (item.value ?? item.getAttribute('value') ?? '') || itemText(item);
+/** `value` of an item, also an explicit `''`; without one its trimmed text, like an `<option>`. */
+const itemValue = (item: ItemLike): string => item.value || (item.getAttribute('value') === null ? itemText(item) : (item.value ?? item.getAttribute('value')!));
 
 /** What the label part shows: the text of the chosen item and a copy of its icon. */
 interface Chosen {
@@ -79,15 +79,16 @@ interface Chosen {
  * </glass-pop-up-button>
  * ```
  *
- * Value: `value` is the `value` of the checked radio item, else its trimmed text (like an `<option>`). The `value` attribute is the
- * default value (what a form reset goes back to), the `value` property the current one. With no checked item and no default the
- * first enabled radio item is selected, like a `<select>`. Setting `value` checks the matching item and unchecks the other radio
- * items (S10-k); a value that matches no radio item selects nothing (`value` is the empty text). `selectedItem` is the item that is
- * selected. Checking an item from code (`item.checked = true`) changes the value too. The label shows the text of the selected
- * item and a copy of its `icon` slot content (P19).
+ * Value: `value` is the `value` of the checked radio item; an item without a `value` attribute gives its trimmed text, and
+ * `value=""` is the empty string (like an `<option>`). The `value` attribute is the default value (what a form reset goes back to),
+ * the `value` property the current one. With no checked item and no default the first enabled radio item is selected, like a
+ * `<select>`. Setting `value` checks the matching item and unchecks the other radio items (S10-k); a value that matches no radio
+ * item selects nothing (`value` is the empty text), so `value = ''` selects the item whose value is `''`, or else nothing.
+ * `selectedItem` is the item that is selected. Checking an item from code (`item.checked = true`) makes it the current value, also
+ * when there is a `value` attribute. The label shows the text of the selected item and a copy of its `icon` slot content (P19).
  *
- * Form: `name`, `disabled` (own and fieldset), `required` (`valueMissing` while nothing is selected), `form`, `labels`, reset to the
- * default and restore. With no selection the control adds nothing to the form data.
+ * Form: `name`, `disabled` (own and fieldset), `required` (`valueMissing` while the value is empty), `form`, `labels`, reset to the
+ * default and restore. With no selection the control adds nothing to the form data; a selected item with the empty value adds `name=`.
  *
  * Events (native only, P6): a choice of the user fires `input` (composed) and then `change` (bubbles) on the host, like a `<select>`,
  * and only when the value changed. A change from code (`value`, `item.checked`, reset, restore) fires nothing. `click` is the button's,
@@ -155,7 +156,7 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
 
   static override styles: CSSResultGroup = [GlassMenuButtonBase.styles, popUpButtonStyles];
 
-  /** A selection is needed for the form to be valid (`valueMissing` while no radio item is selected). */
+  /** A value is needed for the form to be valid (`valueMissing` while nothing is selected or the value is empty). */
   @property({ type: Boolean, reflect: true })
   accessor required = false;
 
@@ -169,8 +170,11 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
   #initial: string | null = null;
   #resetting = false;
   #custom = '';
-  /** The value before a click on an item reached the item (capture on the host): a user choice is a change when it differs from it. */
-  #before = '';
+  /**
+   * The value before a click on an item reached the item (capture on the host), `null` for no selection: a user choice is a change
+   * when it differs from it.
+   */
+  #before: string | null = null;
 
   constructor() {
     super();
@@ -180,7 +184,7 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
   }
 
   readonly #onItemClickCapture = (): void => {
-    this.#before = this.value;
+    this.#before = this.selectedItem ? this.value : null;
   };
 
   /** Open question S19-11: the up-down chevrons on both platforms. */
@@ -195,31 +199,36 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
     return [...menu.querySelectorAll<ItemLike>('glass-menu-item')].filter((item) => item.closest(MENU_OWNER_SELECTOR) === menu && isRadio(item));
   }
 
-  /** The value the items say: the checked radio item, else the first enabled one, else the empty text. */
-  #fromItems(): string {
+  /** The item the markup says: the checked radio item, else the first enabled one. */
+  #markupItem(): ItemLike | undefined {
     const radios = this.#radios();
-    const item = radios.find(isChecked) ?? radios.find((candidate) => !isDisabled(candidate));
+    return radios.find(isChecked) ?? radios.find((candidate) => !isDisabled(candidate));
+  }
+
+  /** The value of {@link #markupItem}, `null` when there is no such item. */
+  #fromItems(): string | null {
+    const item = this.#markupItem();
+    return item ? itemValue(item) : null;
+  }
+
+  /** The default the app gave (also `value=""`), `null` when there is none. */
+  #default(): string | null {
+    const value = this.defaultValue ?? '';
+    return value !== '' || this.hasAttribute('value') ? value : null;
+  }
+
+  /** With nothing set and no default the items decide. A value that matches no radio item selects nothing. */
+  protected override sanitizeValue(raw: string): string {
+    if (this.#radios().length === 0) return raw;
+    const item = this.selectedItem as ItemLike | null;
     return item ? itemValue(item) : '';
   }
 
-  /** The `value` attribute (the default), `''` when it is missing. */
-  get #defaultAttribute(): string {
-    return this.defaultValue ?? '';
-  }
-
-  /** An empty raw value means "not set": the items decide. A raw value that matches no radio item selects nothing. */
-  protected override sanitizeValue(raw: string): string {
-    if (raw === '') return this.#fromItems();
-    const radios = this.#radios();
-    if (radios.length === 0) return raw;
-    return radios.some((item) => itemValue(item) === raw) ? raw : '';
-  }
-
-  /** The radio item that is selected: the first one whose value is the value of the control. `null` when none is. */
+  /** The radio item that is selected. `null` when none is. */
   get selectedItem(): HTMLElement | null {
-    const value = this.value;
-    if (value === '') return null;
-    return this.#radios().find((item) => itemValue(item) === value) ?? null;
+    const wanted = this.assignedValue ?? this.#default();
+    if (wanted === null) return this.#markupItem() ?? null;
+    return this.#radios().find((item) => itemValue(item) === wanted) ?? null;
   }
 
   /** The label shows the selected item, so the button never counts as icon-only then. */
@@ -292,6 +301,11 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
     menu.style.setProperty('transform-origin', `${originX} ${buttonCenter - top}px`);
   }
 
+  /** The position `#alignOver` wrote at a macOS open must not move the next open (the platform may have changed). */
+  protected override menuWillOpen(menu: HTMLElement): void {
+    menu.style.removeProperty('inset-block-start');
+  }
+
   // The value.
 
   /** A choice of the user: the item has already checked itself (its own click listener runs first). */
@@ -322,6 +336,15 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
     if ((name === 'required' || name === 'disabled') && this.hasUpdated) this.syncFormState();
   }
 
+  override attributeChangedCallback(name: string, old: string | null, value: string | null): void {
+    super.attributeChangedCallback(name, old, value);
+    // Adding `value=""` does not change the property (`''` before and after), but it selects another item.
+    if (name === 'value' && this.hasUpdated && old === null && value === '') {
+      this.#syncItems();
+      this.requestUpdate();
+    }
+  }
+
   /** Checks the selected item and unchecks every other radio item. Writes only what differs, so the observer does not loop. */
   #syncItems(): void {
     const selected = this.selectedItem;
@@ -336,12 +359,21 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
   }
 
   /** The items changed (an item added, checked or renamed, a value changed). */
-  readonly #onItemsMutation = (): void => {
+  readonly #onItemsMutation = (records: MutationRecord[]): void => {
     const selected = this.selectedItem;
-    // An item checked from code that is not the selected one is a new value (a checked item wins, like `option.selected = true`).
-    const picked = this.#touched ? this.#radios().filter(isChecked).find((item) => item !== selected) : undefined;
+    const radios = this.#radios();
+    const isNew = (item: ItemLike): boolean => item !== selected && isChecked(item);
+    // An item checked from code that is not the selected one is a new value (a checked item wins, like `option.selected = true`),
+    // whatever the default. `oldValue === null`: the item was not checked before (markup that reflects again does not count).
+    const checked = records
+      .filter((record) => record.attributeName === 'checked' && record.oldValue === null)
+      .map((record) => record.target as ItemLike)
+      .filter((item) => radios.includes(item) && isNew(item))
+      .at(-1);
+    // An item added as checked counts only once the value was set: before that the default decides.
+    const picked = checked ?? (this.#touched ? radios.find(isNew) : undefined);
     if (picked) this.value = itemValue(picked);
-    if (!this.#touched && !this.#initial) this.#initial = this.#fromItems();
+    if (!this.#touched && this.#initial === null) this.#initial = this.#fromItems();
     this.#syncItems();
     this.requestUpdate();
   };
@@ -358,8 +390,17 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
       childList: true,
       characterData: true,
       attributes: true,
+      attributeOldValue: true,
       attributeFilter: ['checked', 'value', 'disabled', 'type', 'hidden', 'slot'],
     });
+  }
+
+  /** A menu appended (or replaced) later: watch it, and give the label and the form its selection. */
+  protected override menuChanged(): void {
+    this.#observe();
+    if (this.#initial === null) this.#initial = this.#fromItems();
+    this.#syncItems();
+    this.requestUpdate();
   }
 
   /** The item shown in the label: its text and a copy of its icon. */
@@ -399,13 +440,13 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
   protected override formValue(): GlassFormValue {
     // The mixin calls this right after its own validity: ours replaces it.
     this.#applyValidity();
-    const value = this.value;
-    return value === '' ? null : value;
+    return this.formState();
   }
 
+  /** A selected item with the empty value sends `''`, like an `<option value="">`; no selection sends nothing. */
   protected override formState(): GlassFormValue {
     const value = this.value;
-    return value === '' ? null : value;
+    return value === '' && !this.selectedItem ? null : value;
   }
 
   /** Called by the browser on `form.reset()`: back to the default (the `value` attribute, else what the markup selected). */
@@ -414,10 +455,8 @@ export class GlassPopUpButton extends FormAssociatedMixin(GlassMenuButtonBase) {
     this.#resetting = true;
     try {
       const radios = this.#radios();
-      const attribute = this.#defaultAttribute;
-      const want =
-        attribute !== '' && radios.some((item) => itemValue(item) === attribute) ? attribute : (this.#initial ?? this.#fromItems());
-      const chosen = radios.find((item) => itemValue(item) === want);
+      const byValue = (value: string | null) => radios.find((item) => itemValue(item) === value);
+      const chosen = byValue(this.#default()) ?? byValue(this.#initial ?? this.#fromItems());
       for (const item of radios) {
         const checked = item === chosen;
         if (isChecked(item) !== checked) item.checked = checked;

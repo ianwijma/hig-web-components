@@ -129,6 +129,8 @@ export declare abstract class GlassFormAssociated extends GlassFormOwner {
   formResetCallback(): void;
   /** Called by the browser when it restores the value (history navigation, autofill). */
   formStateRestoreCallback(state: string | File | FormData | null, mode: 'restore' | 'autocomplete'): void;
+  /** The raw value set from code or by the user, `undefined` while the default applies. It tells a set `''` from "not set". */
+  protected get assignedValue(): string | undefined;
   /** The native control wrapped in the shadow root. `null` when there is none. A subclass overrides this. */
   protected get nativeControl(): GlassNativeControl | null;
   /**
@@ -203,6 +205,11 @@ export function FormAssociatedMixin<T extends abstract new (...args: any[]) => G
     /** Hook: turns a raw value (property, attribute or user input) into the value to use. Default: unchanged. A number control overrides it. */
     protected sanitizeValue(raw: string): string {
       return raw;
+    }
+
+    /** The raw value set from code or by the user, `undefined` while the default applies. */
+    protected get assignedValue(): string | undefined {
+      return this.#dirty ? this.#value : undefined;
     }
 
     set value(next: string) {

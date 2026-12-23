@@ -204,6 +204,7 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
     this.type = 'button';
     this.addEventListener('keydown', this.#onKeyDown);
     this.addEventListener('pointerdown', this.#onPointerDown, true);
+    this.addEventListener('pointercancel', this.#onPointerCancel);
     this.addEventListener('click', this.#onClick);
   }
 
@@ -283,6 +284,12 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
   }
 
   // The hooks of a subclass.
+
+  /** The `menu` slot changed: a menu was added, replaced or removed after the first render. */
+  protected menuChanged(): void {}
+
+  /** The menu is about to open (its `beforetoggle`). */
+  protected menuWillOpen(_menu: HTMLElement): void {}
 
   /**
    * True (the default): the inner button opens the menu through the native `commandfor` and `command="toggle-popover"`. A subclass
@@ -426,6 +433,7 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
     if (!menu) return;
     menu.removeEventListener('toggle', this.#onToggle);
     menu.addEventListener('toggle', this.#onToggle);
+    this.menuWillOpen(menu);
   };
 
   readonly #onToggle = (event: Event): void => {
@@ -437,7 +445,10 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
     this.itemToFocus(intent)?.focus({ preventScroll: true });
   };
 
-  readonly #onMenuSlot = (): void => this.#bindMenu();
+  readonly #onMenuSlot = (): void => {
+    this.#bindMenu();
+    this.menuChanged();
+  };
 
   /** True when the menu was open at the last press of the button: the light dismiss closes it before the click, which must not open it again. */
   #openAtPress = false;
@@ -446,10 +457,17 @@ export abstract class GlassMenuButtonBase extends GlassButtonLookBase {
     this.#openAtPress = !this.nativeInvoker && this.open && this.#isButtonEvent(event);
   };
 
+  /** A cancelled press brings no click: what it saw must not reach a later one. */
+  readonly #onPointerCancel = (): void => {
+    this.#openAtPress = false;
+  };
+
   /** A click of the button, for a subclass without the native invoker. A click of an item of the slotted menu is not the button's. */
   readonly #onClick = (event: Event): void => {
     if (this.nativeInvoker || event.defaultPrevented || !this.#isButtonEvent(event) || this.blocked) return;
-    const wasOpen = this.#openAtPress;
+    // Only a pointer click (`detail` above 0) belongs to the last press. A press released elsewhere leaves a stale answer behind,
+    // which a later key or script click must not use.
+    const wasOpen = this.#openAtPress && (event as MouseEvent).detail > 0;
     this.#openAtPress = false;
     if (wasOpen) this.hideMenu();
     else this.toggleMenu();

@@ -172,8 +172,8 @@ export class GlassMenuItem extends GlassElement {
   @property({ reflect: true })
   accessor shortcut = '';
 
-  /** A free string for the app. */
-  @property({ reflect: true })
+  /** A free string for the app. The attribute is there only for a value that was given, also `''` (a pop-up button reads that). */
+  @property({ reflect: true, useDefault: true })
   accessor value = '';
 
   /** Id of the element this item invokes, like the native `commandfor`. */
