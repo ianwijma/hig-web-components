@@ -1496,6 +1496,21 @@ test('the on-screen keyboard: a sheet at medium moves up above it and a focused 
   expect(await onSheet((el) => el.style.getPropertyValue('--glass-env-keyboard-inset'))).toBe('');
 });
 
+test('the on-screen keyboard: a focused glass-text-field (its input is in a shadow root) is scrolled into view', async () => {
+  await openPage(PHONE, FAKE_VIEWPORT);
+  await mount(sheetMarkup('detents="medium large"', `${TALL}<glass-text-field id="field" aria-label="Name"></glass-text-field>`));
+  await open();
+  await onSheet((el) => (el.querySelector('#field') as HTMLElement).shadowRoot!.querySelector('input')!.focus({ preventScroll: true }));
+  await setKeyboard(300);
+  await rest();
+  const inView = await onSheet((el) => {
+    const field = el.querySelector('#field')!.getBoundingClientRect();
+    const dialog = el.shadowRoot!.querySelector('dialog')!.getBoundingClientRect();
+    return field.top >= dialog.top && field.bottom <= dialog.bottom + 0.5;
+  });
+  expect(inView).toBe(true);
+});
+
 // Renderers (css, svg, webgl) and a switch between them while open
 
 const RENDERERS = engineName === 'chromium' ? ['css', 'svg', 'webgl'] : ['css'];

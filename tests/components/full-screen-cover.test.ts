@@ -512,6 +512,44 @@ test('the on-screen keyboard: the bottom padding grows by it, a focused control 
   await page.waitForFunction(() => document.getElementById('c')!.style.getPropertyValue('--glass-env-keyboard-inset') === '');
 });
 
+const fakeViewport = (): Promise<void> =>
+  page.evaluate(() => {
+    const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+    (window as unknown as { __viewport: typeof viewport }).__viewport = viewport;
+  });
+
+const resizeViewport = (inset: number): Promise<void> =>
+  page.evaluate((inset) => {
+    const viewport = (window as unknown as { __viewport: EventTarget & { height: number } }).__viewport;
+    viewport.height = 844 - inset;
+    viewport.dispatchEvent(new Event('resize'));
+  }, inset);
+
+test('the on-screen keyboard: a focused glass-text-field (its input is in a shadow root) is scrolled into view', async () => {
+  await fakeViewport();
+  await mount(coverMarkup().replace('<button id="last"', '<div style="height:1500px"></div><glass-text-field id="field" aria-label="Name"></glass-text-field><button id="last"'));
+  await open();
+  await onCover((el) => (el.querySelector('#field') as HTMLElement).shadowRoot!.querySelector('input')!.focus({ preventScroll: true }));
+  await resizeViewport(300);
+  expect(await onCover((el) => el.querySelector('#field')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - 300 + 0.5);
+});
+
+test('removing an open cover releases the keyboard tracking', async () => {
+  await fakeViewport();
+  await mount();
+  await open();
+  const inset = await onCover(async (el) => {
+    el.remove();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const viewport = (window as unknown as { __viewport: EventTarget & { height: number } }).__viewport;
+    viewport.height = 544;
+    viewport.dispatchEvent(new Event('resize'));
+    return el.style.getPropertyValue('--glass-env-keyboard-inset');
+  });
+  expect(inset).toBe('');
+});
+
 // Accessibility
 
 test('axe finds nothing', async () => {

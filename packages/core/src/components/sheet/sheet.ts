@@ -648,9 +648,7 @@ export class GlassSheet extends GlassDialogBase {
     if (!this.modalLayer.open) return;
     this.#relayout();
     // The focused control stays in view above the keyboard.
-    let active: Element | null = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    if (active instanceof HTMLElement && this.contains(active)) active.scrollIntoView({ block: 'nearest' });
+    this.revealFocusedContent();
   }
 
   /**

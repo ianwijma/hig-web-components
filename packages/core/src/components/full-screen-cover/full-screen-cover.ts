@@ -82,15 +82,8 @@ export class GlassFullScreenCover extends GlassDialogBase {
     this.#motion.track({ opacity: 1 }, { target: dialog });
     void this.#motion.run('enter', { y: 0 }, { target: dialog, from: leaving ? undefined : { y: this.#offscreen(dialog) } });
     this.#stopKeyboard?.();
-    this.#stopKeyboard = trackKeyboardInset(this, { onChange: () => this.#revealFocused() });
+    this.#stopKeyboard = trackKeyboardInset(this, { onChange: () => this.revealFocusedContent() });
     this.focusInitialContent(dialog);
-  }
-
-  /** The focused control of the content stays in view above the keyboard. */
-  #revealFocused(): void {
-    let active: Element | null = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    if (active instanceof HTMLElement && this.contains(active)) active.scrollIntoView({ block: 'nearest' });
   }
 
   protected override didClose(): void {

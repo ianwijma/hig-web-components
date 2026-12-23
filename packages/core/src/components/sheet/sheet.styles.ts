@@ -46,6 +46,8 @@ export const sheetStyles = css`
     transform: translateY(calc(var(--glass-sheet-offset, 0) * 1px));
     border-radius: var(--glass-radius-sheet);
     box-shadow: var(--glass-shadow-sheet);
+    /* The browser gives a \`<dialog>\` its own text colour, which stays dark on a page that declares no \`color-scheme\`. */
+    color: var(--glass-color-label);
     overflow: visible;
     outline: none;
     /* The sheet decides what a vertical drag does (see ScrollHandoff): the browser may pan in both axes until it says drag. */

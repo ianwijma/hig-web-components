@@ -273,18 +273,31 @@ export abstract class GlassDialogBase extends GlassElement {
   protected didClose(): void {}
 
   /**
-   * @internal The initial focus of a dialog that holds free content (Q15): a control of the content that already has the focus
-   * (the `autofocus` one), else the first control of the content, else the dialog. Shadow roots count on both sides: the focus
-   * may sit inside the shadow root of a control, and a control may only be focusable through `delegatesFocus`.
+   * The element of the content that has the focus, also when it sits inside the shadow root of a control (the input of a
+   * `glass-text-field`); `null` when the focus is not in the content.
    */
-  protected focusInitialContent(dialog: HTMLDialogElement): void {
+  #focusedContent(): Element | null {
     let active: Element | null = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     // Out of the shadow roots until it is a node of the tree of this element. The own shadow root (dialog, scroller) comes out
     // as this element itself, which is not content.
     let node: Node | null = active;
     while (node && node.getRootNode() !== this.getRootNode()) node = (node.getRootNode() as Partial<ShadowRoot>).host ?? null;
-    if (node && node !== this && this.contains(node)) return;
+    return node && node !== this && this.contains(node) ? active : null;
+  }
+
+  /** @internal Scrolls the focused control of the content into view (the on-screen keyboard came up or changed). */
+  protected revealFocusedContent(): void {
+    this.#focusedContent()?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * @internal The initial focus of a dialog that holds free content (Q15): a control of the content that already has the focus
+   * (the `autofocus` one), else the first control of the content, else the dialog. Shadow roots count on both sides: the focus
+   * may sit inside the shadow root of a control, and a control may only be focusable through `delegatesFocus`.
+   */
+  protected focusInitialContent(dialog: HTMLDialogElement): void {
+    if (this.#focusedContent()) return;
     for (const element of this.querySelectorAll<HTMLElement>('*')) {
       if (!element.matches(FOCUSABLE) && !element.shadowRoot?.delegatesFocus) continue;
       if (element.matches(':disabled') || element.closest('[inert]')) continue;

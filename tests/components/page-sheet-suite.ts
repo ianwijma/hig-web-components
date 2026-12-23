@@ -264,6 +264,73 @@ export function cardSheetSuite(spec: CardSheetSpec): void {
     expect(result.contrast).toBeGreaterThan(4.5);
   });
 
+  // Every glass level, colour scheme and large-glass look of the card. The background behind the text is composed from the computed
+  // colours, from the page upwards: page, scrim, tint and dim of the glass, then the overlay of the large look (blur changes nothing on a
+  // plain page). Over the page colour of its scheme, which is the lightest (light) or darkest (dark) the kit draws by itself.
+  bunTest('regular width: readable text on the card at every glass level, in light and dark, with every large-glass look', async () => {
+    await mount(markup('', '<p id="text">Readable</p>'));
+    await open();
+    const results: Array<{ name: string; contrast: number }> = [];
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      // The colour of the page behind (the colour tokens live on the kit's elements, not on `body`).
+      await page.evaluate((color) => {
+        document.body.style.background = color;
+      }, scheme === 'light' ? 'white' : 'black');
+      for (const level of ['frosted', 'thick', 'regular', 'thin', 'clear']) {
+        for (const large of ['solid', 'frosted', 'same']) {
+          const contrast = await onSheet(
+            async (el, { level, large }) => {
+              el.setAttribute('glass-level', level);
+              el.setAttribute('large-glass', large);
+              await el.updateComplete;
+              for (let i = 0; i < 4; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+              // A canvas turns any computed colour into sRGB bytes.
+              const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+              const rgba = (color: string): number[] => {
+                context.clearRect(0, 0, 1, 1);
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+                const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+                return [r!, g!, b!, a! / 255];
+              };
+              const over = (below: number[], color: string, opacity = 1): number[] => {
+                const top = rgba(color);
+                const alpha = top[3]! * opacity;
+                return [0, 1, 2].map((i) => top[i]! * alpha + below[i]! * (1 - alpha));
+              };
+              const luminance = (color: number[]): number => {
+                const [r, g, b] = color.map((part) => {
+                  const value = part / 255;
+                  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                });
+                return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+              };
+              const dialog = el.shadowRoot!.querySelector('dialog')!;
+              const glass = el.shadowRoot!.querySelector('glass-surface')!.shadowRoot!;
+              const scrim = getComputedStyle(dialog, '::backdrop');
+              let background = over([255, 255, 255], getComputedStyle(document.body).backgroundColor);
+              background = over(background, scrim.backgroundColor, Number(scrim.opacity));
+              for (const layer of ['.lens', '.dim']) background = over(background, getComputedStyle(glass.querySelector(layer)!).backgroundColor);
+              const overlay = getComputedStyle(el.shadowRoot!.querySelector('.opaque')!);
+              if (overlay.display !== 'none') background = over(background, overlay.backgroundColor, Number(overlay.opacity));
+              const text = over(background, getComputedStyle(el.querySelector('#text')!).color);
+              const [high, low] = [luminance(text), luminance(background)].sort((a, b) => b - a);
+              return (high! + 0.05) / (low! + 0.05);
+            },
+            { level, large },
+          );
+          results.push({ name: `${scheme} ${level} ${large}`, contrast: Math.round(contrast * 100) / 100 });
+        }
+      }
+    }
+    expect(results).toHaveLength(30);
+    // One combination is under 4.5:1 by decision, not by a fault of the card: in light mode, `clear` glass without an overlay has white
+    // text on the 35% dim (G8b-d, G24b-t), which over a white page is the same level as on a `clear` alert. It is held to 3:1.
+    const floor = (name: string): number => (name === 'light clear same' ? 3 : 4.5);
+    expect(results.filter((result) => !(result.contrast >= floor(result.name)))).toEqual([]);
+  }, 90_000);
+
   test('regular width: the large-glass look applies fully (frosted keeps a tint, same shows none)', async () => {
     const overlay = async (value: string): Promise<{ display: string; opacity: number; blur: string }> => {
       await openPage();
