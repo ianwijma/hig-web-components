@@ -162,12 +162,13 @@ export class ResizeHandleController {
   #lastTap: { x: number; y: number; time: number } | undefined;
   #dragged = false;
   #dragEnd = Number.NEGATIVE_INFINITY;
+  readonly #tracker: DragTracker;
 
   constructor(host: ReactiveControllerHost & HTMLElement, options: ResizeHandleOptions) {
     this.#host = host;
     this.#options = options;
     // The tracker registers itself with the host.
-    new DragTracker(host, {
+    this.#tracker = new DragTracker(host, {
       target: () => options.handle(),
       axis: 'x',
       onStart: () => {
@@ -188,6 +189,11 @@ export class ResizeHandleController {
       },
       onCancel: () => options.onCancel?.(),
     });
+  }
+
+  /** Stops the controller for good (its pointer listeners go and the host lets go of it). For an element that makes handles while it lives, like a table. */
+  dispose(): void {
+    this.#tracker.dispose();
   }
 
   /** The sign of a drag to the right for this handle. */
