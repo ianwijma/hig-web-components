@@ -960,7 +960,7 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Look: tokens `table-*`, `outline-indent`, `size-outline-disclosure` (the chevron box, 20 macOS, 24 iOS) and `width-outline-disclosure-stroke` (2) in `metrics.ts`, all PROVISIONAL (S16-a). The header text is the secondary label colour, as on macOS (S16-e). Axe exceptions in `tests/visual/support/axe.ts` (D: S16-e, S16-i): the header cells (`thead th`) of `glass-table` and `glass-outline-view`, light mode only (about 3.4:1 on white, as S10-m and S32-r); and the cells of a selected row while the table has focus (white on the accent, about 3.5:1, as the list, S13-i and S13-p), both modes. Rows that are not selected, and an unfocused selection, are still checked. Both platforms draw the same look (S16-f). Selected row: accent fill, white text, as the list (S13-b).
 - Stories (G20): Default, States, Sizes, Sorting, plus LongTable (table) and Nested (outline). Tests: `tests/components/table.test.ts` and `outline-view.test.ts` with fixtures.
 
-## 50. Panels (S22)
+## 51. Panels (S22)
 
 - `GlassPanelBase` (`src/bases/panel-base.ts`) extends `GlassDialogBase` (section 30) for `glass-panel` (solid) and `glass-hud-panel` (dark glass). A subclass answers `renderSurface(frame)`: the box around the title bar and the content, with the class and the part `surface`.
 - Modeless (D: S22-a): the Dialog base has the hook `isModeless()`, the modal layer the option `modeless` (section 25). Such a dialog is a manual popover that is never modal. It closes no other dialog when it opens, and has a parent only when its host sits inside another dialog.
@@ -971,6 +971,16 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Stories: `stories/overlay/panel-preview.ts` (never shipped) puts panels in 320 by 300 frames. The HUD stories have a dark page in both schemes, as in section 48. `Live` opens the real thing.
 - Tests: `tests/components/panel.test.ts` in 3 engines (page stays usable, place, moving, resizing, focus, order, modals next to a panel, settings, motion, axe). The finger test runs in Chromium only (CDP).
 - Known gaps: a panel that opens while a modal is open is drawn above its dim layer, out of reach (a press on it does nothing); put a panel that belongs to a modal inside it. See also S22-open-1, S22-known-1 and S22-known-2 in open-questions.md.
+
+## 50. Page sheet, form sheet and full-screen cover (S20)
+
+- Three tags, one folder each (P14): `glass-page-sheet` (C4-13, `page-sheet/`), `glass-form-sheet` (C4-14, `form-sheet/`) and `glass-full-screen-cover` (C4-15, `full-screen-cover/`). No new base class.
+- Page and form sheet extend `GlassSheet` and set its `@internal` static `card`. `usesCard()` (protected) is true in a regular horizontal size class: the sheet is then a centred card (`:state(centred)`), all corners round, with one implicit detent (its height) and no grabber, no `detent` change and no detent events. In compact width they are the plain bottom sheet with every sheet feature. Crossing the size class while open jumps to the new layout without closing.
+- Card sizes are tokens with an override property: form sheet `--glass-size-form-sheet-inline-size` and `-block-size` (540 by 620, `--glass-form-sheet-inline-size`, `--glass-form-sheet-block-size`), page sheet `--glass-size-page-sheet-inline-size` (704, provisional; `--glass-page-sheet-inline-size`) and the window height (`--glass-page-sheet-block-size`). The card always keeps `--glass-space-sheet-large-top` free on every side.
+- The card has the `large-glass` look in full (default `solid`). A drag down pulls the card and dismisses it through the `cancel` guard; `closedby` default `any`, as the sheet.
+- `glass-detent-change` and `glass-detent-settle` are inherited from `glass-sheet` (compact width only). They are documented and listed once, on `glass-sheet` (G1-c): the manifest marks them `inheritedFrom`, so the subclasses have no own `@fires` line and no own entry in `custom-events.json`.
+- `glass-full-screen-cover` extends `GlassDialogBase`: an opaque dialog that fills the window, no glass, no drag (as SwiftUI `fullScreenCover`). The content (`part="content"`) scrolls and is padded by the safe areas (`--glass-full-screen-cover-padding-*`). Enter slides up, exit slides down (`spring.smooth`), a fade under Reduce Motion. `closedby` default `closerequest`. Focus trap, focus return, inert page and scroll lock come from the modal layer.
+- Tests: `tests/components/{page-sheet,form-sheet,full-screen-cover}.test.ts` (shared suite `page-sheet-suite.ts`; G3 settings in `sheet-variants-settings.test.ts`; fixtures `page-sheet-fixture.ts`, `full-screen-cover-fixture.ts`); stories use `stories/overlay/card-sheet-preview.ts` and `full-screen-cover-preview.ts`.
 
 ## 49. Tree and column view (S17)
 

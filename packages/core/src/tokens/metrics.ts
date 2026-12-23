@@ -631,6 +631,11 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'sheet-grabber-width', ios: 60, macos: 60, ref: 'S11 / kit hig/10' },
   { name: 'sheet-grabber-height', ios: 4, macos: 4, ref: 'S11 / kit hig/10' },
   { name: 'sheet-max-inline-size', ios: 640, macos: 640, ref: 'S11 Q12 / size class 640' },
+  // Page sheet and form sheet (S20), the centred card in a regular width. The form sheet is 540 by 620 (UIKit formSheet default
+  // size). The page sheet is 704 wide (PROVISIONAL, no verified Apple number) and fills the height. Both macOS values equal iOS.
+  { name: 'form-sheet-inline-size', ios: 540, macos: 540, ref: 'S20 UIKit formSheet default 540x620' },
+  { name: 'form-sheet-block-size', ios: 620, macos: 620, ref: 'S20 UIKit formSheet default 540x620' },
+  { name: 'page-sheet-inline-size', ios: 704, macos: 704, ref: 'S20 PROVISIONAL, no verified Apple number' },
 
   // Action sheet (S21). The kit card is the alert's: 300 wide, padding 14, radius 34, actions 48 high, 8 apart (D10:216), so it uses the
   // alert tokens. Only the bottom stack has a width of its own: the window less the margins, at most this. PROVISIONAL, not in the kit.

@@ -22,6 +22,12 @@ export interface HeldSheet {
   closing?: boolean;
 }
 
+/** What a preview layer needs of its sheet. */
+export interface PreviewHost {
+  dialog(): HTMLDialogElement | null;
+  dispatchEvent(event: Event): boolean;
+}
+
 let releasing = false;
 
 /**
@@ -52,14 +58,14 @@ export function releaseStartPoint(): void {
  * The modal layer of a preview: the dialog opens as a plain (non-modal) dialog inside the frame, with no top layer,
  * no scroll lock and no stack. It answers what the sheet and its base ask of a layer.
  */
-class PreviewLayer {
+export class PreviewLayer {
   open = false;
   returnValue = '';
   /** A frame is never modal, so there is nothing to swap for an `undimmed-detent`. */
   readonly modal = true;
-  readonly #sheet: GlassSheetPreview;
+  readonly #sheet: PreviewHost;
 
-  constructor(sheet: GlassSheetPreview) {
+  constructor(sheet: PreviewHost) {
     this.#sheet = sheet;
   }
 
@@ -180,15 +186,27 @@ export class GlassSheetPreview extends GlassSheet {
    * values the styles read, which is what a real drag or exit writes frame by frame.
    */
   async hold(state: HeldSheet): Promise<void> {
-    await this.updateComplete;
-    // The sheet opens in its own task and lays out before the next paint.
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    const dialog = this.dialog();
-    if (!dialog) return;
+    await holdSheet(this, state);
+  }
+}
+
+/** The work of {@link GlassSheetPreview.hold}, shared with the previews of the page sheet and the form sheet. */
+export async function holdSheet(sheet: GlassSheet & PreviewHost, state: HeldSheet): Promise<void> {
+  await sheet.updateComplete;
+  // The sheet opens in its own task and lays out before the next paint.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const dialog = sheet.dialog();
+  if (!dialog) return;
+  const write = (): void => {
     if (state.height !== undefined) dialog.style.setProperty('--glass-sheet-height', String(state.height));
     if (state.pull !== undefined) dialog.style.setProperty('--glass-sheet-offset', String(state.pull));
     if (state.exit !== undefined) dialog.style.setProperty('translate', `0 ${state.exit}px`);
-    if (state.dragging !== undefined) this.setCustomState('dragging', state.dragging);
-    if (state.closing !== undefined) this.setCustomState('closing', state.closing);
-  }
+  };
+  write();
+  // A resize of the window (a full page screenshot makes one) lays the sheet out again and drops the values. This listener
+  // comes after the sheet's own, so it puts them back in the same event (the stories hold with `motion="none"`).
+  window.addEventListener('resize', write);
+  const states = sheet as unknown as { setCustomState(name: string, on: boolean): void };
+  if (state.dragging !== undefined) states.setCustomState('dragging', state.dragging);
+  if (state.closing !== undefined) states.setCustomState('closing', state.closing);
 }

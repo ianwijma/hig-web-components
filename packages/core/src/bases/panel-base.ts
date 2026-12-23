@@ -32,7 +32,7 @@ const DRAG_SLOP = 4;
 const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_SLOP = 30;
 
-/** The native controls of the content that can take the first focus. */
+/** The native controls that can take the focus. */
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
 
 const ARROW_KEYS ='ArrowUp ArrowDown ArrowLeft ArrowRight';
@@ -591,23 +591,10 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     const inner = this.renderRoot.querySelector('.inner');
     if (inner) this.#observer.observe(inner);
     window.addEventListener('resize', this.#layout);
-    this.#focusContent(dialog);
+    // The browser gave the focus to the first thing in the dialog, the title bar. It is for the content.
+    this.focusInitialContent(dialog as HTMLDialogElement);
     dialog.addEventListener('pointerdown', this.#toFront, true);
     dialog.addEventListener('focusin', this.#toFront);
-  }
-
-  /**
-   * The browser gave the focus to the first thing in the dialog, the title bar. It is for the content: an `autofocus` element (it has the focus
-   * already), else the first control that takes it, also one that has its control in its shadow root, else the dialog.
-   */
-  #focusContent(dialog: HTMLElement): void {
-    const inContent = (): boolean => document.activeElement !== this && this.contains(document.activeElement);
-    if (inContent()) return;
-    for (const element of this.#controls()) {
-      element.focus({ preventScroll: true });
-      if (inContent()) return;
-    }
-    dialog.focus({ preventScroll: true });
   }
 
   protected override didClose(): void {
@@ -697,15 +684,10 @@ export abstract class GlassPanelBase extends GlassDialogBase {
     const content = this.#part('content');
     if (!content) return;
     const scrolls = content.scrollHeight > content.clientHeight || content.scrollWidth > content.clientWidth;
-    if (scrolls && !this.#controls().next().value) content.tabIndex = 0;
+    // A native control, or an element that has its control in its shadow root.
+    const hasControl = (): boolean => [...this.querySelectorAll('*')].some((element) => element.matches(FOCUSABLE) || element.shadowRoot?.delegatesFocus === true);
+    if (scrolls && !hasControl()) content.tabIndex = 0;
     else content.removeAttribute('tabindex');
-  }
-
-  /** The elements of the content that may take the focus: native controls, and elements that have their control in their shadow root. */
-  *#controls(): Generator<HTMLElement> {
-    for (const element of this.querySelectorAll<HTMLElement>('*')) {
-      if (element.matches(FOCUSABLE) || element.shadowRoot?.delegatesFocus === true) yield element;
-    }
   }
 
   #moveTo(x: number, y: number): void {

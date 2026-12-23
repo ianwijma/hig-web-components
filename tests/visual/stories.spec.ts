@@ -76,7 +76,7 @@ const TOOLBAR_SVG_STORIES = /^components-(toolbar|bottom-toolbar)--sizes$|^compo
 const MENU_STORIES = /^components-menu(-item|-section)?--/;
 const POPOVER_STORIES = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
 const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-sheet--webgl-backdrop$|^components-(alert|action-sheet|activity-view|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
