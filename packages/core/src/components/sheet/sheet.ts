@@ -143,6 +143,9 @@ export type GlassSheetLargeGlass = 'solid' | 'frosted' | 'same';
 export class GlassSheet extends GlassDialogBase {
   static tagName = 'glass-sheet';
 
+  /** @internal A subclass that becomes a centred card in a regular width (page sheet, form sheet) sets this. */
+  static card = false;
+
   /** @internal The elements the template uses. `define(GlassSheet)` registers them first (G26-e). */
   static dependencies = [GlassSurface];
 
@@ -227,6 +230,8 @@ export class GlassSheet extends GlassDialogBase {
   #largeTop = 0;
   #keyboard = 0;
   #stopKeyboard: (() => void) | undefined;
+  /** The sheet is a centred card now (see {@link usesCard}). */
+  #centred = false;
   #dragging = false;
   /** The height the finger would give the sheet if nothing held it: below the smallest detent when pulled down. */
   #position = 0;
@@ -269,9 +274,18 @@ export class GlassSheet extends GlassDialogBase {
     return html`<glass-surface part="surface" class="surface" radius="sheet">
         <div class="opaque"></div>
         <div part="content" class="content"><slot></slot></div>
-        ${this.#renderGrabber(this.#detentCount() > 1, this.#grabberShown())}
+        ${this.#renderGrabber(!this.#centred && this.#detentCount() > 1, this.#grabberShown())}
       </glass-surface>
-      <span class="ruler" aria-hidden="true"></span>`;
+      <span class="ruler" aria-hidden="true"></span><span class="card-size" aria-hidden="true"></span>`;
+  }
+
+  /**
+   * Whether the sheet is a centred card now (a regular width) instead of a bottom sheet. The page sheet and the form sheet set the
+   * static `card` and get a card in a regular horizontal size class; the plain sheet never does. The card has one implicit detent
+   * (its height, from the `.card-size` ruler that the subclass styles size), no grabber and no detent events. Read on every layout.
+   */
+  protected usesCard(): boolean {
+    return (this.constructor as typeof GlassSheet).card && this.horizontalSizeClass === 'regular';
   }
 
   /** How many detents there are to choose from: by height once the sheet has measured (`medium` and `large` are one in a low window), else by the list. */
@@ -281,6 +295,7 @@ export class GlassSheet extends GlassDialogBase {
 
   /** Whether the grabber capsule is drawn: `visible`, or `auto` with more than one detent. `hidden` draws it only while the button has focus. */
   #grabberShown(): boolean {
+    if (this.#centred) return false;
     return this.grabber === 'visible' || (this.grabber === 'auto' && this.#detentCount() > 1);
   }
 
@@ -343,7 +358,7 @@ export class GlassSheet extends GlassDialogBase {
   /** The detent named by `undimmed-detent`, when it is one of the list. */
   #undimmedEntry(): ResolvedDetent | undefined {
     const wanted = this.undimmedDetent.trim().toLowerCase();
-    return wanted === '' ? undefined : this.#entryFor(wanted);
+    return wanted === '' || this.#centred ? undefined : this.#entryFor(wanted);
   }
 
   /**
@@ -453,7 +468,7 @@ export class GlassSheet extends GlassDialogBase {
     const matches = (name: string): boolean => entry?.id === name || entry?.aliases.includes(name) === true || (entry === undefined && this.detent === name);
     this.setCustomState('detent-medium', matches('medium'));
     this.setCustomState('detent-large', matches('large'));
-    this.setCustomState('at-largest', entry ? entry === this.#heights.at(-1) : this.#parsedDetents().detents.length === 1);
+    this.setCustomState('at-largest', this.#centred || (entry ? entry === this.#heights.at(-1) : this.#parsedDetents().detents.length === 1));
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
     this.setCustomState('has-grabber', this.#grabberShown());
   }
@@ -479,18 +494,25 @@ export class GlassSheet extends GlassDialogBase {
     this.#largeTop = ruler.getBoundingClientRect().height;
     this.#keyboard = readKeyboardInset(room.keyboard);
     const fraction = parseFloat(getComputedStyle(dialog).getPropertyValue('--glass-size-sheet-detent-medium'));
-    const resolved = resolveDetentHeights(this.#parsedDetents().detents, this.#available, room.compact, {
-      largeTop: this.#largeTop,
-      mediumFraction: Number.isFinite(fraction) ? fraction : undefined,
-    });
+    // A centred card has one implicit detent: its height (the size the styles give the ruler, at most the window minus the gap above and below).
+    const cardSize = this.renderRoot.querySelector('.card-size');
+    this.#centred = cardSize !== null && this.usesCard();
+    this.setCustomState('centred', this.#centred);
+    const asked = cardSize ? parseFloat(getComputedStyle(cardSize).blockSize) : 0;
+    const resolved: ResolvedDetent[] = this.#centred
+      ? [{ id: 'card', height: Math.min(asked > 0 ? asked : Number.POSITIVE_INFINITY, Math.max(0, this.#available - 2 * this.#largeTop)), aliases: [] }]
+      : resolveDetentHeights(this.#parsedDetents().detents, this.#available, room.compact, {
+          largeTop: this.#largeTop,
+          mediumFraction: Number.isFinite(fraction) ? fraction : undefined,
+        });
     const top = Math.max(0, this.#available - this.#largeTop);
     this.#heights = resolved.map((entry) => ({ ...entry, height: this.#fit(entry.height) }));
-    // The opaque overlay is complete at the largest detent when that one reaches the top gap, and starts at the one below it.
+    // The opaque overlay is complete at the largest detent when that one reaches the top gap, and starts at the one below it. A card has it whole.
     const largest = resolved.at(-1);
     const second = resolved.at(-2);
     const reachesTop = largest !== undefined && largest.height >= top - 0.5;
-    const from = reachesTop ? this.#fit(second?.height ?? 0) : Number.MAX_SAFE_INTEGER - 1;
-    const to = reachesTop ? Math.max(this.#fit(largest.height), from + 1) : Number.MAX_SAFE_INTEGER;
+    const from = this.#centred ? 0 : reachesTop ? this.#fit(second?.height ?? 0) : Number.MAX_SAFE_INTEGER - 1;
+    const to = this.#centred ? 1 : reachesTop ? Math.max(this.#fit(largest.height), from + 1) : Number.MAX_SAFE_INTEGER;
     dialog.style.setProperty(FILL_FROM, String(from));
     dialog.style.setProperty(FILL_TO, String(to));
     // The scrim fades in from the undimmed detent to the next one above it (QU6). Without an undimmed detent it is whole at once.
@@ -550,7 +572,7 @@ export class GlassSheet extends GlassDialogBase {
     const entry = this.#entryFor(this.detent) ?? this.#heights[0];
     if (!entry) return;
     this.#target = entry;
-    if (this.detent !== entry.id && !entry.aliases.includes(this.detent)) this.detent = entry.id;
+    if (!this.#centred && this.detent !== entry.id && !entry.aliases.includes(this.detent)) this.detent = entry.id;
     this.#syncStates();
     // The sheet that was still leaving continues from where it is, a new one starts below the window.
     const leaving = this.#motion.isRunning('exit');
@@ -652,10 +674,12 @@ export class GlassSheet extends GlassDialogBase {
       return;
     }
     const id = this.#target?.id;
+    const wasCentred = this.#centred;
     this.#layout();
-    const entry = (id ? this.#entryFor(id) : undefined) ?? this.#heights[0];
+    const entry = (id ? this.#entryFor(id) : undefined) ?? this.#entryFor(this.detent) ?? this.#heights[0];
     if (entry) {
-      const moving = this.#goTo(entry, 'programmatic');
+      // Crossing between the bottom sheet and the card is a new layout, not a movement: it jumps.
+      const moving = this.#goTo(entry, wasCentred === this.#centred ? 'programmatic' : 'jump');
       // A settle the user chose is still under way: the new run to the same detent carries it, it is not a new choice.
       if (this.#owedSettle === entry.id) this.#expectSettle(moving, entry.id);
     }
@@ -705,7 +729,7 @@ export class GlassSheet extends GlassDialogBase {
       height = smallest;
     } else if (height > largest) {
       // Above the largest the sheet stretches into the top gap, never beyond it.
-      height = largest + rubberBand(height - largest, this.#largeTop);
+      height = this.#centred ? largest : largest + rubberBand(height - largest, this.#largeTop);
     }
     this.#motion.track({ [HEIGHT]: height, [OFFSET]: pulled }, { target: dialog });
     this.#syncModality();
@@ -754,6 +778,8 @@ export class GlassSheet extends GlassDialogBase {
   #choose(entry: ResolvedDetent, velocity: number, how: 'release' | 'user' = 'release'): void {
     const previous = this.#target;
     const moving = this.#goTo(entry, how, velocity);
+    // A card has no detents to choose from: no `detent`, no events.
+    if (this.#centred) return;
     this.detent = entry.id;
     if (previous && previous !== entry) {
       this.dispatchEvent(

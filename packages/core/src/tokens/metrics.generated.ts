@@ -331,6 +331,9 @@ export const metricTokenStyles = css`
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
+  --glass-size-form-sheet-inline-size: 540px;
+  --glass-size-form-sheet-block-size: 620px;
+  --glass-size-page-sheet-inline-size: 704px;
   --glass-size-split-pane-width: 320px;
   --glass-size-split-pane-min-width: 200px;
   --glass-size-split-pane-max-width: 480px;
@@ -753,6 +756,9 @@ export const metricTokenStyles = css`
   --glass-size-sheet-grabber-width: 60px;
   --glass-size-sheet-grabber-height: 4px;
   --glass-size-sheet-max-inline-size: 640px;
+  --glass-size-form-sheet-inline-size: 540px;
+  --glass-size-form-sheet-block-size: 620px;
+  --glass-size-page-sheet-inline-size: 704px;
   --glass-size-split-pane-width: 320px;
   --glass-size-split-pane-min-width: 200px;
   --glass-size-split-pane-max-width: 480px;

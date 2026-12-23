@@ -141,6 +141,34 @@ export const sheetStyles = css`
     pointer-events: none;
   }
 
+  /* The ruler of the size of a card (page sheet, form sheet): the subclass styles give it the block size that was asked for. */
+  .card-size {
+    position: absolute;
+    inline-size: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /*
+   * A centred card (a regular width, see usesCard()): the dialog sits in the middle of the window, all four corners round, no gap
+   * to the edges and no opaque fade (the large look is whole). The height still comes from the height channel, the pull from the offset.
+   */
+  :host(:state(centred)) dialog[part='dialog'] {
+    /* glass-allow-value: 0px is the fallback of the keyboard inset hook before a sheet writes it (a hook, not a token) */
+    inset: 0 0 var(--glass-env-keyboard-inset, 0px) 0;
+    margin: auto;
+    inline-size: calc(100% - 2 * var(--glass-space-sheet-large-top));
+  }
+  :host(:state(centred)) .surface {
+    inset-block: 0;
+  }
+  :host(:state(centred)) .content,
+  :host(:state(centred):dir(rtl)) .content {
+    padding-block-start: 0;
+    padding-block-end: 0;
+    padding-inline: var(--glass-space-content);
+  }
+
   /* The grabber: a hit area as wide as the capsule plus a touch target, and as high as a touch target. */
   .grabber {
     position: absolute;
