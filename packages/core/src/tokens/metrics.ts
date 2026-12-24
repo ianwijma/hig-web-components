@@ -367,6 +367,8 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'popover', ios: 38, macos: 20, ref: 'D10:217 / D10:406' },
   { name: 'sheet', ios: 38, macos: 16, ref: 'D10:200 / D10:377 sheet (the window radius is D10:359, also 16)' },
   { name: 'alert', ios: 34, macos: 10, ref: 'D10:210 / D10:408' },
+  // Panel (S22): the macOS utility panel is 15 (D10:360). The kit has no iOS panel: iOS uses the medium size name, PROVISIONAL.
+  { name: 'panel', ios: 26, macos: 15, ref: 'S22 PROVISIONAL, not in the kit / D10:360' },
   // Menu item highlight (S10): the open row is r 100 on iOS (D10:232), the hover row r 8 on macOS (D10:401). The tile of the iOS control group is r 20 (D10:231).
   { name: 'menu-item', ios: 100, macos: 8, ref: 'D10:232 / D10:401' },
   { name: 'menu-tile', ios: 20, macos: 20, ref: 'D10:231 (iOS only layout)' },
@@ -710,6 +712,14 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'activity-item-width', ios: 76, macos: 64, ref: 'S21 PROVISIONAL, no Apple number' },
   { name: 'activity-row-height', ios: 48, macos: 28, ref: 'S21 PROVISIONAL, no Apple number' },
   { name: 'activity-preview', ios: 40, macos: 32, ref: 'S21 PROVISIONAL, no Apple number' },
+  // Panel (S22). The title bar is the kit's window title bar (31, D10:366); iOS has no panel and takes the hit target. The default width, the
+  // smallest size and the resize areas (the strip along an edge and the square in a corner, for the pointer) are PROVISIONAL: Apple gives no number.
+  { name: 'panel-title-bar', ios: 44, macos: 31, ref: 'S22 PROVISIONAL, not in the kit / D10:366' },
+  { name: 'panel-width', ios: 300, macos: 260, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-min-width', ios: 180, macos: 140, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-min-height', ios: 100, macos: 80, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-resize-edge', ios: 6, macos: 6, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-resize-corner', ios: 20, macos: 16, ref: 'S22 PROVISIONAL, no Apple number' },
 
   // Split view (S36-d). All PROVISIONAL: Apple gives no web numbers. Width, minimum and maximum of a split pane and of the
   // inspector, in px. The divider line is 1 (HIG: thin divider); its grab area is 8 on a fine pointer (a coarse pointer uses
@@ -948,6 +958,22 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   // with a system default); the shadow reuses the form of the sheet shadow, smaller.
   { name: 'collection-lift-scale', ios: '1.05', macos: '1.03', ref: 'S15 PROVISIONAL, no Apple number' },
   { name: 'shadow-collection-lift', ios: '0 8px 24px rgb(0 0 0 / 0.25)', macos: '0 6px 18px rgb(0 0 0 / 0.25)', ref: 'S15 PROVISIONAL, no Apple number' },
+  // Panel (S22). The kit's utility panel shadow (D10:360) with the hairline of its window shadow (D10:361). The inactive one is the utility
+  // panel shadow at the ratio of the inactive window shadow (D10:362), PROVISIONAL. The kit has no iOS panel: the macOS values are reused.
+  {
+    name: 'shadow-panel',
+    ios: '0 5px 20px rgb(0 0 0 / 0.3), 0 0 1px rgb(0 0 0 / 0.8)',
+    macos: '0 5px 20px rgb(0 0 0 / 0.3), 0 0 1px rgb(0 0 0 / 0.8)',
+    ref: 'iOS not in kit, macOS value / D10:360, D10:361',
+  },
+  {
+    name: 'shadow-panel-inactive',
+    ios: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 1px rgb(0 0 0 / 0.8)',
+    macos: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 1px rgb(0 0 0 / 0.8)',
+    ref: 'S22 PROVISIONAL, scaled like D10:362',
+  },
+  // The panel appears from a little smaller (a scale, no length). Not in the kit: PROVISIONAL.
+  { name: 'panel-from-scale', ios: '0.96', macos: '0.96', ref: 'S22 PROVISIONAL, not in the kit' },
   // App icon (S46-f): the corner radius is this fraction of the side (a number, not a length). Apple's icon corner ratio.
   { name: 'app-icon-radius-ratio', ios: '0.2237', macos: '0.2237', ref: 'S46 PROVISIONAL, the community figure for the icon mask; Apple publishes no ratio (' + APP_ICONS_HIG + ')' },
 ]);

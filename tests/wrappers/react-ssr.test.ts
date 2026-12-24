@@ -32,6 +32,8 @@ import {
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassFormRow,
+  GlassHudPanel,
+  GlassPanel,
   GlassInlineTip,
   GlassInspector,
   GlassList,
@@ -218,6 +220,15 @@ test('GlassActionSheet and GlassActivityView: primitives become attributes, file
   expect('files' in a).toBe(false);
   expect(customElements.get('glass-action-sheet')).toBeUndefined();
   expect(customElements.get('glass-activity-view')).toBeUndefined();
+});
+
+test('GlassPanel and GlassHudPanel: place, size and labels become attributes, the server registers nothing', () => {
+  const panel = renderToString(createElement(GlassPanel, { heading: 'Fonts', x: 40, y: 20, minWidth: 200, noResize: true, closeLabel: 'Sluit' }, 'Text'));
+  expect(attrs(panel, 'glass-panel')).toMatchObject({ heading: 'Fonts', x: '40', y: '20', 'min-width': '200', 'no-resize': '', 'close-label': 'Sluit' });
+  const hud = renderToString(createElement(GlassHudPanel, { heading: 'Adjust', width: 300, glassLevel: 'thin' }));
+  expect(attrs(hud, 'glass-hud-panel')).toMatchObject({ heading: 'Adjust', width: '300', 'glass-level': 'thin' });
+  expect(customElements.get('glass-panel')).toBeUndefined();
+  expect(customElements.get('glass-hud-panel')).toBeUndefined();
 });
 
 test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {
