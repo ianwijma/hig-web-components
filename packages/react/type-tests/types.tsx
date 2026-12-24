@@ -13,6 +13,13 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassCountdownPicker,
+  GlassDateWheelPicker,
+  GlassPicker,
+  type GlassPickerElement,
+  GlassColorPicker,
+  GlassColorWell,
+  GlassImageWell,
   GlassAccordion,
   GlassCommandPalette,
   GlassDigitEntry,
@@ -81,6 +88,20 @@ import {
   type GlassSwitchElement,
 } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
+
+// S27: the wheel pickers take a value, a name and the look of the band; the date ones also a range and a step.
+export const wheelPickers = (
+  <>
+    <GlassPicker name="size" defaultValue="m" variant="glass" onChange={(e) => e.currentTarget.values} ref={(el: GlassPickerElement | null) => void el?.checkValidity()}>
+      <option value="m">Medium</option>
+    </GlassPicker>
+    <GlassDateWheelPicker mode="date-time" min="2026-01-01T00:00" minuteInterval={5} value="2026-12-24T17:30" onChange={(e) => e.currentTarget.valueAsNumber} />
+    <GlassCountdownPicker max="04:00" onInput={(e) => e.currentTarget.value} />
+  </>
+);
+
+// @ts-expect-error not a mode
+export const wrongDateMode = <GlassDateWheelPicker mode="month" />;
 
 const buttonRef = createRef<GlassButtonElement>();
 
@@ -269,6 +290,21 @@ export const rating = (
     ref={(el: GlassRatingElement | null) => void el?.checkValidity()}
   />
 );
+
+// S30: the colour controls take a hex value and their texts; the image well takes and gives a `File`.
+export const colorAndImage = (
+  <>
+    <GlassColorPicker name="tint" view="spectrum" alpha defaultValue="#0088ff80" strings={{ grid: 'Raster', colorName: (hex) => hex }} onInput={(e) => e.currentTarget.value} />
+    <GlassColorWell name="tint" value="#0088ff" strings={{ title: 'Farben' }} onChange={(e) => e.currentTarget.value} aria-label="Tint" />
+    <GlassImageWell name="photo" src="/a.jpg" alt="Old" accept="image/png" fit="cover" required clearLabel="Remove" onChange={(e) => e.currentTarget.file?.size} aria-label="Photo" />
+  </>
+);
+
+// @ts-expect-error there are three views
+export const wrongPickerView = <GlassColorPicker view="wheel" />;
+
+// @ts-expect-error a picture fits by `contain` or `cover`
+export const wrongImageWellFit = <GlassImageWell fit="fill" />;
 
 // @ts-expect-error the number of stars is a number
 export const wrongRatingMax = <GlassRating max="five" />;

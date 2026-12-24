@@ -122,6 +122,7 @@ export abstract class GlassDialogBase extends GlassElement {
       },
       exitMotion: () => this.#exitMotion(),
       switchable: () => this.isSwitchable(),
+      modeless: () => this.isModeless(),
       modalChanged: () => this.didChangeModal(),
     });
     // A `returnValue` set before `define()` is an own property that hides the accessor: move it into our state.
@@ -261,6 +262,15 @@ export abstract class GlassDialogBase extends GlassElement {
     return false;
   }
 
+  /**
+   * Read when the dialog opens: whether it never blocks the page (a floating panel). It is in the top layer, the page stays usable
+   * (not inert, no scroll lock, no scrim), a click on the page does not close it, and Esc closes it only while the focus is inside.
+   * Default: `false`, a modal.
+   */
+  protected isModeless(): boolean {
+    return false;
+  }
+
   /** Called after an open dialog became modal or non-modal (`modalLayer.setModal()`, or the delayed switch back to modal that waited for a modal above). Default: nothing. */
   protected didChangeModal(): void {}
 
@@ -301,16 +311,16 @@ export abstract class GlassDialogBase extends GlassElement {
    * (the `autofocus` one), else the first control of the content, else the dialog. Shadow roots count on both sides: the focus
    * may sit inside the shadow root of a control, and a control may only be focusable through `delegatesFocus`.
    */
-  protected focusInitialContent(dialog: HTMLDialogElement): void {
+  protected focusInitialContent(dialog: HTMLDialogElement, options?: FocusOptions): void {
     if (this.#focusedContent()) return;
     for (const element of this.querySelectorAll<HTMLElement>('*')) {
       if (!element.matches(FOCUSABLE) && !element.shadowRoot?.delegatesFocus) continue;
       if (element.matches(':disabled') || element.closest('[inert]')) continue;
-      element.focus();
+      element.focus(options);
       // A hidden or empty control takes no focus: try the next one.
       if (element.matches(':focus-within')) return;
     }
-    dialog.focus();
+    dialog.focus(options);
   }
 
   protected override render(): TemplateResult {

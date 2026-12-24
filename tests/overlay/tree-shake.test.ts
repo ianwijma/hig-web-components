@@ -196,7 +196,23 @@ test('importing GlassCommandPalette ships no menu, popover layer or detent code,
   expect(await bundle('./tree-shake-none.ts')).not.toContain('empty-label');
 }, 20_000);
 
+const PANEL_MARKERS = ['aria-keyshortcuts', '--glass-size-panel-min-width'];
+
+test('importing GlassPanel ships the panel and the modal code, and no glass, sheet or alert code; the HUD panel brings the glass surface', async () => {
+  const code = await bundle('./tree-shake-panel.ts');
+  for (const marker of [...PANEL_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  for (const marker of ['glass-press-glow', '--glass-sheet-offset', 'button-layout', '--glass-popover-anchor-']) expect(code).not.toContain(marker);
+  expect(await bundle('./tree-shake-hud-panel.ts')).toContain('glass-press-glow');
+}, 20_000);
+
+test('importing other parts of the package ships no panel code', async () => {
+  const code = await bundle('./tree-shake-none.ts');
+  expect(code).not.toContain('move-label');
+});
+
 for (const [name, entry, markers] of [
+  ['GlassPanel', './tree-shake-panel.ts', PANEL_MARKERS],
+  ['GlassHudPanel', './tree-shake-hud-panel.ts', PANEL_MARKERS],
   ['GlassCommandPalette', './tree-shake-command-palette.ts', COMMAND_PALETTE_MARKERS],
   ['GlassActionSheet', './tree-shake-action-sheet.ts', ACTION_SHEET_MARKERS],
   ['GlassActivityView', './tree-shake-activity-view.ts', ACTIVITY_VIEW_MARKERS],

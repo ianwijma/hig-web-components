@@ -7,7 +7,7 @@ import { GlassActivityView } from '../../packages/core/src/components/activity-v
 import { releaseStartPoint } from './sheet-preview';
 
 /** What the layer needs of a preview. */
-interface Framed extends HTMLElement {
+export interface Framed extends HTMLElement {
   dialog(): HTMLDialogElement | null;
 }
 
@@ -26,6 +26,8 @@ export class PreviewLayer {
   }
 
   setModal(): void {}
+
+  raise(): void {}
 
   async show(): Promise<boolean> {
     const dialog = this.#host.dialog();

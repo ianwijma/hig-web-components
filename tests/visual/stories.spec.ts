@@ -64,7 +64,11 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 const TOOLBAR_OPEN_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The open stories of the menu buttons, the context menu and the edit menu (S19) show a menu open in their picture: they follow the overlay wait and the menu rules.
 const S19_OPEN_STORIES = /^components-((pull-down-button|pop-up-button)--(open|webgl)|context-menu--(states|sizes|apple-preview|rtl|glass-levels|accessibility-.+)|edit-menu--(states|sizes|apple-ios-bar|apple-macos-menu|rtl|glass-levels|accessibility-.+))$/;
-const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
+// The stories of the colour well (S30) with its popover open, in its own shadow root. They follow the overlay wait. Like the other popovers they
+// have css pictures only, but for the `webgl` story (over a `glass-backdrop`), which has svg and, for the macOS shape, WebGL pictures.
+const COLOR_WELL_CSS_STORIES = /^components-color-well--(open|glass-levels)$/;
+const COLOR_WELL_WEBGL_STORY = /^components-color-well--webgl$/;
+const OVERLAY_STORIES = /^components-color-well--(open|glass-levels|webgl)$|^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
 // the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
 const TOOLBAR_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar|toolbar-group)--/;
@@ -83,11 +87,16 @@ const MENU_STORIES = { test: (id: string): boolean => MENU_STORIES_BASE.test(id)
 const POPOVER_STORIES_BASE = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
 const POPOVER_STORIES = { test: (id: string): boolean => POPOVER_STORIES_BASE.test(id) || S19_OPEN_STORIES.test(id) };
 const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|command-palette-extra)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
+// The wheel pickers (S27) are flat unless `variant="glass"`: svg pictures only of the stories that show the glass band.
+const WHEEL_STORIES = /^components-(date-wheel-|countdown-)?picker--/;
+const WHEEL_SVG_STORIES = /--(sizes|glass-levels)$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|command-palette-extra|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
-    if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id) && !COLOR_WELL_WEBGL_STORY.test(story.id)) continue;
+    if (renderer === 'svg' && WHEEL_STORIES.test(story.id) && !WHEEL_SVG_STORIES.test(story.id)) continue;
     if (renderer === 'svg' && POPOVER_STORIES.test(story.id) && !POPOVER_WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'svg' && COLOR_WELL_CSS_STORIES.test(story.id)) continue;
     if (renderer === 'svg' && TOOLBAR_STORIES.test(story.id) && !TOOLBAR_SVG_STORIES.test(story.id)) continue;
     for (const platform of PLATFORMS) {
       // The iOS pill draws a faint ghost outline beside its side arrows with WebGL (a renderer defect, to be fixed on its own) and
@@ -95,6 +104,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
       // TODO(S09-known-1, docs/open-questions.md): the iOS WebGL ghost outline beside the side arrows of the iOS popover shape
       // (stories `components-popover--placements` and `components-popover-tip--placements`). Fix it in the glass renderer, then
       // remove this skip and add the iOS WebGL baselines.
+      if (renderer === 'webgl' && platform === 'ios' && COLOR_WELL_WEBGL_STORY.test(story.id)) continue;
       if (renderer === 'webgl' && platform === 'ios' && POPOVER_STORIES.test(story.id) && !MENU_STORIES.test(story.id)) continue;
       for (const scheme of SCHEMES) {
         test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {

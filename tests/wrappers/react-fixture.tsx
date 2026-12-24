@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassCommandPalette, GlassDigitEntry, GlassKeyboardAccessory, GlassListRow, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassCommandPaletteElement, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassCommandPalette, GlassCountdownPicker, GlassDateWheelPicker, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassListRow, GlassMenu, GlassMenuItem, GlassPanel, GlassPicker, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassCommandPaletteElement, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -240,6 +240,37 @@ const FILES = [
   { id: 'readme', label: 'Readme' },
 ];
 
+const COLOR_STRINGS = { grid: 'Raster' };
+
+/** A colour well and picker that share one controlled value, a picker whose value never changes, and an image well (S30). */
+function ColorImage() {
+  const [tint, setTint] = useState('#0088ff');
+  fixture.seen.state = tint;
+  return (
+    <div>
+      <GlassColorWell id="well" aria-label="Tint" value={tint} onInput={(e) => setTint(e.currentTarget.value)} onChange={() => bump('well')} />
+      <GlassColorPicker
+        id="picker"
+        aria-label="Picker"
+        strings={COLOR_STRINGS}
+        value={tint}
+        // The picker changes live: a controlled value is enforced after every `input`, so it is taken there, as with the slider.
+        onInput={(e) => setTint(e.currentTarget.value)}
+        onChange={() => bump('picker')}
+      />
+      <GlassColorPicker id="fixed" aria-label="Fixed" value="#112233" onChange={() => bump('fixed')} />
+      <GlassImageWell
+        id="photo"
+        aria-label="Photo"
+        onChange={(e) => {
+          bump('photo');
+          fixture.seen.photo = e.currentTarget.file?.name;
+        }}
+      />
+    </div>
+  );
+}
+
 /** A tree and a column view that share one controlled value (S17). */
 function Hierarchy() {
   const [file, setFile] = useState('notes');
@@ -260,6 +291,30 @@ function Hierarchy() {
         <GlassTreeItem value="readme">Readme</GlassTreeItem>
       </GlassTree>
       <GlassColumnView id="columns" label="Columns" items={FILES} value={file} onChange={choose('columns')} />
+    </div>
+  );
+}
+
+/** The wheel pickers (S27): two on one controlled value, one whose app refuses every change, and one that keeps its own value. */
+function Wheels() {
+  const [time, setTime] = useState('10:30');
+  fixture.seen.state = time;
+  const choose = (name: string) => (e: { currentTarget: { value: string } }) => {
+    bump(name);
+    setTime(e.currentTarget.value);
+  };
+  return (
+    <div>
+      <GlassDateWheelPicker id="time" lang="nl-NL" aria-label="Time" mode="time" value={time} onChange={choose('time')} />
+      <GlassCountdownPicker id="timer" lang="nl-NL" aria-label="Timer" value={time} onChange={choose('timer')} />
+      <GlassPicker id="refused" aria-label="Refused" value="b" onChange={() => bump('refused')}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </GlassPicker>
+      <GlassPicker id="own" aria-label="Own" defaultValue="b" onChange={() => bump('own')}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </GlassPicker>
     </div>
   );
 }
@@ -320,8 +375,10 @@ function Palette() {
 
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
   palette: () => <Palette />,
+  wheels: () => <Wheels />,
   code: (o) => <Code mode={o.mode as string} />,
   hierarchy: () => <Hierarchy />,
+  colorImage: () => <ColorImage />,
   field: (o) => <Field mode={o.mode as string} />,
   // property or attribute, for each kind of prop
   props: (o) => (
@@ -488,6 +545,12 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
     </GlassActionSheet>
   ),
   'activity-view': () => <GlassActivityView id="view" heading="Trip" share="apple" platform="ios" files={[new File(['a'], 'a.txt')]} onClose={() => bump('close')} />,
+  // S22: a panel with its place and size as numbers, and `onClose`
+  panel: () => (
+    <GlassPanel id="panel" heading="Fonts" x={40} y={30} width={300} onClose={() => bump('close')}>
+      <input id="field" />
+    </GlassPanel>
+  ),
   slots: () => (
     <GlassButton id="btn">
       <GlassTablerIcon id="icon" slot="icon" icon={tablerHome} />

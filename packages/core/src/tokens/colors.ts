@@ -101,6 +101,9 @@ export const OVERLAY_COLORS: readonly ColorToken[] = Object.freeze([
   // The iOS alert dim: kit "_Overlay - Alerts" #29293A at 0.23 (hig/10 {12956:27840}), the same in both schemes. The macOS alert keeps `scrim`.
   { name: 'alert-scrim', light: [41, 41, 58, 0.23], dark: [41, 41, 58, 0.23] },
   { name: 'sheet-grabber', light: [204, 204, 204], dark: [51, 51, 51] },
+  // Panel (S22): the kit's window fill (#FFFFFF light, #1E1E1E dark) and its stroke, white at 0.2 in dark only (hig/10 2.8 {585:3372} {683:16443}).
+  { name: 'panel-background', light: [255, 255, 255], dark: [30, 30, 30] },
+  { name: 'panel-stroke', light: [255, 255, 255, 0], dark: [255, 255, 255, 0.2] },
   // The dim behind a context menu preview (S19): black at 0.23 in both schemes (hig/10:234). The kit has no macOS value: PROVISIONAL, reuses it.
   { name: 'context-scrim', light: [0, 0, 0, 0.23], dark: [0, 0, 0, 0.23] },
 ]);

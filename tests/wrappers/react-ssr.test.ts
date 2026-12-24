@@ -20,9 +20,15 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassColorPicker,
+  GlassColorWell,
   GlassColumnView,
   GlassCommandPalette,
+  GlassCountdownPicker,
+  GlassDateWheelPicker,
+  GlassPicker,
   GlassDigitEntry,
+  GlassImageWell,
   GlassKeyboardAccessory,
   GlassDisclosureButton,
   GlassDisclosureChevron,
@@ -30,6 +36,8 @@ import {
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassFormRow,
+  GlassHudPanel,
+  GlassPanel,
   GlassInlineTip,
   GlassInspector,
   GlassList,
@@ -76,6 +84,17 @@ function attrs(html: string, tag: string): Record<string, string> {
   for (const m of open[1]!.matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) out[m[1]!.toLowerCase()] = m[2] ?? '';
   return out;
 }
+
+test('the wheel pickers (S27): attributes, slotted options, no handlers and no list', () => {
+  const picker = renderToString(
+    createElement(GlassPicker, { name: 'size', defaultValue: 'm', variant: 'glass', values: ['m'], onChange: () => {} }, createElement('option', { value: 'm' }, 'Medium')),
+  );
+  expect(attrs(picker, 'glass-picker')).toEqual({ name: 'size', value: 'm', variant: 'glass' });
+  expect(picker).toContain('<option value="m">Medium</option>');
+  const date = renderToString(createElement(GlassDateWheelPicker, { mode: 'date-time', min: '2026-01-01T00:00', minuteInterval: 5, defaultValue: '2026-12-24T17:30' }));
+  expect(attrs(date, 'glass-date-wheel-picker')).toEqual({ mode: 'date-time', min: '2026-01-01t00:00'.toUpperCase(), 'minute-interval': '5', value: '2026-12-24T17:30' });
+  expect(attrs(renderToString(createElement(GlassCountdownPicker, { max: '04:00' })), 'glass-countdown-picker')).toEqual({ max: '04:00' });
+});
 
 test('there is no DOM in this process', () => {
   expect(typeof document).toBe('undefined');
@@ -218,6 +237,15 @@ test('GlassActionSheet and GlassActivityView: primitives become attributes, file
   expect(customElements.get('glass-activity-view')).toBeUndefined();
 });
 
+test('GlassPanel and GlassHudPanel: place, size and labels become attributes, the server registers nothing', () => {
+  const panel = renderToString(createElement(GlassPanel, { heading: 'Fonts', x: 40, y: 20, minWidth: 200, noResize: true, closeLabel: 'Sluit' }, 'Text'));
+  expect(attrs(panel, 'glass-panel')).toMatchObject({ heading: 'Fonts', x: '40', y: '20', 'min-width': '200', 'no-resize': '', 'close-label': 'Sluit' });
+  const hud = renderToString(createElement(GlassHudPanel, { heading: 'Adjust', width: 300, glassLevel: 'thin' }));
+  expect(attrs(hud, 'glass-hud-panel')).toMatchObject({ heading: 'Adjust', width: '300', 'glass-level': 'thin' });
+  expect(customElements.get('glass-panel')).toBeUndefined();
+  expect(customElements.get('glass-hud-panel')).toBeUndefined();
+});
+
 test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {
   const under = { nodeType: 1 };
   const html = renderToString(createElement(GlassSurface, { radius: 'capsule', pressOrigin: { x: 1, y: 2 }, under: under as never, pressed: true }));
@@ -338,6 +366,16 @@ test('GlassSegmentedControl and GlassSegment (S24): the attributes, the slotted 
   expect(inner).toContain('<glass-segment label="Grid">G</glass-segment>');
   expect(html.endsWith('</glass-segment></glass-segmented-control>')).toBe(true);
   expect(html).not.toContain('onchange');
+});
+
+test('S30: the colour controls and the image well print their props as attributes; texts and handlers are dropped', () => {
+  const picker = renderToString(createElement(GlassColorPicker, { name: 'tint', view: 'sliders', alpha: true, hexField: 'sliders', defaultValue: '#0088ff80', strings: { grid: 'Raster' }, onInput: () => {} }));
+  expect(attrs(picker, 'glass-color-picker')).toEqual({ name: 'tint', view: 'sliders', alpha: '', 'hex-field': 'sliders', value: '#0088ff80' });
+  const well = renderToString(createElement(GlassColorWell, { name: 'tint', defaultValue: '#0088ff', 'aria-label': 'Tint', onChange: () => {} }));
+  expect(attrs(well, 'glass-color-well')).toEqual({ name: 'tint', value: '#0088ff', 'aria-label': 'Tint' });
+  const image = renderToString(createElement(GlassImageWell, { name: 'photo', src: '/a.jpg', alt: 'Old', accept: 'image/png', fit: 'cover', required: true, clearLabel: 'Remove' }));
+  expect(attrs(image, 'glass-image-well')).toEqual({ name: 'photo', src: '/a.jpg', alt: 'Old', accept: 'image/png', fit: 'cover', required: '', 'clear-label': 'Remove' });
+  expect(customElements.get('glass-color-well')).toBeUndefined();
 });
 
 test('GlassRating (S24): the attributes as the wrapper names them, no handler, no children', () => {

@@ -25,6 +25,10 @@ export const DEFAULT_COPY_ERROR_LABEL = 'Could not copy';
  */
 export const DEFAULT_COMMAND_PALETTE_LABELS = { placeholder: 'Search', clear: 'Clear', empty: 'No results', count: 'Results: {count}' } as const;
 
+/** The default accessible names of the move and resize handles of a panel (S22). English. They say how, because the keys are not visible. The app replaces them with `move-label` and `resize-label`. */
+export const DEFAULT_PANEL_MOVE_LABEL = 'Move, use the arrow keys';
+export const DEFAULT_PANEL_RESIZE_LABEL = 'Resize, use the arrow keys';
+
 /** The default accessible name of the increase button of a stepper (S23-d). English, one constant. */
 export const DEFAULT_INCREASE_LABEL = 'Increase';
 
@@ -82,3 +86,23 @@ export const DEFAULT_ASCENDING_LABEL = 'ascending';
 
 /** The direction in the sort announcement of a table (S16). English, one constant. */
 export const DEFAULT_DESCENDING_LABEL = 'descending';
+
+/** The default accessible name of the clear button of an image well (S30). English, one constant. The app replaces it with `clear-label`. */
+export const DEFAULT_CLEAR_IMAGE_LABEL = 'Clear image';
+
+/** The default texts of the colour picker and the colour well (S30). English. The app replaces them, all or some, with the `strings` property. */
+export const DEFAULT_COLOR_STRINGS = {
+  title: 'Colors',
+  view: 'View',
+  grid: 'Grid',
+  spectrum: 'Spectrum',
+  sliders: 'Sliders',
+  hue: 'Hue',
+  lightness: 'Lightness',
+  red: 'Red',
+  green: 'Green',
+  blue: 'Blue',
+  opacity: 'Opacity',
+  hex: 'Hex color',
+  eyedropper: 'Pick a color from the screen',
+} as const;
