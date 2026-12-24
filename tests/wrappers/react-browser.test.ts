@@ -61,8 +61,7 @@ beforeAll(async () => {
   browser = await { chromium, webkit, firefox }[engineName].launch(
     engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
   );
-  // It bundles the whole library, which takes longer with every component.
-}, 60_000);
+});
 
 afterAll(async () => {
   await browser?.close();
@@ -184,7 +183,7 @@ test('S30: a colour well and picker share one controlled value, a refused colour
   expect(await page.evaluate(() => window.reactFixture.seen.photo)).toBe('cat.png');
   expect(await counts()).toEqual({ picker: 1, fixed: 1, well: 1, photo: 1 });
   expect(reported()).toEqual([]);
-}, 60_000);
+});
 
 test('S17: a tree and a column view share one controlled value; items is a property, and each choice fires onChange once', async () => {
   await mount('hierarchy');

@@ -17,8 +17,7 @@ test('an app that imports only GlassSwitch ships the switch and no other element
   for (const marker of ['glass-button', 'glass-spinner', 'glass-tabler-icon', 'glass-svg-icon', 'glass-backdrop', 'GlassButton', 'GlassSpinner']) {
     expect(code).not.toContain(marker);
   }
-  // Each test bundles the library itself, which takes longer with every component.
-}, 60_000);
+});
 
 test('a bare import of the entry runs nothing at the top level', async () => {
   const code = await libraryBundle('./tree-shake-bare.ts');
@@ -27,4 +26,4 @@ test('a bare import of the entry runs nothing at the top level', async () => {
   expect(code).not.toContain('glass-');
   // Nothing is left but imports and exports: no call, no registration.
   expect(code.replace(/import[^;]*;|export[^;]*;|\s/g, '')).toBe('');
-}, 60_000);
+});
