@@ -7,6 +7,9 @@
 const OWN_DRAG = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="switch"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="combobox"]';
 const OWN_DRAG_ROLES: readonly string[] = ['slider', 'switch', 'spinbutton', 'textbox', 'searchbox', 'combobox'];
 
+/** A collection whose items the user can move in every direction. */
+const REORDERABLE = 'glass-collection[reorderable]';
+
 /** Something open over the page: a drag in it is not one of what lies below. */
 const OVERLAY = 'dialog[open], [popover]:popover-open';
 
@@ -26,14 +29,16 @@ export function startsOnOwnDrag(path: readonly EventTarget[], container: Element
 /**
  * True when a sideways drag from this press belongs to something between the target and `container`: what `startsOnOwnDrag` names, an
  * element with a sideways gesture of its own (its `touch-action` keeps the browser from panning sideways: a row with swipe actions, a
- * divider), a horizontal scroller, a draggable item, or an open dialog or popover.
+ * divider), a horizontal scroller, a reorderable collection, a draggable item, or an open dialog or popover.
  */
 export function ownsSidewaysDrag(path: readonly EventTarget[], container: Element): boolean {
   if (startsOnOwnDrag(path, container)) return true;
   for (const node of path) {
     if (node === container) return false;
     if (!(node instanceof HTMLElement)) continue;
-    if (node.draggable && !node.matches('a, img')) return true;
+    // Its items lift after a long press, so it leaves `touch-action` to the browser and has to be named.
+    if (node.matches(REORDERABLE)) return true;
+    if (node.draggable &&!node.matches('a, img')) return true;
     if (node.matches(OVERLAY)) return true;
     const style = getComputedStyle(node);
     if (style.touchAction === 'none' || style.touchAction.startsWith('pan-y')) return true;

@@ -41,8 +41,8 @@ import { REDUCED_MOTION_QUERY } from '../a11y/preferences';
 import { resolveSetting } from '../config/resolve';
 import { DragTracker, type DragState } from '../gestures/drag-tracker';
 import { ownsSidewaysDrag } from '../gestures/own-drag';
+import { TOUCH_DECISION_MIN } from '../gestures/scroll-handoff';
 import { DEFAULT_COMMIT_VELOCITY, passesThreshold } from '../gestures/thresholds';
-import { resolveDirection } from '../locale/resolve';
 import type { RestoreRegistry, RestoreSnapshot } from './restore-state';
 
 /** One screen of the stack. The app decides what the key means. */
@@ -288,7 +288,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
    */
   push(entry: NavigationEntry<S>, options: NavigationStepOptions = {}): Promise<void> {
     return this.#enqueue(async () => {
-      this.#saveSnapshot();
+      // A step without history leaves an entry of the app's own router alone.
+      this.#saveSnapshot(options.history !== false || this.#ownsEntry());
       this.#forward = [];
       const nav = this.#api;
       if (options.history === false) {
@@ -341,6 +342,11 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   /** What this stack's mark says about a history state, if it wrote one. */
   #markOf(state: unknown): StackMark | undefined {
     return (state as NavState | null | undefined)?.glassNavStacks?.[this.#id];
+  }
+
+  /** Whether the current history entry has a mark of this stack. */
+  #ownsEntry(): boolean {
+    return this.#markOf(this.#api ? this.#api.currentEntry?.getState() : globalThis.history?.state) !== undefined;
   }
 
   /** A history state with this stack's mark set, and the marks of other stacks and the app's own state kept. */
@@ -534,15 +540,17 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   #stamp(): void {
     if (this.#stamped) return;
     this.#stamped = true;
-    this.#mark();
+    this.#mark(true);
   }
 
   /**
    * Marks the current history entry with the screen the stack is at. Also after a step that wrote no history: without it a deep link
    * (screens put in place at the start) would leave the entry marked as the root, and a traversal back to it would skip them.
+   * An entry without a mark of this stack belongs to someone else (the app's router, another stack) and is left alone, unless `first`.
    */
-  #mark(): void {
+  #mark(first = false): void {
     if (!this.host.isConnected) return;
+    if (!first && !this.#ownsEntry()) return;
     const depth = this.#entries.length;
     const own: StackMark = { key: this.current.key, depth, snapshot: this.#snapshots[depth - 1] };
     try {
@@ -621,7 +629,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     this.#edgeTouch = undefined;
     if (!this.canGoBack) return false;
     const rect = this.host.getBoundingClientRect();
-    const rtl = resolveDirection(this.host) === 'rtl';
+    // The direction of the layout, not of the language: the movement must match what is on the screen.
+    const rtl = getComputedStyle(this.host).direction === 'rtl';
     const fromEdge = rtl ? rect.right - event.clientX : event.clientX - rect.left;
     if (fromEdge < 0) return false;
     if (fromEdge > (this.#options.edgeWidth ?? 20)) {
@@ -646,7 +655,10 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     const touch = event.touches[0];
     if (!this.#swiping) {
       const dx = touch ? (touch.clientX - start.x) * (this.#rtl ? -1 : 1) : 0;
-      if (!touch || event.touches.length > 1 || dx <= Math.abs(touch.clientY - start.y)) {
+      const dy = touch ? Math.abs(touch.clientY - start.y) : 0;
+      // Too little to tell the direction, so the browser is not held back yet.
+      if (event.touches.length === 1 && Math.max(Math.abs(dx), dy) < TOUCH_DECISION_MIN) return;
+      if (event.touches.length !== 1 || dx <= dy) {
         this.#edgeTouch = undefined;
         return;
       }

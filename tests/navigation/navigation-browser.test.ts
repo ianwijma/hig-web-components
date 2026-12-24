@@ -658,6 +658,27 @@ test('motion: full slides, reduced fades, none does not use a view transition', 
   expect(await page.evaluate(() => document.documentElement.dataset.glassNav)).toBeUndefined();
 });
 
+for (const api of [true, false]) {
+  test(`history: false marks only an entry of this stack: the entry of the app's own router is left alone (${api ? 'Navigation API' : 'fallback'})`, async () => {
+    await mount('', { api });
+    const states = await page.evaluate(async (hasApi) => {
+      const { nav } = document.getElementById('el') as GlassNavTest;
+      const native = (window as unknown as { navigation?: { currentEntry: { getState(): unknown }; navigate(url: string, options: object): { finished: Promise<unknown> } } }).navigation;
+      const read = () => JSON.parse(JSON.stringify((hasApi ? native!.currentEntry.getState() : history.state) ?? null)) as { route?: string; glassNavStacks?: Record<string, { key: string; depth: number }> } | null;
+      const depths = (state: ReturnType<typeof read>) => Object.values(state?.glassNavStacks ?? {}).map((mark) => `${mark.key} ${mark.depth}`);
+      await nav.push({ key: 'quiet' }, { history: false });
+      const own = depths(read());
+      // The router of the app moves on by itself.
+      if (hasApi) await native!.navigate('#route', { state: { route: 'theirs' } }).finished;
+      else history.pushState({ route: 'theirs' }, '', '#route');
+      await nav.push({ key: 'more' }, { history: false });
+      await nav.pop();
+      return { own, foreign: read() };
+    }, api);
+    expect(states).toEqual({ own: ['quiet 2'], foreign: { route: 'theirs' } });
+  });
+}
+
 test('viewTransition: a host that returns false gets its changes without a document view transition', async () => {
   await page.evaluate(() => (window.glassNavNoViewTransition = true));
   await mount('motion="full"');

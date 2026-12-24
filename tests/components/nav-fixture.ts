@@ -3,6 +3,8 @@
 import {
   configure,
   define,
+  GlassCollection,
+  GlassCollectionItem,
   GlassConfig,
   GlassList,
   GlassListRow,
@@ -33,7 +35,7 @@ const api = {
     context.fillRect(0, 0, 64, 48);
     setGlassBackdrop(canvas);
   },
-  defineAll: () => define(GlassNavBar, GlassNavStack, GlassScrollView, GlassConfig, GlassList, GlassListRow, GlassSwipeActions, GlassSlider),
+  defineAll: () => define(GlassCollection, GlassCollectionItem,GlassNavBar, GlassNavStack, GlassScrollView, GlassConfig, GlassList, GlassListRow, GlassSwipeActions, GlassSlider),
   /** For the test where the stack is defined after the bar. */
   defineBar: () => define(GlassNavBar),
   defineStack: () => define(GlassNavStack),

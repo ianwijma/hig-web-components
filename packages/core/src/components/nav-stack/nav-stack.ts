@@ -3,7 +3,6 @@ import { property } from 'lit/decorators.js';
 import { devWarn } from '../../config/dev';
 import { GlassElement } from '../../glass-element';
 import { composedParent } from '../../interaction/composed-tree';
-import { resolveDirection } from '../../locale/resolve';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { NavigationStack, type NavigationChange } from '../../navigation/navigation-stack';
@@ -365,7 +364,7 @@ export class GlassNavStack extends GlassElement {
 
   /** The side new screens come from: 1 for the right, -1 for the left (right-to-left text). */
   #side(): 1 | -1 {
-    return resolveDirection(this) === 'rtl' ? -1 : 1;
+    return getComputedStyle(this).direction === 'rtl' ? -1 : 1;
   }
 
   #dim(): HTMLElement {

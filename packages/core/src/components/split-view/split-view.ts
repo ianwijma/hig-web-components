@@ -2,7 +2,6 @@ import { html, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { devWarn } from '../../config/dev';
 import { GlassElement } from '../../glass-element';
-import { resolveDirection } from '../../locale/resolve';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
 import { NavigationStack, type NavigationChange } from '../../navigation/navigation-stack';
@@ -260,7 +259,7 @@ export class GlassSplitView extends GlassElement {
     this.#layout();
     const pane = this.#panes()[index];
     if (this.#silent || !pane) return;
-    const rtl = resolveDirection(this) === 'rtl';
+    const rtl = getComputedStyle(this).direction === 'rtl';
     // A push comes in from the trailing edge, a pop from the leading edge.
     const side = (change.direction === 'push' ? 1 : -1) * (rtl ? -1 : 1);
     void this.#motion.run('enter', { x: 0, opacity: 1 }, { target: pane, from: { x: side * Math.max(pane.offsetWidth, 1), opacity: 0 } });
@@ -270,7 +269,7 @@ export class GlassSplitView extends GlassElement {
   #onBackSwipe(progress: number, phase: 'move' | 'end' | 'cancel'): void {
     const pane = this.#panes()[this.#shown];
     if (!pane) return;
-    const rtl = resolveDirection(this) === 'rtl';
+    const rtl = getComputedStyle(this).direction === 'rtl';
     if (phase === 'move') this.#motion.track({ x: progress * pane.offsetWidth * (rtl ? -1 : 1) }, { target: pane });
     else if (phase === 'cancel') void this.#motion.release({ x: 0 }, undefined, { target: pane });
     else this.#motion.track({ x: 0 }, { target: pane });

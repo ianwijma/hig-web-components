@@ -339,6 +339,26 @@ test('S36-12 compact width: one pane is shown at full width, the others are hidd
   expect(shown).toEqual({ pane: 600, view: 600, dividers: 0 });
 });
 
+test('S33 lang="ar" without a dir: the layout runs left to right, and so does the back swipe of the compact view', async () => {
+  await page.setViewportSize({ width: 400, height: 700 });
+  await mount(THREE.replace('id="v"', 'id="v" lang="ar"'));
+  // The view puts its stack in place in two steps on load, each in a view transition, and the browser ignores the pointer during one.
+  await page.evaluate(async () => {
+    for (let quiet = 0; quiet < 10; ) {
+      await new Promise(requestAnimationFrame);
+      quiet = document.documentElement.dataset.glassNav ? 0 : quiet + 1;
+    }
+  });
+  const left = () => page.evaluate(() => Math.round(document.getElementById('c')!.getBoundingClientRect().left));
+  expect(await left()).toBe(0);
+  await page.mouse.move(5, 150);
+  await page.mouse.down();
+  await page.mouse.move(60, 150);
+  await page.mouse.move(105, 150);
+  expect(await left()).toBe(100);
+  await page.mouse.up();
+});
+
 test('S36-13 compact-pane picks the pane by name; an unknown name shows the last pane', async () => {
   await page.setViewportSize({ width: 600, height: 700 });
   await mount(THREE.replace('id="v"', 'id="v" compact-pane="sidebar"'));

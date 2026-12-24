@@ -435,17 +435,91 @@ test('the app refuses the traversal: nothing moves, path stays right, and no err
   expect(errors()).toEqual([]);
 });
 
-test('lang="ar" without a dir: the swipe starts at the right edge and the screen follows the finger', async () => {
+test('lang="ar" without a dir: the layout runs left to right, so the push, the swipe and the back button do too', async () => {
   await mountStack('lang="ar"');
   await push('list');
+  expect(await x('s-list')).toBeGreaterThan(0);
   await rest();
-  await page().mouse.move(395, 300);
+  expect((await backButton('s-list').boundingBox())!.x).toBeLessThan(100);
+  await page().mouse.move(5, 300);
   await page().mouse.down();
-  await page().mouse.move(340, 300);
-  await page().mouse.move(295, 300);
-  expect(await x('s-list')).toBe(-100);
+  await page().mouse.move(60, 300);
+  await page().mouse.move(105, 300);
+  expect(await x('s-list')).toBe(100);
   await page().mouse.up();
 });
+
+test(
+  'touch in the content: a mostly vertical move that starts a little sideways scrolls; an item of a reorderable collection moves, nothing pops',
+  async () => {
+    if (engineName !== 'chromium') return;
+    await mountStack();
+    await push('list');
+    await rest();
+    const cdp = await page().context().newCDPSession(page());
+    const send = (type: 'touchStart' | 'touchMove', px: number, py: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: px, y: py }] });
+    const end = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // What the page itself sees of the first small moves: none may be prevented before the direction is clear.
+    const prevented = await page().evaluate(() => {
+      const target = document.querySelector('#s-list p')!;
+      const event = (type: string, px: number, py: number) => {
+        const touch = new Touch({ identifier: 1, target, clientX: px, clientY: py });
+        const made = new TouchEvent(type, { bubbles: true, composed: true, cancelable: true, touches: [touch], changedTouches: [touch] });
+        target.dispatchEvent(made);
+        return made.defaultPrevented;
+      };
+      const down = { bubbles: true, composed: true, pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: 200, clientY: 300 };
+      target.dispatchEvent(new PointerEvent('pointerdown', down));
+      const small = event('touchmove', 202, 301);
+      const across = event('touchmove', 203, 312);
+      const later = event('touchmove', 230, 314);
+      target.dispatchEvent(new PointerEvent('pointerdown', down));
+      const sideways = event('touchmove', 206, 301);
+      target.dispatchEvent(new PointerEvent('pointercancel', down));
+      return { small, across, later, sideways };
+    });
+    expect(prevented).toEqual({ small: false, across: false, later: false, sideways: true });
+
+    await send('touchStart', 200, 400);
+    for (let step = 1; step <= 14; step += 1) {
+      await send('touchMove', 200 + Math.min(step, 3), 400 - step * 14);
+      await page().waitForTimeout(16);
+    }
+    await end();
+    expect(await page().evaluate(() => document.getElementById('s-list')!.scrollTop)).toBeGreaterThan(100);
+    expect(await x('s-list')).toBe(0);
+
+    await page().evaluate(async () => {
+      const list = document.getElementById('s-list')!;
+      list.insertAdjacentHTML(
+        'beforeend',
+        `<glass-collection id="grid" reorderable aria-label="Items" style="inline-size: 380px">${['a', 'b', 'c'].map((name) => `<glass-collection-item id="i-${name}" value="${name}"><div style="inline-size: 100px; block-size: 60px">${name}</div></glass-collection-item>`).join('')}</glass-collection>`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      list.scrollTo({ top: list.scrollHeight, behavior: 'instant' });
+    });
+    await page().waitForTimeout(300);
+    await settle();
+    const order = () => page().evaluate(() => [...document.querySelectorAll('#grid > glass-collection-item')].map((item) => item.id).join(' '));
+    expect(await order()).toBe('i-a i-b i-c');
+    const from = (await page().locator('#i-a').boundingBox())!;
+    const to = (await page().locator('#i-c').boundingBox())!;
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    const goal = { x: to.x + to.width / 2 + 10, y: to.y + to.height / 2 };
+    await send('touchStart', start.x, start.y);
+    await page().waitForTimeout(700);
+    for (let step = 1; step <= 12; step += 1) {
+      await send('touchMove', start.x + ((goal.x - start.x) * step) / 12, start.y + ((goal.y - start.y) * step) / 12);
+      await page().waitForTimeout(16);
+      expect(await x('s-list')).toBe(0);
+    }
+    await end();
+    await page().waitForTimeout(600);
+    expect(await order()).not.toBe('i-a i-b i-c');
+    expect((await read()).path).toBe('home list');
+  },
+  { hasTouch: true },
+);
 
 test(
   'back swipe from the content (touch): the default; not on what has its own sideways drag; back-swipe="edge" limits it; a mouse needs the edge',

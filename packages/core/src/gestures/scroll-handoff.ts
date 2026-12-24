@@ -59,7 +59,7 @@ export interface ScrollHandoffOptions {
 }
 
 /** A touch that has moved this far decides on its first `touchmove`: the browser sends that event only after its own slop, and it is the only cancelable one. */
-const TOUCH_DECISION_MIN = 4;
+export const TOUCH_DECISION_MIN = 4;
 
 /** Whether an element scrolls vertically: its `overflow-y` allows it and it has something to scroll. */
 function scrollsVertically(element: HTMLElement): boolean {
