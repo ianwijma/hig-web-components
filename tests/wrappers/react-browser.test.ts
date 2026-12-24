@@ -61,7 +61,8 @@ beforeAll(async () => {
   browser = await { chromium, webkit, firefox }[engineName].launch(
     engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
   );
-});
+  // It bundles the whole library, which takes longer with every component.
+}, 60_000);
 
 afterAll(async () => {
   await browser?.close();
