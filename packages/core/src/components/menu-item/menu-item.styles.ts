@@ -49,6 +49,10 @@ export const menuItemStyles = css`
   :host(:state(disabled)) {
     opacity: var(--glass-opacity-disabled);
   }
+  /* A menu that hides unavailable items (S19): not drawn, so not focusable, not in the accessibility tree. */
+  :host(:state(menu-hidden)) {
+    display: none;
+  }
 
   /* The highlight: keyboard or pointer focus, the row of the open submenu, and hover on macOS (the pointer also focuses). */
   :host(:focus) .row,

@@ -53,6 +53,8 @@ Stop and report `QUESTION:` instead of deciding these.
 - [ ] Context and edit menus follow their settings (browser default first).
 - [ ] Long-press and keyboard (Menu key, Shift+F10) both open the context menu.
 
+Note (owner, S19-3): "Pull-down opens from click and keyboard and morphs from its source" is met for click and keyboard. The morph part waits on [G31](G31-glass-morph-engine.md), the glass morph engine; S19 keeps the S10-i scale and fade.
+
 ## Suggested names
 
 - Branch: `feat/s19-menu-buttons-and-context-menus`

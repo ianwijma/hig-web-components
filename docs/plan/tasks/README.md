@@ -5,9 +5,9 @@ Source plan: [component-registry.md](../component-registry.md). Tracker data: th
 
 | Count | |
 |---|---|
-| Groundwork tasks (G) | 36 |
+| Groundwork tasks (G) | 37 |
 | Component tasks (S) | 57 |
-| Total | 93 |
+| Total | 94 |
 
 ## How the list was made
 
@@ -123,6 +123,7 @@ Source plan: [component-registry.md](../component-registry.md). Tracker data: th
 | S55 | Lockups | components | 9 | Lockups | S53, S03 | [S55](S55-lockups.md) |
 | S56 | Watch and TV 2: top shelf | components | 7 | Watch and TV | S55 | [S56](S56-top-shelf.md) |
 | S57 | Vision: ornament and window | components | 9 | Vision | S32, S51 | [S57](S57-vision.md) |
+| G31 | Glass morph engine | groundwork | | Motion | G7, G8a, G15a, S01 | [G31](G31-glass-morph-engine.md) |
 | G30 | README banner: showcase app | groundwork | | Docs | all S tasks | [G30](G30-readme-banner-showcase.md) |
 
 ## Coverage check

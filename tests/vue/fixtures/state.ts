@@ -46,6 +46,10 @@ export interface FixtureState {
   agree: boolean;
   /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
   gradient: unknown;
+  /** The PopUpButtonValue fixture: v-model of the first pop-up button, the model of the second, and what the second emitted. */
+  choice: string;
+  choice2: string;
+  choiceEmits: string[];
 }
 
 export const fresh = (): FixtureState => ({
@@ -78,6 +82,9 @@ export const fresh = (): FixtureState => ({
   size: 'a',
   agree: true,
   gradient: undefined,
+  choice: 'p',
+  choice2: 'a',
+  choiceEmits: [],
 });
 
 export const state = reactive<FixtureState>(fresh());

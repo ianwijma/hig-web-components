@@ -90,6 +90,16 @@ export class GlassMenu extends GlassPopoverBase {
 
   static override defaultGlassLevel: GlassLevel = 'regular';
 
+  /**
+   * A subclass sets it to `true` to hide its disabled items (a context menu shows only what is available, HIG, P19, S19). A hidden
+   * item takes no room and is not in the accessibility tree, so the arrow keys and the type-ahead skip it. Not public API: it is a
+   * decision of the class, not of the page.
+   */
+  protected static hideDisabledItems = false;
+
+  /** A subclass sets it to `true` to show no keyboard shortcuts in its items (a context menu, HIG, P19, S19). Not public API. */
+  protected static hideShortcuts = false;
+
   static override styles = [...popoverBaseStyles, menuStyles];
 
   static override motion: MotionMap = {
@@ -106,7 +116,7 @@ export class GlassMenu extends GlassPopoverBase {
   /** Roving focus over the items of this menu (not the ones of its submenus), in document order, with wrap. */
   readonly #roving = new RovingFocusController(this, {
     items: () => this.#items(),
-    orientation: 'vertical',
+    orientation: () => this.menuOrientation,
     wrap: true,
     isDisabled: (item) => item.hasAttribute('disabled') || (item as Partial<GlassMenuItem>).disabled === true || item.getAttribute('aria-disabled') === 'true',
     onSync: () => this.#syncToggle(),
@@ -140,6 +150,24 @@ export class GlassMenu extends GlassPopoverBase {
     return this.#parentMenu()?.resolvedPlatform ?? super.resolvedPlatform;
   }
 
+  /** @internal The items read it: the class hides its disabled items (see `hideDisabledItems`). */
+  get _hideDisabledItems(): boolean {
+    return (this.constructor as typeof GlassMenu).hideDisabledItems;
+  }
+
+  /** @internal The items read it: the class shows no shortcuts (see `hideShortcuts`). */
+  get _hideShortcuts(): boolean {
+    return (this.constructor as typeof GlassMenu).hideShortcuts;
+  }
+
+  /**
+   * Which arrow keys move through the items and the `aria-orientation` of the menu box. A subclass whose items sit in a row (the iOS
+   * edit menu bar, S19) answers `horizontal`; call `requestUpdate()` when the answer changes. Not public API.
+   */
+  protected get menuOrientation(): 'vertical' | 'horizontal' {
+    return 'vertical';
+  }
+
   /** @internal True while a typeahead search is running: a Space belongs to the search. */
   get _typeaheadActive(): boolean {
     return this.#typeahead.active;
@@ -164,6 +192,8 @@ export class GlassMenu extends GlassPopoverBase {
     this.addEventListener('toggle', this.#onToggle);
     // Static markup: the items upgraded before this menu and could not tell it (the roving focus also syncs on connect).
     this.#syncToggle();
+    // The same for the items that rendered before this menu knew it hides disabled items or shortcuts.
+    if (this._hideDisabledItems || this._hideShortcuts) this.#tellDescendants();
   }
 
   override disconnectedCallback(): void {
@@ -380,7 +410,7 @@ export class GlassMenu extends GlassPopoverBase {
 
   protected override render(): TemplateResult {
     return this.renderPanel(
-      html`<div class="menu" part="menu" role="menu" aria-orientation="vertical" aria-label=${this.label ? this.label : nothing}>
+      html`<div class="menu" part="menu" role="menu" aria-orientation=${this.menuOrientation} aria-label=${this.label ? this.label : nothing}>
         <slot></slot>
       </div>`,
     );

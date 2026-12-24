@@ -201,7 +201,10 @@ describe('vue generator (real model)', () => {
     expect(call(source, 'GlassMenu')).toContain("serverAttributes: { popover: 'auto' },");
     // The quick actions (S46) extend the menu and print it as well.
     expect(call(source, 'GlassQuickActions')).toContain("serverAttributes: { popover: 'auto' },");
-    expect(source.match(/serverAttributes:/g)?.length).toBe(5);
+    // So do the context menu and the edit menu (S19), which extend the menu.
+    expect(call(source, 'GlassContextMenu')).toContain("serverAttributes: { popover: 'auto' },");
+    expect(call(source, 'GlassEditMenu')).toContain("serverAttributes: { popover: 'auto' },");
+    expect(source.match(/serverAttributes:/g)?.length).toBe(7);
   });
   test('every element has a wrapper and an element re-export', () => {
     const wrappers = source.match(/\/\* @__PURE__ \*\/ defineWrapper\(/g) ?? [];
