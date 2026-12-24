@@ -73,7 +73,8 @@ export async function tabSequence(page: Page, options: TabSequenceOptions = {}):
 /**
  * True when no focus indicator shows: neither the deepest focused element nor any shadow host above it
  * (a ring on the host, `:host(:focus-visible)`) has a visible outline or a box shadow, and no part in the shadow
- * tree of the focused element has a visible outline (a tree item draws its ring on its row). An outline that is
+ * tree of the focused element has a visible outline (a tree item draws its ring on its row), nor has the active cell next to
+ * the focused input of a digit entry. An outline that is
  * `none`, zero wide or transparent does not count.
  */
 export async function focusIndicatorMissing(page: Page): Promise<boolean> {
@@ -93,7 +94,10 @@ export async function focusIndicatorMissing(page: Page): Promise<boolean> {
       return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && !transparent(style.outlineColor);
     };
     if (chain.some((element) => outlined(element) || getComputedStyle(element).boxShadow !== 'none')) return false;
+    // A digit entry has one native input over all its cells, and draws the ring on the cell the next digit goes to (S26).
+    const root = chain.at(-1)?.getRootNode();
+    if (root instanceof ShadowRoot && [...root.querySelectorAll('[part~="active-cell"]')].some(outlined)) return false;
     // A focused host may draw the ring on a part of its own shadow tree: a tree item holds the items below it, so its ring goes round its row.
-    return ![...(chain.at(-1)?.shadowRoot?.querySelectorAll('*') ?? [])].some(outlined);
+    return![...(chain.at(-1)?.shadowRoot?.querySelectorAll('*') ?? [])].some(outlined);
   });
 }

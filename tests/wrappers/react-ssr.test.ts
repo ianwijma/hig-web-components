@@ -21,6 +21,8 @@ import {
   GlassCollection,
   GlassCollectionItem,
   GlassColumnView,
+  GlassDigitEntry,
+  GlassKeyboardAccessory,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -436,6 +438,14 @@ test('S17: the tree, its items and the column view print their props as attribut
   const columns = renderToString(createElement(GlassColumnView, { label: 'Files', items: [{ id: 'a', label: 'A' }], selection: 'multiple', columnWidth: 180, fixed: true, opensLabel: 'Opens' }));
   expect(attrs(columns, 'glass-column-view')).toEqual({ label: 'Files', selection: 'multiple', 'column-width': '180', fixed: '', 'opens-label': 'Opens' });
   expect(customElements.get('glass-tree')).toBeUndefined();
+});
+
+test('S26: the digit entry and the keyboard accessory print their props as attributes and no function', () => {
+  const entry = renderToString(createElement(GlassDigitEntry, { name: 'pin', length: 4, secure: true, required: true, defaultValue: '12', 'aria-label': 'PIN', onChange: () => {} }));
+  expect(attrs(entry, 'glass-digit-entry')).toEqual({ name: 'pin', length: '4', secure: '', required: '', value: '12', 'aria-label': 'PIN' });
+  const bar = renderToString(createElement(GlassKeyboardAccessory, { htmlFor: 'pin', label: 'PIN tools' }, 'x'));
+  expect(attrs(bar, 'glass-keyboard-accessory')).toEqual({ for: 'pin', label: 'PIN tools' });
+  expect(customElements.get('glass-digit-entry')).toBeUndefined();
 });
 
 test('S41: the progress components print their props as attributes and no function', () => {

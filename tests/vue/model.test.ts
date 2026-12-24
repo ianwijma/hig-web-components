@@ -36,6 +36,27 @@ test('S17: a tree and a column view on one v-model follow each other', async () 
   expect(h.messages).toEqual([]);
 });
 
+test('S26: v-model of a digit entry: typing and the app both set it, change fires once; the accessory gets its props', async () => {
+  await h.mount('Code', { code: '12' });
+  const value = () => h.page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);
+  expect(await value()).toBe('12');
+  await h.page.locator('#code input').focus();
+  await h.page.keyboard.type('34');
+  await h.page.waitForFunction(() => window.vueFixture.state.events.length === 1);
+  await h.settle();
+  expect(await h.state()).toMatchObject({ code: '1234', events: ['change'] });
+  await h.page.evaluate(() => (window.vueFixture.state.code = '9'));
+  await h.settle();
+  expect(await value()).toBe('9');
+  expect((await h.state()).events).toEqual(['change']);
+  const props = await h.page.evaluate(() => {
+    const [code, bar] = ['code', 'bar'].map((id) => document.getElementById(id) as unknown as Record<string, unknown> & HTMLElement);
+    return [code!.length, code!.secure, bar!.htmlFor, bar!.shadowRoot!.querySelector('.bar')!.ariaLabel];
+  });
+  expect(props).toEqual([4, true, 'code', 'PIN tools']);
+  expect(h.messages).toEqual([]);
+});
+
 test('B4: a click updates the v-model', async () => {
   await h.mount('Model');
   await h.page.locator('#sw').click();
