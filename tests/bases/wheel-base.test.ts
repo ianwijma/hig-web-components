@@ -21,7 +21,116 @@ async function drag(dy: number, options: { index?: number; release?: boolean } =
   await h.page.mouse.up();
 }
 
-test('the wheel follows the finger one to one and the value waits for the release', async () => {
+/**
+ * Runs a gesture inside the page: a round trip to the test takes longer than a wheel turns. `flick` drags the first wheel of `#p` up by
+ * `rows` rows in a few frames and lets go; `press` sends one pointer event to its middle.
+ */
+const GESTURES = `
+  window.frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  window.press = (type, dy = 0) => {
+    const wheel = document.querySelector('#p').shadowRoot.querySelector('.wheel');
+    const box = wheel.getBoundingClientRect();
+    wheel.dispatchEvent(new PointerEvent(type, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 + dy,
+      bubbles: true, composed: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'touch', button: 0 }));
+  };
+  window.flick = async (rows) => {
+    window.press('pointerdown');
+    for (let step = 1; step <= 5; step++) { await window.frame(); window.press('pointermove', (-32 * rows * step) / 5); }
+    window.press('pointerup', -32 * rows);
+  };
+`;
+type Gestures = Window & { frame(): Promise<void>; press(type: string, dy?: number): void; flick(rows: number): Promise<void>; log: string[] };
+
+test('a flick changes the value once, when the wheel stops', async () => {
+  await h.mount(picker('value="Item 0"'));
+  await h.record();
+  await h.page.addScriptTag({ content: GESTURES });
+  const during = await h.page.evaluate(async () => {
+    const win = window as unknown as Gestures;
+    await win.flick(3);
+    await win.frame();
+    return { value: (document.querySelector('#p') as Picker).value, log: [...win.log] };
+  });
+  expect(during).toEqual({ value: 'Item 0', log: [] });
+  await h.settle();
+  const value = await h.value();
+  expect(value).not.toBe('Item 0');
+  expect(await h.centred()).toEqual([value]);
+  expect(await h.log()).toEqual([`input:${value}`, `change:${value}`]);
+});
+
+test('a flicked wheel that is caught by hand changes the value once, to the row it was stopped on', async () => {
+  await h.mount(picker('value="Item 0"'));
+  await h.record();
+  await h.page.addScriptTag({ content: GESTURES });
+  await h.page.evaluate(async () => {
+    const win = window as unknown as Gestures;
+    await win.flick(4);
+    await win.frame();
+    win.press('pointerdown');
+    await win.frame();
+    win.press('pointerup');
+  });
+  await h.settle();
+  const value = await h.value();
+  expect(await h.centred()).toEqual([value]);
+  expect(await h.log()).toEqual([`input:${value}`, `change:${value}`]);
+});
+
+test('commit="release": the value changes when the finger lets go', async () => {
+  await h.mount(picker('value="Item 0" commit="release"'));
+  await h.record();
+  await h.page.addScriptTag({ content: GESTURES });
+  const at = await h.page.evaluate(async () => {
+    const win = window as unknown as Gestures;
+    await win.flick(3);
+    return { value: (document.querySelector('#p') as Picker).value, log: [...win.log] };
+  });
+  expect(at.value).not.toBe('Item 0');
+  expect(at.log).toEqual([`input:${at.value}`, `change:${at.value}`]);
+  await h.settle();
+  expect(await h.centred()).toEqual([at.value]);
+  expect((await h.log()).length).toBe(2);
+});
+
+test('a cancelled press on a turning wheel goes back to the value', async () => {
+  await h.mount(picker('value="Item 0"'));
+  await h.record();
+  await h.page.addScriptTag({ content: GESTURES });
+  await h.page.evaluate(async () => {
+    const win = window as unknown as Gestures;
+    await win.flick(4);
+    await win.frame();
+    win.press('pointerdown');
+    await win.frame();
+    win.press('pointercancel');
+  });
+  await h.settle();
+  expect(await h.value()).toBe('Item 0');
+  expect(await h.centred()).toEqual(['Item 0']);
+  expect(await h.log()).toEqual([]);
+});
+
+test('a value from code or a reset replaces a choice that is still on its way', async () => {
+  await h.mount(`<form>${picker('value="Item 0" name="n"')}</form>`);
+  await h.record();
+  await h.page.addScriptTag({ content: GESTURES });
+  for (const how of ['code', 'reset'] as const) {
+    await h.page.evaluate(async (way) => {
+      const win = window as unknown as Gestures;
+      await win.flick(4);
+      await win.frame();
+      if (way === 'reset') document.querySelector('form')!.reset();
+      else (document.querySelector('#p') as Picker).value = 'Item 0';
+    }, how);
+    await h.settle();
+    expect(await h.value()).toBe('Item 0');
+    expect(await h.centred()).toEqual(['Item 0']);
+  }
+  expect(await h.log()).toEqual([]);
+});
+
+test('the wheel follows the finger one to one and the value waits', async () => {
   await h.mount(picker('value="Item 20"'));
   await h.record();
   await drag(-64, { release: false });
@@ -31,6 +140,7 @@ test('the wheel follows the finger one to one and the value waits for the releas
   expect(await h.log()).toEqual([]);
   await h.page.waitForTimeout(150);
   await h.page.mouse.up();
+  await h.settle();
   expect(await h.value()).toBe('Item 22');
   expect(await h.log()).toEqual(['input:Item 22', 'change:Item 22']);
 });
@@ -52,9 +162,9 @@ test('a flick turns on past the finger with its velocity and stops on a row', as
   for (let step = 1; step <= 6; step++) await h.page.mouse.move(x, y + 60 - step * 20);
   await h.page.mouse.up();
   const dragged = 20 + 120 / 32;
+  await h.settle();
   const value = Number((await h.value()).slice(5));
   expect(value).toBeGreaterThan(dragged + 1);
-  await h.settle();
   expect(await h.centred()).toEqual([`Item ${value}`]);
 });
 
@@ -110,8 +220,8 @@ test('a tap on a row turns it to the middle', async () => {
   await h.mount(picker('value="Item 20"'));
   await h.record();
   await h.page.locator('#p .row', { hasText: 'Item 22' }).click();
-  expect(await h.value()).toBe('Item 22');
   await h.settle();
+  expect(await h.value()).toBe('Item 22');
   expect(await h.centred()).toEqual(['Item 22']);
   expect(await h.log()).toEqual(['input:Item 22', 'change:Item 22']);
 });
@@ -120,6 +230,7 @@ test('a tap beside the text works too: the band is as wide as the picker', async
   await h.mount(picker('value="Item 20"'));
   const box = (await h.page.locator('#p').boundingBox())!;
   await h.page.mouse.click(box.x + 8, box.y + box.height / 2 + 32);
+  await h.settle();
   expect(await h.value()).toBe('Item 21');
 });
 
@@ -211,8 +322,8 @@ test('a disabled choice is skipped by the keys and never stopped on', async () =
   expect(await h.value()).toBe('C');
   await h.settle();
   await h.page.locator('#p .row', { hasText: 'B' }).click({ force: true });
-  expect(['A', 'C']).toContain(await h.value());
   await h.settle();
+  expect(['A', 'C']).toContain(await h.value());
 });
 
 test('left and right go to the wheel beside it, also in right-to-left text', async () => {
@@ -329,6 +440,11 @@ test('motion, gestures, glass level and platform resolve on the component, an ar
         touch: (host.shadowRoot!.querySelector('.base') as HTMLElement).style.touchAction,
       };
     });
+  const colours = () =>
+    h.page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector('#p')!);
+      return { scheme: style.colorScheme, accent: style.getPropertyValue('--glass-color-accent').trim(), text: style.color };
+    });
   const bare = picker('variant="glass"').replace('platform="ios" ', '');
   await h.mount(`<glass-config>${bare}</glass-config>`);
   expect(await read()).toMatchObject({ level: 'regular', row: 24, touch: 'pan-x' });
@@ -344,6 +460,26 @@ test('motion, gestures, glass level and platform resolve on the component, an ar
     for (const [name, value] of [['motion', 'reduced'], ['glass-level', 'frosted'], ['platform', 'ios'], ['gestures', 'off']] as const) host.setAttribute(name, value);
   });
   expect(await read()).toEqual({ reduced: true, level: 'frosted', row: 32, touch: '' });
+  // Accent and colour scheme, at the default, the global, the area and the component step.
+  const seen = [await colours()];
+  await h.page.evaluate(() => window.glassWheels.configure({ accent: 'teal', colorScheme: 'dark' }));
+  seen.push(await colours());
+  await h.page.evaluate(() => {
+    const area = document.querySelector('glass-config')!;
+    area.setAttribute('accent', 'crimson');
+    area.setAttribute('color-scheme', 'light');
+  });
+  seen.push(await colours());
+  await h.page.evaluate(() => {
+    const host = document.querySelector('#p')!;
+    host.setAttribute('accent', 'purple');
+    host.setAttribute('color-scheme', 'dark');
+  });
+  seen.push(await colours());
+  expect(new Set(seen.map((step) => step.accent)).size).toBe(4);
+  expect(seen.slice(1).map((step) => step.scheme)).toEqual(['dark', 'light', 'dark']);
+  expect(seen[1]!.text).toBe(seen[3]!.text);
+  expect(seen[1]!.text).not.toBe(seen[2]!.text);
 });
 
 // WebKit has no forced colours.
@@ -366,12 +502,35 @@ test('motion, gestures, glass level and platform resolve on the component, an ar
 
 test('switching the renderer while a wheel turns keeps the value and the movement', async () => {
   await h.mount(picker('value="Item 3" variant="glass"'));
+  await h.page.evaluate(() => window.glassWheels.useWebgl());
   await h.page.locator('#p .wheel').focus();
-  await h.page.keyboard.press('End');
-  await h.page.evaluate(() => document.querySelector('#p')!.setAttribute('renderer', 'svg'));
-  expect(Math.abs(await h.offset())).toBeGreaterThan(0.1);
-  await h.settle();
-  expect(await h.centred()).toEqual(['Item 39']);
+  for (const [renderer, key, end] of [['svg', 'End', 'Item 39'], ['webgl', 'Home', 'Item 0'], ['css', 'End', 'Item 39']] as const) {
+    // In the page: the wheel must still turn when the renderer changes.
+    const away = await h.page.evaluate(
+      async ([name, pressed]) => {
+        const host = document.querySelector('#p') as Picker;
+        const wheel = host.shadowRoot!.querySelector('.wheel')!;
+        wheel.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true, composed: true, cancelable: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        host.setAttribute('renderer', name);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const [row, box] = [wheel.querySelector('[aria-selected="true"]')!.getBoundingClientRect(), wheel.getBoundingClientRect()];
+        return Math.abs(row.top + row.height / 2 - box.top - box.height / 2);
+      },
+      [renderer, key] as const,
+    );
+    expect(away).toBeGreaterThan(1);
+    await h.settle();
+    expect(await h.value()).toBe(end);
+    expect(await h.centred()).toEqual([end]);
+    // Only Chromium is started with a WebGL context here.
+    if (renderer === 'webgl' && engineName === 'chromium') {
+      await h.page.waitForFunction(() => {
+        const layer = document.querySelector('#p')!.shadowRoot!.querySelector('glass-surface')!.shadowRoot!;
+        return !!layer.querySelector('.layer canvas');
+      });
+    }
+  }
 });
 
 test('disabled: no Tab stop, no keys, no drag, no tap; also through a fieldset', async () => {

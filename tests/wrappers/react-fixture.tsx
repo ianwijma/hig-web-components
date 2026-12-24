@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassCountdownPicker, GlassDateWheelPicker, GlassPicker, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -229,7 +229,32 @@ function Hierarchy() {
   );
 }
 
+/** The wheel pickers (S27): two on one controlled value, one whose app refuses every change, and one that keeps its own value. */
+function Wheels() {
+  const [time, setTime] = useState('10:30');
+  fixture.seen.state = time;
+  const choose = (name: string) => (e: { currentTarget: { value: string } }) => {
+    bump(name);
+    setTime(e.currentTarget.value);
+  };
+  return (
+    <div>
+      <GlassDateWheelPicker id="time" lang="nl-NL" aria-label="Time" mode="time" value={time} onChange={choose('time')} />
+      <GlassCountdownPicker id="timer" lang="nl-NL" aria-label="Timer" value={time} onChange={choose('timer')} />
+      <GlassPicker id="refused" aria-label="Refused" value="b" onChange={() => bump('refused')}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </GlassPicker>
+      <GlassPicker id="own" aria-label="Own" defaultValue="b" onChange={() => bump('own')}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </GlassPicker>
+    </div>
+  );
+}
+
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
+  wheels: () => <Wheels />,
   hierarchy: () => <Hierarchy />,
   field: (o) => <Field mode={o.mode as string} />,
   // property or attribute, for each kind of prop

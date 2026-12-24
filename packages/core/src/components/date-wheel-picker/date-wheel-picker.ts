@@ -4,9 +4,11 @@ import { DateValueMixin } from '../../bases/date-base';
 import { timeWheels } from '../../bases/time-wheels';
 import { GlassWheelBase, type GlassWheel } from '../../bases/wheel-base';
 import { devWarn } from '../../config/dev';
-import { getDateFieldName, getTodayName } from '../../locale/calendar';
+import { getCalendar, getDateFieldName, getTodayName } from '../../locale/calendar';
 import {
   DAY_MINUTES,
+  MAX_YEAR,
+  MIN_YEAR,
   clampDate,
   datePartsOf,
   dayNumber,
@@ -25,6 +27,12 @@ const MODES: readonly GlassDateWheelPickerMode[] = ['date', 'time', 'date-time']
 
 /** A day in the number form of a date, for a text that only needs a month, a day or a time. 2000 is a leap year. */
 const SAMPLE_YEAR = 2000;
+
+/** Years for the width of the year wheel: one in each modern era, with two digits where the era got that far. */
+const SAMPLE_YEARS: readonly number[] = [1900, 1920, 1950, 2000, 2028, 2030];
+
+/** Calendars whose years start again with each era. */
+const ERA_CALENDARS: readonly string[] = ['japanese', 'roc'];
 
 /**
  * Date and time picker with turning wheels (HIG "Pickers", the wheels style of the date picker).
@@ -58,6 +66,9 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
 
   /** The clock at the first read without a value, per mode, so the value does not change while the picker is open. */
   #now: { mode: string; minutes: number } | null = null;
+
+  /** The texts that give the wheel of days its width, per locale. */
+  #daySamples: { locale: string; texts: readonly string[] } | null = null;
 
   protected override get dateKind(): GlassDateKind {
     return MODES.includes(this.mode) ? this.mode : 'date';
@@ -103,14 +114,24 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
     return parts.find((part) => part.type === type)?.value ?? '';
   }
 
-  /** A year in the locale, without the name of the era some calendars write before it. */
-  #yearText(year: number): string {
+  /**
+   * The year of a day in the locale. The name of the era stays where the years start again with each era (Japanese, Taiwanese): "2" alone
+   * is 1990 and 2020 there. The Buddhist calendar has one era, so its name is left out.
+   */
+  #yearText(day: number): string {
+    const eras = ERA_CALENDARS.includes(getCalendar(this.dateLocale));
     return getDateTimeFormat(this.dateLocale, { year: 'numeric', timeZone: 'UTC' })
-      .formatToParts(dayNumber(year, 1, 1) * DAY_MINUTES * 60_000)
-      .filter((part) => part.type !== 'era')
+      .formatToParts(day * DAY_MINUTES * 60_000)
+      .filter((part) => eras || part.type !== 'era')
       .map((part) => part.value)
       .join('')
       .trim();
+  }
+
+  /** The number of the year of a day in the calendar of the locale: 2567 for 2024 in the Buddhist one. In plain digits. */
+  #shownYear(day: number): number {
+    const parts = getDateTimeFormat(`en-u-ca-${getCalendar(this.dateLocale)}-nu-latn`, { year: 'numeric', timeZone: 'UTC' }).formatToParts(day * DAY_MINUTES * 60_000);
+    return Number(parts.find((part) => part.type === 'year')?.value);
   }
 
   /** Month, day and year, in the order of the locale. */
@@ -119,6 +140,9 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
     const range = this.dateRange;
     const locale = this.dateLocale;
     const at = (y: number, m: number, d: number) => dayNumber(y, m, d) * DAY_MINUTES;
+    // This day in another year. An era can start in the middle of a year.
+    const inYear = (y: number) => dayNumber(y, month, Math.min(day, daysInMonth(y, month)));
+    const shown = this.#shownYear(inYear(year));
     const wheels: Record<string, GlassWheel> = {
       year: {
         id: 'year',
@@ -127,9 +151,18 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
         last: datePartsOf(range.max).year,
         selected: year,
         align: 'start',
-        text: (row) => this.#yearText(row),
-        sizer: [this.#yearText(SAMPLE_YEAR)],
-        digits: { length: 4, exact: true, row: (value) => value },
+        text: (row) => this.#yearText(inYear(row)),
+        sizer: SAMPLE_YEARS.map((row) => this.#yearText(dayNumber(row, 1, 1))),
+        digits: {
+          length: 4,
+          // A year has four digits, except in a calendar that started late: 113 or 6.
+          exact: shown > 999,
+          // The user types the year they see. In a calendar with eras: a year of the era that is shown.
+          row: (typed) => {
+            const row = typed - shown + year;
+            return row >= MIN_YEAR && row <= MAX_YEAR && this.#shownYear(inYear(row)) === typed ? row : undefined;
+          },
+        },
         ends: !!(this.min && this.max),
       },
       month: {
@@ -167,8 +200,11 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
     const locale = this.dateLocale;
     const short = (row: number) => this.formatDatePart(row * DAY_MINUTES, { weekday: 'short', month: 'short', day: 'numeric' });
     const text = (row: number) => (row === today ? getTodayName(locale) : short(row));
-    // Every weekday in every month, on a day with two digits: the widest day is one of these.
-    const samples = Array.from({ length: 12 * 7 }, (_, index) => short(dayNumber(SAMPLE_YEAR, Math.floor(index / 7) + 1, 20 + (index % 7))));
+    // Every weekday in every month, on a day with two digits: the widest day is one of these. Kept: this runs for every row that passes.
+    if (this.#daySamples?.locale !== locale) {
+      const samples = Array.from({ length: 12 * 7 }, (_, index) => short(dayNumber(SAMPLE_YEAR, Math.floor(index / 7) + 1, 20 + (index % 7))));
+      this.#daySamples = { locale, texts: [getTodayName(locale), ...samples] };
+    }
     return {
       id: 'date',
       label: getDateFieldName(locale, 'day'),
@@ -178,8 +214,8 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
       align: 'end',
       text,
       // The year is not shown, so it is added for a screen reader. The name starts with the text, for voice control (WCAG 2.5.3).
-      name: (row) => `${text(row)}, ${this.#yearText(datePartsOf(row * DAY_MINUTES).year)}`,
-      sizer: [getTodayName(locale), ...samples],
+      name: (row) => `${text(row)}, ${this.#yearText(row)}`,
+      sizer: this.#daySamples.texts,
       ends: !!(this.min && this.max),
     };
   }

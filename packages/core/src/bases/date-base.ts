@@ -10,6 +10,7 @@ import {
   formatDateValue,
   inDateRange,
   parseDateValue,
+  usableStep,
   type GlassDateKind,
   type GlassDateRange,
 } from '../locale/date-value';
@@ -46,7 +47,7 @@ export declare abstract class GlassDateValue extends GlassFormAssociated {
   protected get dateValue(): number | null;
   /** `min` and `max` in minutes, on whole steps of `minuteInterval`. */
   protected get dateRange(): GlassDateRange;
-  /** The step of the minutes that is used: `minuteInterval` when it divides 60, else 1. */
+  /** The step of the minutes that is used: `minuteInterval` when it divides 60 and a whole step lies between `min` and `max`, else 1. */
   protected get minuteStep(): number;
   /** The locale the parts of the value are formatted with: the one of the element, with a calendar that has Gregorian months. */
   protected get dateLocale(): string;
@@ -120,7 +121,7 @@ export function DateValueMixin<T extends abstract new (...args: any[]) => GlassF
 
     protected get minuteStep(): number {
       const step = this.minuteInterval;
-      return Number.isInteger(step) && step > 0 && 60 % step === 0 ? step : 1;
+      return Number.isInteger(step) && step > 0 && 60 % step === 0 ? usableStep(this.dateKind, this.min, this.max, step) : 1;
     }
 
     protected get dateLocale(): string {
@@ -159,7 +160,7 @@ export function DateValueMixin<T extends abstract new (...args: any[]) => GlassF
 
     protected override willUpdate(changed: PropertyValues): void {
       super.willUpdate(changed);
-      if (changed.has('minuteInterval') && this.minuteStep !== this.minuteInterval) {
+      if (changed.has('minuteInterval') && !(this.minuteInterval > 0 && 60 % this.minuteInterval === 0)) {
         devWarn(`<${this.localName}> minute-interval must divide 60. ${this.minuteInterval} is used as 1.`);
       }
     }

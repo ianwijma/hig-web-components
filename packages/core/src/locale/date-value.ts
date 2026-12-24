@@ -106,23 +106,37 @@ export interface GlassDateRange {
   max: number;
 }
 
+/** `min` and `max` in minutes. One that is missing or not valid is the end of the calendar (or of the day). */
+function bounds(kind: GlassDateKind, min: string | null, max: string | null): GlassDateRange {
+  const first = kind === 'time' ? 0 : dayNumber(MIN_YEAR, 1, 1) * DAY_MINUTES;
+  const last = kind === 'time' ? DAY_MINUTES - 1 : (dayNumber(MAX_YEAR, 12, 31) + 1) * DAY_MINUTES - 1;
+  const low = parseDateValue(kind, min) ?? first;
+  const high = parseDateValue(kind, max) ?? last;
+  return { min: low, max: kind === 'time' ? high : Math.max(low, high) };
+}
+
 /**
- * The range from the `min` and `max` texts and a step in minutes, moved inwards to whole steps. A bound that is missing or not valid is the
- * end of the calendar (or of the day). A `max` before `min` is `min`, except for a time: there it is a range past midnight
- * (22:00 to 02:00), like the native time input, and `min` stays above `max`.
+ * The step to use with a range: `step`, or 1 when no whole step lies between `min` and `max` (from 23:55 on with a step of 15). The range
+ * is a rule of the app and the step a convenience, so the step gives way and a value never leaves the range.
+ */
+export function usableStep(kind: GlassDateKind, min: string | null, max: string | null, step: number): number {
+  const { min: low, max: high } = bounds(kind, min, max);
+  // A range past midnight always has 00:00.
+  return kind === 'date' || high < low || Math.ceil(low / step) * step <= high ? step : 1;
+}
+
+/**
+ * The range from the `min` and `max` texts and a step in minutes (see {@link usableStep}), moved inwards to whole steps. A `max` before
+ * `min` is `min`, except for a time: there it is a range past midnight (22:00 to 02:00), like the native time input, and
+ * `min` stays above `max`.
  */
 export function dateRange(kind: GlassDateKind, min: string | null, max: string | null, step = 1): GlassDateRange {
   const unit = kind === 'date' ? DAY_MINUTES : step;
-  const first = kind === 'time' ? 0 : dayNumber(MIN_YEAR, 1, 1) * DAY_MINUTES;
-  const last = kind === 'time' ? DAY_MINUTES - 1 : (dayNumber(MAX_YEAR, 12, 31) + 1) * DAY_MINUTES - 1;
-  const lowest = parseDateValue(kind, min) ?? first;
-  const highest = parseDateValue(kind, max) ?? last;
-  const top = Math.floor(last / unit) * unit;
-  const low = Math.min(Math.ceil(lowest / unit) * unit, top);
+  const { min: lowest, max: highest } = bounds(kind, min, max);
+  const low = Math.ceil(lowest / unit) * unit;
   const high = Math.floor(highest / unit) * unit;
-  if (high >= low) return { min: low, max: high };
-  // No whole step between the two, or `max` before `min`.
-  return kind === 'time' && highest < lowest ? { min: low, max: high } : { min: low, max: low };
+  // Past midnight with a start in the last step of the day: it starts at 00:00.
+  return kind === 'time' && low >= DAY_MINUTES ? { min: 0, max: high } : { min: low, max: high };
 }
 
 /** True when a value is in the range. A range past midnight has its gap in the middle. */

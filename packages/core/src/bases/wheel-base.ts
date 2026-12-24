@@ -1,4 +1,4 @@
-import { html, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { html, nothing, type PropertyDeclaration, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { ref } from 'lit/directives/ref.js';
@@ -28,6 +28,11 @@ import { wheelBaseStyles } from './wheel-base.styles';
 export type GlassWheelVariant = 'flat' | 'glass';
 
 const VARIANTS: readonly GlassWheelVariant[] = ['flat', 'glass'];
+
+/** When a turned wheel changes the value: when it stands still (`settle`, default) or when the user lets go (`release`). */
+export type GlassWheelCommit = 'settle' | 'release';
+
+const COMMITS: readonly GlassWheelCommit[] = ['settle', 'release'];
 
 /** Where a wheel stands, in rows from its origin. A motion channel on `.wheel`. */
 const POSITION = '--glass-wheel-position';
@@ -97,6 +102,8 @@ interface WheelState {
   centre: number;
   /** True while the finger, the scroll wheel or an animation moves it. */
   moving: boolean;
+  /** True while the user's choice waits for the wheel to stop (`commit="settle"`). */
+  pending: boolean;
   /** Counts the moves, so the end of an old one is not taken for the end of a new one. */
   run: number;
   /** The element the position was written on. */
@@ -130,8 +137,10 @@ const modulo = (value: number, size: number) => ((value % size) + size) % size;
  * Keyboard and screen reader: each wheel is an APG listbox (`aria-activedescendant`) and one Tab stop. Up and Down go one row, Page Up and
  * Page Down five, Home and End to the ends, Left and Right to the wheel beside it. Typed digits or letters choose a row.
  *
- * The value changes once per action, at the release and not while the wheel turns. Then `input` and `change` fire once, only if the
- * value changed. Code changes fire nothing. There is always a value, like in Apple's pickers.
+ * The value changes when the wheel stops, as in Apple's pickers, and then `input` and `change` fire once, only if the value changed. So a
+ * wheel that is flicked and caught again fires once. `commit="release"` changes the value as soon as the user lets go, to the row
+ * the wheel will stop on. A key, a typed letter and a click from assistive technology change it at once in both. Code changes fire
+ * nothing, and a value from code while a wheel turns replaces the choice. There is always a value.
  *
  * Reduce Motion (D: Q12): the wheel follows the finger and stops without a bounce; after a key, a tap or a new value it jumps and the rows fade in.
  *
@@ -154,6 +163,7 @@ const modulo = (value: number, size: number) => ((value % size) + size) % size;
  * @attr {string} name - Name of the control in the form data.
  * @attr {boolean} disabled - Disables the control and leaves it out of the form data.
  * @attr {'flat' | 'glass'} variant - The look of the band. Default `flat`.
+ * @attr {'settle' | 'release'} commit - When a turned wheel changes the value: when it stops (default) or when the user lets go.
  * @attr {boolean} gestures - `off` turns drag and scroll off (setting). A tap and the keys still work.
  * @attr {'auto' | 'full' | 'reduced' | 'none'} motion - Motion level (setting).
  * @attr {string} motion-drag - Motion override of the wheel after a release (setting).
@@ -185,6 +195,13 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
   /** The look of the band over the chosen row. */
   @property({ reflect: true })
   accessor variant: GlassWheelVariant = 'flat';
+
+  /** When a turned wheel changes the value: when it stops (`settle`) or when the user lets go (`release`). */
+  @property({ reflect: true })
+  accessor commit: GlassWheelCommit = 'settle';
+
+  /** True while the base itself writes the value. */
+  #choosing = false;
 
   readonly #motion = new MotionController(this);
   readonly #preferences = new GlassPreferencesController(this);
@@ -264,15 +281,28 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     if (disabled) this.#drag.cancel();
   }
 
+  /** A value from code, a reset or a restore replaces a choice that still waits for its wheel to stop, also when the value stays the same. */
+  override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
+    // Not before the first render: the private fields do not exist yet.
+    if (name === 'value' && this.hasUpdated && !this.#choosing) for (const state of this.#states.values()) state.pending = false;
+    super.requestUpdate(name, oldValue, options);
+  }
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
     if (changed.has('variant') && !VARIANTS.includes(this.variant)) {
       devWarn(`Invalid variant "${this.variant}" on <${this.localName}>. It is drawn as "flat".`);
     }
+    if (changed.has('commit') && !COMMITS.includes(this.commit)) {
+      devWarn(`Invalid commit "${this.commit}" on <${this.localName}>. It is used as "settle".`);
+    }
     this.syncGlassLevelStates();
     if (this.variant !== 'glass') this.setCustomState('glass-dimmed', false);
-    if (this.formDisabled) this.#drag.cancel();
+    if (this.formDisabled) {
+      this.#drag.cancel();
+      for (const state of this.#states.values()) state.pending = false;
+    }
 
     this.#wheels = this.wheels();
     for (const id of [...this.#states.keys()]) if (!this.#wheels.some((wheel) => wheel.id === id)) this.#states.delete(id);
@@ -280,7 +310,7 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
       const state = this.#states.get(wheel.id);
       if (!state) {
         const at = wheel.selected;
-        this.#states.set(wheel.id, { origin: at, target: at, centre: at, moving: false, run: 0, element: null, sizerKey: '', sizer: [] });
+        this.#states.set(wheel.id, { origin: at, target: at, centre: at, moving: false, pending: false, run: 0, element: null, sizerKey: '', sizer: [] });
       } else if (!state.moving) {
         // At rest the numbers count from the row in the middle again. `updated()` writes the position that belongs to it.
         if (this.#rowOf(wheel, state.target) !== wheel.selected && (this.#fresh || this.#motion.modeFor('state') === 'none')) state.target = wheel.selected;
@@ -408,11 +438,31 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
       for (const row of element.querySelectorAll<HTMLElement>('.row')) row.style.setProperty('--_i', String(Number(row.dataset.at) - state.origin));
       if (!state.moving || state.element !== element) this.#motion.track({ [POSITION]: state.target - state.origin }, { target: element });
       state.element = element;
-      // The value changed without this wheel (code, a reset, another wheel): turn to it, also from half way to somewhere else. Not under the finger.
-      const held = this.#stream?.id === wheel.id || (this.#pressed?.id === wheel.id && (this.#dragging || this.#pressed.caught));
-      if (!held && this.#rowOf(wheel, state.target) !== wheel.selected) this.#turn(wheel, state, this.#nearest(wheel, wheel.selected, state.target), 'state');
     });
+    // After this update, not in it: a turn asks for the next one. Nothing is painted in between.
+    if (this.#wheels.some((wheel) => this.#strayed(wheel))) queueMicrotask(this.#catchUp);
   }
+
+  /**
+   * True when the value changed without this wheel (code, a reset, another wheel), also when it is half way to somewhere else. Not under the
+   * finger, and not while the user's own choice is on its way.
+   */
+  #strayed(wheel: GlassWheel): boolean {
+    const state = this.#states.get(wheel.id);
+    if (!state || state.pending || this.#stream?.id === wheel.id) return false;
+    if (this.#pressed?.id === wheel.id && (this.#dragging || this.#pressed.caught)) return false;
+    return this.#rowOf(wheel, state.target) !== wheel.selected;
+  }
+
+  /** Turns the wheels that do not stand on the value to it. */
+  readonly #catchUp = (): void => {
+    // A newer value is on its way: the update that brings it comes back here.
+    if (this.isUpdatePending) return;
+    for (const wheel of this.#wheels) {
+      const state = this.#states.get(wheel.id);
+      if (state && this.#strayed(wheel)) this.#turn(wheel, state, this.#nearest(wheel, wheel.selected, state.target), 'state');
+    }
+  };
 
   // --- wheels and rows ---
 
@@ -475,14 +525,16 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     if (!state.element) return;
     state.run++;
     state.moving = true;
+    state.pending = false;
     this.#motion.track({ [POSITION]: position - state.origin }, { target: state.element });
     this.#follow();
   }
 
-  /** Turns a wheel to a place. It stops there, unless something else moves it first. */
-  #turn(wheel: GlassWheel, state: WheelState, target: number, key: MotionKey, velocity = 0): void {
+  /** Turns a wheel to a place. It stops there, unless something else moves it first. `pending`: the row there is chosen when it stops. */
+  #turn(wheel: GlassWheel, state: WheelState, target: number, key: MotionKey, velocity = 0, pending = false): void {
     const element = state.element;
     state.target = target;
+    state.pending = pending;
     if (!element) return void this.requestUpdate();
     const run = ++state.run;
     state.moving = true;
@@ -504,6 +556,13 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     void done.then(() => {
       if (state.run !== run) return;
       state.moving = false;
+      if (state.pending) {
+        state.pending = false;
+        // Read again: another wheel or the app may have changed what can be chosen since the release.
+        const now = this.formDisabled ? undefined : this.wheels().find((candidate) => candidate.id === wheel.id);
+        const row = now && this.#rowOf(now, state.target);
+        if (now && row !== undefined && row >= now.first && row <= now.last) this.#choose(now, this.#allowed(now, row));
+      }
       this.requestUpdate();
     });
     this.requestUpdate();
@@ -532,16 +591,27 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     });
   }
 
-  /** The user chose a place: turn the wheel there and, when the value changes with it, write it and fire the events. */
-  #commit(wheel: GlassWheel, at: number, key: MotionKey, velocity = 0): void {
+  /** The user chose a place: turn the wheel there, and choose its row now or, for a `turned` wheel that commits on settle, when it stops. */
+  #commit(wheel: GlassWheel, at: number, key: MotionKey, turned = false, velocity = 0): void {
     const state = this.#states.get(wheel.id);
     if (!state || wheel.last < wheel.first) return;
     const clamped = this.#wraps(wheel) ? at : Math.min(wheel.last, Math.max(wheel.first, at));
     const row = this.#allowed(wheel, this.#rowOf(wheel, clamped));
-    this.#turn(wheel, state, this.#nearest(wheel, row, clamped), key, velocity);
+    const pending = turned && this.commit !== 'release' && row !== wheel.selected;
+    this.#turn(wheel, state, this.#nearest(wheel, row, clamped), key, velocity, pending);
+    if (!pending) this.#choose(wheel, row);
+  }
+
+  /** Writes the value for a row and, when it changed, fires the events. */
+  #choose(wheel: GlassWheel, row: number): void {
     if (row === wheel.selected) return;
     const before = this.value;
-    this.selectRow(wheel.id, row);
+    this.#choosing = true;
+    try {
+      this.selectRow(wheel.id, row);
+    } finally {
+      this.#choosing = false;
+    }
     if (this.value === before) return;
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     this.dispatchEvent(new Event('change', { bubbles: true }));
@@ -594,17 +664,26 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     this.#listenForRelease(false);
     const pressed = this.#pressed;
     this.#pressed = null;
-    if (pressed?.caught) this.#settle(pressed.id);
+    if (!pressed?.caught) return;
+    if (event.type === 'pointercancel') this.#restore(pressed.id);
+    else this.#settle(pressed.id);
   };
+
+  /** Nothing was chosen: turns a wheel back to the value. */
+  #restore(id: string | undefined, key: MotionKey = 'drag'): void {
+    const wheel = id === undefined ? undefined : this.#wheelById(id);
+    const state = wheel && this.#states.get(wheel.id);
+    if (wheel && state) this.#turn(wheel, state, this.#nearest(wheel, wheel.selected, state.target), key);
+  }
 
   /** Turns a wheel that was left between two rows to the nearest one. */
   #settle(id: string, key: MotionKey = 'drag'): void {
     const wheel = this.#wheelById(id);
     const state = this.#states.get(id);
     if (!wheel || !state) return;
-    // Disabled in the meantime: nothing is chosen, back to the value.
-    if (this.formDisabled) this.#turn(wheel, state, this.#nearest(wheel, wheel.selected, state.target), key);
-    else this.#commit(wheel, Math.round(this.#position(state)), key);
+    // Disabled in the meantime: nothing is chosen.
+    if (this.formDisabled) this.#restore(id, key);
+    else this.#commit(wheel, Math.round(this.#position(state)), key, true);
   }
 
   #onDragStart(): void {
@@ -630,16 +709,13 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     if (!wheel || !state) return;
     const height = this.#rowHeight();
     const velocity = -drag.vy / height;
-    this.#commit(wheel, Math.round(project(this.#position(state), velocity, WHEEL_DECELERATION)), 'drag', velocity);
+    this.#commit(wheel, Math.round(project(this.#position(state), velocity, WHEEL_DECELERATION)), 'drag', true, velocity);
   }
 
   #onDragCancel(): void {
     const pressed = this.#pressed;
     this.#dropDrag();
-    const wheel = pressed && this.#wheelById(pressed.id);
-    const state = pressed && this.#states.get(pressed.id);
-    // Nothing was chosen: back to the value.
-    if (wheel && state) this.#turn(wheel, state, this.#nearest(wheel, wheel.selected, state.target), 'drag');
+    this.#restore(pressed?.id);
   }
 
   #dropDrag(): void {
@@ -667,7 +743,7 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
       const y = Math.min(1, Math.max(-1, (event.clientY - box.top - box.height / 2) / (box.height / 2)));
       at = Math.round(this.#position(state) + Math.asin(y) / ROW_ANGLE);
     }
-    this.#commit(wheel, at, 'state');
+    this.#commit(wheel, at, 'state', event.detail > 0);
   };
 
   // --- mouse wheel and trackpad ---

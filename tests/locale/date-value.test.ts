@@ -11,6 +11,7 @@ import {
   inDateRange,
   overlapsDateRange,
   parseDateValue,
+  usableStep,
   type GlassDateKind,
 } from '../../packages/core/src/locale/date-value';
 
@@ -56,8 +57,10 @@ test('the clock of the user is read in local time', () => {
   expect(formatDateValue('date-time', currentDateValue('date-time', now))).toBe('2026-12-24T23:45');
 });
 
-const clamped = (kind: GlassDateKind, value: string, min: string, max: string, step = 1) =>
-  formatDateValue(kind, clampDate(kind, parseDateValue(kind, value)!, dateRange(kind, min, max, step), step));
+const clamped = (kind: GlassDateKind, value: string, min: string, max: string, interval = 1) => {
+  const step = usableStep(kind, min, max, interval);
+  return formatDateValue(kind, clampDate(kind, parseDateValue(kind, value)!, dateRange(kind, min, max, step), step));
+};
 
 test('min and max hold a value between them', () => {
   expect(clamped('date', '2026-12-24', '2026-01-01', '2026-06-30')).toBe('2026-06-30');
@@ -91,9 +94,15 @@ test('the step rounds a value down and moves the bounds inwards', () => {
   expect(clamped('time', '10:44', '', '', 15)).toBe('10:30');
   expect(clamped('time', '08:00', '09:10', '', 15)).toBe('09:15');
   expect(clamped('time', '20:00', '', '17:50', 15)).toBe('17:45');
-  // No whole step between the two, and a min in the last step of the day.
-  expect(clamped('time', '12:00', '10:01', '10:09', 15)).toBe('10:15');
-  expect(clamped('time', '12:00', '23:55', '', 15)).toBe('23:45');
+});
+
+test('a step that does not fit between min and max gives way, so the value never leaves the range', () => {
+  expect(clamped('time', '12:00', '10:01', '10:09', 15)).toBe('10:09');
+  expect(clamped('time', '12:00', '23:55', '', 15)).toBe('23:55');
+  expect(clamped('date-time', '2026-01-01T12:00', '2026-01-01T10:01', '2026-01-01T10:09', 15)).toBe('2026-01-01T10:09');
+  // Past midnight 00:00 is a whole step.
+  expect(clamped('time', '12:00', '23:55', '00:05', 15)).toBe('00:00');
+  expect(usableStep('time', '09:10', '', 15)).toBe(15);
 });
 
 test('a locale with other months gets the Gregorian calendar, one that only counts other years keeps its own', () => {

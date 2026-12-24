@@ -77,6 +77,7 @@ test('the day follows the length of the month, and the wheel turns to it', async
   expect(await h.value()).toBe('2025-02-28');
   await h.settle();
   await wheel('day').locator('.row', { hasText: '30' }).first().click({ force: true });
+  await h.settle();
   expect(await h.value()).toBe('2025-02-28');
 });
 
@@ -139,6 +140,13 @@ test('minute-interval sets the rows of the minutes', async () => {
   expect(await h.value()).toBe('09:45');
 });
 
+test('an interval that does not fit in the range gives way to it', async () => {
+  await h.mount(picker('mode="time" value="12:00" min="23:55" minute-interval="15"'));
+  expect(await h.value()).toBe('23:55');
+  await press('minute', 'ArrowDown');
+  expect(await h.value()).toBe('23:56');
+});
+
 test('typed digits build a number, and a year waits for all four', async () => {
   await h.mount(picker('value="2024-08-17"'));
   await wheel('day').focus();
@@ -160,6 +168,35 @@ test('typed digits build a number, and a year waits for all four', async () => {
   await wheel('hour').focus();
   await h.page.keyboard.type('3');
   expect(await h.value()).toBe('15:30');
+});
+
+test('a typed year is the year on the wheel, whatever the calendar', async () => {
+  const type = async (lang: string, digits: string) => {
+    await h.mount(picker('value="2020-08-17"').replace('en-US', lang));
+    await wheel('year').focus();
+    await h.page.keyboard.type(digits);
+    await h.settle();
+    return [await h.value(), (await h.centred()).find((text) => text.includes(digits)) !== undefined];
+  };
+  expect(await type('en-US', '1990')).toEqual(['1990-08-17', true]);
+  expect(await type('th-TH', '2567')).toEqual(['2024-08-17', true]);
+  expect(await type('zh-TW-u-ca-roc', '113')).toEqual(['2024-08-17', true]);
+  // Reiwa 6: a year of the era that is shown.
+  expect(await type('ja-JP-u-ca-japanese', '6')).toEqual(['2024-08-17', true]);
+});
+
+test('years that start again keep the name of their era, on the wheel and for a screen reader', async () => {
+  const year = async (value: string) => {
+    await h.mount(picker(`value="${value}"`).replace('en-US', 'ja-JP-u-ca-japanese'));
+    return [(await h.centred())[0], (await h.active())[0]];
+  };
+  expect(await year('1990-08-17')).toEqual(['平成2年', '平成2年']);
+  expect(await year('2020-08-17')).toEqual(['令和2年', '令和2年']);
+  // The era changed on the first of May 2019.
+  expect((await year('2019-04-30'))[0]).toBe('平成31年');
+  expect((await year('2019-05-01'))[0]).toStartWith('令和');
+  await h.mount(picker('mode="date-time" value="1990-08-17T10:00"').replace('en-US', 'ja-JP-u-ca-japanese'));
+  expect((await h.active())[0]).toContain('平成2年');
 });
 
 test('digits of the language work too', async () => {

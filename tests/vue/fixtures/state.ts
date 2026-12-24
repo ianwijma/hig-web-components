@@ -42,6 +42,8 @@ export interface FixtureState {
   size: string;
   /** v-model of the tree and the column view of the Hierarchy fixture. */
   file: string;
+  /** v-model of the time and the countdown picker of the Wheels fixture. */
+  time: string;
   /** v-model of the checkbox of the Model fixture, which has a text field in its label. */
   agree: boolean;
   /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
@@ -50,6 +52,7 @@ export interface FixtureState {
 
 export const fresh = (): FixtureState => ({
   file: 'notes',
+  time: '10:30',
   on: false,
   defaultChecked: false,
   second: false,

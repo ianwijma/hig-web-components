@@ -77,7 +77,7 @@ export function wheelHarness(options: BrowserContextOptions = {}) {
         return (row.top + row.height / 2 - (box.top + box.height / 2)) / host.shadowRoot!.querySelector('.band')!.getBoundingClientRect().height;
       }, index),
 
-    /** Waits until no wheel moves any more: the chosen row is exactly in the middle, two frames in a row. */
+    /** Waits until no wheel moves any more: the chosen row is exactly in the middle for 20 frames, so the choice is committed too. */
     settle: (selector = '#p') =>
       harness.page.waitForFunction(
         (query) => {
@@ -90,7 +90,7 @@ export function wheelHarness(options: BrowserContextOptions = {}) {
           });
           const store = window as unknown as { stillFrames?: number };
           store.stillFrames = still ? (store.stillFrames ?? 0) + 1 : 0;
-          if (store.stillFrames < 5) return false;
+          if (store.stillFrames < 20) return false;
           store.stillFrames = 0;
           return true;
         },
@@ -127,7 +127,10 @@ export function wheelHarness(options: BrowserContextOptions = {}) {
     });
     const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
     code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-    browser = await { chromium, webkit, firefox }[engineName].launch();
+    // The software rasteriser lets headless Chromium make a WebGL 2 context (the renderer test).
+    browser = await { chromium, webkit, firefox }[engineName].launch(
+      engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
+    );
   });
 
   afterAll(async () => {

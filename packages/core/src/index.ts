@@ -176,7 +176,7 @@ export { GlassRating } from './components/rating/rating';
 export type { GlassRatingClear } from './components/rating/rating';
 export { GlassSegmentedControl } from './components/segmented-control/segmented-control';
 export { GlassWheelBase } from './bases/wheel-base';
-export type { GlassWheel, GlassWheelVariant } from './bases/wheel-base';
+export type { GlassWheel, GlassWheelCommit, GlassWheelVariant } from './bases/wheel-base';
 export { wheelBaseStyles } from './bases/wheel-base.styles';
 export { DateValueMixin, GlassDateBase } from './bases/date-base';
 export type { DateValueConstructor, GlassDateValue } from './bases/date-base';
