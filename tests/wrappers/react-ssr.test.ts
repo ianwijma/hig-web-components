@@ -23,6 +23,9 @@ import {
   GlassColorPicker,
   GlassColorWell,
   GlassColumnView,
+  GlassCountdownPicker,
+  GlassDateWheelPicker,
+  GlassPicker,
   GlassDigitEntry,
   GlassImageWell,
   GlassKeyboardAccessory,
@@ -80,6 +83,17 @@ function attrs(html: string, tag: string): Record<string, string> {
   for (const m of open[1]!.matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) out[m[1]!.toLowerCase()] = m[2] ?? '';
   return out;
 }
+
+test('the wheel pickers (S27): attributes, slotted options, no handlers and no list', () => {
+  const picker = renderToString(
+    createElement(GlassPicker, { name: 'size', defaultValue: 'm', variant: 'glass', values: ['m'], onChange: () => {} }, createElement('option', { value: 'm' }, 'Medium')),
+  );
+  expect(attrs(picker, 'glass-picker')).toEqual({ name: 'size', value: 'm', variant: 'glass' });
+  expect(picker).toContain('<option value="m">Medium</option>');
+  const date = renderToString(createElement(GlassDateWheelPicker, { mode: 'date-time', min: '2026-01-01T00:00', minuteInterval: 5, defaultValue: '2026-12-24T17:30' }));
+  expect(attrs(date, 'glass-date-wheel-picker')).toEqual({ mode: 'date-time', min: '2026-01-01t00:00'.toUpperCase(), 'minute-interval': '5', value: '2026-12-24T17:30' });
+  expect(attrs(renderToString(createElement(GlassCountdownPicker, { max: '04:00' })), 'glass-countdown-picker')).toEqual({ max: '04:00' });
+});
 
 test('there is no DOM in this process', () => {
   expect(typeof document).toBe('undefined');

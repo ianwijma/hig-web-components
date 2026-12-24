@@ -237,12 +237,12 @@ Columns:
 | C2-02 | Value | `glass-stepper` | Steppers | Increment and decrement a value | optional | press, state | `<input type=number>` + buttons | yes | C1-01, G13 | iOS, macOS, visionOS |
 | C2-03 | Value | `glass-segmented-control` | Segmented controls | Pick one of 2 to 7 segments (built in S24: `GlassSegmentedBase` in `packages/core/src/bases/segmented-base.ts`; child tag `glass-segment`) | yes | press, state, drag, morph | radio inputs | yes | G12, G13, G16, C0-01 | all |
 | C2-04 | Search and text | `glass-search-field` | Search fields | Search input with clear button and tokens (no Cancel text button, S25-e) | optional (yes in bars) | state, enter/exit, morph (expand) | `<input type=search>` | yes | C1-11 base, C0-01 | all |
-| C2-05 | Pickers | `glass-picker` | Pickers (wheel) | Scrolling value wheels | optional | drag, scroll, state | custom (no native wheel) | yes | G13, G16, G12 | iOS, watchOS, visionOS |
+| C2-05 | Pickers | `glass-picker` | Pickers (wheel) | Scrolling value wheels (built in S27: child `<option>`, one wheel per `<optgroup>`; conventions section 52) | optional | drag, scroll, state | custom (no native wheel) | yes | G13, G16, G12 | iOS, watchOS, visionOS |
 | C2-06 | Pickers | `glass-date-picker` | Pickers (date, compact) | Date field that opens a calendar | optional (popup) | enter/exit, state | `<input type=date>` | yes | C2-08, C4-01, G19, G13 | iOS, macOS, visionOS |
 | C2-07 | Pickers | `glass-time-picker` | Pickers (time, compact) | Time field with popup | optional (popup) | enter/exit, state | `<input type=time>` | yes | C2-09, C4-01, G19, G13 | iOS, macOS, visionOS |
 | C2-08 | Pickers | `glass-calendar` | Pickers (date, inline graphical) | Month calendar to pick a date | no | state, drag (month swipe) | custom (native calendar unstylable) | yes | G19, G12, G13 | iOS, macOS, visionOS |
-| C2-09 | Pickers | `glass-date-wheel-picker` | Pickers (date and time, wheels) | Date and time as wheels | optional | drag, scroll, state | custom (wheels) | yes | C2-05 base, G19 | iOS, watchOS, visionOS |
-| C2-10 | Pickers | `glass-countdown-picker` | Pickers (countdown timer) | Hours and minutes up to 23:59 | optional | drag, scroll, state | custom (wheels) | yes | C2-05 base | iOS |
+| C2-09 | Pickers | `glass-date-wheel-picker` | Pickers (date and time, wheels) | Date and time as wheels (built in S27: `mode` `date`, `time`, `date-time`) | optional | drag, scroll, state | custom (wheels) | yes | C2-05 base, G19 | iOS, watchOS, visionOS |
+| C2-10 | Pickers | `glass-countdown-picker` | Pickers (countdown timer) | Hours and minutes up to 23:59 (built in S27) | optional | drag, scroll, state | custom (wheels) | yes | C2-05 base | iOS |
 | C2-11 | Pickers | `glass-clock-picker` | Pickers (macOS graphical time) | Analogue clock to pick a time | no | drag, state | custom | yes | G16, G13, G19 | macOS |
 | C2-12 | Colour and image | `glass-color-well` | Color wells | Swatch that opens a colour picker | no | press, enter/exit | `<button>`, not `<input type=color>` (built in S30: Q18 deviation, S30-d, Safari's Tab skips a colour input; opens our picker in a `glass-popover`; `alpha`, `strings`) | yes | G13, C4-01, C2-13 | iOS, macOS, visionOS |
 | C2-13 | Colour and image | `glass-color-picker` | Color wells (picker panel) | Grid, spectrum and sliders panel | optional | drag, state | custom (native has no panel API; built in S30: `view` grid, spectrum or sliders, `alpha`, `strings`; no glass of its own, the popover brings it) | yes | C2-01, C2-03, G13 | iOS, macOS, visionOS |
@@ -408,8 +408,8 @@ Variants are separate tags; these rows share code through one base.
 | Menu button base (`packages/core/src/bases/menu-button-base.ts`, `GlassMenuButtonBase extends GlassButtonLookBase`; menu wiring, `open` state, indicator, APG Menu button keys; hooks `indicatorIcon`, `renderLabel`, `itemToFocus`, `defaultVariant`, `findMenu`). Built in S19. | C4-05, C4-06 |
 | Text input base | C1-11, C1-12, C1-13, C2-04, C2-14 |
 | Toggle input base | C1-06, C1-07, C1-08 |
-| Wheel base | C2-05, C2-09, C2-10 |
-| Date base (Intl, min/max, value format) | C2-06, C2-07, C2-08, C2-09, C2-10, C2-11 |
+| Wheel base (`packages/core/src/bases/wheel-base.ts`, `GlassWheelBase`; a subclass gives `wheels()` and `selectRow()`). Built in S27. | C2-05, C2-09, C2-10 |
+| Date base (Intl, min/max, value format). Built in S27: `DateValueMixin` and the class `GlassDateBase` in `packages/core/src/bases/date-base.ts`, maths in `src/locale/date-value.ts`; hooks `dateKind`, `clampsDate`, `emptyDate()`. | C2-06, C2-07, C2-08, C2-09, C2-10, C2-11 |
 | Segmented base | C2-03, C5-18. Built in S24: `GlassSegmentedBase` in `packages/core/src/bases/segmented-base.ts` (radios in its own shadow root, manual slot assignment, thumb and drag); segments are child `glass-segment` elements (`components/segment/`, S24-a), reused by C5-16 and C5-18. |
 | List base | C3-01, C3-09, C5-11 |
 | Row base (`packages/core/src/bases/row-base.ts`, `GlassRowBase`). Built in S13 for C3-03; S14 adds the `swipe-actions` slot (behind the row box, with the internal `_setSwipeOffset` hook) for C3-04 `glass-swipe-actions` (a child element of the row, not a row) and C3-18 `glass-form-row` extends it. S17: `glass-tree-item`, the child tag of C3-09, extends it. | C3-03, C3-09, C3-18, C5-12 |

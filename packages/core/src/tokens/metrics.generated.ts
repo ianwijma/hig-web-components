@@ -156,6 +156,8 @@ export const metricTokenStyles = css`
   --glass-space-segmented-pad: 2px;
   --glass-space-segmented-inline: 6px;
   --glass-space-rating-star-gap: 8px;
+  --glass-space-wheel-inline: 8px;
+  --glass-space-wheel-gap: 4px;
   --glass-space-color-picker-gap: 12px;
   --glass-space-image-well-pad: 6px;
   --glass-space-toolbar-block-end: 10px;
@@ -329,6 +331,8 @@ export const metricTokenStyles = css`
   --glass-size-segmented-line-height: calc(18 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-segmented-separator-height: 14px;
   --glass-size-rating-star: 24px;
+  --glass-size-wheel-row-height: calc(32 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-wheel-picker-width: calc(320 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-color-well-width-small: 24px;
   --glass-size-color-well-width-medium: 28px;
   --glass-size-color-well-width-large: 36px;
@@ -667,6 +671,8 @@ export const metricTokenStyles = css`
   --glass-space-segmented-pad: 2px;
   --glass-space-segmented-inline: 10px;
   --glass-space-rating-star-gap: 4px;
+  --glass-space-wheel-inline: 6px;
+  --glass-space-wheel-gap: 2px;
   --glass-space-color-picker-gap: 10px;
   --glass-space-image-well-pad: 4px;
   --glass-space-toolbar-block-end: 8px;
@@ -840,6 +846,8 @@ export const metricTokenStyles = css`
   --glass-size-segmented-line-height: calc(16 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-segmented-separator-height: 14px;
   --glass-size-rating-star: 16px;
+  --glass-size-wheel-row-height: calc(24 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
+  --glass-size-wheel-picker-width: calc(260 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-color-well-width-small: 38px;
   --glass-size-color-well-width-medium: 44px;
   --glass-size-color-well-width-large: 56px;

@@ -269,6 +269,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'segmented-inline', ios: 6, macos: 10, ref: 'D10:99 / D10:331' },
   // Rating (S24): the gap between two stars. PROVISIONAL, Apple gives no number.
   { name: 'rating-star-gap', ios: 8, macos: 4, ref: 'S24 PROVISIONAL, no Apple number' },
+  // Wheel pickers (S27): the room beside the text inside a wheel, and the gap between two wheels. PROVISIONAL, the kit has no wheel.
+  { name: 'wheel-inline', ios: 8, macos: 6, ref: 'S27 PROVISIONAL, no Apple number' },
+  { name: 'wheel-gap', ios: 4, macos: 2, ref: 'S27 PROVISIONAL, no Apple number' },
   // Colour picker (S30): the gap between its parts. Image well (S30): the space between the edge and the picture.
   { name: 'color-picker-gap', ios: 12, macos: 10, ref: 'S30 PROVISIONAL, no Apple number' },
   { name: 'image-well-pad', ios: 6, macos: 4, ref: 'S30 PROVISIONAL, no Apple number' },
@@ -622,6 +625,12 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // iOS 24 / macOS 16 symbol steps.
   { name: 'rating-star', ios: 24, macos: 16, ref: 'S24 PROVISIONAL, no Apple number' },
 
+  // Wheel pickers (S27). PROVISIONAL: the kit has no wheel (D10:148, D10:712). The iOS row is 32 and the wheel about 216 high
+  // (hig/05 2.4, unverified): the height is not a token, it follows from the row and the angle between two rows. macOS has no wheel
+  // picker, so it keeps the shape with a macOS row. Both follow the text settings, so a row always fits its text. The width is the
+  // widest the picker gets (320 is the old iPhone width UIPickerView is built for).
+  { name: 'wheel-row-height', ios: 32, macos: 24, scales: true, ref: 'hig/05 2.4 unverified / S27 PROVISIONAL' },
+  { name: 'wheel-picker-width', ios: 320, macos: 260, scales: true, ref: 'S27 PROVISIONAL, no Apple number' },
   // Colour well (S30). All PROVISIONAL: the kit pages were not measured and the HIG prints no number. iOS: a circle with a
   // rainbow ring, "about 28 to 44" (hig/05 2.5); macOS: a bordered rectangle, "about 44x23", here the 24 of the control height.
   // `pad` is the space from the outer edge to the colour (iOS: the ring and a gap), `ring` the width of the rainbow ring.

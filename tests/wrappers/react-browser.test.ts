@@ -204,6 +204,31 @@ test('S17: a tree and a column view share one controlled value; items is a prope
   expect(reported()).toEqual([]);
 });
 
+test('S27: wheel pickers share one controlled value, a refused change goes back, and a default value lets the picker keep its own', async () => {
+  await mount('wheels');
+  await wait();
+  const press = async (id: string, key: string) => {
+    await page.locator(`#${id} .wheel`).first().focus();
+    await page.keyboard.press(key);
+    await wait();
+  };
+  const values = () =>
+    page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.reactFixture.seen.state, time: of('time'), timer: of('timer'), refused: of('refused'), own: of('own') };
+    });
+  expect(await values()).toEqual({ state: '10:30', time: '10:30', timer: '10:30', refused: 'b', own: 'b' });
+  await press('time', 'ArrowDown');
+  expect(await values()).toMatchObject({ state: '11:30', time: '11:30', timer: '11:30' });
+  await press('timer', 'ArrowUp');
+  expect(await values()).toMatchObject({ state: '10:30', time: '10:30', timer: '10:30' });
+  await press('refused', 'ArrowUp');
+  await press('own', 'ArrowUp');
+  expect(await values()).toMatchObject({ refused: 'b', own: 'a' });
+  expect(await counts()).toEqual({ time: 1, timer: 1, refused: 1, own: 1 });
+  expect(reported()).toEqual([]);
+});
+
 test('S26: a controlled digit entry takes what the app accepts and goes back when it does not; the accessory gets its props and ref', async () => {
   const value = () => page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);
   await mount('code', { mode: 'accept' });

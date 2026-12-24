@@ -42,6 +42,8 @@ export interface FixtureState {
   size: string;
   /** v-model of the tree and the column view of the Hierarchy fixture. */
   file: string;
+  /** v-model of the time and the countdown picker of the Wheels fixture. */
+  time: string;
   /** The ColorImage fixture: v-model of the colour well and picker, and of the image well (the file name). */
   tint: string;
   photo: string;
@@ -59,6 +61,7 @@ export interface FixtureState {
 
 export const fresh = (): FixtureState => ({
   file: 'notes',
+  time: '10:30',
   tint: '#0088ff',
   photo: '',
   code: '',

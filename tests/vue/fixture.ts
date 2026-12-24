@@ -19,9 +19,10 @@ import Props from './fixtures/Props.vue';
 import Scroll from './fixtures/Scroll.vue';
 import Slots from './fixtures/Slots.vue';
 import Unmount from './fixtures/Unmount.vue';
+import Wheels from './fixtures/Wheels.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { AlertValue, ButtonForms, Code, ColorImage, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount };
+const components = { AlertValue, ButtonForms, Code, ColorImage, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount, Wheels };
 let app: App | undefined;
 let held: (() => void) | undefined;
 

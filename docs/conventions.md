@@ -1055,6 +1055,33 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or that column of the column view has focus. Add no other exception without a decision.
 - Nested items and Tab: browsers skip everything inside a shadow host with a negative `tabindex`. `RovingFocusController` therefore gives an item that holds the active one no `tabindex`. An item above the Tab stop is given one when it is pressed or focused from code.
 
+## 52. Wheel pickers and the Date base (S27)
+
+### Wheel base
+
+- `GlassWheelBase` (`src/bases/wheel-base.ts`, B5) is `FormAssociatedMixin(GlassElement)` without a native control. A subclass implements `wheels()` (a list of `GlassWheel`: rows `first` to `last`, `selected`, `text(row)`, and optionally `name`, `disabled`, `wrap`, `align`, `unit`, `digits`, `sizer`) and `selectRow(id, row)`, which only writes `this.value`. The base draws, moves, and fires `input` and `change`. `wheels()` runs at every update: keep it cheap and take the texts from the cached formatters.
+- A row is a whole number that means something (a year, a day number, an index), so a changed range does not renumber the rows. Only about 15 rows per wheel are in the DOM, so a wheel can have millions; give such a wheel its own `sizer` (the texts that set the width).
+- Position: the motion channel `--glass-wheel-position` on `.wheel`, counted from an origin that moves along when the wheel is at rest. A row reads its place from `--_i`. Both are written with `style.setProperty` in `updated()` (no `style` attributes, CSP).
+- The 17 degrees between two rows and the factor 3.3703 (one row is the arc of 17 degrees) stand in the styles, the angle also in the code: change them together.
+- One place moves a wheel for the user: `#commit()`. A turn (drag, tap, scroll) leaves the choice `pending` until the wheel stops, and `#choose()` then writes it (D: S27-d); a key, a click from assistive technology and `commit="release"` write it at once. A value from anywhere else drops what is pending and turns the wheel right after the update, also half way through a turn, but not under the finger. So an app that puts the value back in its listener wins.
+- Motion keys: `drag` (release), `scroll` (after the mouse wheel), `state` (key, tap, new value). Under Reduce Motion `state` jumps and the rows fade in. A turn of more than 40 rows starts closer to its end.
+- The `haptics` setting gives a short tick per row.
+- `Typeahead.matchIndex()` is the search of section 19 over labels that are not elements.
+
+### Date base
+
+- `DateValueMixin(Base)` and `GlassDateBase` (`src/bases/date-base.ts`, D: S27-f): `min`, `max`, `minute-interval`, `valueAsNumber`; protected `dateValue`, `dateRange`, `isDateAllowed()`, `formatDatePart()`, `dateText()`. A subclass sets `dateKind`, and `clampsDate` and `emptyDate()` when it is not to behave like a native input. It does not report a value outside the range as invalid: a control that can hold one (S28, S29) wraps a native input or adds that.
+- Values are whole minutes in code (`src/locale/date-value.ts`), text in the format of the native inputs outside (D: S27-e). Never go through a local `Date`: only `currentDateValue()` reads the clock.
+- A time range may go past midnight (`min` after `max`), as in the native time input. Use `inDateRange()` and `overlapsDateRange()`, never a plain comparison.
+- Format with `dateLocale` (D: S27-j), not with the locale of the element.
+
+### The pickers
+
+- `glass-picker`, `glass-date-wheel-picker` and `glass-countdown-picker` have no styles of their own. They have no label of their own (section 12).
+- Stories: `stories/wheel-stories.ts` holds the shared ones. The svg pictures are only taken of `Sizes` and `GlassLevels`, which show the glass band. A story sets `lang` and a fixed value that is not near the current day, so the picture does not change with the date. `GlassLevels` stands on a `glass-backdrop`: use it for the WebGL check by hand.
+- Tests: `tests/bases/wheel-base.test.ts` (on `glass-picker`), `tests/bases/date-base.test.ts`, one file per picker, `tests/components/picker-touch.test.ts` (real touch, Chromium) and `tests/locale/date-value.test.ts`. They share `tests/bases/wheel-harness.ts`.
+- Axe: no exception was added for S27.
+
 ## 51. Digit entry and keyboard accessory (S26)
 
 ### Digit entry
