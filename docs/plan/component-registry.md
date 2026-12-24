@@ -70,6 +70,7 @@ Do these before any component. Order is the proposed order; "depends on" is the 
 | G27 | Native window material helper | Optional helper for Electron and Tauri window vibrancy (D: Q9). | G8 | Helper sets a window material in one Electron and one Tauri sample. |
 | G28 | TV focus engine | D-pad spatial focus, focus lift and parallax, remote key map. Needed by tvOS components (tier 9, C7-16). | G7, G12 | A grid of test tiles moves focus by arrow keys and lifts the focused tile. |
 | G29 | Chart library research (D: P12) | Evaluate existing chart libraries against our needs: animated enter and value changes (motion map), Apple chart look, light/dark and accent tokens, a11y (audio graphs or data table), custom-element friendly, size, licence. Use one if it fits; build our own only if none does. | G4, G7 | A short comparison with a verdict, and the owner confirms the pick (confirmed 2026-12-14: D3 hybrid, D: G29). Unblocks C3-17. |
+| G31 | Glass morph engine | Shapes morph from a source control into an overlay and back (`morph` motion key, A3) in all three renderers, with a Reduce Motion fade (D: Q12) and the `motion-morph` setting. Consumers: menus, pull-down and pop-up buttons, quick actions preview lift; popovers and alerts later. | G7, G8, G15, S01 | A test overlay morphs from its source and back, can be interrupted, and fades under Reduce Motion, in all three renderers. |
 
 ## A2. Configuration system (G3)
 
@@ -283,10 +284,10 @@ Columns:
 | C4-02 | Menus | `glass-menu` | Menus | Menu with items, sections, submenus | yes | enter/exit, morph (from source), state | `popover` + `role=menu` (built in S10: no sheet, no morph engine yet, see decisions S10-b, S10-i) | no | G15, G12, C0-01 | all |
 | C4-03 | Menus | `glass-menu-item` | Menus (item) | Action, toggle or submenu item | no | press, state | `role=menuitem`, `menuitemcheckbox`, `menuitemradio` by `type` (no native element to wrap, Q18; built in S10) | no | C4-02, C0-03, C0-14 | all |
 | C4-04 | Menus | `glass-menu-section` | Menus (group) | Group with optional title, icon row | no | none | `role=group` (built in S10; `small` and `medium` layouts are iOS only, S10-h) | no | C4-02 | all |
-| C4-05 | Menus | `glass-pull-down-button` | Pull-down buttons | Button that opens an action menu | optional | press, enter/exit | `<button commandfor>` + menu | no | C1-01 base, C4-02 | iOS, macOS, visionOS |
-| C4-06 | Menus | `glass-pop-up-button` | Pop-up buttons | Pick one option from a menu | optional | press, enter/exit, state | `<select>` (base-select where supported) | yes | C1-01 base, C4-02, G13 | iOS, macOS, visionOS |
-| C4-07 | Menus | `glass-context-menu` | Context menus | Right-click or long-press menu | yes | enter/exit, press (preview lift) | `contextmenu` event + menu | no | C4-02, G16 | all |
-| C4-08 | Menus | `glass-edit-menu` | Edit menus | Cut, copy, paste on selection | yes | enter/exit | native menu by default; custom on config | no | C4-02, G15 | iOS, macOS, visionOS |
+| C4-05 | Menus | `glass-pull-down-button` | Pull-down buttons | Button that opens an action menu | optional | press, enter/exit | inner `<button commandfor>` + menu (built in S19: extends `GlassMenuButtonBase`; child `glass-menu slot="menu"`; never submits; ArrowDown first item, ArrowUp last; default look `bordered` macOS, `borderless` iOS; native events only; no morph from source in S19 (owner, S19-3): S10-i scale and fade, morph waits on G31) | no | C1-01 base, C4-02 | iOS, macOS, visionOS |
+| C4-06 | Menus | `glass-pop-up-button` | Pop-up buttons | Pick one option from a menu | optional | press, enter/exit, state | no native element wrapped (built in S19: Q18 deviation, S19-1; `FormAssociatedMixin(GlassMenuButtonBase)`, radio items, `setFormValue`, `input` then `change` on user choice, name = field label + value; macOS menu opens with the selected item over the button through the point anchor; morph from source waits on G31, owner, S19-3) | yes | C1-01 base, C4-02, G13 | iOS, macOS, visionOS |
+| C4-07 | Menus | `glass-context-menu` | Context menus | Right-click or long-press menu | yes | enter/exit, press (preview lift) | `contextmenu` event + menu (built in S19: extends `glass-menu`; `for` and `targets`; `MenuTrigger` helper; setting `contextMenu` `browser` or `apple`; point anchor; disabled items and shortcuts hidden; editable targets keep the native menu; preview lift in `apple` mode: `preview` slot above a dimmed, blurred `::backdrop`, 1.05 `press` lift (owner, S19-6)) | no | C4-02, G16 | all |
+| C4-08 | Menus | `glass-edit-menu` | Edit menus | Menu on a text selection | yes | enter/exit | native menu by default; custom on config (built in S19: extends `glass-menu`; global setting `editMenu`, `browser` is inert; `for` or page-wide without it (owner, S19-7); the app supplies every item, no visible enabled item means no menu (owner, S19-8); iOS horizontal bar, macOS menu at the pointer; the iOS Safari callout can show too, known limit (owner, S19-9)) | no | C4-02, G15 | iOS, macOS, visionOS |
 | C4-09 | Popovers and help | `glass-tooltip` | Help tags (inside Buttons, Toolbars) | Short hint on hover or focus | no | enter/exit | `popover=hint`, `popover=manual` fallback (own bubble, no `title`) | no | G15 | macOS, iPad, visionOS |
 | C4-10 | Popovers and help | `glass-popover-tip` | Offering help (popover tip) | Tip bubble pointing at a control | optional | enter/exit | `popover` | no | C4-01, C1-01 | all |
 | C4-11 | Popovers and help | `glass-inline-tip` | Offering help (inline tip) | Tip shown in the content flow | no | enter/exit | `<aside>` | no | C1-01, C0-03 | all |
@@ -403,7 +404,8 @@ Variants are separate tags; these rows share code through one base.
 | Icon base | C0-03, C0-04 (and future icon set wrappers) |
 | Disclosure glyph base | C0-11, C0-12 |
 | Avatar base | C0-13, C9-04 |
-| Button base | C1-01, C1-02, C1-05, C1-10, C4-05, C4-06, C7-07, C7-09, C8-02 |
+| Button base (C4-05 and C4-06 use the look base through the Menu button base below) | C1-01, C1-02, C1-05, C1-10, C4-05, C4-06, C7-07, C7-09, C8-02 |
+| Menu button base (`packages/core/src/bases/menu-button-base.ts`, `GlassMenuButtonBase extends GlassButtonLookBase`; menu wiring, `open` state, indicator, APG Menu button keys; hooks `indicatorIcon`, `renderLabel`, `itemToFocus`, `defaultVariant`, `findMenu`). Built in S19. | C4-05, C4-06 |
 | Text input base | C1-11, C1-12, C1-13, C2-04, C2-14 |
 | Toggle input base | C1-06, C1-07, C1-08 |
 | Wheel base | C2-05, C2-09, C2-10 |
@@ -413,7 +415,7 @@ Variants are separate tags; these rows share code through one base.
 | Row base (`packages/core/src/bases/row-base.ts`, `GlassRowBase`). Built in S13 for C3-03; S14 adds the `swipe-actions` slot (behind the row box, with the internal `_setSwipeOffset` hook) for C3-04 `glass-swipe-actions` (a child element of the row, not a row) and C3-18 `glass-form-row` extends it. S17: `glass-tree-item`, the child tag of C3-09, extends it. | C3-03, C3-09, C3-18, C5-12 |
 | Table base (`packages/core/src/bases/table-base.ts`, `GlassTableCore` and `GlassTableBase`; columns, sort, resize, selection, form value). Built in S16: `glass-table` (C3-06) and `glass-outline-view` (C3-07, adds `children` and `expandedIds`). | C3-06, C3-07 |
 | Disclosure base | C3-11, C3-12, C3-13 |
-| Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`). Users built so far: C4-01 (S09), C4-02 (S10). | C4-01, C4-02, C4-09, C4-10, C4-21 |
+| Popover base (G15) (`packages/core/src/bases/popover-base.ts`; statics `popoverMode`, `forcePopoverMode`, `sheetInCompact`, `arrow`, `glass`, `defaultGlassLevel`, `dependencies`, `motion`). Users built so far: C4-01 (S09), C4-02 (S10), and through `GlassMenu` C4-07, C4-08 (S19). Point anchor (S19): `showPopoverAt(at, { source })` opens at a viewport point or rectangle (context and edit menu, macOS pop-up button). | C4-01, C4-02, C4-09, C4-10, C4-21 |
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. Built in S12: `glass-alert` (C4-16, `components/alert/`) is the second user (`alertdialog`, label and description from the heading and message) and the `alert()` / `glassAlert` helper; see conventions section 44. Built in S20: `glass-page-sheet` (C4-13) and `glass-form-sheet` (C4-14) extend `GlassSheet` (static `card`, protected `usesCard()`: a centred card in a regular width, the bottom sheet in compact width) and `glass-full-screen-cover` (C4-15) extends `GlassDialogBase` directly (opaque, no glass, no drag); see conventions section 50. |
 | Anchored dialog base (`packages/core/src/bases/anchored-dialog-base.ts`, `GlassAnchoredDialogBase`, extends the Dialog base; hooks `resolvePlacement()`, `drawsTail()`). Built in S21: a modal dialog at the bottom edge, at its source with an arrow, or in the middle; see conventions section 48. | C4-17, C4-18 |
 | Tab item base | C5-08, C5-09. Built in S34: `GlassTabItemBase` in `packages/core/src/bases/tab-item-base.ts`; `glass-search-tab` (S35) extends it and adds the expanded state (D: S35-l). C5-16 `glass-tab-view` does not use `GlassSegmentedBase`: it reuses `glass-segment` and the segmented styles (D: S35-i). |
@@ -533,6 +535,7 @@ Tier numbers follow the HIG grouping; build order follows dependencies.
 | 9 | G29 research, then C3-17 charts | Chart approach confirmed: D3 hybrid, own Lit + SVG (D: G29, closes P12); C3-17 can start once G4, G7, G14 are done |
 | 10 | G27, tier 7, tier 8 | Desktop and system look-alikes |
 | 11 | G28, tier 9 | TV, watch, vision |
+| Any time after S19 | G31 glass morph engine | Finishes the open morph line of the S19 menu buttons; needs only groundwork and S01 |
 
 ---
 

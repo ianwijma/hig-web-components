@@ -355,8 +355,11 @@ function formModel(decl: Decl, tag: string, properties: PropertyModel[], events:
   if (!flag || (flag.default ?? '').replace(/["']/g, '') !== 'true') return groupModel(properties, events);
   const pairs: NonNullable<FormModel['value']>[] = [];
   for (const p of properties) {
-    if (p.readonly || p.attribute) continue;
+    if (p.readonly) continue;
     const def = properties.find((d) => d.name === `default${capitalise(p.name)}`);
+    // A value control built on a button inherits the button's own `value` (it has the attribute `value`, what a submit button sends).
+    // When `defaultValue` has that same attribute, the pair is still the live value and its default (S19 pop-up button).
+    if (p.attribute && p.attribute !== def?.attribute) continue;
     if (def?.attribute) pairs.push({ property: p.name, defaultProperty: def.name, attribute: def.attribute, type: p.type, kind: 'value' });
   }
   let value: FormModel['value'] = null;
