@@ -1105,3 +1105,21 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - The WebGL and svg renderers work as in every surface; the glass text colours of `clear` reach slotted glass buttons.
 - Stories use `stories/overlay/keyboard-accessory-preview.ts` (never shipped): the bar in a frame with a drawn keyboard. `Live` is the real one, for a phone.
 - Tests: `tests/components/keyboard-accessory.test.ts` (3 engines) with a fake `visualViewport`. Known limits: S26-open-1 and S26-known-1 in open-questions.md. Axe: no exception.
+
+## 55. Command palette (S31)
+
+- `glass-command-palette` (C4-21, extra, P18; `src/components/command-palette/`) extends `GlassDialogBase` (D: S31-a): a modal `<dialog>` with a `glass-search-field` and a `role="listbox"` box on a `glass-surface`. The commands are slotted `glass-list-row` and `glass-list-section` elements (D: S31-b).
+- The palette is a `GlassRowOwner` (`registerRowOwner`), not a `glass-list`, and uses no `ListboxController`: the focus stays in the native input, which gets `role="combobox"`, `ariaControlsElements` and `ariaActiveDescendantElement`. The references go from the shadow root of the field out to the page, which element reflection allows and an id does not.
+- Hooks for such an owner: `_setActive()` and `_setFilteredOut()` on the Row base, `_setFilteredOut()` on the section, and the private properties `--_glass-row-height`, `--_glass-row-active-radius`, `--_glass-row-text` and `--_glass-row-text-secondary`. The filter uses a custom state, never the `hidden` attribute: that one is the app's.
+- Running: Enter calls `click()` on the active row, so a key and a pointer are the same event. The host listener closes with `itemValue`. A disabled row is stopped in the capture phase. A repeated Enter runs nothing, because the Enter that opened the palette may still be held.
+- While the palette is closed or fades out, its keys and row clicks do nothing: the dialog keeps the focus until the exit is over. An open during the exit has no `close` before it, so `didOpen()` lets go of what the last open took.
+- Rows that were in the page before `define()` found no owner: the palette calls `_ownerChanged()` on every row it sees for the first time.
+- Only a new query scrolls the list back to its start. Rows that arrive do not.
+- The result (count or "No results") is said with `announce()` after a pause, not with a `role="status"` in the shadow root, which Orca did not read (D: S31-l). `loading` holds it back (D: S31-m).
+- Commands are as high as `--glass-size-hit-target` on a coarse pointer, also in the macOS look.
+- `query` is emptied in a microtask after `close`, so listeners can read it.
+- `matchesKeys(event, 'mod+k')` (`interaction/keys.ts`, exported) compares a `keydown` with a shortcut in the text form of `glass-kbd`. Use it for every shortcut.
+- `static slottedArea = true`: the settings of the host reach the rows (section 4). They draw again when the platform, `control-size` or `motion` changes.
+- Clear glass: every glass element declares the label tokens on itself, so the palette hands the light colours to the field and, through the private properties, to the rows and headers.
+- Axe exceptions (D: S31-k): `scrollable-region-focusable` for the list, and `color-contrast` in light mode for the shortcut of a command that is not active. Add no other exception without a decision.
+- Stories use `stories/overlay/command-palette-preview.ts` (never shipped). Tests: `tests/components/command-palette.test.ts` (3 engines).

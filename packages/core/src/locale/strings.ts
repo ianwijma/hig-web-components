@@ -19,6 +19,12 @@ export const DEFAULT_ACTIVITY_LABELS = { copy: 'Copy', mail: 'Mail', message: 'M
 /** What the activity view shows and announces when a copy failed (S21). English, one constant. The app replaces it with `copy-error-label`. */
 export const DEFAULT_COPY_ERROR_LABEL = 'Could not copy';
 
+/**
+ * The default texts of the command palette (S31). English. The app replaces them with `placeholder`, `clear-label`, `empty-label` and
+ * `count-label`. The last one is a template that is only announced; its form needs no plural.
+ */
+export const DEFAULT_COMMAND_PALETTE_LABELS = { placeholder: 'Search', clear: 'Clear', empty: 'No results', count: 'Results: {count}' } as const;
+
 /** The default accessible names of the move and resize handles of a panel (S22). English. They say how, because the keys are not visible. The app replaces them with `move-label` and `resize-label`. */
 export const DEFAULT_PANEL_MOVE_LABEL = 'Move, use the arrow keys';
 export const DEFAULT_PANEL_RESIZE_LABEL = 'Resize, use the arrow keys';

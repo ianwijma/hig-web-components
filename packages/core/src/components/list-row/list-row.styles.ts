@@ -7,7 +7,8 @@ import { css } from 'lit';
  *
  * The list sets private custom properties that the row reads (they inherit through the light DOM): the line colour, the
  * width of the line under the main part or under the whole row (`--_glass-row-sep-main`, `--_glass-row-sep-row`) and the
- * selection fill and text colour of macOS. A row outside a list uses the fallbacks.
+ * selection fill and text colour of macOS. A command palette also sets the height, the corners of the active row and, on clear glass,
+ * the text colours (`--_glass-row-text`, `--_glass-row-text-secondary`). A row outside a list uses the fallbacks.
  *
  * `content-visibility: auto` lets the browser skip the layout and paint of rows that are off screen, which keeps a list
  * of thousands of rows responsive. Paint containment clips an outside focus ring, so the ring is drawn inside the row.
@@ -17,8 +18,8 @@ export const listRowStyles = css`
     display: block;
     box-sizing: border-box;
     content-visibility: auto;
-    contain-intrinsic-block-size: auto var(--glass-size-row-height);
-    color: var(--glass-color-label);
+    contain-intrinsic-block-size: auto var(--_glass-row-height, var(--glass-size-row-height));
+    color: var(--_glass-row-text, var(--glass-color-label));
     font-family: var(--glass-font-sans);
     font-size: var(--glass-font-body-size);
     line-height: var(--glass-font-body-line-height);
@@ -28,7 +29,8 @@ export const listRowStyles = css`
     -webkit-tap-highlight-color: transparent;
     cursor: default;
   }
-  :host([hidden]) {
+  :host([hidden]),
+  :host(:state(filtered-out)) {
     display: none;
   }
   :host(:state(selectable)) {
@@ -48,7 +50,7 @@ export const listRowStyles = css`
     display: flex;
     align-items: center;
     box-sizing: border-box;
-    min-block-size: var(--glass-size-row-height);
+    min-block-size: var(--_glass-row-height, var(--glass-size-row-height));
     padding-inline-start: var(--glass-space-row-inline);
     border-block-end: var(--_glass-row-sep-row, 0) solid var(--_glass-list-separator-color, var(--glass-color-separator));
     background-color: transparent;
@@ -154,7 +156,7 @@ export const listRowStyles = css`
     overflow-wrap: anywhere;
   }
   .subtitle {
-    color: var(--glass-color-label-secondary);
+    color: var(--_glass-row-text-secondary, var(--glass-color-label-secondary));
     font-size: var(--glass-font-subheadline-size);
     line-height: var(--glass-font-subheadline-line-height);
     letter-spacing: var(--glass-font-subheadline-tracking);
@@ -163,7 +165,7 @@ export const listRowStyles = css`
     display: flex;
     flex: none;
     align-items: center;
-    color: var(--glass-color-label-secondary);
+    color: var(--_glass-row-text-secondary, var(--glass-color-label-secondary));
   }
   ::slotted([slot='trailing']),
   ::slotted([slot='accessory']) {
@@ -249,6 +251,17 @@ export const listRowStyles = css`
     background-color: var(--_glass-row-bg, var(--glass-color-background));
     background-image: linear-gradient(var(--glass-color-fill-tertiary), var(--glass-color-fill-tertiary));
   }
+  /*
+   * The active option of a command palette (S31): the fill of an active suggestion (S25-l), and the quiet text of the row in the
+   * label colour, because the secondary grey is too weak on the fill.
+   */
+  :host(:state(active)) .row {
+    border-radius: var(--_glass-row-active-radius, var(--glass-radius-control));
+    background-color: var(--glass-color-fill);
+  }
+  :host(:state(active)) :is(.subtitle, .trailing) {
+    color: inherit;
+  }
   /* Press (S13): the row is lit while the pointer is down. */
   :host(:state(pressed)) .row {
     background-color: var(--glass-color-fill-tertiary);
@@ -281,6 +294,7 @@ export const listRowStyles = css`
   }
   /* Forced colours: the selection is the system highlight, on every platform. */
   @media (forced-colors: active) {
+    :host(:state(active)) .row,
     :host(:state(selected)) .row,
     :host(:state(selected):state(platform-macos)) .row {
       forced-color-adjust: none;

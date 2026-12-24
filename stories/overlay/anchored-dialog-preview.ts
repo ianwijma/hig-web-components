@@ -56,7 +56,7 @@ export class PreviewLayer {
 }
 
 /** The frame (360 wide), what is behind the dialog, and the source an anchored dialog points at (`source-at` moves it). */
-const frameStyles = css`
+export const frameStyles = css`
   :host {
     display: block;
     position: relative;
@@ -110,7 +110,7 @@ const frameStyles = css`
   }
 `;
 
-function frame(content: TemplateResult): TemplateResult {
+export function frame(content: TemplateResult): TemplateResult {
   return html`<div class="behind" aria-hidden="true"></div><div class="dim" aria-hidden="true"></div><div class="source" aria-hidden="true"></div>${content}`;
 }
 

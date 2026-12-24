@@ -23,6 +23,7 @@ import {
   GlassColorPicker,
   GlassColorWell,
   GlassColumnView,
+  GlassCommandPalette,
   GlassCountdownPicker,
   GlassDateWheelPicker,
   GlassPicker,
@@ -540,6 +541,15 @@ test('GlassSwipeActions and GlassFormRow (S14): the plain tags, their attributes
   expect(renderToString(createElement(GlassSwipeActions))).toBe('<glass-swipe-actions></glass-swipe-actions>');
   expect(renderToString(createElement(GlassFormRow))).toBe('<glass-form-row></glass-form-row>');
   expect(customElements.get('glass-swipe-actions')).toBeUndefined();
+});
+
+test('GlassCommandPalette: the texts, the shortcut and the keywords of a command become attributes, the server registers nothing', () => {
+  const html = renderToString(
+    createElement(GlassCommandPalette, { shortcut: 'mod+k', emptyLabel: 'Nothing', 'aria-label': 'Commands' }, createElement(GlassListRow, { value: 'new', keywords: 'create' }, 'New')),
+  );
+  expect(attrs(html, 'glass-command-palette')).toEqual({ shortcut: 'mod+k', 'empty-label': 'Nothing', 'aria-label': 'Commands' });
+  expect(attrs(html, 'glass-list-row')).toEqual({ value: 'new', keywords: 'create' });
+  expect(customElements.get('glass-command-palette')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {

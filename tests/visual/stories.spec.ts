@@ -90,7 +90,7 @@ const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^componen
 // The wheel pickers (S27) are flat unless `variant="glass"`: svg pictures only of the stories that show the glass band.
 const WHEEL_STORIES = /^components-(date-wheel-|countdown-)?picker--/;
 const WHEEL_SVG_STORIES = /--(sizes|glass-levels)$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|command-palette-extra|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id) && !COLOR_WELL_WEBGL_STORY.test(story.id)) continue;

@@ -187,6 +187,15 @@ test('importing other parts of the package ships no action sheet or activity vie
   for (const marker of ['placement-anchored', 'cancel-label', 'mailto:']) expect(code).not.toContain(marker);
 });
 
+const COMMAND_PALETTE_MARKERS = ['empty-label', '--glass-size-command-palette-width'];
+
+test('importing GlassCommandPalette ships no menu, popover layer or detent code, and other parts ship no command palette', async () => {
+  const code = await bundle('./tree-shake-command-palette.ts');
+  for (const marker of [...COMMAND_PALETTE_MARKERS, ...MODAL_MARKERS]) expect(code).toContain(marker);
+  for (const marker of ['glass-menu-section', '--glass-popover-anchor-', '--glass-sheet-offset']) expect(code).not.toContain(marker);
+  expect(await bundle('./tree-shake-none.ts')).not.toContain('empty-label');
+}, 20_000);
+
 const PANEL_MARKERS = ['aria-keyshortcuts', '--glass-size-panel-min-width'];
 
 test('importing GlassPanel ships the panel and the modal code, and no glass, sheet or alert code; the HUD panel brings the glass surface', async () => {
@@ -204,6 +213,7 @@ test('importing other parts of the package ships no panel code', async () => {
 for (const [name, entry, markers] of [
   ['GlassPanel', './tree-shake-panel.ts', PANEL_MARKERS],
   ['GlassHudPanel', './tree-shake-hud-panel.ts', PANEL_MARKERS],
+  ['GlassCommandPalette', './tree-shake-command-palette.ts', COMMAND_PALETTE_MARKERS],
   ['GlassActionSheet', './tree-shake-action-sheet.ts', ACTION_SHEET_MARKERS],
   ['GlassActivityView', './tree-shake-activity-view.ts', ACTIVITY_VIEW_MARKERS],
 ] as const) {

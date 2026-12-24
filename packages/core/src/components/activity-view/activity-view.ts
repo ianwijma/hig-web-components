@@ -166,10 +166,15 @@ export class GlassActivityView extends GlassAnchoredDialogBase {
   constructor() {
     super();
     this.addEventListener('click', this.#onClick);
-    // The base reads the value of the dialog on `close`, and a system share has no dialog: put it back before the app's listeners run.
-    this.addEventListener('close', (event) => {
-      if (event.target === this && this.#shared !== null) this.returnValue = this.#shared;
-    });
+    // The base reads the value of the dialog on `close`, and a system share has no dialog: put it back before the app's listeners run
+    // (in the capture phase, after the listener of the base and before one that was there when the element upgraded).
+    this.addEventListener(
+      'close',
+      (event) => {
+        if (event.target === this && this.#shared !== null) this.returnValue = this.#shared;
+      },
+      { capture: true },
+    );
   }
 
   // Which sheet
