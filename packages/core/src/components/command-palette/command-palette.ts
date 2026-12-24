@@ -1,5 +1,6 @@
 import { html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { announce } from '../../a11y/announce';
 import { setAriaActiveDescendant, setAriaElements } from '../../a11y/aria';
 import { GlassDialogBase } from '../../bases/dialog-base';
 import { findRowOwner, registerRowOwner, type GlassRowOwner } from '../../bases/row-base';
@@ -144,6 +145,8 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
   #pointer = '';
   #rowSettings: string | undefined;
   #detailWarned = false;
+  /** The screen reader was told that nothing matches: once, not again for every letter that follows. */
+  #saidEmpty = false;
 
   constructor() {
     super();
@@ -241,6 +244,13 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
       for (const section of this.#sections()) section.requestUpdate();
     }
     this.#rowSettings = settings;
+    // Through the announcer: Orca does not read a status that is filled inside this shadow root (S31-l).
+    const silent = this.open && this.#isEmpty;
+    if (silent && !this.#saidEmpty) {
+      const own = this.querySelector(':scope > [slot="empty"]')?.textContent?.replace(/\s+/g, ' ').trim();
+      announce(own || this.emptyLabel || DEFAULT_COMMAND_PALETTE_LABELS.empty);
+    }
+    this.#saidEmpty = silent;
     // The input is there once the field has rendered.
     void this.#field?.updateComplete.then(() => this.#wireInput());
   }
@@ -272,9 +282,7 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
         >
           <slot></slot>
         </div>
-        <div class="status" role="status">
-          ${this.#isEmpty ? html`<div class="empty" part="empty"><slot name="empty">${this.emptyLabel || DEFAULT_COMMAND_PALETTE_LABELS.empty}</slot></div>` : ''}
-        </div>
+        ${this.#isEmpty ? html`<div class="empty" part="empty"><slot name="empty">${this.emptyLabel || DEFAULT_COMMAND_PALETTE_LABELS.empty}</slot></div>` : ''}
       </div>
     </glass-surface>`;
   }

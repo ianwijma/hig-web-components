@@ -224,13 +224,37 @@ test('typing filters on every word, in the title, the subtitle, the keywords and
   }
 });
 
-test('no match: the list goes, "No results" shows in a status, Enter does nothing; empty-label and the empty slot replace it', async () => {
+test('no match is announced once, in the dialog, with the text that shows', async () => {
+  await mount();
+  await show();
+  await call((el) => {
+    // Every text the live region gets, wherever the announcer puts it.
+    const said: string[] = [];
+    (window as unknown as { __said: string[] }).__said = said;
+    new MutationObserver(() => {
+      const text = el.shadowRoot!.querySelector('dialog > [data-glass-announcer="polite"]')?.textContent;
+      if (text) said.push(text);
+    }).observe(el.shadowRoot!, { childList: true, subtree: true, characterData: true });
+  });
+  const said = (): Promise<string[]> => page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  await type('zo');
+  await type('xy');
+  await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.length > 0);
+  await page.waitForTimeout(250);
+  expect([...new Set(await said())]).toEqual(['No results']);
+  await page.keyboard.press('Escape');
+  await call((el) => el.insertAdjacentHTML('beforeend', '<b slot="empty">Nothing here</b>'));
+  await type('q');
+  await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.includes('Nothing here'));
+});
+
+test('no match: the list goes, "No results" shows, Enter does nothing; empty-label and the empty slot replace it', async () => {
   await mount();
   await show();
   await type('xyz');
   expect(await shown()).toEqual([]);
   expect(await combobox()).toMatchObject({ expanded: 'false', active: null });
-  const status = (): Promise<string> => call((el) => el.shadowRoot!.querySelector<HTMLElement>('[role="status"]')!.innerText.trim());
+  const status = (): Promise<string> => call((el) => el.shadowRoot!.querySelector<HTMLElement>('.empty')!.innerText.trim());
   expect(await status()).toBe('No results');
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
