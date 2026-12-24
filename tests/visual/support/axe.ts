@@ -40,7 +40,9 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
     rule: 'color-contrast',
     selector:
       'glass-button[variant="bordered-prominent"], glass-button[variant="glass-prominent"], glass-button[button-role="primary"], ' +
-      'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"]',
+      'glass-icon-button[variant="bordered-prominent"], glass-icon-button[variant="glass-prominent"], glass-icon-button[button-role="primary"], ' +
+      'glass-pull-down-button[variant="bordered-prominent"], glass-pull-down-button[variant="glass-prominent"], glass-pull-down-button[button-role="primary"], ' +
+      'glass-pop-up-button[variant="bordered-prominent"], glass-pop-up-button[variant="glass-prominent"], glass-pop-up-button[button-role="primary"]',
   },
   // The action buttons of a swipe action are filled (red for destructive, the accent otherwise) with a white label, about 3.5:1
   // (S14-j, the same fill and label as S06-a). Only the label of a glass-button directly in the swipe actions.

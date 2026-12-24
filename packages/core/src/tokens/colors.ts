@@ -104,6 +104,8 @@ export const OVERLAY_COLORS: readonly ColorToken[] = Object.freeze([
   // Panel (S22): the kit's window fill (#FFFFFF light, #1E1E1E dark) and its stroke, white at 0.2 in dark only (hig/10 2.8 {585:3372} {683:16443}).
   { name: 'panel-background', light: [255, 255, 255], dark: [30, 30, 30] },
   { name: 'panel-stroke', light: [255, 255, 255, 0], dark: [255, 255, 255, 0.2] },
+  // The dim behind a context menu preview (S19): black at 0.23 in both schemes (hig/10:234). The kit has no macOS value: PROVISIONAL, reuses it.
+  { name: 'context-scrim', light: [0, 0, 0, 0.23], dark: [0, 0, 0, 0.23] },
 ]);
 
 /**

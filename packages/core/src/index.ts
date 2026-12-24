@@ -59,6 +59,9 @@ export { GlassComboBox } from './components/combo-box/combo-box';
 export type { GlassComboBoxFilter } from './components/combo-box/combo-box';
 export { GlassTokenField } from './components/token-field/token-field';
 export type { GlassTokenFieldFilter } from './components/token-field/token-field';
+export { GlassDigitEntry } from './components/digit-entry/digit-entry';
+export type { GlassDigitEntryMark } from './components/digit-entry/digit-entry';
+export { GlassKeyboardAccessory } from './components/keyboard-accessory/keyboard-accessory';
 export { GlassTextView } from './components/text-view/text-view';
 export type { GlassTextViewWrap } from './components/text-view/text-view';
 export { GlassProgressBase } from './bases/progress-base';
@@ -112,6 +115,11 @@ export { GlassMenu } from './components/menu/menu';
 export { GlassMenuItem } from './components/menu-item/menu-item';
 export type { GlassMenuItemType } from './components/menu-item/menu-item';
 export { GlassMenuSection } from './components/menu-section/menu-section';
+export { GlassMenuButtonBase, menuButtonBaseStyles } from './bases/menu-button-base';
+export { GlassPullDownButton } from './components/pull-down-button/pull-down-button';
+export { GlassPopUpButton } from './components/pop-up-button/pop-up-button';
+export { GlassContextMenu } from './components/context-menu/context-menu';
+export { GlassEditMenu } from './components/edit-menu/edit-menu';
 export { GlassWidget, WIDGET_FAMILIES, WIDGET_RENDERING_MODES } from './components/widget/widget';
 export type { GlassWidgetFamily, GlassWidgetRenderingMode } from './components/widget/widget';
 export { GlassAppIcon, APP_ICON_APPEARANCES, APP_ICON_SIZES } from './components/app-icon/app-icon';
@@ -178,6 +186,11 @@ export { GlassSegment } from './components/segment/segment';
 export { GlassRating } from './components/rating/rating';
 export type { GlassRatingClear } from './components/rating/rating';
 export { GlassSegmentedControl } from './components/segmented-control/segmented-control';
+export { GlassColorPicker } from './components/color-picker/color-picker';
+export type { GlassColorHexField, GlassColorPickerView, GlassColorStrings } from './components/color-picker/color-picker';
+export { GlassColorWell } from './components/color-well/color-well';
+export { GlassImageWell } from './components/image-well/image-well';
+export type { GlassImageWellFit } from './components/image-well/image-well';
 export { GlassSidebarItem } from './components/sidebar-item/sidebar-item';
 export type { GlassSidebarItemOwner } from './components/sidebar-item/sidebar-item';
 export { GlassSidebar } from './components/sidebar/sidebar';
@@ -347,8 +360,8 @@ export {
   onTitlebarGeometryChange,
 } from './layout/insets';
 export type { GlassInsets, GlassSafeArea, GlassTitlebarArea } from './layout/insets';
-export { KEYBOARD_INSET_PROPERTY, readKeyboardInset, trackKeyboardInset } from './layout/keyboard-inset';
-export type { KeyboardInsetOptions, KeyboardInsetView } from './layout/keyboard-inset';
+export { isKeyboardOpen, KEYBOARD_INSET_PROPERTY, MIN_KEYBOARD_HEIGHT, readKeyboardInset, trackKeyboardInset } from './layout/keyboard-inset';
+export type { KeyboardInsetOptions, KeyboardInsetView, KeyboardOpenView } from './layout/keyboard-inset';
 export { getWindowState, onWindowStateChange } from './layout/window-state';
 export type { GlassWindowState } from './layout/window-state';
 export { PressController, PRESS_SCALE } from './interaction/press';
@@ -381,7 +394,12 @@ export type {
   GlassPopoverPlacement,
   GlassPopoverPresentation,
   PopoverControllerOptions,
+  PopoverPoint,
+  PopoverPointAnchor,
+  PopoverShowOptions,
 } from './overlay/popover';
+export { MenuTrigger } from './interaction/menu-trigger';
+export type { MenuTriggerOpen, MenuTriggerOptions, MenuTriggerReason } from './interaction/menu-trigger';
 export { ModalController, modalStyles } from './overlay/modal';
 export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
 export { MEDIUM_DETENT_FRACTION, parseDetents, pickDetent, resolveDetentHeights, shouldDismiss } from './overlay/detents';

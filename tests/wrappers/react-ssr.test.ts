@@ -20,7 +20,12 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassColorPicker,
+  GlassColorWell,
   GlassColumnView,
+  GlassDigitEntry,
+  GlassImageWell,
+  GlassKeyboardAccessory,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -348,6 +353,16 @@ test('GlassSegmentedControl and GlassSegment (S24): the attributes, the slotted 
   expect(html).not.toContain('onchange');
 });
 
+test('S30: the colour controls and the image well print their props as attributes; texts and handlers are dropped', () => {
+  const picker = renderToString(createElement(GlassColorPicker, { name: 'tint', view: 'sliders', alpha: true, hexField: 'sliders', defaultValue: '#0088ff80', strings: { grid: 'Raster' }, onInput: () => {} }));
+  expect(attrs(picker, 'glass-color-picker')).toEqual({ name: 'tint', view: 'sliders', alpha: '', 'hex-field': 'sliders', value: '#0088ff80' });
+  const well = renderToString(createElement(GlassColorWell, { name: 'tint', defaultValue: '#0088ff', 'aria-label': 'Tint', onChange: () => {} }));
+  expect(attrs(well, 'glass-color-well')).toEqual({ name: 'tint', value: '#0088ff', 'aria-label': 'Tint' });
+  const image = renderToString(createElement(GlassImageWell, { name: 'photo', src: '/a.jpg', alt: 'Old', accept: 'image/png', fit: 'cover', required: true, clearLabel: 'Remove' }));
+  expect(attrs(image, 'glass-image-well')).toEqual({ name: 'photo', src: '/a.jpg', alt: 'Old', accept: 'image/png', fit: 'cover', required: '', 'clear-label': 'Remove' });
+  expect(customElements.get('glass-color-well')).toBeUndefined();
+});
+
 test('GlassRating (S24): the attributes as the wrapper names them, no handler, no children', () => {
   const html = renderToString(
     createElement(GlassRating, { name: 'score', max: 7, defaultValue: '3', readOnly: true, clear: 'never', required: true, 'aria-label': 'Rating', onChange: () => {} }),
@@ -447,6 +462,14 @@ test('S17: the tree, its items and the column view print their props as attribut
   const columns = renderToString(createElement(GlassColumnView, { label: 'Files', items: [{ id: 'a', label: 'A' }], selection: 'multiple', columnWidth: 180, fixed: true, opensLabel: 'Opens' }));
   expect(attrs(columns, 'glass-column-view')).toEqual({ label: 'Files', selection: 'multiple', 'column-width': '180', fixed: '', 'opens-label': 'Opens' });
   expect(customElements.get('glass-tree')).toBeUndefined();
+});
+
+test('S26: the digit entry and the keyboard accessory print their props as attributes and no function', () => {
+  const entry = renderToString(createElement(GlassDigitEntry, { name: 'pin', length: 4, secure: true, required: true, defaultValue: '12', 'aria-label': 'PIN', onChange: () => {} }));
+  expect(attrs(entry, 'glass-digit-entry')).toEqual({ name: 'pin', length: '4', secure: '', required: '', value: '12', 'aria-label': 'PIN' });
+  const bar = renderToString(createElement(GlassKeyboardAccessory, { htmlFor: 'pin', label: 'PIN tools' }, 'x'));
+  expect(attrs(bar, 'glass-keyboard-accessory')).toEqual({ for: 'pin', label: 'PIN tools' });
+  expect(customElements.get('glass-digit-entry')).toBeUndefined();
 });
 
 test('S41: the progress components print their props as attributes and no function', () => {

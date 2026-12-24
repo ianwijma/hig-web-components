@@ -270,6 +270,52 @@ test('the menu is as wide as the iOS kit (238) on iOS and at least the macOS min
   expect(await width()).toBeGreaterThanOrEqual(184);
 });
 
+test('hideDisabledItems and hideShortcuts: a subclass that sets them hides disabled items and shortcuts; the plain menu shows both (S19)', async () => {
+  const items = `
+    <glass-menu-item id="cut" disabled shortcut="mod+x">Cut</glass-menu-item>
+    <glass-menu-item id="copy" shortcut="mod+c">Copy</glass-menu-item>
+    <glass-menu-item id="paste" disabled>Paste</glass-menu-item>
+    <glass-menu-item id="pin">Pin</glass-menu-item>`;
+  await mount(`<glass-menu id="plain" popover>${items.replace(/id="/g, 'id="plain-')}</glass-menu><glass-context-menu id="hiding" popover>${items.replace(/id="/g, 'id="hid-')}</glass-context-menu>`);
+  await page().evaluate(async () => {
+    await Promise.all([...document.querySelectorAll('glass-context-menu, glass-menu-item')].map((element) => (element as MenuLike).updateComplete));
+  });
+  const read = (prefix: string) =>
+    page().evaluate((p) => {
+      const item = (id: string) => document.getElementById(`${p}-${id}`) as HTMLElement;
+      return {
+        cutShown: item('cut').checkVisibility(),
+        pasteShown: item('paste').checkVisibility(),
+        copyShortcut: item('copy').shadowRoot!.querySelector('.shortcut') !== null,
+        cutState: (item('cut') as HTMLElement & { matches(s: string): boolean }).matches(':state(menu-hidden)'),
+      };
+    }, prefix);
+  // Closed menus are not rendered: open both to see the items.
+  await page().evaluate(() => {
+    (document.getElementById('plain') as HTMLElement).showPopover();
+  });
+  await page().waitForFunction(() => document.getElementById('plain')!.matches(':popover-open'));
+  expect(await read('plain')).toEqual({ cutShown: true, pasteShown: true, copyShortcut: true, cutState: false });
+  await page().evaluate(() => {
+    (document.getElementById('plain') as HTMLElement).hidePopover();
+    (document.getElementById('hiding') as HTMLElement).showPopover();
+  });
+  await page().waitForFunction(() => document.getElementById('hiding')!.matches(':popover-open'));
+  expect(await read('hid')).toEqual({ cutShown: false, pasteShown: false, copyShortcut: false, cutState: true });
+  // The arrow keys visit only the two available items, and the roving focus starts on the first of them.
+  await page().waitForFunction(() => document.activeElement?.id === 'hid-copy');
+  await page().keyboard.press('ArrowDown');
+  expect(await page().evaluate(() => document.activeElement?.id)).toBe('hid-pin');
+  await page().keyboard.press('ArrowDown');
+  expect(await page().evaluate(() => document.activeElement?.id)).toBe('hid-copy');
+  // An item that becomes enabled shows up, and one that is disabled goes.
+  await page().evaluate(() => {
+    (document.getElementById('hid-paste') as HTMLElement & { disabled: boolean }).disabled = false;
+    (document.getElementById('hid-pin') as HTMLElement & { disabled: boolean }).disabled = true;
+  });
+  await page().waitForFunction(() => document.getElementById('hid-paste')!.checkVisibility() && !document.getElementById('hid-pin')!.checkVisibility());
+});
+
 test('axe: an open menu with sections, toggles, a shortcut and a disabled item has no violations', async () => {
   await mount(
     menuMarkup(`

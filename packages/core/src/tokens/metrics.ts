@@ -225,6 +225,18 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-tile-inline', ios: 4, macos: 4, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-block', ios: 6, macos: 6, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-gap', ios: 5, macos: 5, ref: 'D10:231 (iOS only layout)' },
+  // Point anchor (S19): the least distance of a menu opened at a point from the window edge. PROVISIONAL, not in the kit.
+  { name: 'menu-window-margin', ios: 8, macos: 8, ref: 'PROVISIONAL, not in the kit' },
+  // Menu buttons (S19). The pop-up button is iOS 65 x 44 with padding 13/0/13/0 and gap 3 (hig/10:120); macOS pop-up and pull-down are
+  // 100 x 24 with padding 0/0/0/12 and gap 8 (hig/10:292-293). PROVISIONAL, not in the kit: the iOS pull-down reuses the iOS pop-up values.
+  { name: 'menu-button-block', ios: 13, macos: 0, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  { name: 'menu-button-start', ios: 0, macos: 12, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  { name: 'menu-button-end', ios: 0, macos: 0, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  { name: 'menu-button-gap', ios: 3, macos: 8, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  // Edit menu bar (S19): padding 0 / 4 / 0 / 20 (top, right, bottom, left, hig/10:235). The kit has the iOS bar only; macOS reuses it, PROVISIONAL.
+  { name: 'edit-bar-block', ios: 0, macos: 0, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  { name: 'edit-bar-end', ios: 4, macos: 4, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  { name: 'edit-bar-start', ios: 20, macos: 20, ref: 'hig/10:235 / macOS PROVISIONAL' },
   { name: 'field-inline', ios: 10, macos: 8, ref: 'D10:116 / D10:339' },
   // Text input (S08): inline padding of a text field (iOS list row 16, macOS 8) and the gap to the clear / reveal button
   // (PROVISIONAL, not in the kit).
@@ -257,6 +269,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'segmented-inline', ios: 6, macos: 10, ref: 'D10:99 / D10:331' },
   // Rating (S24): the gap between two stars. PROVISIONAL, Apple gives no number.
   { name: 'rating-star-gap', ios: 8, macos: 4, ref: 'S24 PROVISIONAL, no Apple number' },
+  // Colour picker (S30): the gap between its parts. Image well (S30): the space between the edge and the picture.
+  { name: 'color-picker-gap', ios: 12, macos: 10, ref: 'S30 PROVISIONAL, no Apple number' },
+  { name: 'image-well-pad', ios: 6, macos: 4, ref: 'S30 PROVISIONAL, no Apple number' },
   // Toolbars (S32). The padding of the top bar is `bar-inline` on the sides and `toolbar-block-end` below (iOS 0/16/10/16, macOS
   // 0/8/8/8, D10:154 / D10:367); a regular horizontal size class (the iPad bar, 0/10/10/10, D10:158) uses `toolbar-inline-regular`.
   // The iPad has no platform value of its own, so its kit numbers follow the size class (S32 own mapping). The bottom bar is
@@ -310,6 +325,12 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'collection-gap', ios: 2, macos: 12, ref: 'S15 PROVISIONAL, no Apple number' },
   { name: 'carousel-gap', ios: 12, macos: 16, ref: 'S15 PROVISIONAL, no Apple number' },
   { name: 'carousel-inset', ios: 20, macos: 20, ref: 'S15 PROVISIONAL, no Apple number' },
+  // Digit entry (S26): the gap between two digit cells. The HIG page is tvOS only and has no numbers.
+  { name: 'digit-entry-gap', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
+  // Keyboard accessory (S26): the room round the bar (to the keyboard and to the sides), the padding at its ends and the gap between its items.
+  { name: 'keyboard-accessory-margin', ios: 8, macos: 8, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'keyboard-accessory-inline', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'keyboard-accessory-gap', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -351,6 +372,13 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   // Menu item highlight (S10): the open row is r 100 on iOS (D10:232), the hover row r 8 on macOS (D10:401). The tile of the iOS control group is r 20 (D10:231).
   { name: 'menu-item', ios: 100, macos: 8, ref: 'D10:232 / D10:401' },
   { name: 'menu-tile', ios: 20, macos: 20, ref: 'D10:231 (iOS only layout)' },
+  // Context menu preview (S19): r 30 on iOS (hig/10:233). The kit has no macOS preview: PROVISIONAL, reuses it.
+  { name: 'context-preview', ios: 30, macos: 30, ref: 'hig/10:233 / macOS PROVISIONAL, not in the kit' },
+  // Edit menu bar (S19): a capsule (r 100, hig/10:235). The kit has the iOS bar only; macOS reuses it, PROVISIONAL.
+  { name: 'edit-bar', ios: 100, macos: 100, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  // Menu buttons (S19): pop-up and pull-down r 6 on macOS (hig/10:292-293); the iOS buttons are round (r 100), PROVISIONAL. Icon-only r 100 (hig/10:292).
+  { name: 'menu-button', ios: 100, macos: 6, ref: 'macOS hig/10:292 / iOS PROVISIONAL, not in the kit' },
+  { name: 'menu-button-icon-only', ios: 100, macos: 100, ref: 'hig/10:292' },
   // Size names for a surface that is not tied to one control (decisions G24a-d, G24a-e; chosen from a picture, not from the kit).
   { name: 'small', ios: 12, macos: 6, ref: 'G24a-e' },
   { name: 'medium', ios: 26, macos: 12, ref: 'G24a-e' },
@@ -422,6 +450,18 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-item-height-subtitle', ios: 60, macos: 24, ref: 'D10:227 / macOS: not in the kit, the item height' },
   { name: 'menu-check-width', ios: 20, macos: 16, ref: 'PROVISIONAL, not in the kit' },
   { name: 'menu-tile-height', ios: 56, macos: 56, ref: 'D10:231 (iOS only layout)' },
+  // Context menu (S19): iOS width 250 (hig/10:224). macOS keeps the menu minimum (S10-e), no new value.
+  { name: 'context-menu-width', ios: 250, macos: 184, ref: 'hig/10:224 / macOS S10-e' },
+  // Edit menu bar (S19): 232 x 44 (hig/10:235). The kit has the iOS bar only; macOS reuses it, PROVISIONAL.
+  { name: 'edit-bar-width', ios: 232, macos: 232, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  { name: 'edit-bar-height', ios: 44, macos: 44, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  // Menu buttons (S19). Pop-up: iOS 65 x 44 (hig/10:120), macOS 100 x 24 (hig/10:292), also the macOS pull-down (hig/10:293). The iOS
+  // pull-down reuses the iOS pop-up size, PROVISIONAL. Icon-only 24 x 24 (hig/10:292).
+  { name: 'pop-up-width', ios: 65, macos: 100, ref: 'hig/10:120 / hig/10:292' },
+  { name: 'pop-up-height', ios: 44, macos: 24, ref: 'hig/10:120 / hig/10:292' },
+  { name: 'pull-down-width', ios: 65, macos: 100, ref: 'hig/10:293 / iOS PROVISIONAL, reuses the pop-up' },
+  { name: 'pull-down-height', ios: 44, macos: 24, ref: 'hig/10:293 / iOS PROVISIONAL, reuses the pop-up' },
+  { name: 'menu-button-icon-only', ios: 24, macos: 24, ref: 'hig/10:292' },
   { name: 'field-height', ios: 44, macos: 24, ref: 'D10:116 search capsule / D10:339' },
   // Text input (S08): the text field row is 52 high on iOS (the radius `field` 26 makes it a capsule) and 24 on macOS.
   // The minimum width is the kit's background component (160) and the macOS text field (120). The glyph is the clear and
@@ -582,6 +622,32 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // iOS 24 / macOS 16 symbol steps.
   { name: 'rating-star', ios: 24, macos: 16, ref: 'S24 PROVISIONAL, no Apple number' },
 
+  // Colour well (S30). All PROVISIONAL: the kit pages were not measured and the HIG prints no number. iOS: a circle with a
+  // rainbow ring, "about 28 to 44" (hig/05 2.5); macOS: a bordered rectangle, "about 44x23", here the 24 of the control height.
+  // `pad` is the space from the outer edge to the colour (iOS: the ring and a gap), `ring` the width of the rainbow ring.
+  { name: 'color-well-width-small', ios: 24, macos: 38, ref: 'S30 PROVISIONAL' },
+  { name: 'color-well-width-medium', ios: 28, macos: 44, ref: 'S30 PROVISIONAL, hig/05 2.5 unverified' },
+  { name: 'color-well-width-large', ios: 36, macos: 56, ref: 'S30 PROVISIONAL' },
+  { name: 'color-well-height-small', ios: 24, macos: 20, ref: 'S30 PROVISIONAL, macOS control-height-small' },
+  { name: 'color-well-height-medium', ios: 28, macos: 24, ref: 'S30 PROVISIONAL, macOS control-height-medium' },
+  { name: 'color-well-height-large', ios: 36, macos: 32, ref: 'S30 PROVISIONAL, macOS control-height-large' },
+  { name: 'color-well-pad', ios: 5, macos: 3, ref: 'S30 PROVISIONAL' },
+  { name: 'color-well-ring', ios: 3, macos: 0, ref: 'S30 PROVISIONAL, no ring on macOS' },
+
+  // Colour picker (S30). All PROVISIONAL, no Apple number. The width fits a popover with its padding (`width-popover`).
+  { name: 'color-picker-width', ios: 340, macos: 300, ref: 'S30 PROVISIONAL, macOS: room for the three view names' },
+  { name: 'color-picker-thumb', ios: 28, macos: 20, ref: 'S30 PROVISIONAL, the spectrum thumb' },
+  { name: 'color-picker-track', ios: 28, macos: 20, ref: 'S30 PROVISIONAL, the colour slider track' },
+  { name: 'color-picker-knob', ios: 24, macos: 16, ref: 'S30 PROVISIONAL, the round colour slider thumb' },
+  { name: 'color-picker-field', ios: 76, macos: 56, ref: 'S30 PROVISIONAL, a number of three digits' },
+  { name: 'color-picker-checker', ios: 12, macos: 8, ref: 'S30 PROVISIONAL, the square pair behind a see-through colour' },
+
+  // Image well (S30). A square box by control size, PROVISIONAL (AppKit gives no number); an app sizes the host with CSS.
+  { name: 'image-well-small', ios: 72, macos: 48, ref: 'S30 PROVISIONAL' },
+  { name: 'image-well-medium', ios: 96, macos: 64, ref: 'S30 PROVISIONAL' },
+  { name: 'image-well-large', ios: 144, macos: 96, ref: 'S30 PROVISIONAL' },
+  { name: 'image-well-clear', ios: 24, macos: 16, ref: 'S30 PROVISIONAL, the round clear button' },
+
   // Widget (S46-b). iOS: Apple's HIG Widgets page, "Specifications", iOS table, row 393x852 pt (iPhone 15/16, the
   // iPhone class the iOS tokens assume; accessory sizes from the same row). Extra large exists only on iPad: iPad table,
   // 820x1180 pt, Canvas row. macOS: the page lists no macOS sizes, so the macOS values stay PROVISIONAL.
@@ -700,6 +766,24 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'column-view-width', ios: 240, macos: 200, ref: 'S17, PROVISIONAL' },
   { name: 'column-view-min', ios: 120, macos: 100, ref: 'S17, PROVISIONAL' },
   { name: 'column-view-max', ios: 480, macos: 480, ref: 'S17, PROVISIONAL' },
+
+  // Digit entry (S26). The HIG page (tvOS only) has no numbers, so every value is PROVISIONAL: one cell by control size, its digit and
+  // the dot of a secure digit. They follow the text settings, because a cell is a box round one digit. iOS medium is as wide as a
+  // hit target (44) and as high as a text field (52); macOS sits one step above its text field, so the digits read as a code.
+  { name: 'digit-entry-width-small', ios: 36, macos: 24, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-width-medium', ios: 44, macos: 30, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-width-large', ios: 52, macos: 38, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-height-small', ios: 44, macos: 28, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-height-medium', ios: 52, macos: 36, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-height-large', ios: 62, macos: 46, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-text-small', ios: 20, macos: 15, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-text-medium', ios: 24, macos: 18, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-text-large', ios: 30, macos: 24, scales: true, ref: 'S26 PROVISIONAL, no Apple number' },
+  { name: 'digit-entry-dot-small', ios: 10, macos: 8, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
+  { name: 'digit-entry-dot-medium', ios: 12, macos: 9, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
+  { name: 'digit-entry-dot-large', ios: 15, macos: 12, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
+  // Keyboard accessory (S26): the least height of the bar, a little lower than the tab accessory. It grows with its content.
+  { name: 'keyboard-accessory-height', ios: 48, macos: 36, ref: 'S26 PROVISIONAL, no Apple number' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
@@ -831,6 +915,9 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'menu-tile-label-font-size', ios: TEXT_12, macos: TEXT_12, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-label-line-height', ios: TEXT_18, macos: TEXT_18, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-label-font-weight', ios: '510', macos: '510', ref: 'D10:231 (iOS only layout)' },
+  // Menu buttons (S19): the iOS pop-up text is 18 / 590 (hig/10:120). The macOS text and the pull-down text are the menu item text, PROVISIONAL.
+  { name: 'menu-button-font-size', ios: TEXT_18, macos: TEXT_13, ref: 'hig/10:120 / macOS PROVISIONAL, the menu item text' },
+  { name: 'menu-button-font-weight', ios: '590', macos: '510', ref: 'hig/10:120 / macOS PROVISIONAL, the menu item text' },
   // Segmented control (S24): label weights (selected 590, not selected 510, kit iOS D10:101 / D10:652; macOS reuses them,
   // PROVISIONAL), letter spacing (iOS kit -0.08, macOS 0) and the thumb shadow (iOS kit x0 y2 blur20 #000 / 0.06, D10:100;
   // macOS reuses it, PROVISIONAL).
@@ -908,12 +995,19 @@ export const CONTROL_ALIASES: readonly string[] = Object.freeze([
   'size-switch-knob-pressed-width',
   'size-switch-knob-pressed-height',
   'size-segmented-height',
+  'size-color-well-width',
+  'size-color-well-height',
+  'size-image-well',
   'size-spinner',
   'size-sidebar-row-height',
   'size-sidebar-row-radius',
   'size-table-row-height',
   'size-progress-bar-thickness',
   'size-progress-ring-stroke',
+  'size-digit-entry-width',
+  'size-digit-entry-height',
+  'size-digit-entry-text',
+  'size-digit-entry-dot',
   'font-button-label-size',
   'font-button-label-line-height',
   'font-button-label-weight',

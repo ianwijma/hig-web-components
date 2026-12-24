@@ -248,6 +248,138 @@ test('anchor: placement top puts the popover above the anchor', async () => {
   ).toBe(true);
 });
 
+// S19 point anchor: show({ at }) opens at a viewport point or rectangle. The window is 1024 x 768, the box 200 x 100, the margin 8.
+
+const POINT_BOX = '<glass-popover-test id="p" style="width:200px;height:100px;box-sizing:border-box"><span>Content</span></glass-popover-test>';
+
+/** Opens the popover at `at` (a point or a rectangle) and waits for the motion to end. */
+async function openAt(at: { x: number; y: number } | { left: number; top: number; width: number; height: number }): Promise<void> {
+  await page.evaluate((target) => {
+    const where = 'x' in target ? target : new DOMRect(target.left, target.top, target.width, target.height);
+    (document.getElementById('p') as GlassPopoverTest).layer.show({ at: where });
+  }, at);
+  await settled();
+}
+
+const boxOf = (): Promise<{ left: number; top: number; right: number; bottom: number; anchored: boolean; point: boolean; origin: string }> =>
+  page.evaluate(() => {
+    const el = document.getElementById('p')!;
+    const box = el.getBoundingClientRect();
+    return {
+      left: box.left,
+      top: box.top,
+      right: box.right,
+      bottom: box.bottom,
+      anchored: el.hasAttribute('data-glass-anchored'),
+      point: el.hasAttribute('data-glass-point'),
+      // Firefox writes the origin back with its third (z) value.
+      origin: el.style.transformOrigin.split(' ').slice(0, 2).join(' '),
+    };
+  });
+
+test('point: opens below the point with its inline-start edge on it, with no anchor', async () => {
+  await mount(POINT_BOX);
+  await openAt({ x: 300, y: 200 });
+  const box = await boxOf();
+  expect(box.left).toBeCloseTo(300, 0);
+  expect(box.top).toBeCloseTo(200, 0);
+  expect(box.anchored).toBe(false);
+  expect(box.point).toBe(true);
+  // The open motion grows from the point: the corner of the box.
+  expect(box.origin).toBe('0px 0px');
+  expect(await isOpen()).toBe(true);
+});
+
+test('point: flips left and up when the box does not fit at the right and bottom edge', async () => {
+  await mount(POINT_BOX);
+  await openAt({ x: 1000, y: 750 });
+  const box = await boxOf();
+  expect(box.right).toBeCloseTo(1000, 0);
+  expect(box.bottom).toBeCloseTo(750, 0);
+  expect(box.left).toBeCloseTo(800, 0);
+  expect(box.top).toBeCloseTo(650, 0);
+  // The origin is still the point: the bottom right corner of the box.
+  expect(box.origin).toBe('200px 100px');
+});
+
+test('point: flips on one axis only, and keeps the window margin when neither side fits', async () => {
+  await mount(`<glass-popover-test id="p" style="width:200px;height:100px;box-sizing:border-box"><span>Content</span></glass-popover-test>`);
+  await openAt({ x: 1000, y: 100 });
+  const sideways = await boxOf();
+  expect(sideways.right).toBeCloseTo(1000, 0);
+  expect(sideways.top).toBeCloseTo(100, 0);
+  await page.evaluate(() => document.getElementById('p')!.hidePopover());
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  // A point at the very edge of the window: the box is kept 8 px inside it.
+  await openAt({ x: 1023, y: 767 });
+  const edge = await boxOf();
+  expect(edge.right).toBeLessThanOrEqual(1024 - 8 + 0.5);
+  expect(edge.bottom).toBeLessThanOrEqual(768 - 8 + 0.5);
+});
+
+test('point: a rectangle (a selection) opens below it, and above it with placement top, flipping when needed', async () => {
+  await mount(POINT_BOX);
+  await openAt({ left: 300, top: 200, width: 100, height: 20 });
+  const below = await boxOf();
+  expect(below.left).toBeCloseTo(300, 0);
+  expect(below.top).toBeCloseTo(220, 0);
+  await page.evaluate(() => document.getElementById('p')!.hidePopover());
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  // No room below the rectangle: the box goes above it.
+  await openAt({ left: 300, top: 700, width: 100, height: 20 });
+  const flipped = await boxOf();
+  expect(flipped.bottom).toBeCloseTo(700, 0);
+  await page.evaluate(() => document.getElementById('p')!.hidePopover());
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.evaluate(() => document.getElementById('p')!.setAttribute('placement', 'top'));
+  await openAt({ left: 300, top: 400, width: 100, height: 20 });
+  const above = await boxOf();
+  expect(above.bottom).toBeCloseTo(400, 0);
+});
+
+test('point: in right-to-left text the box opens toward inline-start of the point and flips to the right at the left edge', async () => {
+  await mount(`<div dir="rtl">${POINT_BOX}</div>`);
+  await openAt({ x: 500, y: 200 });
+  const start = await boxOf();
+  expect(start.right).toBeCloseTo(500, 0);
+  expect(start.left).toBeCloseTo(300, 0);
+  expect(start.origin).toBe('200px 0px');
+  await page.evaluate(() => document.getElementById('p')!.hidePopover());
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await openAt({ x: 50, y: 200 });
+  const flipped = await boxOf();
+  expect(flipped.left).toBeCloseTo(50, 0);
+});
+
+test('point: the position is fixed in the window, a scroll does not move it', async () => {
+  await mount(`<div style="height:3000px">${POINT_BOX}</div>`);
+  await page.evaluate(() => scrollTo(0, 400));
+  await openAt({ x: 300, y: 200 });
+  await page.evaluate(() => scrollTo(0, 900));
+  const box = await boxOf();
+  expect(box.left).toBeCloseTo(300, 0);
+  expect(box.top).toBeCloseTo(200, 0);
+});
+
+test('point: a later open next to an element drops the point position, and the invoker `source` is kept', async () => {
+  await mount(`<button id="inv" style="margin:100px">Open</button>${POINT_BOX}`);
+  await page.evaluate(() => {
+    const invoker = document.getElementById('inv')!;
+    (document.getElementById('p') as GlassPopoverTest).layer.show({ at: { x: 700, y: 300 }, source: invoker });
+  });
+  await settled();
+  expect((await boxOf()).left).toBeCloseTo(700, 0);
+  await page.evaluate(() => document.getElementById('p')!.hidePopover());
+  await page.waitForFunction(() => !document.getElementById('p')!.matches(':popover-open'));
+  await page.evaluate(() => (document.getElementById('p') as GlassPopoverTest).layer.show(document.getElementById('inv')!));
+  await settled();
+  const box = await boxOf();
+  expect(box.point).toBe(false);
+  expect(box.anchored).toBe(true);
+  expect(await page.evaluate(() => document.getElementById('p')!.style.left)).toBe('');
+  expect(box.top).toBeGreaterThanOrEqual(100);
+});
+
 test('anchor: the name is added to an existing anchor-name list and the list comes back after close', async () => {
   await mount(basic());
   await page.evaluate(() => {

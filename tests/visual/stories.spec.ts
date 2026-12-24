@@ -62,7 +62,13 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 // each cell: their placements story runs with WebGL too. The snapshot waits until every one of their surfaces has its canvas.
 // The toolbars (S32) have an `overflow-open` story: the overflow menu of each bar is open in its picture, so it follows the overlay wait too.
 const TOOLBAR_OPEN_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
-const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
+// The open stories of the menu buttons, the context menu and the edit menu (S19) show a menu open in their picture: they follow the overlay wait and the menu rules.
+const S19_OPEN_STORIES = /^components-((pull-down-button|pop-up-button)--(open|webgl)|context-menu--(states|sizes|apple-preview|rtl|glass-levels|accessibility-.+)|edit-menu--(states|sizes|apple-ios-bar|apple-macos-menu|rtl|glass-levels|accessibility-.+))$/;
+// The stories of the colour well (S30) with its popover open, in its own shadow root. They follow the overlay wait. Like the other popovers they
+// have css pictures only, but for the `webgl` story (over a `glass-backdrop`), which has svg and, for the macOS shape, WebGL pictures.
+const COLOR_WELL_CSS_STORIES = /^components-color-well--(open|glass-levels)$/;
+const COLOR_WELL_WEBGL_STORY = /^components-color-well--webgl$/;
+const OVERLAY_STORIES = /^components-color-well--(open|glass-levels|webgl)$|^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
 // the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
 const TOOLBAR_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar|toolbar-group)--/;
@@ -73,14 +79,20 @@ const TOOLBAR_SVG_STORIES = /^components-(toolbar|bottom-toolbar)--sizes$|^compo
 // by side and has no toolbar variants: its cells ask for their renderer themselves.)
 // The menu (S10) is on the popover base and has the same picture cost, so its stories follow the same rule: css pictures of all of them,
 // svg and WebGL pictures of the `sections` story (a section title, separators, a destructive row) in both platforms.
-const MENU_STORIES = /^components-menu(-item|-section)?--/;
-const POPOVER_STORIES = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
-const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$/;
+// The S19 open stories are menus too: css pictures of all, svg and WebGL pictures only where the story is listed in POPOVER_WEBGL_STORIES:
+// the `sizes` story of the context and edit menu and the `webgl` story of the two menu buttons (the button and its open menu over a
+// `glass-backdrop`). WebGL also needs the story in WEBGL_STORIES.
+const MENU_STORIES_BASE = /^components-menu(-item|-section)?--/;
+const MENU_STORIES = { test: (id: string): boolean => MENU_STORIES_BASE.test(id) || S19_OPEN_STORIES.test(id) };
+const POPOVER_STORIES_BASE = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
+const POPOVER_STORIES = { test: (id: string): boolean => POPOVER_STORIES_BASE.test(id) || S19_OPEN_STORIES.test(id) };
+const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
-    if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id) && !COLOR_WELL_WEBGL_STORY.test(story.id)) continue;
     if (renderer === 'svg' && POPOVER_STORIES.test(story.id) && !POPOVER_WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'svg' && COLOR_WELL_CSS_STORIES.test(story.id)) continue;
     if (renderer === 'svg' && TOOLBAR_STORIES.test(story.id) && !TOOLBAR_SVG_STORIES.test(story.id)) continue;
     for (const platform of PLATFORMS) {
       // The iOS pill draws a faint ghost outline beside its side arrows with WebGL (a renderer defect, to be fixed on its own) and
@@ -88,6 +100,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
       // TODO(S09-known-1, docs/open-questions.md): the iOS WebGL ghost outline beside the side arrows of the iOS popover shape
       // (stories `components-popover--placements` and `components-popover-tip--placements`). Fix it in the glass renderer, then
       // remove this skip and add the iOS WebGL baselines.
+      if (renderer === 'webgl' && platform === 'ios' && COLOR_WELL_WEBGL_STORY.test(story.id)) continue;
       if (renderer === 'webgl' && platform === 'ios' && POPOVER_STORIES.test(story.id) && !MENU_STORIES.test(story.id)) continue;
       for (const scheme of SCHEMES) {
         test(`${story.id} ${platform} ${scheme} ${renderer}`, async ({ page, browserName }) => {
@@ -98,10 +111,14 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
             if (POPOVER_WEBGL_STORIES.test(story.id)) {
               // Every surface inside an open popover or tip that follows the toolbar (or asks for WebGL itself), all drawn by WebGL.
               await page.waitForFunction(() => {
-                const surfaces = [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu')]
+                const surfaces = [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu, glass-context-menu, glass-edit-menu')]
                   .filter((popover) => popover.matches(':popover-open') && [null, 'webgl'].includes(popover.getAttribute('renderer')))
                   .map((popover) => popover.shadowRoot?.querySelector('glass-surface'));
-                return surfaces.length > 0 && surfaces.every((surface) => surface?.shadowRoot?.querySelector('.layer canvas'));
+                // The menu buttons draw glass too.
+                const buttons = [...document.querySelectorAll('glass-pull-down-button, glass-pop-up-button')].map((button) =>
+                  button.shadowRoot?.querySelector('glass-surface'),
+                );
+                return surfaces.length > 0 && [...surfaces, ...buttons].every((surface) => surface?.shadowRoot?.querySelector('.layer canvas'));
               });
             } else {
               // The surfaces can sit inside other shadow roots (the sheet draws its own), so every root is searched.
@@ -150,7 +167,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               return bars.length > 0 && bars.every((bar) => bar.shadowRoot?.querySelector('.menu')?.matches(':popover-open'));
             });
           }
-          if (OVERLAY_STORIES.test(story.id)) {
+          if (OVERLAY_STORIES.test(story.id) || S19_OPEN_STORIES.test(story.id)) {
             // A popover fades and scales in when it opens: take the picture once every animation, also in shadow roots, has ended.
             await page.waitForFunction(() => {
               const running = (animation: Animation) => animation.pending || animation.playState === 'running';
@@ -166,7 +183,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
               () =>
                 new Promise<void>((resolve) => {
                   const read = () =>
-                    [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu')]
+                    [...document.querySelectorAll('glass-popover, glass-popover-tip, glass-menu, glass-context-menu, glass-edit-menu')]
                       .map((popover) => {
                         const surface = popover.shadowRoot?.querySelector('glass-surface');
                         const layer = surface?.shadowRoot?.querySelector<HTMLElement>('.layer');

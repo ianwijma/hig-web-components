@@ -100,7 +100,8 @@ function offset(index = 0) {
   return page.evaluate((i) => {
     const row = document.querySelectorAll('glass-list-row')[i] as HTMLElement;
     const box = row.shadowRoot!.querySelector('.row') as HTMLElement;
-    return Math.round((box.getBoundingClientRect().left - row.getBoundingClientRect().left) * 10) / 10;
+    // `+ 0` turns -0 (a rounded tiny negative offset) into 0: `toBe(0)` tells them apart.
+    return Math.round((box.getBoundingClientRect().left - row.getBoundingClientRect().left) * 10) / 10 + 0;
   }, index);
 }
 

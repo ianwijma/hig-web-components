@@ -18,6 +18,44 @@ const dispatch = (id: string, checked: boolean, types: string[]) =>
 
 const checked = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLInputElement).checked, id);
 
+test('S30: a colour well and picker on one v-model follow each other, a refused colour goes back, and the image well gives the file name', async () => {
+  await h.mount('ColorImage');
+  const values = () =>
+    h.page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.vueFixture.state.tint, well: of('well'), picker: of('picker'), fixed: of('fixed') };
+    });
+  expect(await values()).toEqual({ state: '#0088ff', well: '#0088ff', picker: '#0088ff', fixed: '#112233' });
+  expect(await h.page.getByRole('grid', { name: 'Raster' }).count()).toBe(1);
+  await h.page.locator('#picker .cell').first().click();
+  await h.settle();
+  expect(await values()).toEqual({ state: '#ffffff', well: '#ffffff', picker: '#ffffff', fixed: '#112233' });
+  // The app never takes a colour from this one.
+  await h.page.locator('#fixed .cell').first().click();
+  await h.settle();
+  expect((await values()).fixed).toBe('#112233');
+  // A pick in the open well goes back to the model, and from there to the picker.
+  await h.page.locator('#well').click();
+  await h.page.waitForTimeout(700);
+  await h.page.locator('#well .cell').nth(11).click();
+  await h.settle();
+  expect(await values()).toMatchObject({ state: '#000000', well: '#000000', picker: '#000000' });
+  await h.page.keyboard.press('Escape');
+  await h.page.waitForTimeout(700);
+  await h.page.evaluate(() => void (window.vueFixture.state.tint = '#ABCDEF'));
+  await h.settle();
+  expect(await values()).toMatchObject({ well: '#abcdef', picker: '#abcdef' });
+  await h.page.locator('#photo input').setInputFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await h.settle();
+  expect((await h.state()).photo).toBe('cat.png');
+  // An empty model clears the file.
+  await h.page.evaluate(() => void (window.vueFixture.state.photo = ''));
+  await h.settle();
+  expect(await h.page.evaluate(() => (document.getElementById('photo') as unknown as { file: File | null }).file)).toBe(null);
+  expect((await h.state()).events).toEqual(['picker', 'well', 'photo']);
+  expect(h.messages).toEqual([]);
+});
+
 test('S17: a tree and a column view on one v-model follow each other', async () => {
   await h.mount('Hierarchy');
   const values = () =>
@@ -33,6 +71,27 @@ test('S17: a tree and a column view on one v-model follow each other', async () 
   await h.settle();
   expect(await values()).toEqual({ state: 'notes', tree: 'notes', columns: ['docs', 'notes'] });
   expect((await h.state()).events).toEqual(['columns', 'tree']);
+  expect(h.messages).toEqual([]);
+});
+
+test('S26: v-model of a digit entry: typing and the app both set it, change fires once; the accessory gets its props', async () => {
+  await h.mount('Code', { code: '12' });
+  const value = () => h.page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);
+  expect(await value()).toBe('12');
+  await h.page.locator('#code input').focus();
+  await h.page.keyboard.type('34');
+  await h.page.waitForFunction(() => window.vueFixture.state.events.length === 1);
+  await h.settle();
+  expect(await h.state()).toMatchObject({ code: '1234', events: ['change'] });
+  await h.page.evaluate(() => (window.vueFixture.state.code = '9'));
+  await h.settle();
+  expect(await value()).toBe('9');
+  expect((await h.state()).events).toEqual(['change']);
+  const props = await h.page.evaluate(() => {
+    const [code, bar] = ['code', 'bar'].map((id) => document.getElementById(id) as unknown as Record<string, unknown> & HTMLElement);
+    return [code!.length, code!.secure, bar!.htmlFor, bar!.shadowRoot!.querySelector('.bar')!.ariaLabel];
+  });
+  expect(props).toEqual([4, true, 'code', 'PIN tools']);
   expect(h.messages).toEqual([]);
 });
 
@@ -338,5 +397,83 @@ test('the wrapper logs no warning', async () => {
   await h.mount('Model');
   await h.page.locator('#sw').click();
   await h.settle();
+  expect(h.messages).toEqual([]);
+});
+
+// S19 B2: the pop-up button is a value control (a string `value`), so v-model works like it does for the text controls.
+
+const popValue = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLElement & { value: string }).value, id);
+const popLabel = (id: string) =>
+  h.page.evaluate((i) => document.querySelector(i)!.shadowRoot!.querySelector('.label')!.textContent!.replace(/\s+/g, ' ').trim(), id);
+const popFormData = () =>
+  h.page.evaluate(() => new URLSearchParams(new FormData(document.querySelector('#f') as HTMLFormElement) as never).toString());
+
+/** Opens the menu of a pop-up button with a click and chooses the item with the given id. */
+async function choose(button: string, item: string): Promise<void> {
+  await h.page.locator(button).click();
+  await h.page.waitForFunction((i) => (document.querySelector(i) as HTMLElement).matches(':popover-open'), button === '#pop' ? '#m' : '#m2');
+  await h.page.locator(item).click();
+  await h.settle();
+}
+
+test('S19 B2: the model is the value of the pop-up button, and its label, and the form data', async () => {
+  await h.mount('PopUpButtonValue');
+  expect(await popValue('#pop')).toBe('p');
+  expect(await popLabel('#pop')).toBe('Pear');
+  expect(await popFormData()).toBe('fruit=p&second=a');
+});
+
+test('S19 B2: a choice of the user updates the v-model, once', async () => {
+  await h.mount('PopUpButtonValue');
+  await choose('#pop', '#ia');
+  const state = await h.state();
+  expect(state.choice).toBe('a');
+  expect(await popValue('#pop')).toBe('a');
+  expect(await popLabel('#pop')).toBe('Apple');
+  expect(await popFormData()).toBe('fruit=a&second=a');
+  // The second button reports each update.
+  await choose('#pop2', '#jp');
+  expect((await h.state()).choiceEmits).toEqual(['p']);
+  expect((await h.state()).choice2).toBe('p');
+});
+
+test('S19 B2: the app sets the model from outside: the element follows and no input or change fires', async () => {
+  await h.mount('PopUpButtonValue');
+  await h.page.evaluate(() => {
+    const log: string[] = [];
+    (window as unknown as { log: string[] }).log = log;
+    for (const type of ['input', 'change']) document.querySelector('#pop')!.addEventListener(type, () => log.push(type));
+  });
+  await h.page.evaluate(() => (window.vueFixture.state.choice = 'z'));
+  await h.settle();
+  expect(await popValue('#pop')).toBe('z');
+  expect(await popLabel('#pop')).toBe('Plum');
+  expect(await h.page.evaluate(() => (window as unknown as { log: string[] }).log)).toEqual([]);
+  expect(await h.page.evaluate(() => (document.querySelector('#iz') as HTMLElement & { checked: boolean }).checked)).toBe(true);
+});
+
+test('S19 B2: the app refuses the update: the element flips back to the model', async () => {
+  await h.mount('PopUpButtonValue', { refuse: true });
+  await choose('#pop2', '#jp');
+  const state = await h.state();
+  expect(state.choiceEmits).toEqual(['p']);
+  expect(state.choice2).toBe('a');
+  expect(await popValue('#pop2')).toBe('a');
+  expect(await popLabel('#pop2')).toBe('Apple');
+});
+
+test('S19 B2: form.reset() returns the pop-up button to its first item and the model follows', async () => {
+  await h.mount('PopUpButtonValue');
+  await choose('#pop', '#iz');
+  expect((await h.state()).choice).toBe('z');
+  await h.page.locator('#native-reset').click();
+  await h.page.waitForFunction(() => window.vueFixture.state.choice === 'a', undefined, { timeout: 2000 });
+  expect(await popValue('#pop')).toBe('a');
+  expect(await popFormData()).toBe('fruit=a&second=a');
+});
+
+test('S19 B2: the pop-up button wrapper logs no warning', async () => {
+  await h.mount('PopUpButtonValue');
+  await choose('#pop', '#ia');
   expect(h.messages).toEqual([]);
 });
