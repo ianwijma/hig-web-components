@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassDigitEntry, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -240,6 +240,37 @@ const FILES = [
   { id: 'readme', label: 'Readme' },
 ];
 
+const COLOR_STRINGS = { grid: 'Raster' };
+
+/** A colour well and picker that share one controlled value, a picker whose value never changes, and an image well (S30). */
+function ColorImage() {
+  const [tint, setTint] = useState('#0088ff');
+  fixture.seen.state = tint;
+  return (
+    <div>
+      <GlassColorWell id="well" aria-label="Tint" value={tint} onInput={(e) => setTint(e.currentTarget.value)} onChange={() => bump('well')} />
+      <GlassColorPicker
+        id="picker"
+        aria-label="Picker"
+        strings={COLOR_STRINGS}
+        value={tint}
+        // The picker changes live: a controlled value is enforced after every `input`, so it is taken there, as with the slider.
+        onInput={(e) => setTint(e.currentTarget.value)}
+        onChange={() => bump('picker')}
+      />
+      <GlassColorPicker id="fixed" aria-label="Fixed" value="#112233" onChange={() => bump('fixed')} />
+      <GlassImageWell
+        id="photo"
+        aria-label="Photo"
+        onChange={(e) => {
+          bump('photo');
+          fixture.seen.photo = e.currentTarget.file?.name;
+        }}
+      />
+    </div>
+  );
+}
+
 /** A tree and a column view that share one controlled value (S17). */
 function Hierarchy() {
   const [file, setFile] = useState('notes');
@@ -295,6 +326,7 @@ function Code({ mode }: { mode: string }) {
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
   code: (o) => <Code mode={o.mode as string} />,
   hierarchy: () => <Hierarchy />,
+  colorImage: () => <ColorImage />,
   field: (o) => <Field mode={o.mode as string} />,
   // property or attribute, for each kind of prop
   props: (o) => (

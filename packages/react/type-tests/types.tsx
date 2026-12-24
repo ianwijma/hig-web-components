@@ -13,6 +13,9 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassColorPicker,
+  GlassColorWell,
+  GlassImageWell,
   GlassAccordion,
   GlassDigitEntry,
   GlassDisclosureButton,
@@ -267,6 +270,21 @@ export const rating = (
     ref={(el: GlassRatingElement | null) => void el?.checkValidity()}
   />
 );
+
+// S30: the colour controls take a hex value and their texts; the image well takes and gives a `File`.
+export const colorAndImage = (
+  <>
+    <GlassColorPicker name="tint" view="spectrum" alpha defaultValue="#0088ff80" strings={{ grid: 'Raster', colorName: (hex) => hex }} onInput={(e) => e.currentTarget.value} />
+    <GlassColorWell name="tint" value="#0088ff" strings={{ title: 'Farben' }} onChange={(e) => e.currentTarget.value} aria-label="Tint" />
+    <GlassImageWell name="photo" src="/a.jpg" alt="Old" accept="image/png" fit="cover" required clearLabel="Remove" onChange={(e) => e.currentTarget.file?.size} aria-label="Photo" />
+  </>
+);
+
+// @ts-expect-error there are three views
+export const wrongPickerView = <GlassColorPicker view="wheel" />;
+
+// @ts-expect-error a picture fits by `contain` or `cover`
+export const wrongImageWellFit = <GlassImageWell fit="fill" />;
 
 // @ts-expect-error the number of stars is a number
 export const wrongRatingMax = <GlassRating max="five" />;
