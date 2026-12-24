@@ -87,7 +87,7 @@ const MENU_STORIES = { test: (id: string): boolean => MENU_STORIES_BASE.test(id)
 const POPOVER_STORIES_BASE = /^components-(popover(-tip)?|menu(-item|-section)?)--/;
 const POPOVER_STORIES = { test: (id: string): boolean => POPOVER_STORIES_BASE.test(id) || S19_OPEN_STORIES.test(id) };
 const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id) && !COLOR_WELL_WEBGL_STORY.test(story.id)) continue;

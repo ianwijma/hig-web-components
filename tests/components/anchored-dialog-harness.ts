@@ -1,4 +1,4 @@
-// Shared by action-sheet.test.ts and activity-view.test.ts: the bundle, the page and small helpers. BROWSER picks the engine (default chromium).
+// Shared by action-sheet.test.ts, activity-view.test.ts and panel.test.ts: the bundle, the page and small helpers. BROWSER picks the engine (default chromium).
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type BrowserContext, type BrowserContextOptions, chromium, firefox, type Page, webkit } from '@playwright/test';

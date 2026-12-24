@@ -41,6 +41,7 @@ import {
   onStackChange,
   modalsOver,
   parentFor,
+  raiseModal,
   registerModal,
   unregisterModal,
   type ManagedModal,
@@ -75,6 +76,12 @@ export interface ModalControllerOptions {
    * dialog too). A dialog that is not switchable is a native modal, and `setModal()` does nothing. Default: `false`.
    */
   switchable?: () => boolean;
+  /**
+   * Read when the dialog opens. A modeless dialog (a floating panel, S22) is never modal: it opens in the top layer like a
+   * switchable one that is not modal (no inert page, no scroll lock, no scrim, no light dismiss, Esc only from inside), closes
+   * no other dialog when it opens, and can be put on top again with {@link ModalController.raise}. Default: `false`.
+   */
+  modeless?: () => boolean;
   /** Called after the dialog became modal or non-modal by itself, or by `setModal()` (also the delayed one that waited for a modal above). */
   modalChanged?: () => void;
 }
@@ -184,6 +191,10 @@ export class ModalController implements ReactiveController {
   #modal = true;
   /** This session is switchable: the dialog is a non-modal dialog in the top layer all along, and `#modal` is what the controller makes of it. */
   #emulated = false;
+  /** This session is modeless: an emulated dialog that is never modal. */
+  #modeless = false;
+  /** {@link raise} runs. */
+  #raising = false;
   /** Lets the page behind go again (it is inert while an emulated dialog is modal). */
   #inert: InertHold | null = null;
   /** Stops listening to the stack while the page is held (a layer that opens above must be let through). */
@@ -218,12 +229,16 @@ export class ModalController implements ReactiveController {
       get native(): boolean {
         return !controller.#emulated;
       },
+      get modeless(): boolean {
+        return controller.#modeless;
+      },
       get closing(): boolean {
         return controller.#state === 'closing';
       },
       requestClose: () => controller.requestClose(),
       close: () => controller.close(),
       release: () => controller.#release(),
+      raise: () => controller.raise(),
     };
     host.addController(this);
   }
@@ -301,6 +316,7 @@ export class ModalController implements ReactiveController {
    * Does nothing while the dialog is closed or closing.
    */
   setModal(modal: boolean): void {
+    if (this.#modeless) return;
     this.#wantModal = modal;
     if (this.#state !== 'open' || !this.#dialog || !this.#emulated) return;
     if (modal === this.#modal) {
@@ -320,6 +336,38 @@ export class ModalController implements ReactiveController {
       return;
     }
     this.#applyModal(true);
+  }
+
+  /**
+   * Puts an open dialog that is not modal above the other dialogs that are not modal (a panel that is clicked comes to the
+   * front). The top layer has no order to set, so the dialog leaves it and enters it again: the host sees no event, the focus
+   * and the scroll positions stay. The dialogs that were opened inside it stay above it. Does nothing when it is on top
+   * already, when a modal is above it, and for a dialog that is modal.
+   */
+  raise(): void {
+    const dialog = this.#dialog;
+    if (this.#state !== 'open' || !dialog || !this.#emulated || this.#modal || this.#raising) return;
+    const over = modalsOver(this.#managed);
+    const children = modalsAbove(this.#managed);
+    if (over.some((other) => other.modal) || over.every((other) => children.includes(other))) return;
+    const focused = deepActiveElement();
+    const inside = focused !== null && flatContains(dialog, focused);
+    this.#holdSwap();
+    // The focus events below can ask for a raise again (a panel comes to the front when it gets the focus).
+    this.#raising = true;
+    try {
+      // `showPopover()` on a dialog moves the focus into it, which an inert dialog cannot take. With the focus inside, it is put back.
+      const inert = dialog.inert;
+      if (!inside) dialog.inert = true;
+      dialog.hidePopover();
+      dialog.showPopover();
+      if (!inside) dialog.inert = inert;
+      else if (focused instanceof HTMLElement && deepActiveElement() !== focused) focused.focus({ preventScroll: true });
+      raiseModal(this.#managed);
+    } finally {
+      this.#raising = false;
+    }
+    for (const child of children.reverse()) child.raise?.();
   }
 
   /** The stack changed: the switch to modal that was waiting for the modals above can go on when none is left. */
@@ -354,7 +402,8 @@ export class ModalController implements ReactiveController {
         dialog.setAttribute('aria-modal', 'true');
         // Dialogs above this one on the stack (a child, a sheet opened later, in a portal or beside it) stay reachable: the
         // elements that hold them are not made inert, now or when they open later.
-        this.#inert ??= inertOutside(dialog, (element) => modalsOver(this.#managed).some((above) => flatContains(element, above.host)));
+        // A modeless one (a panel) is out of reach under a modal, as it is under a native one.
+        this.#inert ??= inertOutside(dialog, (element) => modalsOver(this.#managed).some((above) => above.modeless !== true && flatContains(element, above.host)));
         this.#stopInertWatch ??= onStackChange(() => this.#inert?.refresh());
       }
       if (this.#options.scrollLock !== false && !this.#releaseScroll) this.#releaseScroll = lockScroll();
@@ -446,7 +495,7 @@ export class ModalController implements ReactiveController {
    */
   readonly #onDialogKeydown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    if (this.#modal && (modalsAbove(this.#managed).length === 0 || blockedAbove(this.#managed))) return;
+    if (this.#modal && (modalsOver(this.#managed).length === 0 || blockedAbove(this.#managed))) return;
     const dialog = this.#dialog;
     if (!dialog || hasOpenPopover(dialog) || hasOpenPicker()) return;
     event.preventDefault();
@@ -493,15 +542,16 @@ export class ModalController implements ReactiveController {
       return true;
     }
     const opener = deepActiveElement();
+    const toClose = (): ManagedModal[] => modalsToClose(this.#host, opener, this.#options.modeless?.() !== true);
     // A modal in its exit motion is never a parent: wait for it. Its dialog is closed afterwards, and the check is made again below.
-    for (let todo = modalsToClose(this.#host, opener); todo.length > 0; todo = modalsToClose(this.#host, opener)) {
+    for (let todo = toClose(); todo.length > 0; todo = toClose()) {
       for (const modal of todo) {
         const closed = await modal.requestClose();
         // A later call (a `close()` or another `show()`) decides.
         if (intent !== this.#intent) return this.#latestOpen;
         if (closed) continue;
         // A refusal, or the modal opened again meanwhile: when this host is inside it now, it is the parent.
-        if (modalsToClose(this.#host, opener).length > 0) return false;
+        if (toClose().length > 0) return false;
         break;
       }
     }
@@ -605,9 +655,10 @@ export class ModalController implements ReactiveController {
     nativeDialogToggle ??= probeDialogToggle();
     this.#refused = false;
     this.#closeAnnounced = false;
-    this.#modal = true;
-    this.#wantModal = true;
-    this.#emulated = this.#options.switchable?.() === true;
+    this.#modeless = this.#options.modeless?.() === true;
+    this.#modal = !this.#modeless;
+    this.#wantModal = this.#modal;
+    this.#emulated = this.#modeless || this.#options.switchable?.() === true;
     this.#owedOpenToggle = nativeDialogToggle;
     this.#listenToToggle(dialog);
     // A dialog that closed as a popover keeps the attribute until its `close` came (see #dropPopover): `showModal()` needs
@@ -639,6 +690,8 @@ export class ModalController implements ReactiveController {
       if (dialog.open) dialog.close();
       dialog.removeAttribute('popover');
       this.#emulated = false;
+      this.#modeless = false;
+      this.#modal = true;
       return false;
     }
     if (this.#emulated) {
@@ -671,11 +724,14 @@ export class ModalController implements ReactiveController {
       this.#pointerTarget.addEventListener('pointerup', this.#onPointerUp as EventListener);
     }
     this.#applyModalState(dialog);
-    registerModal(this.#managed, parentFor(this.#host, opener));
+    // A modeless dialog belongs to a dialog only when it sits inside it, not when a button in there opened it.
+    registerModal(this.#managed, parentFor(this.#host, this.#modeless ? null : opener));
     // A re-render that removes the dialog while the host stays ends the session (no `close` comes from the browser).
     this.#observer = new MutationObserver(() => this.#checkDialog());
     this.#observer.observe(dialog.getRootNode(), { childList: true, subtree: true });
     focusAutofocus(dialog);
+    // A modal is open and this dialog is out of its reach: it cannot take the focus, and the browser took it from the modal.
+    if (this.#modeless && opener instanceof HTMLElement && deepActiveElement() === null) opener.focus({ preventScroll: true });
     return true;
   }
 
@@ -859,6 +915,7 @@ export class ModalController implements ReactiveController {
     this.#modal = true;
     this.#wantModal = true;
     this.#emulated = false;
+    this.#modeless = false;
   }
 
   /**
@@ -930,10 +987,16 @@ export class ModalController implements ReactiveController {
   readonly #onPointerUp = (event: PointerEvent): void => {
     const pressed = this.#pressedBackdrop;
     this.#pressedBackdrop = false;
-    // With `closedby` the browser light-dismisses, unless a dialog that is not modal was opened inside this one (it is the
+    // With `closedby` the browser light-dismisses, unless a dialog that is not modal was opened over this one (it is the
     // last opened dialog, and its `closedby` is `none`).
-    if (this.#nativeClosedBy && modalsAbove(this.#managed).length === 0) return;
-    if (this.#modal && pressed && event.button === 0 && onBackdrop(this.#dialog, event, this.#emulated) && !blockedAbove(this.#managed)) void this.requestClose();
+    if (this.#nativeClosedBy && modalsOver(this.#managed).length === 0) return;
+    // A press on a dialog drawn over this one is not a press on the backdrop, also when that dialog is out of reach (a panel): the
+    // press then lands on the page behind it, so the box decides.
+    const onOther = modalsOver(this.#managed).some(({ dialog }) => {
+      const box = dialog.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    });
+    if (this.#modal && pressed && !onOther && event.button === 0 && onBackdrop(this.#dialog, event, this.#emulated) && !blockedAbove(this.#managed)) void this.requestClose();
   };
 
   /**
