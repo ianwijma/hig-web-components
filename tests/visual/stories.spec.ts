@@ -64,7 +64,10 @@ test('a camelCase control reaches the real attribute', async ({ page, browserNam
 const TOOLBAR_OPEN_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The open stories of the menu buttons, the context menu and the edit menu (S19) show a menu open in their picture: they follow the overlay wait and the menu rules.
 const S19_OPEN_STORIES = /^components-((pull-down-button|pop-up-button)--(open|webgl)|context-menu--(states|sizes|apple-preview|rtl|glass-levels|accessibility-.+)|edit-menu--(states|sizes|apple-ios-bar|apple-macos-menu|rtl|glass-levels|accessibility-.+))$/;
-const OVERLAY_STORIES = /^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
+// The colour well (S30) has an `open` story: its popover, in its own shadow root, is open in the picture. It follows the overlay wait, and has
+// css pictures only, like the other popovers.
+const COLOR_WELL_OPEN_STORY = /^components-color-well--open$/;
+const OVERLAY_STORIES = /^components-color-well--open$|^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
 // the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
 const TOOLBAR_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar|toolbar-group)--/;
@@ -88,6 +91,7 @@ for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id)) continue;
     if (renderer === 'svg' && POPOVER_STORIES.test(story.id) && !POPOVER_WEBGL_STORIES.test(story.id)) continue;
+    if (renderer === 'svg' && COLOR_WELL_OPEN_STORY.test(story.id)) continue;
     if (renderer === 'svg' && TOOLBAR_STORIES.test(story.id) && !TOOLBAR_SVG_STORIES.test(story.id)) continue;
     for (const platform of PLATFORMS) {
       // The iOS pill draws a faint ghost outline beside its side arrows with WebGL (a renderer defect, to be fixed on its own) and

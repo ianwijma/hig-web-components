@@ -996,6 +996,18 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - `glass-full-screen-cover` extends `GlassDialogBase`: an opaque dialog that fills the window, no glass, no drag (as SwiftUI `fullScreenCover`). The content (`part="content"`) scrolls and is padded by the safe areas (`--glass-full-screen-cover-padding-*`). Enter slides up, exit slides down (`spring.smooth`), a fade under Reduce Motion. `closedby` default `closerequest`. Focus trap, focus return, inert page and scroll lock come from the modal layer.
 - Tests: `tests/components/{page-sheet,form-sheet,full-screen-cover}.test.ts` (shared suite `page-sheet-suite.ts`; G3 settings in `sheet-variants-settings.test.ts`; fixtures `page-sheet-fixture.ts`, `full-screen-cover-fixture.ts`); stories use `stories/overlay/card-sheet-preview.ts` and `full-screen-cover-preview.ts`.
 
+## 53. Colour and image (S30)
+
+- Tags: `glass-color-picker` (C2-13), `glass-color-well` (C2-12) and `glass-image-well` (C2-18), all `FormAssociatedMixin(GlassElement)`. Colour maths (hex, HSL, the grid) is in `src/color/color-value.ts`.
+- None of them returns a `nativeControl` to the form mixin: the picker and the colour well have none, and the `value` of a file input cannot be set. The image well keeps its native input in step itself and works out `required` itself (the browser's own message for a file input).
+- Events: native only. The parts inside the picker fire their own `input` and `change` (a switch of the view, a half typed number); the base of the picker stops them all, and the picker fires one `input` per new colour and one `change` per commit (end of a drag, key press, click, leaving a field). The colour well lets the composed `input` of its picker through and fires `change` again.
+- Value (D: S30-c): `sanitizeValue` always gives `#rrggbb`, or `#rrggbbaa` with `alpha`. The picker keeps hue, saturation and lightness next to the value, because a hex value forgets the hue of black, white and grey.
+- Colours and positions are custom properties written through the CSSOM in `updated()`, never a `style` attribute (CSP, section 40). Colour surfaces set `forced-color-adjust: none`. `checkerboard` (exported by the picker styles) goes behind a see-through colour; it is a plain `conic-gradient`, because Firefox distorts a small repeating one.
+- Colour sliders are plain `glass-slider`s: the picker overrides their size tokens and paints `::part(track)`.
+- Colour well (D: S30-d): a native `<button>`, because WebKit's Tab skips `<input type="color">` whatever its `tabindex`. It is not drawn (`opacity: 0`) and is as large as the hit target; the ring is on the base. Focus goes into the picker on `toggle` and back to the button on `beforetoggle`, because Chromium leaves it in the popover while that fades out.
+- Image well: the native file input covers the box, so click, Space and Enter open the file dialog (the keyboard way of a drop, P11). Drops go through `DragAndDrop.target()` (section 21). The chosen file is also put in the native input (`DataTransfer`), so assistive technology reads its name. The object URL is made on render and released on change and disconnect.
+- Tests: `tests/color/`, `tests/components/color-picker.test.ts`, `color-well.test.ts`, `image-well.test.ts` (shared `color-image-harness.ts`), in three engines. Axe: no exception was added.
+
 ## 49. Tree and column view (S17)
 
 ### Tree
