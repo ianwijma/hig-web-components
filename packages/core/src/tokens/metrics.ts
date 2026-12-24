@@ -328,6 +328,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'keyboard-accessory-margin', ios: 8, macos: 8, ref: 'S26 PROVISIONAL, no Apple number' },
   { name: 'keyboard-accessory-inline', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
   { name: 'keyboard-accessory-gap', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
+  // Command palette (S31): the least room to the edges of the window, and the padding round the commands. Spotlight is not in the kit.
+  { name: 'command-palette-margin', ios: 8, macos: 20, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-padding', ios: 8, macos: 8, ref: 'S31 PROVISIONAL, no Apple number' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -414,6 +417,7 @@ export const DERIVED_RADII: readonly DerivedRadius[] = Object.freeze([
   { name: 'menu-inner', outer: 'menu', padding: 'menu-block' },
   { name: 'sheet-inner', outer: 'sheet', padding: 'content' },
   { name: 'alert-inner', outer: 'alert', padding: 'alert' },
+  { name: 'command-palette-inner', outer: 'popover', padding: 'command-palette-padding' },
 ]);
 
 /**
@@ -745,6 +749,12 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'digit-entry-dot-large', ios: 15, macos: 12, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
   // Keyboard accessory (S26): the least height of the bar, a little lower than the tab accessory. It grows with its content.
   { name: 'keyboard-accessory-height', ios: 48, macos: 36, ref: 'S26 PROVISIONAL, no Apple number' },
+  // Command palette (S31), Spotlight style. Spotlight is not in the kit, so every value is PROVISIONAL: the widest it gets, the height
+  // of the search row and of one command, and the height at which the commands start to scroll.
+  { name: 'command-palette-width', ios: 640, macos: 640, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-field-height', ios: 56, macos: 52, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-row-height', ios: 48, macos: 36, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-list-height', ios: 420, macos: 380, ref: 'S31 PROVISIONAL, no Apple number' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */

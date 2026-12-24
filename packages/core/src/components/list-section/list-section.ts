@@ -30,6 +30,7 @@ import { listSectionStyles } from './list-section.styles';
  * @csspart rows - The box round the rows (fill, radius and border of grouped lists).
  * @csspart footer - The wrapper of the footer slot.
  *
+ * @cssstate filtered-out - The search of a command palette left out every row of the section: it takes no room.
  * @cssstate platform-ios - The resolved platform is iOS.
  * @cssstate platform-macos - The resolved platform is macOS.
  *
@@ -60,6 +61,11 @@ export class GlassListSection extends GlassElement {
   get #nested(): boolean {
     const owner = findRowOwner(this);
     return owner !== null && !owner.rowsSelectable;
+  }
+
+  /** @internal Called by an owner that filters its rows (S31): no row of the section is left, so it takes no room. */
+  _setFilteredOut(out: boolean): void {
+    this.setCustomState('filtered-out', out);
   }
 
   protected override willUpdate(changed: PropertyValues): void {

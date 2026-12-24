@@ -1,6 +1,36 @@
 // Key parser of glass-kbd (S03 part K): tokens, order, glyphs, names. No browser.
 import { expect, test } from 'bun:test';
-import { parseKeys, spokenKeys } from '../../packages/core/src/interaction/keys';
+import { matchesKeys, parseKeys, spokenKeys } from '../../packages/core/src/interaction/keys';
+
+/** A `keydown`, as far as {@link matchesKeys} reads it. */
+const press = (key: string, code: string, held: Partial<Record<'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey', boolean>> = {}): KeyboardEvent =>
+  ({ key, code, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...held }) as KeyboardEvent;
+
+test('matchesKeys: exactly the modifiers and the key', () => {
+  expect(matchesKeys(press('k', 'KeyK', { ctrlKey: true }), 'ctrl+k')).toBe(true);
+  // Caps Lock types a capital.
+  expect(matchesKeys(press('K', 'KeyK', { ctrlKey: true }), 'ctrl+k')).toBe(true);
+  expect(matchesKeys(press('K', 'KeyK', { ctrlKey: true, shiftKey: true }), 'ctrl+k')).toBe(false);
+  expect(matchesKeys(press('K', 'KeyK', { ctrlKey: true, shiftKey: true }), 'ctrl+shift+k')).toBe(true);
+  expect(matchesKeys(press('k', 'KeyK'), 'ctrl+k')).toBe(false);
+  expect(matchesKeys(press('k', 'KeyK', { metaKey: true }), 'cmd+k')).toBe(true);
+  expect(matchesKeys(press('j', 'KeyJ', { ctrlKey: true }), 'ctrl+k')).toBe(false);
+  expect(matchesKeys(press('Control', 'ControlLeft', { ctrlKey: true }), 'ctrl')).toBe(false);
+  expect(matchesKeys(press('k', 'KeyK'), '')).toBe(false);
+});
+
+test('matchesKeys: other layouts, Option, Shift with a digit, and named keys', () => {
+  expect(matchesKeys(press('л', 'KeyK', { ctrlKey: true }), 'ctrl+k')).toBe(true);
+  expect(matchesKeys(press('˚', 'KeyK', { altKey: true }), 'alt+k')).toBe(true);
+  // Dvorak: the key at the place of K types T, so it is not K.
+  expect(matchesKeys(press('t', 'KeyK', { ctrlKey: true }), 'ctrl+k')).toBe(false);
+  expect(matchesKeys(press('!', 'Digit1', { ctrlKey: true, shiftKey: true }), 'ctrl+shift+1')).toBe(true);
+  expect(matchesKeys(press('!', 'Digit1', { ctrlKey: true, shiftKey: true }), 'ctrl+1')).toBe(false);
+  expect(matchesKeys(press('?', 'Slash', { shiftKey: true }), '?')).toBe(true);
+  expect(matchesKeys(press(' ', 'Space', { ctrlKey: true }), 'ctrl+space')).toBe(true);
+  expect(matchesKeys(press('ArrowUp', 'ArrowUp', { altKey: true }), 'alt+up')).toBe(true);
+  expect(matchesKeys(press('F5', 'F5', { shiftKey: true }), 'f5')).toBe(false);
+});
 
 const apple = { apple: true, appleDevice: true } as const;
 const pc = { apple: false, appleDevice: false, meta: 'win' } as const;

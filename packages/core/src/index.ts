@@ -99,6 +99,8 @@ export { GlassActionSheet } from './components/action-sheet/action-sheet';
 export type { GlassActionSheetCancelButton, GlassActionSheetPresentation } from './components/action-sheet/action-sheet';
 export { GlassActivityView } from './components/activity-view/activity-view';
 export type { GlassActivityPresentation } from './components/activity-view/activity-view';
+export { GlassCommandPalette } from './components/command-palette/command-palette';
+export type { GlassCommandPaletteFilter } from './components/command-palette/command-palette';
 export { GlassButtonGroup } from './components/button-group/button-group';
 export type { GlassButtonGroupOrientation } from './components/button-group/button-group';
 export { GlassSurface } from './components/surface/surface';
@@ -398,7 +400,7 @@ export { MEDIUM_DETENT_FRACTION, parseDetents, pickDetent, resolveDetentHeights,
 export type { Detent, DetentLayout, DismissOptions, ParsedDetents, ResolvedDetent } from './overlay/detents';
 export { NAVIGATION_KEYS, navigationAction, hasPrimaryModifier, isApplePlatform } from './interaction/key-map';
 export type { GlassNavigationAction, GlassOrientation } from './interaction/key-map';
-export { parseKeys, spokenKeys } from './interaction/keys';
+export { matchesKeys, parseKeys, spokenKeys } from './interaction/keys';
 export type { GlassKeyOptions, GlassKeyPart } from './interaction/keys';
 export { setWindowMaterial, clearWindowMaterial } from './native-window/native-window';
 export type {

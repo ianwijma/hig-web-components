@@ -191,6 +191,8 @@ export const metricTokenStyles = css`
   --glass-space-keyboard-accessory-margin: 8px;
   --glass-space-keyboard-accessory-inline: 8px;
   --glass-space-keyboard-accessory-gap: 8px;
+  --glass-space-command-palette-margin: 8px;
+  --glass-space-command-palette-padding: 8px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 1000px;
   --glass-radius-field: 26px;
@@ -406,6 +408,10 @@ export const metricTokenStyles = css`
   --glass-size-digit-entry-dot-medium: calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-digit-entry-dot-large: calc(15 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-keyboard-accessory-height: 48px;
+  --glass-size-command-palette-width: 640px;
+  --glass-size-command-palette-field-height: 56px;
+  --glass-size-command-palette-row-height: 48px;
+  --glass-size-command-palette-list-height: 420px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
@@ -472,6 +478,7 @@ export const metricTokenStyles = css`
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
   --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
+  --glass-radius-command-palette-inner: max(0px, calc(var(--glass-radius-popover) - var(--glass-space-command-palette-padding)));
   --glass-size-control-height: var(--glass-size-control-height-medium);
   --glass-space-control-inline: var(--glass-space-control-inline-medium);
   --glass-space-control-block: var(--glass-space-control-block-medium);
@@ -669,6 +676,8 @@ export const metricTokenStyles = css`
   --glass-space-keyboard-accessory-margin: 8px;
   --glass-space-keyboard-accessory-inline: 6px;
   --glass-space-keyboard-accessory-gap: 6px;
+  --glass-space-command-palette-margin: 20px;
+  --glass-space-command-palette-padding: 8px;
   --glass-radius-capsule: 1000px;
   --glass-radius-control: 6px;
   --glass-radius-field: 6px;
@@ -884,6 +893,10 @@ export const metricTokenStyles = css`
   --glass-size-digit-entry-dot-medium: calc(9 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-digit-entry-dot-large: calc(12 * var(--glass-text-unit, 0.0625rem) * var(--glass-text-scale, 1));
   --glass-size-keyboard-accessory-height: 36px;
+  --glass-size-command-palette-width: 640px;
+  --glass-size-command-palette-field-height: 52px;
+  --glass-size-command-palette-row-height: 36px;
+  --glass-size-command-palette-list-height: 380px;
   --glass-width-separator: 1px;
   --glass-width-field-ring: 1px;
   --glass-width-stroke: 0.5px;
@@ -950,6 +963,7 @@ export const metricTokenStyles = css`
   --glass-radius-menu-inner: max(0px, calc(var(--glass-radius-menu) - var(--glass-space-menu-block)));
   --glass-radius-sheet-inner: max(0px, calc(var(--glass-radius-sheet) - var(--glass-space-content)));
   --glass-radius-alert-inner: max(0px, calc(var(--glass-radius-alert) - var(--glass-space-alert)));
+  --glass-radius-command-palette-inner: max(0px, calc(var(--glass-radius-popover) - var(--glass-space-command-palette-padding)));
   --glass-size-control-height: var(--glass-size-control-height-medium);
   --glass-space-control-inline: var(--glass-space-control-inline-medium);
   --glass-space-control-block: var(--glass-space-control-block-medium);

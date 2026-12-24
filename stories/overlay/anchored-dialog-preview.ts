@@ -15,7 +15,7 @@ interface Framed extends HTMLElement {
  * The modal layer of a preview: the dialog opens as a plain (non-modal) dialog inside the frame, with no top layer,
  * no scroll lock and no stack. It answers what the dialog base asks of a layer.
  */
-class PreviewLayer {
+export class PreviewLayer {
   open = false;
   returnValue = '';
   readonly modal = true;
@@ -54,7 +54,7 @@ class PreviewLayer {
 }
 
 /** The frame (360 wide), what is behind the dialog, and the source an anchored dialog points at (`source-at` moves it). */
-const frameStyles = css`
+export const frameStyles = css`
   :host {
     display: block;
     position: relative;
@@ -108,12 +108,12 @@ const frameStyles = css`
   }
 `;
 
-function frame(content: TemplateResult): TemplateResult {
+export function frame(content: TemplateResult): TemplateResult {
   return html`<div class="behind" aria-hidden="true"></div><div class="dim" aria-hidden="true"></div><div class="source" aria-hidden="true"></div>${content}`;
 }
 
 /** A dialog in a frame takes no focus: the page has many of them, and the keyboard run of the stories starts from the start of the page. */
-function dropFocus(host: HTMLElement): void {
+export function dropFocus(host: HTMLElement): void {
   const inside = (document.activeElement && host.contains(document.activeElement) ? document.activeElement : host.shadowRoot?.activeElement) as HTMLElement | null;
   if (!inside) return;
   inside.blur();

@@ -13,7 +13,8 @@ export const listSectionStyles = css`
     color: var(--glass-color-label);
     font-family: var(--glass-font-sans);
   }
-  :host([hidden]) {
+  :host([hidden]),
+  :host(:state(filtered-out)) {
     display: none;
   }
   :host(:not(:last-of-type)) {

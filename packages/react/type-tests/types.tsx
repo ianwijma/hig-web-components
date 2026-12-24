@@ -14,6 +14,7 @@ import {
   GlassCollection,
   GlassCollectionItem,
   GlassAccordion,
+  GlassCommandPalette,
   GlassDigitEntry,
   GlassDisclosureButton,
   GlassDisclosureChevron,
@@ -51,6 +52,7 @@ import {
   GlassSurface,
   GlassToggleButton,
   type GlassAccordionElement,
+  type GlassCommandPaletteElement,
   type GlassDigitEntryElement,
   type GlassKeyboardAccessoryElement,
   type GlassDisclosureButtonElement,
@@ -455,6 +457,24 @@ export const wrongDigitLength = <GlassDigitEntry length="six" />;
 
 // @ts-expect-error the bar opens with the keyboard, not by a prop
 export const openAccessory = <GlassKeyboardAccessory open />;
+
+// The command palette (S31): rows are its children, `onClose` reads the command from the ref or the event.
+export const commandPalette = (
+  <GlassCommandPalette
+    shortcut="mod+k"
+    filter="none"
+    emptyLabel="Nothing found"
+    aria-label="Commands"
+    onInput={(e) => (e.currentTarget as GlassCommandPaletteElement).query}
+    onClose={() => {}}
+    ref={(el: GlassCommandPaletteElement | null) => void el?.show()}
+  >
+    <GlassListRow value="new" keywords="create add">New</GlassListRow>
+  </GlassCommandPalette>
+);
+
+// @ts-expect-error a filter that does not exist
+export const wrongPaletteFilter = <GlassCommandPalette filter="fuzzy" />;
 
 // The split view, its panes and the inspector (S36): numbers for the widths, `onToggle` gets a ToggleEvent, the refs are the element classes.
 const splitRef = createRef<GlassSplitViewElement>();
