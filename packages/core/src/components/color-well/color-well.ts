@@ -4,6 +4,7 @@ import { live } from 'lit/directives/live.js';
 import { GlassLabelController } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { BLACK, formatHex, parseHex } from '../../color/color-value';
+import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
 import { FocusRingController, focusRingStyles } from '../../interaction/focus-ring';
 import { PressController } from '../../interaction/press';
@@ -12,7 +13,7 @@ import { FormAssociatedMixin } from '../../mixins/form-associated';
 import { upgradeProperties } from '../../mixins/upgrade-properties';
 import { MotionController } from '../../motion/motion-controller';
 import type { MotionMap } from '../../motion/motion-map';
-import { GlassColorPicker, type GlassColorStrings } from '../color-picker/color-picker';
+import { GlassColorPicker, type GlassColorHexField, type GlassColorStrings } from '../color-picker/color-picker';
 import { GlassPopover } from '../popover/popover';
 import { colorWellStyles } from './color-well.styles';
 
@@ -75,6 +76,10 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
   @property({ type: Boolean, reflect: true })
   accessor alpha = false;
 
+  /** Where the picker shows its hex field: `always` (default), or `sliders`, only with the sliders, as Apple does. */
+  @property({ attribute: 'hex-field' })
+  accessor hexField: GlassColorHexField = 'always';
+
   /** The texts of the picker, all or some, and `title`, the name of the popover. Property only. The defaults are English. */
   @property({ attribute: false })
   accessor strings: GlassColorStrings | null = null;
@@ -87,6 +92,8 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
 
   constructor() {
     super();
+    // First of the host's click listeners: see `#onHostClick`.
+    this.addEventListener('click', this.#onHostClick);
     // "Tint, #0088ff": the field and its colour, like the pop-up button (S19-s).
     new GlassLabelController(this, () => this.#button, {
       nameSuffix: () => {
@@ -107,7 +114,7 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
   }
 
   override connectedCallback(): void {
-    upgradeProperties(this, ['alpha', 'strings']);
+    upgradeProperties(this, ['alpha', 'hexField', 'strings']);
     super.connectedCallback();
   }
 
@@ -167,7 +174,7 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
           @pointerdown=${this.#onPointerDown}
           @click=${this.#onClick}
         >
-          <span class="value">${this.strings?.colorName?.(this.value) ?? this.value}</span>
+          <span class="value">${this.strings?.colorName?.(this.value.slice(0, 7)) ?? this.value}</span>
         </button>
       </span>
       <glass-popover
@@ -184,6 +191,7 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
           part="picker"
           .value=${live(this.value)}
           .alpha=${this.alpha}
+          .hexField=${this.hexField}
           .strings=${this.strings}
           @input=${this.#onPickerInput}
           @change=${this.#onPickerChange}
@@ -195,6 +203,7 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
     super.updated(changed);
     // Through the CSSOM: a strict `style-src` CSP blocks a style attribute.
     this.#query('.base')?.style.setProperty('--_color', this.value);
+    this.#syncTextColour();
   }
 
   #close(): void {
@@ -211,6 +220,33 @@ export class GlassColorWell extends FormAssociatedMixin(GlassElement) {
   readonly #onPointerDown = (): void => {
     this.#openAtPress = this.#open;
   };
+
+  /** A click on the host itself comes from a `<label>` or from `click()`: pass it to the button once, so listeners see one click (section 27). */
+  readonly #onHostClick = (event: MouseEvent): void => {
+    if (event.composedPath()[0] !== this) return;
+    event.stopImmediatePropagation();
+    this.#button?.click();
+  };
+
+  /** Settings of the popover (the glass level) also decide the text colour of the picker. */
+  protected override settingAttributeChanged(): void {
+    super.settingAttributeChanged();
+    this.requestUpdate();
+  }
+
+  /**
+   * Text on `clear` glass is light in light mode too, because of its dark dim (G24b-t). The parts of the picker set their own colours
+   * from the colour scheme, so the picker gets the dark one while the popover is dimmed.
+   */
+  #syncTextColour(): void {
+    const popover = this.#popover;
+    if (!popover) return;
+    const { reducedTransparency, moreContrast } = this.#preferences.value;
+    const dimmed = resolveSetting(popover, 'glassLevel') === 'clear' && !reducedTransparency && !moreContrast;
+    const picker = this.#query('.picker')!;
+    if (dimmed) picker.setAttribute('color-scheme', 'dark');
+    else picker.removeAttribute('color-scheme');
+  }
 
   readonly #onClick = (): void => {
     if (this.#open) this.#close();

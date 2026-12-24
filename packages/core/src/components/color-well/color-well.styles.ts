@@ -100,6 +100,12 @@ export const colorWellStyles = css`
       inset 0 0 0 var(--glass-width-focus-ring-inner) color-mix(in srgb, var(--glass-color-accent) 50%, transparent);
   }
 
+  /* In a low window (a phone on its side) the grid and the spectrum get lower, so the picker stays in the window: what is left beside
+     the view control, the fields, the paddings and the well, which are together about seven fields high. */
+  .picker {
+    /* glass-allow-value: the height of the window, there is no token for it */
+    --_glass-color-panel-max: calc(100dvh - 7 * var(--glass-size-field-height) - var(--glass-space-content));
+  }
   /* As wide as its own token in the popover, and the whole width of a sheet. */
   .popover[data-glass-presentation='sheet'] .picker {
     inline-size: 100%;

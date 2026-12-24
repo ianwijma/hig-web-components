@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from '@playwright/test';
+import { type Browser, type BrowserContext, type BrowserContextOptions, chromium, firefox, type Page, webkit } from '@playwright/test';
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 
@@ -23,6 +23,8 @@ export type Control = HTMLElement & {
 
 export interface Harness {
   readonly page: Page;
+  /** Starts again with a page on a touch device (a coarse pointer). Call it before `mount`. */
+  touch(): Promise<void>;
   /** Puts the markup in the page and waits for every component in it. */
   mount(markup: string): Promise<void>;
   /** Records `input`, `change` and `invalid` that reach the form or body, with the value (or file name) at that moment. */
@@ -55,21 +57,28 @@ export function colorImageHarness(): Harness {
     });
     const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
     code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-    browser = await { chromium, webkit, firefox }[engineName].launch();
+    // The software rasteriser lets headless Chromium make a WebGL 2 context.
+    browser = await { chromium, webkit, firefox }[engineName].launch(
+      engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
+    );
   });
 
   afterAll(async () => {
     await browser?.close();
   });
 
-  beforeEach(async () => {
+  const newPage = async (options: BrowserContextOptions = {}): Promise<void> => {
     // Wide enough for the popover presentation. A context is needed because axe opens its own pages.
-    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 }, ...options });
     page = await context.newPage();
-    errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     await page.goto('about:blank');
     await page.addScriptTag({ content: code });
+  };
+
+  beforeEach(async () => {
+    errors = [];
+    await newPage();
   });
 
   afterEach(async () => {
@@ -80,6 +89,10 @@ export function colorImageHarness(): Harness {
   return {
     get page() {
       return page;
+    },
+    touch: async () => {
+      await context.close();
+      await newPage({ hasTouch: true, isMobile: engineName !== 'firefox' });
     },
     mount: (markup) =>
       page.evaluate(async (html) => {

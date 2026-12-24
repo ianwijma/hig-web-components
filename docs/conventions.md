@@ -1006,7 +1006,11 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Colour sliders are plain `glass-slider`s: the picker overrides their size tokens and paints `::part(track)`.
 - Colour well (D: S30-d): a native `<button>`, because WebKit's Tab skips `<input type="color">` whatever its `tabindex`. It is not drawn (`opacity: 0`) and is as large as the hit target; the ring is on the base. Focus goes into the picker on `toggle` and back to the button on `beforetoggle`, because Chromium leaves it in the popover while that fades out.
 - Image well: the native file input covers the box, so click, Space and Enter open the file dialog (the keyboard way of a drop, P11). Drops go through `DragAndDrop.target()` (section 21). The chosen file is also put in the native input (`DataTransfer`), so assistive technology reads its name. The object URL is made on render and released on change and disconnect.
-- Tests: `tests/color/`, `tests/components/color-picker.test.ts`, `color-well.test.ts`, `image-well.test.ts` (shared `color-image-harness.ts`), in three engines. Axe: no exception was added.
+- A click on the host of either well (a `<label>`, `el.click()`) goes to the inner control once, as in section 27.
+- Text on `clear` glass (G24b-t): the parts of the picker set their own colours from the colour scheme, so the colour well gives its picker `color-scheme="dark"` while the popover is dimmed. In a low window it also lowers the grid and the spectrum (`--_glass-color-panel-max`), so the picker stays in the window.
+- React: a controlled value is enforced after every `input` of a live control, so an app takes the colour in `onInput` (as with the slider), not only in `onChange`.
+- WebGL pictures need a declared backdrop, else a surface draws css: the `Webgl` story has one.
+- Tests: `tests/color/`, `tests/components/color-picker.test.ts`, `color-well.test.ts`, `image-well.test.ts`, `color-image-settings.test.ts` (settings, live renderer switch, touch targets; shared `color-image-harness.ts`), in three engines. Axe: no exception was added.
 
 ## 49. Tree and column view (S17)
 

@@ -20,7 +20,10 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassColorPicker,
+  GlassColorWell,
   GlassColumnView,
+  GlassImageWell,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -335,6 +338,16 @@ test('GlassSegmentedControl and GlassSegment (S24): the attributes, the slotted 
   expect(inner).toContain('<glass-segment label="Grid">G</glass-segment>');
   expect(html.endsWith('</glass-segment></glass-segmented-control>')).toBe(true);
   expect(html).not.toContain('onchange');
+});
+
+test('S30: the colour controls and the image well print their props as attributes; texts and handlers are dropped', () => {
+  const picker = renderToString(createElement(GlassColorPicker, { name: 'tint', view: 'sliders', alpha: true, hexField: 'sliders', defaultValue: '#0088ff80', strings: { grid: 'Raster' }, onInput: () => {} }));
+  expect(attrs(picker, 'glass-color-picker')).toEqual({ name: 'tint', view: 'sliders', alpha: '', 'hex-field': 'sliders', value: '#0088ff80' });
+  const well = renderToString(createElement(GlassColorWell, { name: 'tint', defaultValue: '#0088ff', 'aria-label': 'Tint', onChange: () => {} }));
+  expect(attrs(well, 'glass-color-well')).toEqual({ name: 'tint', value: '#0088ff', 'aria-label': 'Tint' });
+  const image = renderToString(createElement(GlassImageWell, { name: 'photo', src: '/a.jpg', alt: 'Old', accept: 'image/png', fit: 'cover', required: true, clearLabel: 'Remove' }));
+  expect(attrs(image, 'glass-image-well')).toEqual({ name: 'photo', src: '/a.jpg', alt: 'Old', accept: 'image/png', fit: 'cover', required: '', 'clear-label': 'Remove' });
+  expect(customElements.get('glass-color-well')).toBeUndefined();
 });
 
 test('GlassRating (S24): the attributes as the wrapper names them, no handler, no children', () => {

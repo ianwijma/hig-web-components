@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { configure } from '../../config/store';
+import type { GlassLevel } from '../../config/settings';
 import { define } from '../../define';
+import { BAND_BACKGROUND, glassPage } from '../../../../../stories/glass-page';
 import { holdFocus } from '../../../../../stories/press';
 import { defaultStory, renderComponent, sizesStory, statesStory, wrapper, type ComponentStories } from '../../../../../stories/template';
 import { GlassColorWell } from './color-well';
@@ -63,6 +65,44 @@ export const Open: StoryObj = {
     const well = renderComponent('glass-color-well', { 'aria-label': LABEL, value: '#0f74cf', motion: 'none' }) as Well;
     root.append(well);
     void well.updateComplete.then(() => requestAnimationFrame(() => well.shadowRoot!.querySelector<HTMLElement>('.control')!.click()));
+    return root;
+  },
+};
+/** The open picker over a `glass-backdrop`, so the WebGL renderer draws the glass of the popover. */
+export const Webgl: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    stories.register?.();
+    const page = glassPage();
+    page.setAttribute('style', 'position: relative; min-block-size: 560px; text-align: center;');
+    const well = renderComponent('glass-color-well', { 'aria-label': LABEL, value: '#0f74cf', motion: 'none' }) as Well;
+    page.append(well);
+    void well.updateComplete.then(() => requestAnimationFrame(() => well.click()));
+    return page;
+  },
+};
+/** The open picker on the most frosted, the middle and the clear glass, over flat bands. The `Open` story has the default, `thick`. */
+export const GlassLevels: StoryObj = {
+  tags: ['keyboard-exempt'],
+  render: () => {
+    stories.register?.();
+    const root = document.createElement('div');
+    root.setAttribute('style', `display: grid; grid-template-columns: repeat(3, 400px); ${BAND_BACKGROUND}`);
+    for (const level of ['frosted', 'regular', 'clear'] satisfies GlassLevel[]) {
+      const cell = document.createElement('div');
+      cell.setAttribute('style', 'min-block-size: 480px; text-align: center;');
+      const well = renderComponent('glass-color-well', { 'aria-label': `${LABEL} ${level}`, value: '#0f74cf', 'glass-level': level, motion: 'none' }) as Well;
+      cell.append(well);
+      root.append(cell);
+      void well.updateComplete.then(() =>
+        requestAnimationFrame(() => {
+          // `manual`: an `auto` popover would close the others.
+          const popover = well.shadowRoot!.querySelector<HTMLElement>('.popover')!;
+          popover.setAttribute('popover', 'manual');
+          (popover as unknown as { showPopover(options: object): void }).showPopover({ source: well.shadowRoot!.querySelector('.control') });
+        }),
+      );
+    }
     return root;
   },
 };

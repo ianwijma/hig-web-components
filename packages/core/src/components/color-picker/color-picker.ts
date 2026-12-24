@@ -4,6 +4,7 @@ import { live } from 'lit/directives/live.js';
 import { GlassLabelController } from '../../a11y/label';
 import { GlassPreferencesController } from '../../a11y/preferences';
 import { BLACK, formatHex, GRID_COLUMNS, GRID_ROWS, gridColors, hslToRgb, parseHex, rgbToHsl, type HslColor, type RgbaColor } from '../../color/color-value';
+import { resolveSetting } from '../../config/resolve';
 import { GlassElement } from '../../glass-element';
 import { tablerColorPicker } from '../../icons/tabler.generated';
 import { FocusRingController, focusRingStyles } from '../../interaction/focus-ring';
@@ -25,6 +26,9 @@ const VIEWS = ['grid', 'spectrum', 'sliders'] as const;
 
 /** The three ways to pick a colour in `glass-color-picker`. */
 export type GlassColorPickerView = (typeof VIEWS)[number];
+
+/** When the hex field of the colour picker shows. */
+export type GlassColorHexField = 'always' | 'sliders';
 
 /** The texts of the colour picker and the colour well. Each one that is left out is the English default. */
 export interface GlassColorStrings {
@@ -86,7 +90,7 @@ const clamp = (value: number, min: number, max: number): number => Math.min(max,
  * Page Down change the lightness by the same large step). The sliders and fields have their own keys. The spectrum is not mirrored in
  * right-to-left text; the grid and the sliders are.
  *
- * Where the browser has the EyeDropper API there is a button that picks a colour from the screen.
+ * Where the browser has the EyeDropper API there is a button that picks a colour from the screen, unless the `systemApis` setting is off.
  *
  * Name it with `aria-label`, `aria-labelledby` or a `<label for>`. Its own texts are English; replace them with `strings`.
  *
@@ -144,6 +148,10 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
   @property({ type: Boolean, reflect: true })
   accessor alpha = false;
 
+  /** Where the hex field shows: `always` (default), or `sliders`, only with the sliders, as Apple does. */
+  @property({ attribute: 'hex-field' })
+  accessor hexField: GlassColorHexField = 'always';
+
   /** The texts of the picker, all or some. Property only. The defaults are English. */
   @property({ attribute: false })
   accessor strings: GlassColorStrings | null = null;
@@ -170,7 +178,7 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
   }
 
   override connectedCallback(): void {
-    upgradeProperties(this, ['view', 'alpha', 'strings']);
+    upgradeProperties(this, ['view', 'alpha', 'hexField', 'strings']);
     super.connectedCallback();
   }
 
@@ -254,7 +262,7 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
           @change=${this.#onView}
           >${VIEWS.map((name) => html`<glass-segment value=${name}>${this.#text(name)}</glass-segment>`)}</glass-segmented-control
         >
-        ${eyeDropper()
+        ${eyeDropper() && resolveSetting(this, 'systemApis')
           ? html`<glass-icon-button
               part="eyedropper"
               type="button"
@@ -272,18 +280,20 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
       ${this.alpha ? this.#renderSlider('a', this.#text('opacity'), 100, Math.round(this.#color.a * 100)) : nothing}
       <div class="footer">
         <span class="preview" part="preview"></span>
-        <glass-text-field
-          class="hex"
-          part="hex"
-          dir="ltr"
-          aria-label=${this.#text('hex')}
-          autocomplete="off"
-          spellcheck="false"
-          clear-button="never"
-          .value=${live(this.value)}
-          ?disabled=${disabled}
-          @change=${this.#onHex}
-        ></glass-text-field>
+        ${this.hexField === 'sliders' && view !== 'sliders'
+          ? nothing
+          : html`<glass-text-field
+              class="hex"
+              part="hex"
+              dir="ltr"
+              aria-label=${this.#text('hex')}
+              autocomplete="off"
+              spellcheck="false"
+              clear-button="never"
+              .value=${live(this.value)}
+              ?disabled=${disabled}
+              @change=${this.#onHex}
+            ></glass-text-field>`}
       </div>
     </div>`;
   }
@@ -546,11 +556,19 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
     this.#query(`.${this.#axis}`)?.focus();
   };
 
-  /** Assistive technology moved one of the two ranges. */
+  /**
+   * Moves one axis and keeps the saturation, so a muted colour stays muted. A grey has no saturation and so no hue to move: a step
+   * of its hue makes it a full colour, else the keys could never leave the greys.
+   */
+  #moveAxis(axis: 'hue' | 'lightness', value: number): void {
+    const { h, s, l } = this.#hsl;
+    this.#pickHsl(axis === 'hue' ? { h: clamp(value, 0, 360), s: s || 1, l } : { h, s, l: clamp(value, 0, 100) / 100 });
+  }
+
+  /** Assistive technology moved one of the two ranges, or a native Home or End did. */
   readonly #onAxis = (event: Event): void => {
     const input = event.currentTarget as HTMLInputElement;
-    const value = Number(input.value);
-    this.#pickHsl(input.classList.contains('hue') ? { ...this.#hsl, s: 1, h: value } : { ...this.#hsl, s: 1, l: value / 100 });
+    this.#moveAxis(input.classList.contains('hue') ? 'hue' : 'lightness', Number(input.value));
   };
 
   readonly #onAxisChange = (): void => this.#commit();
@@ -569,8 +587,7 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
     if (!move) return;
     event.preventDefault();
     const [axis, by] = move;
-    const { h, l } = this.#hsl;
-    this.#pickHsl(axis === 'hue' ? { h: clamp(Math.round(h) + by, 0, 360), s: 1, l } : { h, s: 1, l: clamp(Math.round(l * 100) + by, 0, 100) / 100 });
+    this.#moveAxis(axis, Math.round(axis === 'hue' ? this.#hsl.h : this.#hsl.l * 100) + by);
     this.#commit();
     // The focus goes to the axis that changed, so a screen reader speaks its new value.
     if (axis !== this.#axis) {
@@ -604,9 +621,11 @@ export class GlassColorPicker extends FormAssociatedMixin(GlassElement) {
   }
 
   readonly #onHex = (event: Event): void => {
-    const color = parseHex((event.currentTarget as ValueElement).value);
-    // Without an opacity in the text the current one stays. A text that is no colour goes back to the value.
-    if (color) this.#pick({ ...color, a: /^#?(?:.{4}|.{8})$/.test((event.currentTarget as ValueElement).value.trim()) ? color.a : this.#color.a });
+    const text = (event.currentTarget as ValueElement).value;
+    const color = parseHex(text);
+    // Only 4 and 8 digits hold an opacity: without one the current one stays. A text that is no colour goes back to the value.
+    const digits = text.trim().replace('#', '').length;
+    if (color) this.#pick({ ...color, a: digits === 4 || digits === 8 ? color.a : this.#color.a });
     this.requestUpdate();
     this.#commit();
   };

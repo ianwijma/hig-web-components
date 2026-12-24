@@ -134,6 +134,8 @@ export class GlassImageWell extends FormAssociatedMixin(GlassElement) {
     super();
     new GlassLabelController(this, () => this.#input);
     new FocusRingController(this, { onChange: (style) => this.setCustomState('focus-ring-apple', style === 'apple') });
+    // First of the host's click listeners: see `#onHostClick`.
+    this.addEventListener('click', this.#onHostClick);
     this.addEventListener('paste', this.#onPaste);
   }
 
@@ -250,8 +252,8 @@ export class GlassImageWell extends FormAssociatedMixin(GlassElement) {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     this.setCustomState('more-contrast', this.#preferences.value.moreContrast);
-    // Made here, not when the file is set: a well that is not in the page holds no URL.
-    if (this.#file && !this.#url) this.#url = URL.createObjectURL(this.#file);
+    // Only while in the page (an update can still run after a removal): connecting asks for a new update, which makes it again.
+    if (this.#file && !this.#url && this.isConnected) this.#url = URL.createObjectURL(this.#file);
   }
 
   protected override render(): TemplateResult {
@@ -319,6 +321,13 @@ export class GlassImageWell extends FormAssociatedMixin(GlassElement) {
     this.#choose(null);
     // The button is gone now: keep the focus in the well.
     this.#input?.focus();
+  };
+
+  /** A click on the host itself comes from a `<label>` or from `click()`: pass it to the input once, so listeners see one click (section 27). */
+  readonly #onHostClick = (event: MouseEvent): void => {
+    if (event.composedPath()[0] !== this) return;
+    event.stopImmediatePropagation();
+    this.#input?.click();
   };
 
   readonly #onPaste = (event: ClipboardEvent): void => {

@@ -154,6 +154,29 @@ describe('registration (D: G25-f)', () => {
   });
 });
 
+test('S30: a colour well and picker share one controlled value, a refused colour goes back, and the image well gives its file', async () => {
+  await mount('colorImage');
+  await wait();
+  const values = () =>
+    page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.reactFixture.seen.state, well: of('well'), picker: of('picker'), fixed: of('fixed') };
+    });
+  expect(await values()).toEqual({ state: '#0088ff', well: '#0088ff', picker: '#0088ff', fixed: '#112233' });
+  expect(await page.getByRole('grid', { name: 'Raster' }).count()).toBe(1);
+  await page.locator('#picker .cell').first().click();
+  await wait();
+  expect(await values()).toEqual({ state: '#ffffff', well: '#ffffff', picker: '#ffffff', fixed: '#112233' });
+  await page.locator('#fixed .cell').first().click();
+  await wait();
+  expect((await values()).fixed).toBe('#112233');
+  await page.locator('#photo input').setInputFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await wait();
+  expect(await page.evaluate(() => window.reactFixture.seen.photo)).toBe('cat.png');
+  expect(await counts()).toEqual({ picker: 1, fixed: 1, photo: 1 });
+  expect(reported()).toEqual([]);
+});
+
 test('S17: a tree and a column view share one controlled value; items is a property, and each choice fires onChange once', async () => {
   await mount('hierarchy');
   await wait();

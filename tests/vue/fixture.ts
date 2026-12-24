@@ -8,6 +8,7 @@ import ButtonForms from './fixtures/ButtonForms.vue';
 import Dialogs from './fixtures/Dialogs.vue';
 import Events from './fixtures/Events.vue';
 import Fake from './fixtures/Fake.vue';
+import ColorImage from './fixtures/ColorImage.vue';
 import Hierarchy from './fixtures/Hierarchy.vue';
 import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
@@ -19,7 +20,7 @@ import Slots from './fixtures/Slots.vue';
 import Unmount from './fixtures/Unmount.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { AlertValue, ButtonForms, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount };
+const components = { AlertValue, ButtonForms, ColorImage, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount };
 let app: App | undefined;
 let held: (() => void) | undefined;
 

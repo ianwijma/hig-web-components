@@ -179,6 +179,25 @@ test('spectrum: black and white keep the hue', async () => {
   expect(await t.value(PICKER)).toBe('#0000ff');
 });
 
+test('spectrum keys keep the saturation; from a grey, a hue step gives a full colour and a lightness step a grey', async () => {
+  await t.mount(`<${PICKER} aria-label="Tint" view="spectrum" value="#995c5c"></${PICKER}>`);
+  const set = (value: string) =>
+    t.page.evaluate(async (v) => {
+      const el = document.querySelector('glass-color-picker') as Control;
+      el.value = v;
+      await el.updateComplete;
+    }, value);
+  await t.page.getByRole('slider', { name: 'Hue' }).focus();
+  await t.page.keyboard.press('ArrowRight');
+  // hsl(1 25% 48%): one degree further, as muted as before.
+  expect(await t.value(PICKER)).toBe('#995d5c');
+  await set('#808080');
+  await t.page.keyboard.press('ArrowUp');
+  expect(await t.value(PICKER)).toBe('#828282');
+  await t.page.keyboard.press('ArrowRight');
+  expect(await t.value(PICKER)).toMatch(/^#ff0[0-9a-f]{3}$/);
+});
+
 test('sliders: each one sets its channel by key and by number', async () => {
   await t.mount(`<${PICKER} aria-label="Tint" view="sliders" value="#102030"></${PICKER}>`);
   await t.record(PICKER);
@@ -223,6 +242,12 @@ test('alpha adds an opacity slider, and the other ways to pick keep the opacity'
   await hex.fill('#00ff00');
   await hex.press('Enter');
   expect(await t.value(PICKER)).toBe('#00ff0080');
+  // Three digits hold no opacity, with or without the #; four do.
+  for (const [text, value] of [['#abc', '#aabbcc80'], ['def', '#ddeeff80'], ['#abc4', '#aabbcc44'], ['abc8', '#aabbcc88']] as const) {
+    await hex.fill(text);
+    await hex.press('Enter');
+    expect(await t.value(PICKER)).toBe(value);
+  }
   await hex.fill('#00ff00ff');
   await hex.press('Enter');
   expect(await t.value(PICKER)).toBe('#00ff00ff');
@@ -266,6 +291,15 @@ test('the eyedropper button is there only with the API, picks a colour, and Esca
   expect(await t.page.locator(`${PICKER} glass-icon-button`).count()).toBe(0);
 });
 
+test('hex-field="sliders" shows the hex field with the sliders only', async () => {
+  const counts: number[] = [];
+  for (const view of ['grid', 'spectrum', 'sliders']) {
+    await t.mount(`<${PICKER} aria-label="Tint" hex-field="sliders" view="${view}"></${PICKER}>`);
+    counts.push(await t.page.getByRole('textbox', { name: 'Hex color' }).count());
+  }
+  expect(counts).toEqual([0, 0, 1]);
+});
+
 test('strings replace the texts, all or some', async () => {
   await t.mount(`<${PICKER} aria-label="Farbe"></${PICKER}>`);
   await t.page.evaluate(async () => {
@@ -290,9 +324,18 @@ test('a disabled picker takes no pointer and no keys; disabling ends a drag', as
     el.disabled = true;
     await el.updateComplete;
   });
-  await t.page.mouse.move(box.x + 130, box.y + 130);
+  expect(await t.page.locator(PICKER).evaluate((el) => el.matches(':state(dragging)'))).toBe(false);
+  // Enabled again with the pointer still down: the old drag must not come back to life.
+  await t.page.evaluate(() => ((document.querySelector('glass-color-picker') as Control & { disabled: boolean }).disabled = false));
+  await t.page.mouse.move(box.x + 130, box.y + 130, { steps: 3 });
+  await t.page.waitForTimeout(100);
   await t.page.mouse.up();
   expect(await t.value(PICKER)).toBe(at);
+  await t.page.evaluate(async () => {
+    const el = document.querySelector('glass-color-picker') as Control & { disabled: boolean };
+    el.disabled = true;
+    await el.updateComplete;
+  });
   await t.page.mouse.click(box.x + 60, box.y + 60);
   expect(await t.value(PICKER)).toBe(at);
 });

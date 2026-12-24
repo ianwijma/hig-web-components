@@ -50,6 +50,9 @@ export const colorPickerStyles = css`
   .panel {
     display: grid;
     aspect-ratio: 12 / 10;
+    /* The colour well lowers it in a low window. The sliders keep the height they need: a minimum wins over a maximum. */
+    min-block-size: min-content;
+    max-block-size: var(--_glass-color-panel-max, none);
   }
   :host(:state(disabled)) :is(.grid, .spectrum, .preview, .caption) {
     opacity: var(--glass-opacity-disabled);

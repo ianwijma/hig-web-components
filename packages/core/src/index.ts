@@ -181,7 +181,7 @@ export { GlassRating } from './components/rating/rating';
 export type { GlassRatingClear } from './components/rating/rating';
 export { GlassSegmentedControl } from './components/segmented-control/segmented-control';
 export { GlassColorPicker } from './components/color-picker/color-picker';
-export type { GlassColorPickerView, GlassColorStrings } from './components/color-picker/color-picker';
+export type { GlassColorHexField, GlassColorPickerView, GlassColorStrings } from './components/color-picker/color-picker';
 export { GlassColorWell } from './components/color-well/color-well';
 export { GlassImageWell } from './components/image-well/image-well';
 export type { GlassImageWellFit } from './components/image-well/image-well';

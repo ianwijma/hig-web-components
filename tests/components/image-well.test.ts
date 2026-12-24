@@ -36,13 +36,15 @@ test('a picked file: input then change, the file in the form, the picture in the
   expect(await imageSrc()).toStartWith('blob:');
 });
 
-test('a click, Enter and Space open the file dialog', async () => {
-  await t.mount(`<${WELL} aria-label="Photo"></${WELL}>`);
+test('a click, a click on its label, click(), Enter and Space open the file dialog', async () => {
+  await t.mount(`<label for="p">Photo</label><${WELL} id="p"></${WELL}>`);
   const opens = async (act: () => Promise<unknown>) => {
     const [chooser] = await Promise.all([t.page.waitForEvent('filechooser', { timeout: 5000 }), act()]);
     await chooser.setFiles([]);
   };
   await opens(() => t.page.locator(WELL).click());
+  await opens(() => t.page.locator('label').click());
+  await opens(() => t.page.evaluate(() => (document.querySelector('glass-image-well') as HTMLElement).click()));
   await t.page.evaluate(() => (document.querySelector('glass-image-well') as HTMLElement).focus());
   await opens(() => t.page.keyboard.press(' '));
   await t.page.evaluate(() => (document.querySelector('glass-image-well') as HTMLElement).focus());
@@ -179,7 +181,10 @@ test('the object URL is released on a new file and on disconnect, and made again
       await el.updateComplete;
       out.push(live.size);
     }
+    // Set and removed in one task: the update that is still to come makes no URL.
+    el.file = new File(['x'], 'gone.png', { type: 'image/png' });
     el.remove();
+    await el.updateComplete;
     out.push(live.size);
     document.body.append(el);
     await el.updateComplete;

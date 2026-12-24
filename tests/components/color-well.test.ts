@@ -55,6 +55,33 @@ test('a click opens the picker and moves the focus into it; a second click close
   expect(await open()).toBe(false);
 });
 
+test('a click on its label and click() open it, and listeners see one click', async () => {
+  await t.mount(`<div style="padding:40px 300px"><label for="c">Tint</label><${WELL} id="c"></${WELL}></div>`);
+  await t.page.evaluate(() => {
+    const seen = ((window as unknown as { clicks: number[] }).clicks = [] as number[]);
+    document.querySelector('glass-color-well')!.addEventListener('click', () => seen.push(1));
+  });
+  const clicks = () => t.page.evaluate(() => (window as unknown as { clicks: number[] }).clicks.length);
+  await t.page.locator('label[for="c"]').click();
+  await waitOpen(true);
+  expect(await clicks()).toBe(1);
+  await t.page.keyboard.press('Escape');
+  await waitOpen(false);
+  await t.page.evaluate(() => (document.querySelector('glass-color-well') as HTMLElement).click());
+  await waitOpen(true);
+  expect(await clicks()).toBe(2);
+});
+
+test('colorName names the colour of the well, from the opaque hex', async () => {
+  await t.mount(`<${WELL} alpha value="#ff000080" aria-label="Tint"></${WELL}>`);
+  await t.page.evaluate(async () => {
+    const el = document.querySelector('glass-color-well') as Control;
+    el.strings = { colorName: (hex: string) => `<${hex}>` };
+    await el.updateComplete;
+  });
+  expect(await t.page.getByRole('button', { name: 'Tint <#ff0000>' }).count()).toBe(1);
+});
+
 test('Tab reaches the well, and it is one Tab stop', async () => {
   await t.mount(`<input id="before"><${WELL} aria-label="Tint"></${WELL}><input id="after">`);
   const active = () => t.page.evaluate(() => document.activeElement?.id || document.activeElement?.localName);
@@ -125,6 +152,22 @@ test('in a narrow window the picker is a sheet as wide as the window', async () 
   await settled();
   expect(await t.page.locator(`${WELL} .popover`).getAttribute('data-glass-presentation')).toBe('sheet');
   expect((await t.page.locator(`${WELL} .picker`).boundingBox())!.width).toBeGreaterThan(340);
+});
+
+test('in a low window (a phone on its side, a low sheet) every view stays inside the window', async () => {
+  for (const [width, height] of [[844, 390], [600, 480]] as const) {
+    await t.page.setViewportSize({ width, height });
+    for (const view of ['grid', 'spectrum', 'sliders']) {
+      await t.mount(`<div style="text-align:center"><${WELL} aria-label="Tint" platform="ios" motion="none"></${WELL}></div>`);
+      await t.page.evaluate((v) => ((document.querySelector('glass-color-well')!.shadowRoot!.querySelector('glass-color-picker') as Control).view = v), view);
+      await t.page.locator(WELL).click();
+      await waitOpen(true);
+      await settled();
+      const box = (await t.page.locator(`${WELL} .picker`).boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+    }
+  }
 });
 
 test('settings: size and platform from the component, an area and configure()', async () => {

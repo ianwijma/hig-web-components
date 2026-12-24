@@ -18,6 +18,36 @@ const dispatch = (id: string, checked: boolean, types: string[]) =>
 
 const checked = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLInputElement).checked, id);
 
+test('S30: a colour well and picker on one v-model follow each other, a refused colour goes back, and the image well gives the file name', async () => {
+  await h.mount('ColorImage');
+  const values = () =>
+    h.page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.vueFixture.state.tint, well: of('well'), picker: of('picker'), fixed: of('fixed') };
+    });
+  expect(await values()).toEqual({ state: '#0088ff', well: '#0088ff', picker: '#0088ff', fixed: '#112233' });
+  expect(await h.page.getByRole('grid', { name: 'Raster' }).count()).toBe(1);
+  await h.page.locator('#picker .cell').first().click();
+  await h.settle();
+  expect(await values()).toEqual({ state: '#ffffff', well: '#ffffff', picker: '#ffffff', fixed: '#112233' });
+  // The app never takes a colour from this one.
+  await h.page.locator('#fixed .cell').first().click();
+  await h.settle();
+  expect((await values()).fixed).toBe('#112233');
+  await h.page.evaluate(() => void (window.vueFixture.state.tint = '#ABCDEF'));
+  await h.settle();
+  expect(await values()).toMatchObject({ well: '#abcdef', picker: '#abcdef' });
+  await h.page.locator('#photo input').setInputFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await h.settle();
+  expect((await h.state()).photo).toBe('cat.png');
+  // An empty model clears the file.
+  await h.page.evaluate(() => void (window.vueFixture.state.photo = ''));
+  await h.settle();
+  expect(await h.page.evaluate(() => (document.getElementById('photo') as unknown as { file: File | null }).file)).toBe(null);
+  expect((await h.state()).events).toEqual(['picker', 'photo']);
+  expect(h.messages).toEqual([]);
+});
+
 test('S17: a tree and a column view on one v-model follow each other', async () => {
   await h.mount('Hierarchy');
   const values = () =>

@@ -42,6 +42,9 @@ export interface FixtureState {
   size: string;
   /** v-model of the tree and the column view of the Hierarchy fixture. */
   file: string;
+  /** The ColorImage fixture: v-model of the colour well and picker, and of the image well (the file name). */
+  tint: string;
+  photo: string;
   /** v-model of the checkbox of the Model fixture, which has a text field in its label. */
   agree: boolean;
   /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
@@ -54,6 +57,8 @@ export interface FixtureState {
 
 export const fresh = (): FixtureState => ({
   file: 'notes',
+  tint: '#0088ff',
+  photo: '',
   on: false,
   defaultChecked: false,
   second: false,
