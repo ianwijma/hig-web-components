@@ -432,6 +432,8 @@ Record the result in the PR.
 - Transition is `slide` for full motion, `fade` for reduced and `none` for none, from the `motion-enter` / `motion` setting (Q12). Reduced motion keeps the drag following the finger.
 - A host that declares no event of its own passes `events: false` (no `glass-push` or `glass-pop` even without the Navigation API). `push(entry, { history: false })` and `pop({ history: false })` change the stack without a history entry, and an entry pushed that way is popped alone (S36).
 - During a view transition `<html>` carries `data-glass-nav="<direction>-<transition>"` (for example `push-slide`) so app CSS can style `::view-transition-*`. Components ship no such CSS.
+- Added in S33 (D: S33-k): the option `viewTransition(change)` returns `false` for a host that moves its screens itself; `onBackSwipe` gets the release velocity as its third argument; `pop({ trigger: 'button' })` reports a back button of the host; `settled` resolves when every step asked for is over, also when one failed.
+- A touch that starts in the edge strip and goes sideways is kept from the scrollers inside the host with a non-passive `touchmove` listener, which is there only while there is a screen to go back to. `touch-action` on the host cannot do this: a scroller inside gives sideways panning back to the browser. Test a swipe with real touch events (CDP), not only with the mouse.
 
 ## 21. Scrolling and drag and drop (G16b)
 
@@ -1066,3 +1068,25 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - The WebGL and svg renderers work as in every surface; the glass text colours of `clear` reach slotted glass buttons.
 - Stories use `stories/overlay/keyboard-accessory-preview.ts` (never shipped): the bar in a frame with a drawn keyboard. `Live` is the real one, for a phone.
 - Tests: `tests/components/keyboard-accessory.test.ts` (3 engines) with a fake `visualViewport`. Known limits: S26-open-1 and S26-known-1 in open-questions.md. Axe: no exception.
+
+## 54. Navigation bar and stack (S33)
+
+### Navigation bar
+
+- `glass-nav-bar` (C5-05, `src/components/nav-bar/`) extends `GlassToolbarBase` (section 43) with the styles of `glass-toolbar`: zones, overflow, roving focus and scroll state are the toolbar's. The role `toolbar` is on the row in the shadow root, not on the host, so the `<header>` and the large title are outside it; its name is `aria-label` or `aria-labelledby` on the host, else the heading.
+- A `<header>` that is in no `<section>`, `<article>` or `<main>` is the banner of the page. Put each bar in the `<section>` of its screen; two bars without one fail axe.
+- Title (D: S33-a, S33-c): `heading` and `heading-level`. The large title is iOS only (`:state(large-title)`); `:state(collapsed)` swaps the titles.
+- Collapse (D: S33-b): the host is sticky with a negative offset as high as the large title, and the row is sticky inside the host. The merged glass shapes are measured from the row (`shapeOrigin` of the effect group), so they stay on the items. Without `scroll-target` the scroller is the nearest element above the bar that scrolls, else the page (the other bars take the page). A `scroll-target` that does not hold the bar sets `:state(overlaid)`: the bar is absolute, lets the pointer through beside its items, and a script moves the title. The content then needs `calc(var(--glass-size-toolbar-item-height) + 2 * var(--glass-space-toolbar-block-end) + var(--glass-font-large-title-line-height))` of room at its top.
+- `glass-scroll-view` draws its edge effect over its content, so a bar inside it would be blurred: put the bar beside it with `scroll-target`.
+- Back button (D: S33-d): the bar finds its stack through shadow roots and does not import it. It waits for a stack that is defined later.
+- Items are as high as the row (44, macOS 36). A `platform` or `glass-level` attribute on the bar does not reach slotted items; use an area (`glass-config`).
+
+### Navigation stack
+
+- `glass-nav-stack` (C5-06, `src/components/nav-stack/`) puts `NavigationStack` (section 20) under a `path` of `data-screen` names (D: S33-f). It marks the screens it shows with `data-glass-screen-place` and never adds or removes a child. Give the stack a height; each screen scrolls by itself.
+- Frameworks bind `path` and handle `change`. Remove a popped screen in `change`, not before: a screen that is gone cannot slide out. A control inside a screen fires its own `change` through the stack: check `event.target`.
+- `change` (D: S33-g) fires only for the user, once, when the screens are at rest.
+- Motion (D: S33-h, S33-i): keys `enter`, `exit` and `drag`; the dim is its own layer, because an opacity on a screen would cut its glass off from the page. Reduce Motion fades in place; the swipe still follows the finger. With `view-transition` the app styles `::view-transition-*` with `data-glass-nav`.
+- A screen has `contain: layout`, so a `position: fixed` child belongs to the screen, moving or not.
+- Not glass itself. No role: the screens carry the semantics.
+- Tests: `tests/components/nav-bar.test.ts` and `nav-stack.test.ts` (3 engines; `nav-harness.ts` opens a real URL, because history needs one). Stories follow the picture rules of the toolbars (section 43). Axe: no exception.

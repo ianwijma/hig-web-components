@@ -73,8 +73,8 @@ export interface NavigationChange<S = unknown> {
   depth: number;
   /** The transition to run. */
   transition: NavigationTransition;
-  /** What started it: the API, a back swipe, a key, or the browser (back or forward button). */
-  trigger: 'api' | 'swipe' | 'keyboard' | 'browser';
+  /** What started it: the API, a back swipe, a key, the browser (back or forward button), or a back button of the app. */
+  trigger: 'api' | 'swipe' | 'keyboard' | 'browser' | 'button';
 }
 
 /** Options of `NavigationStack`. */
@@ -89,8 +89,16 @@ export interface NavigationStackOptions<S = unknown> {
   backSwipe?: boolean;
   /** Width in px of the strip at the leading edge where a back swipe may start. Default 20. The HIG value is unverified. */
   edgeWidth?: number;
-  /** Lets the host draw the interactive swipe. `progress` is 0 to 1 of the host width; `end` commits the pop, `cancel` returns. */
-  onBackSwipe?: (progress: number, phase: 'move' | 'end' | 'cancel') => void;
+  /**
+   * Lets the host draw the interactive swipe. `progress` is 0 to 1 of the host width; `end` commits the pop, `cancel` returns.
+   * `velocity` is the horizontal speed of the finger at the release in px per second (0 while it moves), to hand to a spring.
+   */
+  onBackSwipe?: (progress: number, phase: 'move' | 'end' | 'cancel', velocity: number) => void;
+  /**
+   * Whether a change runs inside `document.startViewTransition` where the browser has it. Default true. A host that moves its
+   * screens itself (it follows a finger, or it is only a part of the page) returns false.
+   */
+  viewTransition?: (change: NavigationChange<S>) => boolean;
   /**
    * Names the stack in the history entries it writes. Give one when a page has several stacks and must keep working across reloads.
    * Default: a number by creation order, which is stable as long as the stacks are created in the same order.
@@ -111,6 +119,8 @@ export interface NavigationStepOptions {
    * screen. An entry pushed this way is also popped alone, whatever the trigger.
    */
   history?: boolean;
+  /** What started the step, as the change reports it. Default `api`; a back button of the host passes `button`. */
+  trigger?: 'api' | 'button';
 }
 
 // The parts of the Navigation API and View Transitions that this file uses. The DOM lib may not have them yet.
@@ -121,8 +131,10 @@ interface NavEntryLike {
 interface NavigateEventLike extends Event {
   readonly canIntercept: boolean;
   readonly navigationType: string;
-  readonly destination: { getState(): unknown };
+  readonly destination: { readonly index: number; getState(): unknown };
   readonly info: unknown;
+  /** The browser already drew a transition for this traversal (the edge swipe of iOS Safari). */
+  readonly hasUAVisualTransition?: boolean;
   intercept(options: { handler: () => Promise<void>; scroll?: 'manual'; focusReset?: 'manual' }): void;
 }
 interface NavigationLike extends EventTarget {
@@ -186,6 +198,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   #stamped = false;
   #swiping = false;
   #swipeWidth = 1;
+  /** Where a touch in the edge strip started, while it may still become a swipe. */
+  #edgeTouch: { x: number; y: number } | undefined;
   #rtl = false;
   /** The entries pushed without a history entry: they are popped without one too. */
   readonly #memoryOnly = new WeakSet<NavigationEntry<S>>();
@@ -242,11 +256,14 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     if (nav) nav.addEventListener('navigate', this.#onNavigateEvent as EventListener);
     else globalThis.addEventListener?.('popstate', this.#onPopState);
     this.#stamp();
+    this.#syncTouchGuard();
   }
 
   /** Lit lifecycle: removes the listeners. A pop that waits for the browser ends. */
   hostDisconnected(): void {
     this.host.removeEventListener('keydown', this.#onKeyDown);
+    this.host.removeEventListener('touchmove', this.#onTouchMove);
+    this.#edgeTouch = undefined;
     this.#api?.removeEventListener('navigate', this.#onNavigateEvent as EventListener);
     globalThis.removeEventListener?.('popstate', this.#onPopState);
     this.#api = undefined;
@@ -283,7 +300,12 @@ export class NavigationStack<S = unknown> implements ReactiveController {
    * @returns `false` at the root, `true` when an entry was popped.
    */
   pop(options: NavigationStepOptions = {}): Promise<boolean> {
-    return this.#pop('api', options.history !== false);
+    return this.#pop(options.trigger ?? 'api', options.history !== false);
+  }
+
+  /** Resolves when every push and pop asked for so far is over, also when one failed (the browser refused a traversal). */
+  get settled(): Promise<void> {
+    return this.#chain.then(() => undefined);
   }
 
   #pop(trigger: Trigger, history = true): Promise<boolean> {
@@ -370,7 +392,9 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       return;
     }
     if (event.navigationType !== 'traverse') return;
-    const target = this.#browserTarget(this.#markOf(event.destination.getState()));
+    // WebKit gives no state on the destination of a traversal (seen in 26.x): the entry at its index has it.
+    const state = event.destination.getState() ?? this.#api?.entries()[event.destination.index]?.getState();
+    const target = this.#browserTarget(this.#markOf(state), event.hasUAVisualTransition === true);
     if (target) {
       event.intercept({ scroll: 'manual', focusReset: 'manual', handler: () => this.#enqueue(target) });
     }
@@ -408,7 +432,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       void this.#commitPop(pending.index!, pending.trigger).finally(() => pending.settle?.());
       return;
     }
-    const target = this.#browserTarget(this.#markOf(event.state));
+    const target = this.#browserTarget(this.#markOf(event.state), (event as { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true);
     if (target) void this.#enqueue(target);
   };
 
@@ -416,15 +440,16 @@ export class NavigationStack<S = unknown> implements ReactiveController {
 
   /**
    * A history entry of ours that the browser moved to: back to an entry that is in the stack, or forward to one that
-   * was popped before. Returns the work to queue, or nothing for an entry that is not ours.
+   * was popped before. Returns the work to queue, or nothing for an entry that is not ours. `drawn`: the browser already
+   * showed its own transition, so the change asks for none.
    */
-  #browserTarget(mark: StackMark | undefined): (() => Promise<void>) | undefined {
+  #browserTarget(mark: StackMark | undefined, drawn: boolean): (() => Promise<void>) | undefined {
     if (!mark) return undefined;
     // Matched on the stored depth, not the key: keys may repeat in a stack.
     const index = mark.depth - 1;
     if (index >= 0 && index < this.#entries.length) {
       if (this.#entries[index]!.key !== mark.key || index === this.#entries.length - 1) return undefined;
-      return () => this.#commitPop(index, 'browser');
+      return () => this.#commitPop(index, 'browser', drawn);
     }
     // `#forward` ends with the entry one deeper than the stack, so an entry at depth d sits at this index.
     const ahead = this.#forward.length - (mark.depth - this.#entries.length);
@@ -436,33 +461,34 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       // The traversal already happened, so only the memory copy is saved: the history entry is the target's, not the one left.
       this.#saveSnapshot(false);
       this.#entries.push(...taken);
-      await this.#commitPush(last, 'browser');
+      await this.#commitPush(last, 'browser', drawn);
     };
   }
 
-  async #commitPush(entry: NavigationEntry<S>, trigger: Trigger): Promise<void> {
+  async #commitPush(entry: NavigationEntry<S>, trigger: Trigger, drawn = false): Promise<void> {
     const from = this.current;
     this.#entries.push(entry);
-    await this.#finish('push', from, entry, trigger);
+    await this.#finish('push', from, entry, trigger, drawn);
   }
 
-  async #commitPop(index: number, trigger: Trigger): Promise<void> {
+  async #commitPop(index: number, trigger: Trigger, drawn = false): Promise<void> {
     const from = this.current;
     const popped = this.#entries.splice(index + 1);
     this.#forward.push(...popped.reverse());
-    await this.#finish('pop', from, this.current, trigger);
+    await this.#finish('pop', from, this.current, trigger, drawn);
     this.#snapshots.length = this.#entries.length;
   }
 
-  async #finish(direction: NavigationDirection, from: NavigationEntry<S>, to: NavigationEntry<S>, trigger: Trigger): Promise<void> {
+  async #finish(direction: NavigationDirection, from: NavigationEntry<S>, to: NavigationEntry<S>, trigger: Trigger, drawn: boolean): Promise<void> {
     const change: NavigationChange<S> = {
       direction,
       from,
       to,
       depth: this.#entries.length,
-      transition: this.#transition(),
+      transition: drawn ? 'none' : this.#transition(),
       trigger,
     };
+    this.#syncTouchGuard();
     await this.#render(change);
     if (!this.#hasApi() && this.#options.events !== false) {
       // No Navigation API: there is no native event, so these report the change (D: P17).
@@ -530,7 +556,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     };
     const doc = this.host.ownerDocument;
     const start = (doc as { startViewTransition?: (callback: () => Promise<void>) => ViewTransitionLike }).startViewTransition;
-    if (change.transition === 'none' || typeof start !== 'function') {
+    if (change.transition === 'none' || typeof start !== 'function' || this.#options.viewTransition?.(change) === false) {
       await run();
       return;
     }
@@ -568,6 +594,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
 
   /** Decided at pointerdown: only a press in the leading edge strip is tracked, so a drag elsewhere in the host is left to its content. */
   #shouldStartSwipe(event: PointerEvent): boolean {
+    this.#edgeTouch = undefined;
     if (!this.canGoBack) return false;
     const rect = this.host.getBoundingClientRect();
     const rtl = getComputedStyle(this.host).direction === 'rtl';
@@ -575,7 +602,33 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     if (fromEdge < 0 || fromEdge > (this.#options.edgeWidth ?? 20)) return false;
     this.#rtl = rtl;
     this.#swipeWidth = Math.max(rect.width, 1);
+    if (event.pointerType === 'touch') this.#edgeTouch = { x: event.clientX, y: event.clientY };
     return true;
+  }
+
+  /**
+   * Keeps the browser from taking a touch that swipes back. The `touch-action` on the host is not enough: a scroller inside it gives
+   * sideways panning back to the browser, which then cancels the pointer. The first move decides: sideways is the swipe, and its
+   * `touchmove` is prevented; anything else is the browser's scroll.
+   */
+  readonly #onTouchMove = (event: TouchEvent): void => {
+    const start = this.#edgeTouch;
+    if (!start) return;
+    const touch = event.touches[0];
+    if (!this.#swiping) {
+      const dx = touch ? (touch.clientX - start.x) * (this.#rtl ? -1 : 1) : 0;
+      if (!touch || event.touches.length > 1 || dx <= Math.abs(touch.clientY - start.y)) {
+        this.#edgeTouch = undefined;
+        return;
+      }
+    }
+    if (event.cancelable) event.preventDefault();
+  };
+
+  /** A listener that can prevent a touch makes the browser wait for it, so it is there only while there is a screen to go back to. */
+  #syncTouchGuard(): void {
+    if (this.#drag && this.canGoBack && this.host.isConnected) this.host.addEventListener('touchmove', this.#onTouchMove, { passive: false });
+    else this.host.removeEventListener('touchmove', this.#onTouchMove);
   }
 
   #onSwipeStart(): void {
@@ -585,7 +638,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
   #onSwipeMove(state: DragState): void {
     if (!this.#swiping) return;
     const signed = this.#rtl ? -state.dx : state.dx;
-    this.#options.onBackSwipe?.(Math.min(Math.max(signed / this.#swipeWidth, 0), 1), 'move');
+    this.#options.onBackSwipe?.(Math.min(Math.max(signed / this.#swipeWidth, 0), 1), 'move', 0);
   }
 
   #onSwipeEnd(state: DragState): void {
@@ -595,16 +648,16 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     const distance = state.dx * sign;
     const commit = distance > 0 && passesThreshold(distance, state.vx * sign, { distance: this.#swipeWidth / 2, velocity: DEFAULT_COMMIT_VELOCITY });
     if (commit) {
-      this.#options.onBackSwipe?.(1, 'end');
+      this.#options.onBackSwipe?.(1, 'end', state.vx);
       void this.#pop('swipe');
     } else {
-      this.#options.onBackSwipe?.(0, 'cancel');
+      this.#options.onBackSwipe?.(0, 'cancel', state.vx);
     }
   }
 
   #onSwipeCancel(): void {
     if (!this.#swiping) return;
     this.#swiping = false;
-    this.#options.onBackSwipe?.(0, 'cancel');
+    this.#options.onBackSwipe?.(0, 'cancel', 0);
   }
 }

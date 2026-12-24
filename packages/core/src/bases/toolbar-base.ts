@@ -54,7 +54,7 @@
  *
  * @cssprop {<number>} [--glass-toolbar-scroll-edge=0] - 0 to 1: how much content is scrolled under the bar. Animated with the `scroll` motion.
  */
-import { css, html, unsafeCSS, type PropertyValues, type TemplateResult } from 'lit';
+import { css, html, nothing, unsafeCSS, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { GlassButton } from '../components/button/button';
 import { GlassButtonGroup } from '../components/button-group/button-group';
@@ -66,6 +66,7 @@ import { GlassMenuSection } from '../components/menu-section/menu-section';
 import { GlassSurface } from '../components/surface/surface';
 import { GlassTablerIcon } from '../components/tabler-icon/tabler-icon';
 import { devWarn } from '../config/dev';
+import type { GlassElementClass } from '../define';
 import { observeScrollEdges, scrollEdges, type ScrollEdges } from '../gestures/scroll-hooks';
 import { tablerChevronsRight, tablerDots } from '../icons/tabler';
 import type { TablerIconData } from '../icons/types';
@@ -297,7 +298,7 @@ function groupItems(group: HTMLElement): HTMLElement[] {
  */
 export abstract class GlassToolbarBase extends GlassEffectGroup {
   /** @internal The elements the template uses. `define()` registers them first (G26-e). */
-  static override dependencies = [GlassSurface, GlassButton, GlassTablerIcon, GlassMenu, GlassMenuItem, GlassMenuSection];
+  static override dependencies: readonly GlassElementClass[] = [GlassSurface, GlassButton, GlassTablerIcon, GlassMenu, GlassMenuItem, GlassMenuSection];
 
   static override styles = toolbarBaseStyles;
 
@@ -375,6 +376,24 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     return 'top';
   }
 
+  /** Items the bar draws itself at the inline start, before the `leading` slot (the back button of the navigation bar). They are part of the roving focus. */
+  protected get ownLeadingItems(): readonly HTMLElement[] {
+    return [];
+  }
+
+  /** Call it when {@link ownLeadingItems} changed: the first item is the Tab stop again, unless the focus is in the bar. */
+  protected ownItemsChanged(): void {
+    void this.#settleFirstStop();
+  }
+
+  /** The scroller when neither `scrollTarget` nor `scroll-target` names one. `null` is the page. */
+  protected defaultScroller(): Element | null {
+    return null;
+  }
+
+  /** Called when the bar starts listening to a scroller (`null`: the page). */
+  protected scrollerChanged(_scroller: Element | null): void {}
+
   // --- items and focus ---
 
   /** The children of the host in a zone: `leading`, `trailing`, or the centre (no `slot` attribute). */
@@ -395,6 +414,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
       if (element instanceof GlassButtonGroup) out.push(...groupItems(element));
       else if (isItem(element)) out.push(element);
     };
+    out.push(...this.ownLeadingItems);
     for (const element of this.#zone('leading')) add(element);
     for (const element of this.#zone('centre')) add(element);
     const button = this.#overflowButton();
@@ -649,7 +669,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
    */
   #resolveScroller(cleanups: (() => void)[]): Element | null {
     if (this.scrollTarget) return this.scrollTarget;
-    if (!this.scrollTargetId) return null;
+    if (!this.scrollTargetId) return this.defaultScroller();
     const root = this.getRootNode() as Document | ShadowRoot;
     const found = root.getElementById?.(this.scrollTargetId);
     if (found) {
@@ -669,6 +689,11 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
       devWarn(`<${this.localName}> found no element with the id "${this.scrollTargetId}" for scroll-target. The page is used.`);
     }
     return null;
+  }
+
+  /** Looks the scroller up again. For a bar whose {@link defaultScroller} can change. */
+  protected restartScroll(): void {
+    this.#observeScroll();
   }
 
   /** Starts (or restarts) listening to the scroller. Called when the bar connects and when the source changes. */
@@ -702,6 +727,7 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     this.#stopScroll = () => {
       for (const stop of cleanups) stop();
     };
+    this.scrollerChanged(scroller);
   }
 
   /** Sets the scrolled-under state and moves the edge channel (with a fade, or at once for the first reading). */
@@ -812,13 +838,28 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
     if (changed.has('overflowLabel')) this.#rebuildMenu();
   }
 
+  /** The items the bar draws itself before the `leading` slot. Nothing by default. */
+  protected renderLeadingItems(): TemplateResult | typeof nothing {
+    return nothing;
+  }
+
+  /** The title cell: the `title` slot. */
+  protected renderTitle(): TemplateResult {
+    return html`<div class="title" part="title"><slot name="title" @slotchange=${this.#onTitleSlot}></slot></div>`;
+  }
+
   protected override render(): TemplateResult {
+    return html`${this.renderRow()}${this.renderMenu()}`;
+  }
+
+  /** The merged glass shapes and the row with the zones. The shapes are measured from {@link shapeOrigin}, so both sit in the same box. */
+  protected renderRow(): TemplateResult {
     const macos = this.resolvedPlatform === 'macos';
     return html`<div class="shapes" aria-hidden="true"></div>
       <div class="ghosts" aria-hidden="true"></div>
       <div class="base" part="base">
-        <div class="leading" part="leading"><slot name="leading" @slotchange=${this.#onZoneSlot}></slot></div>
-        <div class="title" part="title"><slot name="title" @slotchange=${this.#onTitleSlot}></slot></div>
+        <div class="leading" part="leading">${this.renderLeadingItems()}<slot name="leading" @slotchange=${this.#onZoneSlot}></slot></div>
+        ${this.renderTitle()}
         <div class="items" part="items">
           <slot @slotchange=${this.#onZoneSlot}></slot>
           <glass-button
@@ -835,8 +876,12 @@ export abstract class GlassToolbarBase extends GlassEffectGroup {
           ></glass-button>
         </div>
         <div class="trailing" part="trailing"><slot name="trailing" @slotchange=${this.#onZoneSlot}></slot></div>
-      </div>
-      <glass-menu id="overflow-menu" class="menu" part="menu" popover label=${this.overflowLabel} @mousedown=${this.#stopMouseDown} @beforetoggle=${this.#onBeforeToggle} @toggle=${this.#onMenuToggle}></glass-menu>`;
+      </div>`;
+  }
+
+  /** The overflow menu. */
+  protected renderMenu(): TemplateResult {
+    return html`<glass-menu id="overflow-menu" class="menu" part="menu" popover label=${this.overflowLabel} @mousedown=${this.#stopMouseDown} @beforetoggle=${this.#onBeforeToggle} @toggle=${this.#onMenuToggle}></glass-menu>`;
   }
 
   /**

@@ -172,7 +172,7 @@ Native events each group uses, and the few places where no native event fits.
 | Dialog-based (sheets, alerts, panels) | `close`, `cancel`, `beforetoggle`, `toggle` | `glass-detent-change`, `glass-detent-settle` (sheet detent) |
 | Disclosure, accordion | `toggle` (from `<details>`) | none |
 | Lists, tables, collections | `change` (selection), native DnD events | `glass-reorder`, `glass-sort`, `glass-swipe-action` (built, S14, owner exception to P6), `glass-swipe-toggle` (built, S14) |
-| Navigation (stack, tab bar, sidebar) | `change` (selection), Navigation API `navigate` | `glass-push`, `glass-pop` if Navigation API is missing |
+| Navigation (stack, tab bar, sidebar) | `change` (selection), Navigation API `navigate` | `glass-push`, `glass-pop` if Navigation API is missing (only from the `NavigationStack` helper; no component fires them, S33-g) |
 | Refresh control | none | `glass-refresh` |
 | Scroll views | `scroll`, `scrollend` | none |
 
@@ -310,8 +310,8 @@ Columns:
 | C5-02 | Toolbars | `glass-bottom-toolbar` | Toolbars (bottom) | Bottom bar of actions | yes | morph, scroll, enter/exit | `role=toolbar` | no | C5-01 base | iOS, visionOS |
 | C5-03 | Toolbars | `glass-window-toolbar` | Toolbars (macOS window) | Titlebar toolbar with drag region | yes | morph, state (window inactive) | `role=toolbar` | no | C5-01 base, G17 | macOS, iPadOS |
 | C5-04 | Toolbars | `glass-toolbar-group` | Toolbars (item groups) | Groups items into one glass capsule | yes | morph | `role=group` | no | C5-01, C1-04 | all |
-| C5-05 | Navigation bar | `glass-nav-bar` | Toolbars (navigation bar) | Title, large title collapse, back button | yes (items) | scroll, enter/exit (title), press | `<header>` / `<nav>` | no | C5-01 base, G18 | iOS, visionOS |
-| C5-06 | Navigation bar | `glass-nav-stack` | (implied by navigation bars) | Push/pop container with back swipe | no | enter/exit (push/pop), drag | Navigation API + View Transitions | no | G18, G16, C5-05 | iOS, macOS, visionOS |
+| C5-05 | Navigation bar | `glass-nav-bar` | Toolbars (navigation bar) | Title, large title collapse, back button | yes (items) | scroll, enter/exit (title), press | `<header>` with a `role=toolbar` row (built in S33 on `GlassToolbarBase`: `heading`, `large-title` iOS only, `back-button`; S33-a to S33-e) | no | C5-01 base, G18 | iOS, visionOS |
+| C5-06 | Navigation bar | `glass-nav-stack` | (implied by navigation bars) | Push/pop container with back swipe | no | enter/exit (push/pop), drag | Navigation API; View Transitions with `view-transition` (built in S33: children named by `data-screen`, `path`, `push()`, `pop()`, native `change`; S33-f to S33-j) | no | G18, G16, C5-05 | iOS, macOS, visionOS |
 | C5-07 | Tabs | `glass-tab-bar` | Tab bars | Floating tabs, minimise on scroll | yes | state, drag, morph, scroll | `role=tablist` or `<nav>` | no | C0-01, C0-07, G18, C5-08 | iOS, tvOS, visionOS (iPad sidebar-adaptable) |
 | C5-08 | Tabs | `glass-tab-bar-item` | Tab bars (item) | Icon, label, badge | no | press, state | `role=tab` / `<a>` | no | C0-03, C0-10 | iOS, tvOS, visionOS |
 | C5-09 | Tabs | `glass-search-tab` | Tab bars (search tab) | Tab that expands into search | yes | morph, state | `role=tab` + `<search>` | no | C5-08 base, C2-04 | iOS |
@@ -419,7 +419,7 @@ Variants are separate tags; these rows share code through one base.
 | Dialog base (G15) | C4-12 to C4-20. Layer in G15b (`ModalController`). Built in S11: `GlassDialogBase` in `bases/dialog-base.ts` (open, closedby, returnValue, show, close, requestClose, commands, label wiring, `exitMotion` hook); `glass-sheet` is the first user. Built in S12: `glass-alert` (C4-16, `components/alert/`) is the second user (`alertdialog`, label and description from the heading and message) and the `alert()` / `glassAlert` helper; see conventions section 44. Built in S20: `glass-page-sheet` (C4-13) and `glass-form-sheet` (C4-14) extend `GlassSheet` (static `card`, protected `usesCard()`: a centred card in a regular width, the bottom sheet in compact width) and `glass-full-screen-cover` (C4-15) extends `GlassDialogBase` directly (opaque, no glass, no drag); see conventions section 50. |
 | Anchored dialog base (`packages/core/src/bases/anchored-dialog-base.ts`, `GlassAnchoredDialogBase`, extends the Dialog base; hooks `resolvePlacement()`, `drawsTail()`). Built in S21: a modal dialog at the bottom edge, at its source with an arrow, or in the middle; see conventions section 48. | C4-17, C4-18 |
 | Tab item base | C5-08, C5-09. Built in S34: `GlassTabItemBase` in `packages/core/src/bases/tab-item-base.ts`; `glass-search-tab` (S35) extends it and adds the expanded state (D: S35-l). C5-16 `glass-tab-view` does not use `GlassSegmentedBase`: it reuses `glass-segment` and the segmented styles (D: S35-i). |
-| Toolbar base (`packages/core/src/bases/toolbar-base.ts`, `GlassToolbarBase`, extends `GlassEffectGroup`; hooks `scrollEdge` and the `static styles` of each bar). Users built so far: C5-01, C5-02, C5-03 (S32); C5-04 `glass-toolbar-group` extends the button group (C1-04), not this base. | C5-01, C5-02, C5-03, C5-05, C9-08 |
+| Toolbar base (`packages/core/src/bases/toolbar-base.ts`, `GlassToolbarBase`, extends `GlassEffectGroup`; hooks `scrollEdge`, `renderTitle()`, `renderLeadingItems()` with `ownLeadingItems`, `renderRow()`, `defaultScroller()`, and the `static styles` of each bar). Users built so far: C5-01, C5-02, C5-03 (S32), C5-05 (S33); C5-04 `glass-toolbar-group` extends the button group (C1-04), not this base. | C5-01, C5-02, C5-03, C5-05, C9-08 |
 | Pane base | C5-14, C5-15 |
 | App shell base | C5-23, C5-24 |
 | Progress base | C6-01, C6-02 |

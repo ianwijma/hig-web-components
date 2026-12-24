@@ -658,6 +658,46 @@ test('motion: full slides, reduced fades, none does not use a view transition', 
   expect(await page.evaluate(() => document.documentElement.dataset.glassNav)).toBeUndefined();
 });
 
+test('viewTransition: a host that returns false gets its changes without a document view transition', async () => {
+  await page.evaluate(() => (window.glassNavNoViewTransition = true));
+  await mount('motion="full"');
+  await push('a');
+  const now = await snapshot();
+  expect(now.changes.map((c) => c.transition)).toEqual(['slide']);
+  expect(now.marks).toEqual([undefined]);
+});
+
+test('a pop with trigger button reports it, and settled waits for the steps that were asked for', async () => {
+  await mount();
+  const depths = await page.evaluate(async () => {
+    const { nav } = document.getElementById('el') as GlassNavTest;
+    void nav.push({ key: 'a' });
+    void nav.push({ key: 'b' });
+    void nav.pop({ trigger: 'button' });
+    const before = nav.depth;
+    await nav.settled;
+    return [before, nav.depth];
+  });
+  expect(depths).toEqual([1, 2]);
+  expect((await snapshot()).changes.map((c) => c.trigger)).toEqual(['api', 'api', 'button']);
+});
+
+test('a traversal without a state on its destination (WebKit), and one the browser drew itself', async () => {
+  await page.evaluate(() => {
+    // Added before the stack adds its own listener, so it runs first.
+    (window as unknown as { navigation: EventTarget }).navigation.addEventListener('navigate', (event) => {
+      const { destination } = event as unknown as { destination: object };
+      Object.defineProperty(destination, 'getState', { value: () => undefined });
+      Object.defineProperty(event, 'hasUAVisualTransition', { value: true });
+    });
+  });
+  await mount('motion="full"');
+  await push('a');
+  await page.evaluate(() => history.back());
+  await waitForDepth(1);
+  expect((await snapshot()).changes.at(-1)).toMatchObject({ direction: 'pop', trigger: 'browser', transition: 'none' });
+});
+
 test('motion auto follows prefers-reduced-motion', async () => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount();
