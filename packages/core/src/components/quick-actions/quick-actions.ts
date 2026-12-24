@@ -2,7 +2,7 @@ import type { PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
 import { devWarn } from '../../config/dev';
 import { resolveSetting } from '../../config/resolve';
-import { attachLongPress } from '../../interaction/long-press';
+import { MenuTrigger } from '../../interaction/menu-trigger';
 import { GlassMenu } from '../menu/menu';
 import { MENU_OWNER_SELECTOR } from '../../interaction/menu-owner';
 import { GlassMenuItem } from '../menu-item/menu-item';
@@ -77,13 +77,6 @@ function allowedDestination(destination: URL, scope: URL | null): boolean {
   if (destination.origin !== location.origin) return false;
   return !scope || (scope.origin === destination.origin && destination.pathname.startsWith(scope.pathname));
 }
-
-/** The inline properties that stop the iOS long press callout and text selection on the trigger (restored on unbind). */
-const TRIGGER_PROTECTION = [
-  ['-webkit-touch-callout', 'none'],
-  ['user-select', 'none'],
-  ['-webkit-user-select', 'none'],
-] as const;
 
 /** The `beforetoggle` and `showPopover` options newer than the TypeScript DOM lib. */
 type ShowPopover = (options?: { source?: Element }) => void;
@@ -166,8 +159,12 @@ export class GlassQuickActions extends GlassMenu {
   @property({ attribute: 'for' })
   accessor htmlFor = '';
 
-  #trigger: HTMLElement | null = null;
-  #detachLongPress: (() => void) | undefined;
+  /** Finds the trigger and opens the menu on a long press, `contextmenu` and the context keys (S46-o, S46-p; `interaction/menu-trigger.ts`). */
+  readonly #triggerBinding = new MenuTrigger(this, {
+    htmlFor: () => this.htmlFor,
+    canOpen: () => this.#canOpen(),
+    onOpen: ({ trigger }) => this.#open(trigger),
+  });
   /** The items this element hid for the four-item limit, so it never unhides one the page hid itself. */
   readonly #hidden = new WeakSet<HTMLElement>();
   readonly #observer = new MutationObserver(() => this.#syncItems());
@@ -176,18 +173,13 @@ export class GlassQuickActions extends GlassMenu {
   #manifestLoaded = false;
   /** Counts the manifest reads: a read whose number is no longer current (disconnected, setting off) is ignored when it ends. */
   #manifestRun = 0;
-  /** Watches the root for a trigger that is added or replaced later. Only while connected. */
-  readonly #rootObserver = new MutationObserver(() => this.#bindTrigger());
-  /** The inline values of the trigger before this element protected it, restored on unbind. */
-  #savedTriggerStyle: [string, string, string][] = [];
 
   override connectedCallback(): void {
     super.connectedCallback();
     // Items in a section too (subtree), and an item that the page hides or shows (the four item limit counts what is shown).
     this.#observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-    this.#bindTrigger();
-    // A trigger that does not exist yet, or is replaced under the same id: look again when elements come or an id changes.
-    this.#rootObserver.observe(this.getRootNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ['id'] });
+    // A trigger that does not exist yet, or is replaced under the same id, is found again (the root is watched).
+    this.#triggerBinding.connect();
     this.#syncItems();
     // A reconnect has to read the manifest again (the first connect updates anyway).
     this.requestUpdate();
@@ -196,8 +188,7 @@ export class GlassQuickActions extends GlassMenu {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#observer.disconnect();
-    this.#rootObserver.disconnect();
-    this.#unbindTrigger();
+    this.#triggerBinding.disconnect();
     // The shared request goes on for the other elements; this one ignores its result.
     this.#manifestRun++;
     this.#manifestLoaded = false;
@@ -205,50 +196,13 @@ export class GlassQuickActions extends GlassMenu {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
-    if (changed.has('htmlFor')) this.#bindTrigger();
+    if (changed.has('htmlFor')) this.#triggerBinding.bind();
     void this.#syncManifest();
   }
 
   /** The trigger element, or `null` while `for` names none. */
   get trigger(): HTMLElement | null {
-    return this.#trigger;
-  }
-
-  /** Looks the trigger up and listens on it. A trigger that did not change keeps its listeners. */
-  #bindTrigger(): void {
-    const root = this.getRootNode() as Document | ShadowRoot;
-    const found = this.htmlFor && 'getElementById' in root ? root.getElementById(this.htmlFor) : null;
-    if (found === this.#trigger) return;
-    this.#unbindTrigger();
-    if (!found) return;
-    this.#trigger = found;
-    this.#savedTriggerStyle = TRIGGER_PROTECTION.map(([name]) => [name, found.style.getPropertyValue(name), found.style.getPropertyPriority(name)]);
-    for (const [name, value] of TRIGGER_PROTECTION) found.style.setProperty(name, value);
-    this.#detachLongPress = attachLongPress(found, {
-      delay: () => resolveSetting(this, 'longPressDuration'),
-      tolerance: () => resolveSetting(this, 'longPressMovement'),
-      onLongPress: (event) => {
-        // The trigger may have left the page while the finger was down.
-        if (!found.isConnected) return;
-        this.#open(found);
-        if (this.matches(':popover-open')) this.#keepOpenThroughRelease(event.pointerId);
-      },
-    });
-    found.addEventListener('contextmenu', this.#onContextMenu);
-    found.addEventListener('keydown', this.#onTriggerKeyDown);
-  }
-
-  #unbindTrigger(): void {
-    this.#detachLongPress?.();
-    this.#detachLongPress = undefined;
-    this.#trigger?.removeEventListener('contextmenu', this.#onContextMenu);
-    this.#trigger?.removeEventListener('keydown', this.#onTriggerKeyDown);
-    for (const [name, value, priority] of this.#savedTriggerStyle) {
-      if (value) this.#trigger?.style.setProperty(name, value, priority);
-      else this.#trigger?.style.removeProperty(name);
-    }
-    this.#savedTriggerStyle = [];
-    this.#trigger = null;
+    return this.#triggerBinding.element;
   }
 
   /** True while there is an item to show: an empty menu does not open (and the browser's own context menu stays). */
@@ -265,41 +219,6 @@ export class GlassQuickActions extends GlassMenu {
       // Not connected, or the browser has no popover: nothing to open.
     }
   }
-
-  /**
-   * A press that opened the menu ends with a `pointerup` outside the menu, which the browser takes for a click outside and
-   * light dismisses the menu with (the press began before the menu was open). The menu captures the pointer, so the release
-   * lands on the menu itself and is not outside (S46-p). The click that follows has no common target with the trigger.
-   */
-  #keepOpenThroughRelease(pointerId: number): void {
-    try {
-      this.setPointerCapture(pointerId);
-    } catch {
-      // The pointer is already gone (a finger lifted): there is no release to come.
-    }
-  }
-
-  readonly #onContextMenu = (event: Event): void => {
-    if (!this.#trigger || event.defaultPrevented || !this.#canOpen()) return;
-    event.preventDefault();
-    this.#open(this.#trigger);
-    // A right click opens on the press: its release must not dismiss the menu either. A key has no pointer.
-    if (event instanceof PointerEvent && this.matches(':popover-open')) this.#keepOpenThroughRelease(event.pointerId);
-  };
-
-  readonly #onTriggerKeyDown = (event: Event): void => {
-    const key = event as KeyboardEvent;
-    if (!this.#trigger || key.defaultPrevented || key.isComposing) return;
-    const contextKey = key.key === 'ContextMenu';
-    const shiftF10 = key.key === 'F10' && key.shiftKey && !key.ctrlKey && !key.altKey && !key.metaKey;
-    if (!contextKey && !shiftF10) return;
-    // Only when the trigger itself has focus: a key from a control inside it is that control's.
-    const target = key.target as Element | null;
-    if (target !== this.#trigger && !(target instanceof Element && this.#trigger.contains(target) && !target.matches('input, textarea, select, [contenteditable]'))) return;
-    if (!this.#canOpen()) return;
-    key.preventDefault();
-    this.#open(this.#trigger);
-  };
 
   /** The items of this menu, in document order, in sections or not. */
   #ownItems(): GlassMenuItem[] {

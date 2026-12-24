@@ -959,6 +959,42 @@ describe('action sheet and activity view (S21)', () => {
   });
 });
 
+describe.each([false, true])('pop-up button value, StrictMode %p', (strict) => {
+  const value = () => page.evaluate(() => (document.getElementById('pop') as HTMLElement & { value: string }).value);
+  const choose = async (item: string) => {
+    await page.click('#pop');
+    await page.waitForFunction(() => document.getElementById('m')!.matches(':popover-open'));
+    await page.click(item);
+    await wait();
+  };
+
+  test('the value prop is the value of the element, its label and its form data', async () => {
+    await mount('pop-up', { strict, mode: 'accept' });
+    expect(await value()).toBe('p');
+    expect(await page.evaluate(() => document.getElementById('pop')!.shadowRoot!.querySelector('.label')!.textContent!.trim())).toBe('Pear');
+    expect(await page.evaluate(() => new URLSearchParams(new FormData(document.getElementById('f') as HTMLFormElement) as never).toString())).toBe('fruit=p');
+    expect(reported()).toEqual([]);
+  });
+
+  test('onChange fires once with the new value (and onInput once); a controlled value that is accepted stays', async () => {
+    await mount('pop-up', { strict, mode: 'accept' });
+    await choose('#ia');
+    expect(await counts()).toEqual({ input: 1, change: 1 });
+    expect(await page.evaluate(() => window.reactFixture.seen.value)).toBe('a');
+    expect(await value()).toBe('a');
+    expect(await page.evaluate(() => document.getElementById('pop')!.shadowRoot!.querySelector('.label')!.textContent!.trim())).toBe('Apple');
+    expect(reported()).toEqual([]);
+  });
+
+  test('controlled, onChange ignores the change: the element goes back to the prop', async () => {
+    await mount('pop-up', { strict, mode: 'revert' });
+    await choose('#iz');
+    expect(await counts()).toEqual({ input: 1, change: 1 });
+    expect(await value()).toBe('p');
+    expect(await page.evaluate(() => document.getElementById('pop')!.shadowRoot!.querySelector('.label')!.textContent!.trim())).toBe('Pear');
+  });
+});
+
 describe('slots', () => {
   test('a child with slot="icon" lands in the icon slot, other children in the default slot', async () => {
     await mount('slots');

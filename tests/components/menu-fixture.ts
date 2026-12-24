@@ -5,11 +5,21 @@ import { GlassMenu } from '../../packages/core/src/components/menu/menu';
 import { GlassMenuItem } from '../../packages/core/src/components/menu-item/menu-item';
 import { GlassMenuSection } from '../../packages/core/src/components/menu-section/menu-section';
 
+/**
+ * A menu subclass that sets the two class options of S19 (what the context menu does). It takes the tag of the context menu because the
+ * items find their owner by `MENU_OWNER_SELECTOR`. Test only: this page never defines the real context menu.
+ */
+class GlassHidingMenuTest extends GlassMenu {
+  static override tagName = 'glass-context-menu';
+  protected static override hideDisabledItems = true;
+  protected static override hideShortcuts = true;
+}
+
 const api = {
   configure,
   resetConfig,
   /** The menu registers its items and sections first (G26-e); the button is the invoker. */
-  defineAll: () => define(GlassMenu, GlassButton),
+  defineAll: () => define(GlassMenu, GlassButton, GlassHidingMenuTest),
   GlassMenu,
   GlassMenuItem,
   GlassMenuSection,

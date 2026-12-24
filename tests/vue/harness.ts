@@ -13,7 +13,7 @@ export interface Harness {
   messages: string[];
   /** Mounts a fixture component. The wrapped elements, and the ones they are made of, are registered by the
    *  wrappers, unless `appDefines` makes the app do it first. The page registers nothing. */
-  mount(name: 'AlertValue' | 'ButtonForms' | 'Dialogs' | 'Events' | 'Fake' | 'Hierarchy' | 'Model' | 'Props' | 'Scroll' | 'Slots' | 'Unmount' | 'Wheels', init?: Partial<FixtureState>, appDefines?: boolean): Promise<void>;
+  mount(name: 'AlertValue' | 'ButtonForms' | 'Dialogs' | 'Events' | 'Fake' | 'Hierarchy' | 'Model' | 'PopUpButtonValue' | 'Props' | 'Scroll' | 'Slots' | 'Unmount' | 'Wheels', init?: Partial<FixtureState>, appDefines?: boolean): Promise<void>;
   /** Waits for every element to finish rendering and for Vue to flush. */
   settle(): Promise<void>;
   /** Reads the shared state (a copy). */

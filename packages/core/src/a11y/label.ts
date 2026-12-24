@@ -211,6 +211,13 @@ export interface GlassLabelOptions {
   /** Plain-text name (for example the `label` of an icon button), used last when nothing else names the control. Read on every update. */
   fallbackName?: () => string | null;
   /**
+   * Elements whose text is added after the name, whatever the name comes from (a pop-up button adds the selected value to the name of
+   * the field, so the visible text is part of the name: WCAG 2.5.3). Empty or missing: the name is unchanged. A name that is only
+   * text (`aria-label`, `fallbackName`) keeps being that text: the control names itself first (`aria-labelledby` to itself), then
+   * the elements. Without any name nothing is added: the content of the control already is its name. Read on every update.
+   */
+  nameSuffix?: () => readonly Element[];
+  /**
    * A `<label>` inside the shadow root of the host (a checkbox's trailing text). It is the last label of the host's own
    * labels, and is left out when a wrapping label already holds the host.
    */
@@ -279,18 +286,21 @@ function wire(host: HTMLElement, control: Element, options: GlassLabelOptions): 
         if (nameElements.length === 0) nameElements = [...(options.fallbackLabel?.() ?? [])];
       }
     }
+    const suffix = options.nameSuffix?.() ?? [];
     if (nameElements.length > 0) {
       control.removeAttribute('aria-label');
-      setAriaElements(control, 'ariaLabelledByElements', nameElements);
+      setAriaElements(control, 'ariaLabelledByElements', [...nameElements, ...suffix]);
     } else if (nameText !== null) {
-      clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
       control.setAttribute('aria-label', nameText);
+      if (suffix.length > 0) setAriaElements(control, 'ariaLabelledByElements', [control, ...suffix]);
+      else clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
     } else {
       // Nothing names the control from the host: the component's own name (for example the `label` of an icon button), if it has one.
       const own = options.fallbackName?.()?.trim();
       if (own) control.setAttribute('aria-label', own);
       else control.removeAttribute('aria-label');
-      clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
+      if (own && suffix.length > 0) setAriaElements(control, 'ariaLabelledByElements', [control, ...suffix]);
+      else clearElements(control, 'ariaLabelledByElements', 'aria-labelledby');
     }
     let describing = byIds(current, host.getAttribute('aria-describedby'));
     if (describing.length === 0) describing = [...(options.fallbackDescription?.() ?? [])];

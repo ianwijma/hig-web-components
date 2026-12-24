@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassCountdownPicker, GlassDateWheelPicker, GlassPicker, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassCountdownPicker, GlassDateWheelPicker, GlassMenu, GlassMenuItem, GlassPicker, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -140,6 +140,41 @@ function Controlled({ mode }: { mode: string }) {
     );
   }
   return <GlassSwitch id="sw" defaultChecked onChange={() => bump('change')} />;
+}
+
+/** A pop-up button with a controlled `value` and an `onChange`, inside a form. */
+function ControlledPopUp({ mode }: { mode: string }) {
+  const [value, setValue] = useState('p');
+  return (
+    <form id="f">
+      <GlassPopUpButton
+        id="pop"
+        name="fruit"
+        platform="ios"
+        aria-label="Fruit"
+        value={value}
+        onInput={() => bump('input')}
+        onChange={(e) => {
+          bump('change');
+          fixture.seen.value = e.currentTarget.value;
+          if (mode === 'accept') setValue(e.currentTarget.value);
+        }}
+      >
+        Fruit
+        <GlassMenu slot="menu" id="m" label="Fruit" platform="ios">
+          <GlassMenuItem id="ia" type="radio" value="a">
+            Apple
+          </GlassMenuItem>
+          <GlassMenuItem id="ip" type="radio" value="p">
+            Pear
+          </GlassMenuItem>
+          <GlassMenuItem id="iz" type="radio" value="z">
+            Plum
+          </GlassMenuItem>
+        </GlassMenu>
+      </GlassPopUpButton>
+    </form>
+  );
 }
 
 /** A switch rendered through a portal into #under-target: registration, events and the controlled revert must work there. */
@@ -400,6 +435,8 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
       Go
     </GlassButton>
   ),
+  // S19 B2: a pop-up button with a controlled `value`: `accept` stores what the user chose, `revert` ignores it
+  'pop-up': (o) => <ControlledPopUp mode={o.mode as string} />,
   // S12 review B1: React 19 sets `value` as a property on the buttons of an alert
   'alert-value': () => (
     <GlassAlert id="alert" heading="Delete?" platform="ios">

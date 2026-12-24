@@ -31,6 +31,9 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S27-known-3 | Known limit (S27): a row of a wheel is 32 px high on a touch screen, not the 44 of the default hit target, and rows further from the middle are lower, because they turn away. 32 is the height our research gives for Apple's own wheel ("about 32 to 34 pt", hig/05 section 2.4, marked unverified there; the kit has no wheel). Rows of 44 would make a wheel of about 300 px instead of 216. The whole wheel can be dragged and a wrong tap is one row off, so nothing depends on hitting one row. | open, decide with the owner |
 | S27-known-1 | Known limit (S27): the date wheels show Gregorian months in a locale whose calendar has other ones (Persian, Islamic, Hebrew, S27-j). The owner chose to do their own months as a task of its own. | open, task [S58](plan/tasks/S58-date-picker-calendars.md) |
 | S27-known-2 | Known limit (S27): no real screen reader and no real iPhone run was done for the wheel pickers. Roles, names and the active option were checked through the accessibility tree and axe, touch through Chromium's own touch input. | open, needs a run by hand |
+| S19-known-1 | Known limit (S19-i): with `editMenu: apple`, iOS Safari still shows its own selection callout next to `glass-edit-menu`, because the page cannot hide it (`-webkit-touch-callout: none` covers links and images only, not selected text). Both menus can show at once. | open, no fix known |
+| S19-known-2 | Known limit (S19): `glass-edit-menu` cannot reach a text control inside a closed shadow root; such a control only gets the menu for page-wide document selections. | open |
+| S19-open-1 | Found in S19, likely true for every menu: a destructive (red) menu item on `clear` glass in light mode fails the contrast check. Which colour should it take there? Nothing is changed for it. | open, decide with the owner |
 
 ## To be confirmed
 
@@ -42,7 +45,9 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | Glass level by size | Should a large glass surface look frostier than a small one at the same level? G8a did this; G8b levels do not. | A level looks the same at every size; the app picks a thicker level for large surfaces | The owner chose the level values from one picture; a hidden size rule would make a level look different from that picture |
 | Q17 | Icon animation | CSS/WAAPI presets; path morph for a few hero icons | Zero runtime; follow-up per Q16 |
 | S23 follow-ups | Slider tick marks, min and max symbols beyond the `leading` and `trailing` slots, a vertical slider, a circular slider, a stepper that wraps (`wraps`) | Not built in S23 (decision S23-h). Revisit when an app asks | The task asked for the plain slider and stepper; each of these needs its own look and keyboard rules |
+| S19-follow-1 | A pull-down button with its own primary action and the menu on long press (HIG, Safari Tabs) | Not built in S19 (decision S19-l). Revisit when an app asks | A different behaviour that needs its own tag or attribute |
 
+The S19 Menus 2 questions were answered on 2026-12-23 and moved to decisions.md (S19-a to S19-w).
 The S07 Toggles questions were answered on 2026-12-18 and moved to decisions.md (S07-a to S07-h).
 The S41 Progress questions were answered on 2026-12-18 and moved to decisions.md (S41-a to S41-i).
 The S12 Alert questions were answered on 2026-12-23 and moved to decisions.md (S12-a to S12-q).
