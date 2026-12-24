@@ -31,7 +31,6 @@ Follow-ups from the answers of 2026-12-13 and 2026-12-14.
 | S26-known-1 | Known limit (S26): an app that sets `interactive-widget=resizes-content` or `navigator.virtualKeyboard.overlaysContent` hides the keyboard from `visualViewport`, so the keyboard accessory stays hidden. | open, decide when an app needs it |
 | S19-known-1 | Known limit (S19-i): with `editMenu: apple`, iOS Safari still shows its own selection callout next to `glass-edit-menu`, because the page cannot hide it (`-webkit-touch-callout: none` covers links and images only, not selected text). Both menus can show at once. | open, no fix known |
 | S19-known-2 | Known limit (S19): `glass-edit-menu` cannot reach a text control inside a closed shadow root; such a control only gets the menu for page-wide document selections. | open |
-| S19-open-1 | Found in S19, likely true for every menu: a destructive (red) menu item on `clear` glass in light mode fails the contrast check. Which colour should it take there? Nothing is changed for it. | open, decide with the owner |
 
 ## To be confirmed
 
@@ -47,7 +46,7 @@ Each must be re-read against the two principles in decisions.md (library, not fr
 | S30-follow-2 | Measure the kit pages "Color Pickers" (507:26010), "Color Wells" (207:14472) and "Image Wells" and replace the PROVISIONAL sizes of S30-j | Do it with the next Figma run | The kit is the source of sizes (Q27) |
 | S19-follow-1 | A pull-down button with its own primary action and the menu on long press (HIG, Safari Tabs) | Not built in S19 (decision S19-l). Revisit when an app asks | A different behaviour that needs its own tag or attribute |
 
-The S19 Menus 2 questions were answered on 2026-12-23 and moved to decisions.md (S19-a to S19-w).
+The S19 Menus 2 questions were answered on 2026-12-23 and moved to decisions.md (S19-a to S19-w; S19-x and S19-y on 2026-12-24).
 The S07 Toggles questions were answered on 2026-12-18 and moved to decisions.md (S07-a to S07-h).
 The S41 Progress questions were answered on 2026-12-18 and moved to decisions.md (S41-a to S41-i).
 The S12 Alert questions were answered on 2026-12-23 and moved to decisions.md (S12-a to S12-q).

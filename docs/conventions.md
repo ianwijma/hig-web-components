@@ -489,7 +489,7 @@ Record the result in the PR.
 - Placement can be a function of the host, so a component can pick the side per instance.
 - Arrow: `glass-surface` has a `tail` (`side`, `offset`, size). The base (`bases/popover-base.ts`) measures the host and anchor rectangles in a frame loop while open, picks the physical side that is clear and the offset along the edge, and writes only on change. No tail in forced colours or when the anchor overlaps. Size comes from `--glass-popover-arrow-*` tokens (iOS 56x13, macOS 39x10.5).
 - Sheet dismiss: `grabber`, `close` or `both`, chosen by the component (`sheetDismissMode()`). Dragging the grabber down dismisses with rubber band and fling (G16a); the `gestures` setting turns the drag off.
-- Point anchor (S19): `show({ at })` on the controller and `showPopoverAt(at, { source })` on `GlassPopoverBase` open at a viewport point `{ x, y }` (client coordinates) or a `DOMRect` instead of next to an element. It wins over element anchors, has no arrow, opens below the point with the inline-start edge on it (to the left in RTL), flips on each axis that overflows, and stays `--glass-space-menu-window-margin` (8 px, PROVISIONAL) inside the window. The motion grows from the point. A sheet ignores it. Used by the context menu, the edit menu and the macOS pop-up button (section 45).
+- Point anchor (S19): `show({ at })` on the controller and `showPopoverAt(at, { source })` on `GlassPopoverBase` open at a viewport point `{ x, y }` (client coordinates) or a `DOMRect` instead of next to an element. It wins over element anchors, has no arrow, opens below the point with the inline-start edge on it (to the left in RTL), flips on each axis that overflows, and stays `--glass-space-menu-window-margin` (8 px, PROVISIONAL) inside the window. The motion grows from the point. A sheet ignores it. Used by the context menu, the edit menu and the macOS pop-up button (section 52).
 - Glass level: a class sets `static defaultGlassLevel` (popover: `thick`). It is the `defaultFor` step of the `glassLevel` setting, below an own value, an area and `configure()`.
 
 ## 25. Modal layer (G15b)
@@ -694,7 +694,7 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Axe exception (D: S12-r): the label of a non-primary `glass-button` (not `button-role="primary"`) that is a direct child of an alert with `glass-level="clear"`, light mode only (`AXE_EXCEPTIONS` in `tests/visual/support/axe.ts`, `color-contrast` only). The labels of the buttons that are not primary are white there, the same colour as the heading and the message, on the 35% dark dim (G8b-d, G24b-t), and axe cannot see the dim; the fill is the dark-mode fill, and a primary button keeps its filled look and is covered by its own exception (G24b-s), not by this one. The heading, the message, the other levels and dark mode are still checked; the browser test `clear level in light mode` checks the label contrast against black. Add no other exception without a decision.
 - Known gaps: the alert is one modal (section 25), not a stacked one; WebGL is checked in Chromium only; a very long message scrolls inside the alert although HIG advises against it.
 
-## 45. Menu buttons, context and edit menus (S19)
+## 52. Menu buttons, context and edit menus (S19)
 
 - Four components on the menu (section 35): `glass-pull-down-button` and `glass-pop-up-button` (buttons that open a menu), `glass-context-menu` and `glass-edit-menu` (menus that extend `GlassMenu`, D: S46-l, and sit in `MENU_OWNER_SELECTOR`). Native events only, no `custom-events.json` entry.
 - No morph in S19 (owner, S19-3): the menus of all four open with the S10-i scale and fade. The morph from the source control is the glass morph engine task (G31).
@@ -792,7 +792,7 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Layouts (D: S10-h): `small` and `medium` are iOS, iPadOS and visionOS only; macOS draws a `list`. A checked checkbox or radio tile has an accent tint with accent icon and label (D: S10-n), and a Highlight fill in forced colours.
 - Motion (D: S10-i): `enter` and `exit` (layer scale and fade), `state` (item highlight). No `morph` engine yet: it falls back to enter and exit (the engine is task G31; this holds for the S19 menus too). The macOS selection flash is 80 ms and is skipped under Reduce Motion (D: S10-j).
 - Axe (D: S10-l): the menu browser test turns off `color-contrast` only, as `list.test.ts` does, because glass has no resolvable background and the greys are Apple's. The visual axe run (`tests/visual/support/axe.ts`) has two narrow light-mode exceptions (D: S10-m): the section title, and the item labels of a covered (dimmed) menu and its submenu.
-- Menu buttons, the context menu and the edit menu (S19) are in section 45.
+- Menu buttons, the context menu and the edit menu (S19) are in section 52.
 - Stories (`menu`, `menu-item`, `menu-section`) are built from the data description in `stories/menu-cell.ts`. Open menus take focus on load and Tab closes them, so those stories are tagged `keyboard-exempt` (the browser test covers the keyboard); `components-menu--default` is walked.
 
 ## 36. SVG icon (S02)
