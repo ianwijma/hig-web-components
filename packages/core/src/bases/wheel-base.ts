@@ -202,6 +202,8 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
 
   /** True while the base itself writes the value. */
   #choosing = false;
+  /** The value the user's last choice gave. An app that writes it back (a controlled value) changes nothing. */
+  #chosen: string | null = null;
 
   readonly #motion = new MotionController(this);
   readonly #preferences = new GlassPreferencesController(this);
@@ -281,10 +283,22 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     if (disabled) this.#drag.cancel();
   }
 
-  /** A value from code, a reset or a restore replaces a choice that still waits for its wheel to stop, also when the value stays the same. */
+  /** Called by the browser on `form.reset()`. A choice that still waits for its wheel to stop is dropped. */
+  override formResetCallback(): void {
+    this.#chosen = null;
+    super.formResetCallback();
+  }
+
+  /**
+   * A value from code replaces a choice that still waits for its wheel to stop, also when the value stays the same. Except the value the
+   * user's last choice gave: an app with a controlled value writes that back while another wheel may still turn.
+   */
   override requestUpdate(name?: PropertyKey, oldValue?: unknown, options?: PropertyDeclaration): void {
     // Not before the first render: the private fields do not exist yet.
-    if (name === 'value' && this.hasUpdated && !this.#choosing) for (const state of this.#states.values()) state.pending = false;
+    if (name === 'value' && this.hasUpdated && !this.#choosing && this.value !== this.#chosen) {
+      this.#chosen = null;
+      for (const state of this.#states.values()) state.pending = false;
+    }
     super.requestUpdate(name, oldValue, options);
   }
 
@@ -612,6 +626,7 @@ export abstract class GlassWheelBase extends FormAssociatedMixin(GlassElement) {
     } finally {
       this.#choosing = false;
     }
+    this.#chosen = this.value;
     if (this.value === before) return;
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     this.dispatchEvent(new Event('change', { bubbles: true }));

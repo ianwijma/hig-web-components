@@ -57,8 +57,14 @@ test('parts are written in the locale of the element, an area or the page, in Gr
   expect(await h.value()).toBe('2026-03-24');
 });
 
-test('minute-interval must divide 60', async () => {
+test('minute-interval must divide 60, and a wrong one warns', async () => {
+  const warnings: string[] = [];
+  h.page.on('console', (message) => message.text().includes('minute-interval') && warnings.push(message.text()));
+  await h.mount('<glass-test-date id="p" kind="time" minute-interval="7.5"></glass-test-date>');
+  expect((await read()).step).toBe(1);
+  expect(warnings.length).toBe(1);
   await h.mount('<glass-test-date id="p" kind="time" minute-interval="15"></glass-test-date>');
+  expect(warnings.length).toBe(1);
   const steps: number[] = [(await read()).step];
   for (const interval of ['7', '0', '-5', 'x', '30']) {
     await h.page.evaluate((value) => document.querySelector('#p')!.setAttribute('minute-interval', value), interval);

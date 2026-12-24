@@ -160,7 +160,7 @@ export function DateValueMixin<T extends abstract new (...args: any[]) => GlassF
 
     protected override willUpdate(changed: PropertyValues): void {
       super.willUpdate(changed);
-      if (changed.has('minuteInterval') && !(this.minuteInterval > 0 && 60 % this.minuteInterval === 0)) {
+      if (changed.has('minuteInterval') && !(Number.isInteger(this.minuteInterval) && this.minuteInterval > 0 && 60 % this.minuteInterval === 0)) {
         devWarn(`<${this.localName}> minute-interval must divide 60. ${this.minuteInterval} is used as 1.`);
       }
     }

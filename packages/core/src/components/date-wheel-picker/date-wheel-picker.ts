@@ -157,11 +157,10 @@ export class GlassDateWheelPicker extends DateValueMixin(GlassWheelBase) {
           length: 4,
           // A year has four digits, except in a calendar that started late: 113 or 6.
           exact: shown > 999,
-          // The user types the year they see. In a calendar with eras: a year of the era that is shown.
-          row: (typed) => {
-            const row = typed - shown + year;
-            return row >= MIN_YEAR && row <= MAX_YEAR && this.#shownYear(inYear(row)) === typed ? row : undefined;
-          },
+          // The user types the year they see. In a calendar with eras: a year of the era that is shown. The years before the first Taiwanese
+          // one count backwards, so the other direction is tried too.
+          row: (typed) =>
+            [year + typed - shown, year + shown - typed].find((row) => row >= MIN_YEAR && row <= MAX_YEAR && this.#shownYear(inYear(row)) === typed),
         },
         ends: !!(this.min && this.max),
       },

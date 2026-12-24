@@ -140,6 +140,47 @@ test('minute-interval sets the rows of the minutes', async () => {
   expect(await h.value()).toBe('09:45');
 });
 
+test('an app that writes every value back does not stop a second wheel that still turns; another value does', async () => {
+  for (const other of [false, true]) {
+    await h.mount(picker('value="2024-01-10"'));
+    await h.record();
+    await h.page.evaluate(async (replace) => {
+      const host = document.querySelector('#p') as Picker;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      let first = true;
+      host.addEventListener('input', () => {
+        host.value = replace && first ? '2020-05-05' : host.value;
+        first = false;
+      });
+      const flick = async (id: string) => {
+        const target = host.shadowRoot!.querySelector(`[data-wheel="${id}"]`)!;
+        const box = target.getBoundingClientRect();
+        const send = (type: string, dy: number) =>
+          target.dispatchEvent(
+            new PointerEvent(type, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 + dy, bubbles: true, composed: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'touch', button: 0 }),
+          );
+        send('pointerdown', 0);
+        for (let step = 1; step <= 4; step++) {
+          await frame();
+          send('pointermove', -24 * step);
+        }
+        send('pointerup', -96);
+      };
+      await flick('month');
+      await flick('day');
+    }, other);
+    await h.settle();
+    const [, month, day] = (await h.value()).split('-').map(Number);
+    if (other) expect(await h.value()).toBe('2020-05-05');
+    else {
+      expect(month).toBeGreaterThan(1);
+      expect(day).toBeGreaterThan(10);
+      expect((await h.log()).filter((entry) => entry.startsWith('change')).length).toBe(2);
+    }
+    expect((await h.centred())[1]).toBe(String(day));
+  }
+});
+
 test('an interval that does not fit in the range gives way to it', async () => {
   await h.mount(picker('mode="time" value="12:00" min="23:55" minute-interval="15"'));
   expect(await h.value()).toBe('23:55');
@@ -181,6 +222,11 @@ test('a typed year is the year on the wheel, whatever the calendar', async () =>
   expect(await type('en-US', '1990')).toEqual(['1990-08-17', true]);
   expect(await type('th-TH', '2567')).toEqual(['2024-08-17', true]);
   expect(await type('zh-TW-u-ca-roc', '113')).toEqual(['2024-08-17', true]);
+  // Before the first Taiwanese year (1912) the years count backwards: 1900 is 12, 1907 is 5.
+  await h.mount(picker('value="1900-08-17"').replace('en-US', 'zh-TW-u-ca-roc'));
+  await wheel('year').focus();
+  await h.page.keyboard.type('5');
+  expect(await h.value()).toBe('1907-08-17');
   // Reiwa 6: a year of the era that is shown.
   expect(await type('ja-JP-u-ca-japanese', '6')).toEqual(['2024-08-17', true]);
 });
