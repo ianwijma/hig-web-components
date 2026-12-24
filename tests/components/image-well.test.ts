@@ -38,9 +38,16 @@ test('a picked file: input then change, the file in the form, the picture in the
 
 test('a click, a click on its label, click(), Enter and Space open the file dialog', async () => {
   await t.mount(`<label for="p">Photo</label><${WELL} id="p"></${WELL}>`);
+  // One listener for the whole test, set up before the first key: `waitForEvent` next to the action starts to catch dialogs only while
+  // the key is already on its way, and on a slow machine it misses one (also with a plain file input).
+  let dialogs = 0;
+  t.page.on('filechooser', () => dialogs++);
+  await t.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   const opens = async (act: () => Promise<unknown>) => {
-    const [chooser] = await Promise.all([t.page.waitForEvent('filechooser', { timeout: 5000 }), act()]);
-    await chooser.setFiles([]);
+    const before = dialogs;
+    await act();
+    for (let i = 0; i < 100 && dialogs === before; i++) await t.page.waitForTimeout(50);
+    expect(dialogs).toBe(before + 1);
   };
   await opens(() => t.page.locator(WELL).click());
   await opens(() => t.page.locator('label').click());

@@ -1,6 +1,6 @@
 // Shared set-up of the colour picker, colour well and image well tests (S30): one bundle, one page per test, an event log.
 // BROWSER=webkit or BROWSER=firefox runs the same tests in that engine. Default: chromium.
-import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, type BrowserContext, type BrowserContextOptions, chromium, firefox, type Page, webkit } from '@playwright/test';
@@ -38,6 +38,8 @@ export interface Harness {
 
 /** Registers the bun hooks and returns the harness. Call it once at the top of a test file. */
 export function colorImageHarness(): Harness {
+  // The CI machine is several times slower than a desktop; a test that hits the default 5 s also takes the ones after it down.
+  setDefaultTimeout(60_000);
   let browser: Browser;
   let context: BrowserContext;
   let page: Page;

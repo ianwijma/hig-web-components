@@ -54,7 +54,7 @@ test('S30: a colour well and picker on one v-model follow each other, a refused 
   expect(await h.page.evaluate(() => (document.getElementById('photo') as unknown as { file: File | null }).file)).toBe(null);
   expect((await h.state()).events).toEqual(['picker', 'well', 'photo']);
   expect(h.messages).toEqual([]);
-});
+}, 60_000);
 
 test('S17: a tree and a column view on one v-model follow each other', async () => {
   await h.mount('Hierarchy');
