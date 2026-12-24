@@ -256,6 +256,22 @@ export const AXE_EXCEPTIONS: readonly AxeException[] = [
       fromShadowDom: [':is(glass-alert, glass-alert-preview)[glass-level="clear"] > glass-button:not([button-role="primary"])', '.label'],
     },
   },
+  // The list of a command palette scrolls and is no Tab stop: it is the listbox popup of the combobox above it, and the arrow keys scroll it
+  // (S31-k, APG). Axe allows that for a popup it finds by the id in `aria-controls`; here the input is in the shadow root of the search field, so
+  // the reference is an element (`ariaControlsElements`), which axe does not read. Only that one box.
+  {
+    rule: 'scrollable-region-focusable',
+    selector: { fromShadowDom: ['glass-command-palette, glass-command-palette-preview', '.list'] },
+  },
+  // The shortcut of a command keeps Apple's secondary label grey, about 3.4:1 in light mode (S31-k, the same grey as the trailing detail of a
+  // list row, S13-i); dark mode passes. Only the keys of a `glass-kbd` in the trailing slot of a command (a path into its shadow root).
+  {
+    rule: 'color-contrast',
+    scheme: 'light',
+    selector: {
+      fromShadowDom: [':is(glass-command-palette, glass-command-palette-preview) glass-list-row:not(:state(active)) > glass-kbd[slot="trailing"]', '.key'],
+    },
+  },
 ];
 
 /** The colour scheme the page is drawn in: a probe with `light-dark()` under the story root (or the page root) tells. */

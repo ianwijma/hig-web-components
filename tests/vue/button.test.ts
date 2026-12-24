@@ -45,6 +45,41 @@ test('S21: the action sheet and the activity view work through the wrappers: val
   await h.page.waitForFunction(() => document.getElementById('closes')!.textContent === '2');
 });
 
+test('S31: the command palette through the wrappers: the app filters on @input, a row gets one @click, @close has the value', async () => {
+  await h.mount('Palette');
+  const rows = () => h.page.evaluate(() => [...document.querySelectorAll('glass-list-row')].map((row) => [row.getAttribute('value'), row.getAttribute('keywords')]));
+  expect(await rows()).toHaveLength(3);
+  await h.page.evaluate(() => (document.getElementById('palette') as HTMLElement & { show(): Promise<boolean> }).show());
+  await h.page.keyboard.type('zo');
+  await h.page.waitForFunction(() => document.querySelectorAll('glass-list-row').length === 1);
+  await h.settle();
+  expect(await rows()).toEqual([['zoom', 'k-zoom']]);
+  await h.page.keyboard.press('Enter');
+  await h.page.waitForFunction(() => window.vueFixture.state.events.length > 0);
+  const { clicks, events } = await h.state();
+  expect([clicks, events]).toEqual([['zoom'], ['close:zoom']]);
+  // `loading` is a property that follows the state: no "Nothing" while the app fetches.
+  await h.page.evaluate(() => void (window.vueFixture.state.loading = true));
+  await h.settle();
+  expect(await h.page.evaluate(() => (document.getElementById('palette') as HTMLElement & { loading: boolean }).loading)).toBe(true);
+  expect(h.messages).toEqual([]);
+});
+
+test('S22: a panel works through the wrapper: place, size, labels, @close', async () => {
+  await h.mount('Dialogs');
+  const result = await h.page.evaluate(async () => {
+    const panel = document.getElementById('panel') as HTMLElement & { show(): Promise<boolean>; close(): Promise<boolean> };
+    await panel.show();
+    const dialog = panel.shadowRoot!.querySelector('dialog')!;
+    const buttons = [...panel.shadowRoot!.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'));
+    const box = [dialog.style.getPropertyValue('--_x'), dialog.offsetWidth];
+    await panel.close();
+    return { buttons, box };
+  });
+  expect(result).toEqual({ buttons: ['Verplaats', 'Close'], box: ['40', 300] });
+  await h.page.waitForFunction(() => document.getElementById('closes')!.textContent === '1');
+});
+
 test('B9: @submit.prevent on the form gets one submit with the button name and value', async () => {
   await h.mount('ButtonForms');
   await h.page.locator('#b-plain').click();

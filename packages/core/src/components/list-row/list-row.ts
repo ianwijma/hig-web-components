@@ -1,3 +1,4 @@
+import { property } from 'lit/decorators.js';
 import { GlassRowBase } from '../../bases/row-base';
 import { listRowStyles } from './list-row.styles';
 
@@ -31,6 +32,10 @@ export class GlassListRow extends GlassRowBase {
   static tagName = 'glass-list-row';
 
   static override styles = [listRowStyles];
+
+  /** Words that a `glass-command-palette` also finds the row by. They are not shown. A list does not use them. */
+  @property({ reflect: true, useDefault: true })
+  accessor keywords = '';
 
   /** @internal The list row renders the `swipe-actions` slot. */
   override get _supportsSwipeActions(): boolean {

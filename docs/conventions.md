@@ -991,6 +991,18 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Look: tokens `table-*`, `outline-indent`, `size-outline-disclosure` (the chevron box, 20 macOS, 24 iOS) and `width-outline-disclosure-stroke` (2) in `metrics.ts`, all PROVISIONAL (S16-a). The header text is the secondary label colour, as on macOS (S16-e). Axe exceptions in `tests/visual/support/axe.ts` (D: S16-e, S16-i): the header cells (`thead th`) of `glass-table` and `glass-outline-view`, light mode only (about 3.4:1 on white, as S10-m and S32-r); and the cells of a selected row while the table has focus (white on the accent, about 3.5:1, as the list, S13-i and S13-p), both modes. Rows that are not selected, and an unfocused selection, are still checked. Both platforms draw the same look (S16-f). Selected row: accent fill, white text, as the list (S13-b).
 - Stories (G20): Default, States, Sizes, Sorting, plus LongTable (table) and Nested (outline). Tests: `tests/components/table.test.ts` and `outline-view.test.ts` with fixtures.
 
+## 54. Panels (S22)
+
+- `GlassPanelBase` (`src/bases/panel-base.ts`) extends `GlassDialogBase` (section 30) for `glass-panel` (solid) and `glass-hud-panel` (dark glass). A subclass answers `renderSurface(frame)`: the box around the title bar and the content, with the class and the part `surface`.
+- Modeless (D: S22-a): the Dialog base has the hook `isModeless()`, the modal layer the option `modeless` (section 25). Such a dialog is a manual popover that is never modal. It closes no other dialog when it opens, and has a parent only when its host sits inside another dialog.
+- Order (D: S22-b): `ModalController.raise()` takes the dialog out of the top layer and puts it back on top, in one task. The host sees no event and the scroll positions stay. With the focus elsewhere the dialog is `inert` for that moment, so `showPopover()` cannot take the focus; with the focus inside, it is put back. The panel calls it on `pointerdown`, `focusin` and `show()`.
+- Place and size: `#layout()` computes the box from `x`, `y`, `width`, `height`, the limits, the safe areas and the window, and writes plain numbers on the dialog. It runs after each update, on a window resize and when the dialog changes size. The properties keep what was asked for, so a panel goes back when there is room again. A subclass can change the room with `panelRoom()` (only the story preview does).
+- Handles (D: S22-d): `.mover` is a button that covers the title bar, below the title and the close button. `.edges` holds eight strips for the pointer; `.resizer` is the corner, a focusable `role="separator"` whose value is the width (`aria-valuetext` has both sizes), as the split view divider. Clicks are counted in the click handler, because not every engine sends `dblclick` for two taps, and a drag sends no click.
+- HUD: the template sits in a `<glass-config color-scheme="dark">` in the shadow root, so the tokens, the inner surface and slotted glass components are dark (areas follow the flat tree, section 4). Set text colours inside that area, not on the dialog: a colour is resolved where it is set.
+- Stories: `stories/overlay/panel-preview.ts` (never shipped) puts panels in 320 by 300 frames. The HUD stories have a dark page in both schemes, as in section 48. `Live` opens the real thing.
+- Tests: `tests/components/panel.test.ts` in 3 engines (page stays usable, place, moving, resizing, focus, order, modals next to a panel, settings, motion, axe). The finger test runs in Chromium only (CDP).
+- Known gaps: a panel that opens while a modal is open is drawn above its dim layer, out of reach (a press on it does nothing); put a panel that belongs to a modal inside it. See also S22-open-1, S22-known-1 and S22-known-2 in open-questions.md.
+
 ## 50. Page sheet, form sheet and full-screen cover (S20)
 
 - Three tags, one folder each (P14): `glass-page-sheet` (C4-13, `page-sheet/`), `glass-form-sheet` (C4-14, `form-sheet/`) and `glass-full-screen-cover` (C4-15, `full-screen-cover/`). No new base class.
@@ -1048,6 +1060,33 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or that column of the column view has focus. Add no other exception without a decision.
 - Nested items and Tab: browsers skip everything inside a shadow host with a negative `tabindex`. `RovingFocusController` therefore gives an item that holds the active one no `tabindex`. An item above the Tab stop is given one when it is pressed or focused from code.
 
+## 52. Wheel pickers and the Date base (S27)
+
+### Wheel base
+
+- `GlassWheelBase` (`src/bases/wheel-base.ts`, B5) is `FormAssociatedMixin(GlassElement)` without a native control. A subclass implements `wheels()` (a list of `GlassWheel`: rows `first` to `last`, `selected`, `text(row)`, and optionally `name`, `disabled`, `wrap`, `align`, `unit`, `digits`, `sizer`) and `selectRow(id, row)`, which only writes `this.value`. The base draws, moves, and fires `input` and `change`. `wheels()` runs at every update: keep it cheap and take the texts from the cached formatters.
+- A row is a whole number that means something (a year, a day number, an index), so a changed range does not renumber the rows. Only about 15 rows per wheel are in the DOM, so a wheel can have millions; give such a wheel its own `sizer` (the texts that set the width).
+- Position: the motion channel `--glass-wheel-position` on `.wheel`, counted from an origin that moves along when the wheel is at rest. A row reads its place from `--_i`. Both are written with `style.setProperty` in `updated()` (no `style` attributes, CSP).
+- The 17 degrees between two rows and the factor 3.3703 (one row is the arc of 17 degrees) stand in the styles, the angle also in the code: change them together.
+- One place moves a wheel for the user: `#commit()`. A turn (drag, tap, scroll) leaves the choice `pending` until the wheel stops, and `#choose()` then writes it (D: S27-d); a key, a click from assistive technology and `commit="release"` write it at once. A value from anywhere else drops what is pending and turns the wheel right after the update, also half way through a turn, but not under the finger. So an app that puts the value back in its listener wins.
+- Motion keys: `drag` (release), `scroll` (after the mouse wheel), `state` (key, tap, new value). Under Reduce Motion `state` jumps and the rows fade in. A turn of more than 40 rows starts closer to its end.
+- The `haptics` setting gives a short tick per row.
+- `Typeahead.matchIndex()` is the search of section 19 over labels that are not elements.
+
+### Date base
+
+- `DateValueMixin(Base)` and `GlassDateBase` (`src/bases/date-base.ts`, D: S27-f): `min`, `max`, `minute-interval`, `valueAsNumber`; protected `dateValue`, `dateRange`, `isDateAllowed()`, `formatDatePart()`, `dateText()`. A subclass sets `dateKind`, and `clampsDate` and `emptyDate()` when it is not to behave like a native input. It does not report a value outside the range as invalid: a control that can hold one (S28, S29) wraps a native input or adds that.
+- Values are whole minutes in code (`src/locale/date-value.ts`), text in the format of the native inputs outside (D: S27-e). Never go through a local `Date`: only `currentDateValue()` reads the clock.
+- A time range may go past midnight (`min` after `max`), as in the native time input. Use `inDateRange()` and `overlapsDateRange()`, never a plain comparison.
+- Format with `dateLocale` (D: S27-j), not with the locale of the element.
+
+### The pickers
+
+- `glass-picker`, `glass-date-wheel-picker` and `glass-countdown-picker` have no styles of their own. They have no label of their own (section 12).
+- Stories: `stories/wheel-stories.ts` holds the shared ones. The svg pictures are only taken of `Sizes` and `GlassLevels`, which show the glass band. A story sets `lang` and a fixed value that is not near the current day, so the picture does not change with the date. `GlassLevels` stands on a `glass-backdrop`: use it for the WebGL check by hand.
+- Tests: `tests/bases/wheel-base.test.ts` (on `glass-picker`), `tests/bases/date-base.test.ts`, one file per picker, `tests/components/picker-touch.test.ts` (real touch, Chromium) and `tests/locale/date-value.test.ts`. They share `tests/bases/wheel-harness.ts`.
+- Axe: no exception was added for S27.
+
 ## 51. Digit entry and keyboard accessory (S26)
 
 ### Digit entry
@@ -1072,7 +1111,7 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Stories use `stories/overlay/keyboard-accessory-preview.ts` (never shipped): the bar in a frame with a drawn keyboard. `Live` is the real one, for a phone.
 - Tests: `tests/components/keyboard-accessory.test.ts` (3 engines) with a fake `visualViewport`. Known limits: S26-open-1 and S26-known-1 in open-questions.md. Axe: no exception.
 
-## 54. Navigation bar and stack (S33)
+## 56. Navigation bar and stack (S33)
 
 ### Navigation bar
 
@@ -1095,3 +1134,21 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - A screen has `contain: layout`, so a `position: fixed` child belongs to the screen, moving or not.
 - Not glass itself. No role: the screens carry the semantics.
 - Tests: `tests/components/nav-bar.test.ts`, `nav-stack.test.ts` and `nav-settings.test.ts` (3 engines; `nav-harness.ts` opens a real URL, because history needs one). Stories follow the picture rules of the toolbars (section 43). Axe: no exception.
+
+## 55. Command palette (S31)
+
+- `glass-command-palette` (C4-21, extra, P18; `src/components/command-palette/`) extends `GlassDialogBase` (D: S31-a): a modal `<dialog>` with a `glass-search-field` and a `role="listbox"` box on a `glass-surface`. The commands are slotted `glass-list-row` and `glass-list-section` elements (D: S31-b).
+- The palette is a `GlassRowOwner` (`registerRowOwner`), not a `glass-list`, and uses no `ListboxController`: the focus stays in the native input, which gets `role="combobox"`, `ariaControlsElements` and `ariaActiveDescendantElement`. The references go from the shadow root of the field out to the page, which element reflection allows and an id does not.
+- Hooks for such an owner: `_setActive()` and `_setFilteredOut()` on the Row base, `_setFilteredOut()` on the section, and the private properties `--_glass-row-height`, `--_glass-row-active-radius`, `--_glass-row-text` and `--_glass-row-text-secondary`. The filter uses a custom state, never the `hidden` attribute: that one is the app's.
+- Running: Enter calls `click()` on the active row, so a key and a pointer are the same event. The host listener closes with `itemValue`. A disabled row is stopped in the capture phase. A repeated Enter runs nothing, because the Enter that opened the palette may still be held.
+- While the palette is closed or fades out, its keys and row clicks do nothing: the dialog keeps the focus until the exit is over. An open during the exit has no `close` before it, so `didOpen()` lets go of what the last open took.
+- Rows that were in the page before `define()` found no owner: the palette calls `_ownerChanged()` on every row it sees for the first time.
+- Only a new query scrolls the list back to its start. Rows that arrive do not.
+- The result (count or "No results") is said with `announce()` after a pause, not with a `role="status"` in the shadow root, which Orca did not read (D: S31-l). `loading` holds it back (D: S31-m).
+- Commands are as high as `--glass-size-hit-target` on a coarse pointer, also in the macOS look.
+- `query` is emptied in a microtask after `close`, so listeners can read it.
+- `matchesKeys(event, 'mod+k')` (`interaction/keys.ts`, exported) compares a `keydown` with a shortcut in the text form of `glass-kbd`. Use it for every shortcut.
+- `static slottedArea = true`: the settings of the host reach the rows (section 4). They draw again when the platform, `control-size` or `motion` changes.
+- Clear glass: every glass element declares the label tokens on itself, so the palette hands the light colours to the field and, through the private properties, to the rows and headers.
+- Axe exceptions (D: S31-k): `scrollable-region-focusable` for the list, and `color-contrast` in light mode for the shortcut of a command that is not active. Add no other exception without a decision.
+- Stories use `stories/overlay/command-palette-preview.ts` (never shipped). Tests: `tests/components/command-palette.test.ts` (3 engines).

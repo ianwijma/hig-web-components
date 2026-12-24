@@ -23,6 +23,10 @@ import {
   GlassColorPicker,
   GlassColorWell,
   GlassColumnView,
+  GlassCommandPalette,
+  GlassCountdownPicker,
+  GlassDateWheelPicker,
+  GlassPicker,
   GlassDigitEntry,
   GlassImageWell,
   GlassKeyboardAccessory,
@@ -32,6 +36,8 @@ import {
   GlassDisclosureTriangle,
   GlassEffectGroup,
   GlassFormRow,
+  GlassHudPanel,
+  GlassPanel,
   GlassInlineTip,
   GlassInspector,
   GlassList,
@@ -78,6 +84,17 @@ function attrs(html: string, tag: string): Record<string, string> {
   for (const m of open[1]!.matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) out[m[1]!.toLowerCase()] = m[2] ?? '';
   return out;
 }
+
+test('the wheel pickers (S27): attributes, slotted options, no handlers and no list', () => {
+  const picker = renderToString(
+    createElement(GlassPicker, { name: 'size', defaultValue: 'm', variant: 'glass', values: ['m'], onChange: () => {} }, createElement('option', { value: 'm' }, 'Medium')),
+  );
+  expect(attrs(picker, 'glass-picker')).toEqual({ name: 'size', value: 'm', variant: 'glass' });
+  expect(picker).toContain('<option value="m">Medium</option>');
+  const date = renderToString(createElement(GlassDateWheelPicker, { mode: 'date-time', min: '2026-01-01T00:00', minuteInterval: 5, defaultValue: '2026-12-24T17:30' }));
+  expect(attrs(date, 'glass-date-wheel-picker')).toEqual({ mode: 'date-time', min: '2026-01-01t00:00'.toUpperCase(), 'minute-interval': '5', value: '2026-12-24T17:30' });
+  expect(attrs(renderToString(createElement(GlassCountdownPicker, { max: '04:00' })), 'glass-countdown-picker')).toEqual({ max: '04:00' });
+});
 
 test('there is no DOM in this process', () => {
   expect(typeof document).toBe('undefined');
@@ -218,6 +235,15 @@ test('GlassActionSheet and GlassActivityView: primitives become attributes, file
   expect('files' in a).toBe(false);
   expect(customElements.get('glass-action-sheet')).toBeUndefined();
   expect(customElements.get('glass-activity-view')).toBeUndefined();
+});
+
+test('GlassPanel and GlassHudPanel: place, size and labels become attributes, the server registers nothing', () => {
+  const panel = renderToString(createElement(GlassPanel, { heading: 'Fonts', x: 40, y: 20, minWidth: 200, noResize: true, closeLabel: 'Sluit' }, 'Text'));
+  expect(attrs(panel, 'glass-panel')).toMatchObject({ heading: 'Fonts', x: '40', y: '20', 'min-width': '200', 'no-resize': '', 'close-label': 'Sluit' });
+  const hud = renderToString(createElement(GlassHudPanel, { heading: 'Adjust', width: 300, glassLevel: 'thin' }));
+  expect(attrs(hud, 'glass-hud-panel')).toMatchObject({ heading: 'Adjust', width: '300', 'glass-level': 'thin' });
+  expect(customElements.get('glass-panel')).toBeUndefined();
+  expect(customElements.get('glass-hud-panel')).toBeUndefined();
 });
 
 test('GlassSurface: an object property is dropped from the HTML, primitives stay', () => {
@@ -515,6 +541,15 @@ test('GlassSwipeActions and GlassFormRow (S14): the plain tags, their attributes
   expect(renderToString(createElement(GlassSwipeActions))).toBe('<glass-swipe-actions></glass-swipe-actions>');
   expect(renderToString(createElement(GlassFormRow))).toBe('<glass-form-row></glass-form-row>');
   expect(customElements.get('glass-swipe-actions')).toBeUndefined();
+});
+
+test('GlassCommandPalette: the texts, the shortcut and the keywords of a command become attributes, the server registers nothing', () => {
+  const html = renderToString(
+    createElement(GlassCommandPalette, { shortcut: 'mod+k', emptyLabel: 'Nothing', 'aria-label': 'Commands' }, createElement(GlassListRow, { value: 'new', keywords: 'create' }, 'New')),
+  );
+  expect(attrs(html, 'glass-command-palette')).toEqual({ shortcut: 'mod+k', 'empty-label': 'Nothing', 'aria-label': 'Commands' });
+  expect(attrs(html, 'glass-list-row')).toEqual({ value: 'new', keywords: 'create' });
+  expect(customElements.get('glass-command-palette')).toBeUndefined();
 });
 
 test('function props (events) are not in the HTML', () => {

@@ -50,6 +50,23 @@ export class Typeahead {
     current: HTMLElement | null,
     isDisabled: (item: HTMLElement) => boolean,
   ): HTMLElement | null {
+    const start = current ? items.indexOf(current) : -1;
+    const index = this.matchIndex(key, timeStamp, items.length, start, (i) => labelOf(items[i]!), (i) => isDisabled(items[i]!));
+    return index < 0 ? null : items[index]!;
+  }
+
+  /**
+   * The same search over labels that are not elements (the rows of a wheel, of which only a few are rendered).
+   * Returns the index of the match, or -1. `start` is the index of the current item, or -1.
+   */
+  matchIndex(
+    key: string,
+    timeStamp: number,
+    count: number,
+    start: number,
+    label: (index: number) => string,
+    isDisabled: (index: number) => boolean,
+  ): number {
     if (timeStamp - this.#last > this.#timeout) this.#buffer = '';
     this.#last = timeStamp;
     this.#buffer += key.toLocaleLowerCase();
@@ -57,14 +74,13 @@ export class Typeahead {
     const chars = [...this.#buffer];
     const repeated = chars.length > 1 && chars.every((c) => c === chars[0]);
     const needle = repeated ? chars[0]! : this.#buffer;
-    const start = current ? items.indexOf(current) : -1;
     // A repeated character moves on from the current item. A longer prefix may keep the current one.
     const first = repeated || chars.length === 1 ? start + 1 : Math.max(start, 0);
-    for (let i = 0; i < items.length; i++) {
-      const item = items[(first + i) % items.length]!;
-      if (isDisabled(item)) continue;
-      if (labelOf(item).startsWith(needle)) return item;
+    for (let i = 0; i < count; i++) {
+      const index = (first + i) % count;
+      if (isDisabled(index)) continue;
+      if (label(index).trim().toLocaleLowerCase().startsWith(needle)) return index;
     }
-    return null;
+    return -1;
   }
 }

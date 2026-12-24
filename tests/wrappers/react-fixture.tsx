@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassNavBar, GlassNavStack, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassCommandPalette, GlassCountdownPicker, GlassDateWheelPicker, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassListRow, GlassMenu, GlassMenuItem, GlassNavBar, GlassNavStack, GlassPanel, GlassPicker, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassCommandPaletteElement, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -323,6 +323,30 @@ function Hierarchy() {
   );
 }
 
+/** The wheel pickers (S27): two on one controlled value, one whose app refuses every change, and one that keeps its own value. */
+function Wheels() {
+  const [time, setTime] = useState('10:30');
+  fixture.seen.state = time;
+  const choose = (name: string) => (e: { currentTarget: { value: string } }) => {
+    bump(name);
+    setTime(e.currentTarget.value);
+  };
+  return (
+    <div>
+      <GlassDateWheelPicker id="time" lang="nl-NL" aria-label="Time" mode="time" value={time} onChange={choose('time')} />
+      <GlassCountdownPicker id="timer" lang="nl-NL" aria-label="Timer" value={time} onChange={choose('timer')} />
+      <GlassPicker id="refused" aria-label="Refused" value="b" onChange={() => bump('refused')}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </GlassPicker>
+      <GlassPicker id="own" aria-label="Own" defaultValue="b" onChange={() => bump('own')}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </GlassPicker>
+    </div>
+  );
+}
+
 /** A controlled digit entry and a keyboard accessory for it (S26): `accept` takes what is typed, `revert` ignores it. */
 function Code({ mode }: { mode: string }) {
   const [code, setCode] = useState('12');
@@ -351,7 +375,35 @@ function Code({ mode }: { mode: string }) {
   );
 }
 
+/** A command palette whose app does the search (S31): it reads `query` on input and renders the rows. */
+function Palette() {
+  const [query, setQuery] = useState('');
+  return (
+    <GlassCommandPalette
+      id="palette"
+      aria-label="Commands"
+      filter="none"
+      emptyLabel="Nothing"
+      onInput={(e) => setQuery((e.currentTarget as GlassCommandPaletteElement).query)}
+      onClose={(e) => {
+        bump('close');
+        fixture.seen.command = (e.currentTarget as GlassCommandPaletteElement).returnValue;
+        // The palette empties its own query without an event, as any change from code.
+        setQuery('');
+      }}
+    >
+      {['new', 'open', 'zoom'].filter((name) => name.includes(query)).map((name) => (
+        <GlassListRow key={name} value={name} keywords={`k-${name}`} onClick={() => bump(`click-${name}`)}>
+          {name}
+        </GlassListRow>
+      ))}
+    </GlassCommandPalette>
+  );
+}
+
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
+  palette: () => <Palette />,
+  wheels: () => <Wheels />,
   code: (o) => <Code mode={o.mode as string} />,
   hierarchy: () => <Hierarchy />,
   colorImage: () => <ColorImage />,
@@ -522,6 +574,12 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
     </GlassActionSheet>
   ),
   'activity-view': () => <GlassActivityView id="view" heading="Trip" share="apple" platform="ios" files={[new File(['a'], 'a.txt')]} onClose={() => bump('close')} />,
+  // S22: a panel with its place and size as numbers, and `onClose`
+  panel: () => (
+    <GlassPanel id="panel" heading="Fonts" x={40} y={30} width={300} onClose={() => bump('close')}>
+      <input id="field" />
+    </GlassPanel>
+  ),
   slots: () => (
     <GlassButton id="btn">
       <GlassTablerIcon id="icon" slot="icon" icon={tablerHome} />

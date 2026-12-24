@@ -269,6 +269,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'segmented-inline', ios: 6, macos: 10, ref: 'D10:99 / D10:331' },
   // Rating (S24): the gap between two stars. PROVISIONAL, Apple gives no number.
   { name: 'rating-star-gap', ios: 8, macos: 4, ref: 'S24 PROVISIONAL, no Apple number' },
+  // Wheel pickers (S27): the room beside the text inside a wheel, and the gap between two wheels. PROVISIONAL, the kit has no wheel.
+  { name: 'wheel-inline', ios: 8, macos: 6, ref: 'S27 PROVISIONAL, no Apple number' },
+  { name: 'wheel-gap', ios: 4, macos: 2, ref: 'S27 PROVISIONAL, no Apple number' },
   // Colour picker (S30): the gap between its parts. Image well (S30): the space between the edge and the picture.
   { name: 'color-picker-gap', ios: 12, macos: 10, ref: 'S30 PROVISIONAL, no Apple number' },
   { name: 'image-well-pad', ios: 6, macos: 4, ref: 'S30 PROVISIONAL, no Apple number' },
@@ -331,6 +334,9 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'keyboard-accessory-margin', ios: 8, macos: 8, ref: 'S26 PROVISIONAL, no Apple number' },
   { name: 'keyboard-accessory-inline', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
   { name: 'keyboard-accessory-gap', ios: 8, macos: 6, ref: 'S26 PROVISIONAL, no Apple number' },
+  // Command palette (S31): the least room to the edges of the window, and the padding round the commands. Spotlight is not in the kit.
+  { name: 'command-palette-margin', ios: 8, macos: 20, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-padding', ios: 8, macos: 8, ref: 'S31 PROVISIONAL, no Apple number' },
 ]);
 
 /** A length that is the same everywhere. */
@@ -367,6 +373,8 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   { name: 'popover', ios: 38, macos: 20, ref: 'D10:217 / D10:406' },
   { name: 'sheet', ios: 38, macos: 16, ref: 'D10:200 / D10:377 sheet (the window radius is D10:359, also 16)' },
   { name: 'alert', ios: 34, macos: 10, ref: 'D10:210 / D10:408' },
+  // Panel (S22): the macOS utility panel is 15 (D10:360). The kit has no iOS panel: iOS uses the medium size name, PROVISIONAL.
+  { name: 'panel', ios: 26, macos: 15, ref: 'S22 PROVISIONAL, not in the kit / D10:360' },
   // Menu item highlight (S10): the open row is r 100 on iOS (D10:232), the hover row r 8 on macOS (D10:401). The tile of the iOS control group is r 20 (D10:231).
   { name: 'menu-item', ios: 100, macos: 8, ref: 'D10:232 / D10:401' },
   { name: 'menu-tile', ios: 20, macos: 20, ref: 'D10:231 (iOS only layout)' },
@@ -417,6 +425,7 @@ export const DERIVED_RADII: readonly DerivedRadius[] = Object.freeze([
   { name: 'menu-inner', outer: 'menu', padding: 'menu-block' },
   { name: 'sheet-inner', outer: 'sheet', padding: 'content' },
   { name: 'alert-inner', outer: 'alert', padding: 'alert' },
+  { name: 'command-palette-inner', outer: 'popover', padding: 'command-palette-padding' },
 ]);
 
 /**
@@ -620,6 +629,12 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   // iOS 24 / macOS 16 symbol steps.
   { name: 'rating-star', ios: 24, macos: 16, ref: 'S24 PROVISIONAL, no Apple number' },
 
+  // Wheel pickers (S27). PROVISIONAL: the kit has no wheel (D10:148, D10:712). The iOS row is 32 and the wheel about 216 high
+  // (hig/05 2.4, unverified): the height is not a token, it follows from the row and the angle between two rows. macOS has no wheel
+  // picker, so it keeps the shape with a macOS row. Both follow the text settings, so a row always fits its text. The width is the
+  // widest the picker gets (320 is the old iPhone width UIPickerView is built for).
+  { name: 'wheel-row-height', ios: 32, macos: 24, scales: true, ref: 'hig/05 2.4 unverified / S27 PROVISIONAL' },
+  { name: 'wheel-picker-width', ios: 320, macos: 260, scales: true, ref: 'S27 PROVISIONAL, no Apple number' },
   // Colour well (S30). All PROVISIONAL: the kit pages were not measured and the HIG prints no number. iOS: a circle with a
   // rainbow ring, "about 28 to 44" (hig/05 2.5); macOS: a bordered rectangle, "about 44x23", here the 24 of the control height.
   // `pad` is the space from the outer edge to the colour (iOS: the ring and a gap), `ring` the width of the rainbow ring.
@@ -710,6 +725,14 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'activity-item-width', ios: 76, macos: 64, ref: 'S21 PROVISIONAL, no Apple number' },
   { name: 'activity-row-height', ios: 48, macos: 28, ref: 'S21 PROVISIONAL, no Apple number' },
   { name: 'activity-preview', ios: 40, macos: 32, ref: 'S21 PROVISIONAL, no Apple number' },
+  // Panel (S22). The title bar is the kit's window title bar (31, D10:366); iOS has no panel and takes the hit target. The default width, the
+  // smallest size and the resize areas (the strip along an edge and the square in a corner, for the pointer) are PROVISIONAL: Apple gives no number.
+  { name: 'panel-title-bar', ios: 44, macos: 31, ref: 'S22 PROVISIONAL, not in the kit / D10:366' },
+  { name: 'panel-width', ios: 300, macos: 260, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-min-width', ios: 180, macos: 140, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-min-height', ios: 100, macos: 80, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-resize-edge', ios: 6, macos: 6, ref: 'S22 PROVISIONAL, no Apple number' },
+  { name: 'panel-resize-corner', ios: 20, macos: 16, ref: 'S22 PROVISIONAL, no Apple number' },
 
   // Split view (S36-d). All PROVISIONAL: Apple gives no web numbers. Width, minimum and maximum of a split pane and of the
   // inspector, in px. The divider line is 1 (HIG: thin divider); its grab area is 8 on a fine pointer (a coarse pointer uses
@@ -774,6 +797,12 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'digit-entry-dot-large', ios: 15, macos: 12, scales: true, ref: 'S26 PROVISIONAL, half the digit' },
   // Keyboard accessory (S26): the least height of the bar, a little lower than the tab accessory. It grows with its content.
   { name: 'keyboard-accessory-height', ios: 48, macos: 36, ref: 'S26 PROVISIONAL, no Apple number' },
+  // Command palette (S31), Spotlight style. Spotlight is not in the kit, so every value is PROVISIONAL: the widest it gets, the height
+  // of the search row and of one command, and the height at which the commands start to scroll.
+  { name: 'command-palette-width', ios: 640, macos: 640, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-field-height', ios: 56, macos: 52, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-row-height', ios: 48, macos: 36, ref: 'S31 PROVISIONAL, no Apple number' },
+  { name: 'command-palette-list-height', ios: 420, macos: 380, ref: 'S31 PROVISIONAL, no Apple number' },
 ]);
 
 /** A token with a full name and a CSS value that is the same on every platform. */
@@ -948,6 +977,22 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   // with a system default); the shadow reuses the form of the sheet shadow, smaller.
   { name: 'collection-lift-scale', ios: '1.05', macos: '1.03', ref: 'S15 PROVISIONAL, no Apple number' },
   { name: 'shadow-collection-lift', ios: '0 8px 24px rgb(0 0 0 / 0.25)', macos: '0 6px 18px rgb(0 0 0 / 0.25)', ref: 'S15 PROVISIONAL, no Apple number' },
+  // Panel (S22). The kit's utility panel shadow (D10:360) with the hairline of its window shadow (D10:361). The inactive one is the utility
+  // panel shadow at the ratio of the inactive window shadow (D10:362), PROVISIONAL. The kit has no iOS panel: the macOS values are reused.
+  {
+    name: 'shadow-panel',
+    ios: '0 5px 20px rgb(0 0 0 / 0.3), 0 0 1px rgb(0 0 0 / 0.8)',
+    macos: '0 5px 20px rgb(0 0 0 / 0.3), 0 0 1px rgb(0 0 0 / 0.8)',
+    ref: 'iOS not in kit, macOS value / D10:360, D10:361',
+  },
+  {
+    name: 'shadow-panel-inactive',
+    ios: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 1px rgb(0 0 0 / 0.8)',
+    macos: '0 2px 8px rgb(0 0 0 / 0.2), 0 0 1px rgb(0 0 0 / 0.8)',
+    ref: 'S22 PROVISIONAL, scaled like D10:362',
+  },
+  // The panel appears from a little smaller (a scale, no length). Not in the kit: PROVISIONAL.
+  { name: 'panel-from-scale', ios: '0.96', macos: '0.96', ref: 'S22 PROVISIONAL, not in the kit' },
   // App icon (S46-f): the corner radius is this fraction of the side (a number, not a length). Apple's icon corner ratio.
   { name: 'app-icon-radius-ratio', ios: '0.2237', macos: '0.2237', ref: 'S46 PROVISIONAL, the community figure for the icon mask; Apple publishes no ratio (' + APP_ICONS_HIG + ')' },
 ]);

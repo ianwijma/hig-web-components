@@ -13,10 +13,15 @@ import {
   GlassCarousel,
   GlassCollection,
   GlassCollectionItem,
+  GlassCountdownPicker,
+  GlassDateWheelPicker,
+  GlassPicker,
+  type GlassPickerElement,
   GlassColorPicker,
   GlassColorWell,
   GlassImageWell,
   GlassAccordion,
+  GlassCommandPalette,
   GlassDigitEntry,
   GlassDisclosureButton,
   GlassDisclosureChevron,
@@ -54,6 +59,7 @@ import {
   GlassSurface,
   GlassToggleButton,
   type GlassAccordionElement,
+  type GlassCommandPaletteElement,
   type GlassDigitEntryElement,
   type GlassKeyboardAccessoryElement,
   type GlassDisclosureButtonElement,
@@ -82,6 +88,20 @@ import {
   type GlassSwitchElement,
 } from '../src/index';
 import { createWrapper, type WrapperProps } from '../src/runtime';
+
+// S27: the wheel pickers take a value, a name and the look of the band; the date ones also a range and a step.
+export const wheelPickers = (
+  <>
+    <GlassPicker name="size" defaultValue="m" variant="glass" onChange={(e) => e.currentTarget.values} ref={(el: GlassPickerElement | null) => void el?.checkValidity()}>
+      <option value="m">Medium</option>
+    </GlassPicker>
+    <GlassDateWheelPicker mode="date-time" min="2026-01-01T00:00" minuteInterval={5} value="2026-12-24T17:30" onChange={(e) => e.currentTarget.valueAsNumber} />
+    <GlassCountdownPicker max="04:00" onInput={(e) => e.currentTarget.value} />
+  </>
+);
+
+// @ts-expect-error not a mode
+export const wrongDateMode = <GlassDateWheelPicker mode="month" />;
 
 const buttonRef = createRef<GlassButtonElement>();
 
@@ -473,6 +493,24 @@ export const wrongDigitLength = <GlassDigitEntry length="six" />;
 
 // @ts-expect-error the bar opens with the keyboard, not by a prop
 export const openAccessory = <GlassKeyboardAccessory open />;
+
+// The command palette (S31): rows are its children, `onClose` reads the command from the ref or the event.
+export const commandPalette = (
+  <GlassCommandPalette
+    shortcut="mod+k"
+    filter="none"
+    emptyLabel="Nothing found"
+    aria-label="Commands"
+    onInput={(e) => (e.currentTarget as GlassCommandPaletteElement).query}
+    onClose={() => {}}
+    ref={(el: GlassCommandPaletteElement | null) => void el?.show()}
+  >
+    <GlassListRow value="new" keywords="create add">New</GlassListRow>
+  </GlassCommandPalette>
+);
+
+// @ts-expect-error a filter that does not exist
+export const wrongPaletteFilter = <GlassCommandPalette filter="fuzzy" />;
 
 // The split view, its panes and the inspector (S36): numbers for the widths, `onToggle` gets a ToggleEvent, the refs are the element classes.
 const splitRef = createRef<GlassSplitViewElement>();

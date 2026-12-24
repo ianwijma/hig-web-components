@@ -115,6 +115,8 @@ export function findRowOwner(from: Element): GlassRowOwner | null {
  * @cssstate revealing - The row is entering or exiting.
  * @cssstate separator-hidden - The line under the row is hidden (the next row is selected on macOS).
  * @cssstate last-visible - The row is the last one without the `hidden` attribute in its list or section: no line under it.
+ * @cssstate active - The row is the active option of a command palette: Enter runs it. The focus is in the search field.
+ * @cssstate filtered-out - The search of a command palette left the row out: it takes no room.
  * @cssstate focus-ring-apple - The Apple focus ring is on (the `focusRing` setting).
  * @cssstate platform-ios - The resolved platform is iOS.
  * @cssstate platform-macos - The resolved platform is macOS.
@@ -270,6 +272,20 @@ export abstract class GlassRowBase extends GlassElement {
   /** @internal Called by the owner: marks the last row that is not `hidden` in its list or section (it has no line under it). */
   _setLastVisible(last: boolean): void {
     this.setCustomState('last-visible', last);
+  }
+
+  /**
+   * @internal Called by an owner that keeps the focus in a text field (the command palette, S31): this is the option its
+   * `aria-activedescendant` names. The row gets `aria-selected`, as an option of a combobox does.
+   */
+  _setActive(active: boolean): void {
+    this.setCustomState('active', active);
+    this.setAttribute('aria-selected', String(active));
+  }
+
+  /** @internal Called by an owner that filters its rows (S31): the row takes no room. The `hidden` attribute stays the app's. */
+  _setFilteredOut(out: boolean): void {
+    this.setCustomState('filtered-out', out);
   }
 
   /**

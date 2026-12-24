@@ -98,6 +98,29 @@ test('S17: a tree and a column view on one v-model follow each other', async () 
   expect(h.messages).toEqual([]);
 });
 
+test('S27: wheel pickers on one v-model follow each other, and a refused change goes back', async () => {
+  await h.mount('Wheels');
+  const press = async (id: string, key: string) => {
+    await h.page.locator(`#${id} .wheel`).first().focus();
+    await h.page.keyboard.press(key);
+    await h.settle();
+  };
+  const values = () =>
+    h.page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.vueFixture.state.time, time: of('time'), timer: of('timer'), refused: of('refused') };
+    });
+  expect(await values()).toEqual({ state: '10:30', time: '10:30', timer: '10:30', refused: 'b' });
+  await press('time', 'ArrowDown');
+  expect(await values()).toMatchObject({ state: '11:30', time: '11:30', timer: '11:30' });
+  await press('timer', 'ArrowUp');
+  expect(await values()).toMatchObject({ state: '10:30', time: '10:30', timer: '10:30' });
+  await press('refused', 'ArrowUp');
+  expect(await values()).toMatchObject({ refused: 'b' });
+  expect((await h.state()).events).toEqual(['time', 'timer', 'refused a']);
+  expect(h.messages).toEqual([]);
+});
+
 test('S26: v-model of a digit entry: typing and the app both set it, change fires once; the accessory gets its props', async () => {
   await h.mount('Code', { code: '12' });
   const value = () => h.page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);

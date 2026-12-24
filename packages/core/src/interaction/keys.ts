@@ -220,6 +220,30 @@ export function parseKeys(input: string, options: GlassKeyOptions = {}): GlassKe
   return [...parts, ...keys];
 }
 
+/**
+ * True when a `keydown` is the shortcut `keys` (`mod+k`, the same text as {@link parseKeys}): exactly its modifiers and its one key.
+ *
+ * The key is compared by the character it types. Where that is not the letter or digit on the key (a Cyrillic or Greek layout,
+ * Option on a Mac, Shift with a digit) the place of the key counts, so `mod+k` works on every layout. Shift is not compared for a
+ * character that needs it, such as `?`. `fn` is ignored: the browser does not report it.
+ */
+export function matchesKeys(event: KeyboardEvent, keys: string): boolean {
+  // The autofill of Chrome sends a plain `Event` named `keydown`, without a key.
+  if (typeof event.key !== 'string' || typeof event.code !== 'string') return false;
+  const parts = parseKeys(keys);
+  const wanted = parts.filter((part) => !part.modifier);
+  if (wanted.length !== 1) return false;
+  const { id } = wanted[0]!;
+  const typed = event.key === ' ' ? 'space' : event.key.toLowerCase();
+  const byCharacter = (KEY_ALIASES[typed] ?? typed) === id;
+  const isPlace = event.code === `Key${id.toUpperCase()}` || event.code === `Digit${id}`;
+  const typesOther = /[^\x20-\x7e]/.test(event.key) || (event.shiftKey && event.code.startsWith('Digit'));
+  if (!byCharacter && !(isPlace && typesOther)) return false;
+  const has = (modifier: Modifier): boolean => parts.some((part) => part.id === modifier);
+  const shiftCounts = has('shift') || !byCharacter || id.length > 1 || /[\p{L}\p{N}]/u.test(id);
+  return event.ctrlKey === has('control') && event.altKey === has('alt') && event.metaKey === has('meta') && (!shiftCounts || event.shiftKey === has('shift'));
+}
+
 /** The text a screen reader says for a shortcut: the key names in order, such as `Command Shift K`. */
 export function spokenKeys(parts: readonly GlassKeyPart[]): string {
   return parts.map((part) => part.spoken).join(' ');
