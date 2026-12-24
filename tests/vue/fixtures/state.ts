@@ -45,6 +45,8 @@ export interface FixtureState {
   /** The ColorImage fixture: v-model of the colour well and picker, and of the image well (the file name). */
   tint: string;
   photo: string;
+  /** v-model of the digit entry of the Code fixture. */
+  code: string;
   /** v-model of the checkbox of the Model fixture, which has a text field in its label. */
   agree: boolean;
   /** The Props fixture: a gradient (an object, or the JSON text of one, or nothing) and a platform. */
@@ -59,6 +61,7 @@ export const fresh = (): FixtureState => ({
   file: 'notes',
   tint: '#0088ff',
   photo: '',
+  code: '',
   on: false,
   defaultChecked: false,
   second: false,

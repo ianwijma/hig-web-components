@@ -1,7 +1,9 @@
 // Unit tests for the on-screen keyboard inset (S11) with a fake visualViewport. No browser needed. Run with Bun 1.4.5.
 import { expect, test } from 'bun:test';
 import {
+  isKeyboardOpen,
   KEYBOARD_INSET_PROPERTY,
+  MIN_KEYBOARD_HEIGHT,
   readKeyboardInset,
   trackKeyboardInset,
   type KeyboardInsetView,
@@ -65,6 +67,24 @@ test('read: layout height minus visual height minus the offset, never below 0', 
   expect(readKeyboardInset(viewOf(800, new FakeViewport(Number.NaN)))).toBe(0);
   // Whole pixels.
   expect(readKeyboardInset(viewOf(800, new FakeViewport(499.6)))).toBe(300);
+});
+
+test('open (S26): a keyboard counts, a pinch zoom, a browser bar and a missing visual viewport do not', () => {
+  const zoomed = (height: number, scale: number, innerHeight = 800, clientHeight = 800) => ({
+    innerHeight,
+    visualViewport: Object.assign(new FakeViewport(height / scale), { scale }),
+    document: { documentElement: { clientHeight } },
+  });
+  expect(isKeyboardOpen(viewOf(800, null))).toBe(false);
+  expect(isKeyboardOpen(viewOf(800, new FakeViewport(800)))).toBe(false);
+  expect(isKeyboardOpen(viewOf(800, new FakeViewport(500)))).toBe(true);
+  expect(isKeyboardOpen(viewOf(800, new FakeViewport(800 - MIN_KEYBOARD_HEIGHT)))).toBe(true);
+  expect(isKeyboardOpen(viewOf(800, new FakeViewport(801 - MIN_KEYBOARD_HEIGHT)))).toBe(false);
+  // The zoom is taken out, with and without a keyboard.
+  expect(isKeyboardOpen(zoomed(800, 2))).toBe(false);
+  expect(isKeyboardOpen(zoomed(500, 2))).toBe(true);
+  // A browser whose `innerHeight` follows the zoom: the document element still has the layout height.
+  expect(isKeyboardOpen(zoomed(500, 2, 250))).toBe(true);
 });
 
 test('track: writes the inset at the start and on resize and scroll of the visual viewport, only when it changed', () => {

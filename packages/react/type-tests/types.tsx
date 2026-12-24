@@ -17,6 +17,7 @@ import {
   GlassColorWell,
   GlassImageWell,
   GlassAccordion,
+  GlassDigitEntry,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -25,6 +26,7 @@ import {
   GlassFormRow,
   GlassIconButton,
   GlassInspector,
+  GlassKeyboardAccessory,
   GlassLink,
   GlassList,
   GlassListRow,
@@ -52,6 +54,8 @@ import {
   GlassSurface,
   GlassToggleButton,
   type GlassAccordionElement,
+  type GlassDigitEntryElement,
+  type GlassKeyboardAccessoryElement,
   type GlassDisclosureButtonElement,
   type GlassDisclosureGroupElement,
   type GlassButtonElement,
@@ -441,6 +445,34 @@ export const wrongFullSwipe = <GlassSwipeActions fullSwipe="all" />;
 
 // @ts-expect-error `invalid` is a boolean
 export const wrongInvalid = <GlassFormRow invalid="yes" />;
+
+// Digit entry and the keyboard accessory (S26): `length` is a number, `input` and `change` are React's own; the bar takes `htmlFor` and has no form props.
+export const digitEntry = (
+  <GlassDigitEntry
+    name="code"
+    length={4}
+    secure
+    required
+    readOnly={false}
+    autocomplete="off"
+    defaultValue="12"
+    aria-label="PIN"
+    onChange={(e) => e.currentTarget.value}
+    onInput={() => {}}
+    ref={(el: GlassDigitEntryElement | null) => void el?.checkValidity()}
+  />
+);
+export const keyboardAccessory = (
+  <GlassKeyboardAccessory htmlFor="amount" label="Amount tools" glassLevel="thick" ref={(el: GlassKeyboardAccessoryElement | null) => el?.dismiss()}>
+    <GlassButton slot="trailing">Done</GlassButton>
+  </GlassKeyboardAccessory>
+);
+
+// @ts-expect-error the number of digits is a number
+export const wrongDigitLength = <GlassDigitEntry length="six" />;
+
+// @ts-expect-error the bar opens with the keyboard, not by a prop
+export const openAccessory = <GlassKeyboardAccessory open />;
 
 // The split view, its panes and the inspector (S36): numbers for the widths, `onToggle` gets a ToggleEvent, the refs are the element classes.
 const splitRef = createRef<GlassSplitViewElement>();

@@ -248,10 +248,10 @@ Columns:
 | C2-13 | Colour and image | `glass-color-picker` | Color wells (picker panel) | Grid, spectrum and sliders panel | optional | drag, state | custom (native has no panel API; built in S30: `view` grid, spectrum or sliders, `alpha`, `strings`; no glass of its own, the popover brings it) | yes | C2-01, C2-03, G13 | iOS, macOS, visionOS |
 | C2-14 | Search and text | `glass-combo-box` | Combo boxes | Text field plus suggestion list | optional (list) | enter/exit, state | `<input>` + custom listbox (internal suggestion popup, no manifest entry) | yes | C1-11 base, G15, G12 | macOS |
 | C2-15 | Search and text | `glass-token-field` | Token fields | Text turned into removable tokens | no | enter/exit, state | custom (no native token input) | yes | suggestion list of C2-14 (S25-d), C1-10, G13 | macOS |
-| C2-16 | Search and text | `glass-digit-entry` | Digit entry views | Fixed digit code or PIN entry | no | state, enter/exit | `<input autocomplete=one-time-code>` | yes | G13, G12 | tvOS (all on web) |
+| C2-16 | Search and text | `glass-digit-entry` | Digit entry views | Fixed digit code or PIN entry (built in S26: one input over drawn cells, `length`, `secure`; `secure-mark`, `change` on completion; conventions section 51) | no | enter/exit | `<input autocomplete=one-time-code>` | yes | G13, G12 | tvOS (all on web) |
 | C2-17 | Value | `glass-rating` | Rating indicators | Star rating, edit or `readonly` (built in S24 on native radios in its own shadow root; own keys, no base; `clear="auto \| never"`) | no | press, state | radio inputs | yes | C0-03, G13 | macOS |
 | C2-18 | Colour and image | `glass-image-well` | Image wells | Drop or pick an image | no | state (drop target), enter/exit | `<input type=file>` (built in S30: drop, pick, paste, Delete; `file`, `src`, `accept`, `fit`) | yes | G13, G16 | macOS |
-| C2-19 | Search and text | `glass-keyboard-accessory` | Virtual keyboards | Glass bar above the OS keyboard | yes | enter/exit (with keyboard) | custom (`visualViewport`) | no | C0-01, G17 | iOS, visionOS |
+| C2-19 | Search and text | `glass-keyboard-accessory` | Virtual keyboards | Glass bar above the OS keyboard (built in S26: top layer, `for`, command `--dismiss`; conventions section 51) | yes | enter/exit (with keyboard) | custom (`visualViewport`) | no | C0-01, G17 | iOS, visionOS |
 
 ## Tier 3: Containers and layout (18)
 

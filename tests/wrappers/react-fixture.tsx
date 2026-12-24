@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassImageWell, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -295,7 +295,36 @@ function Hierarchy() {
   );
 }
 
+/** A controlled digit entry and a keyboard accessory for it (S26): `accept` takes what is typed, `revert` ignores it. */
+function Code({ mode }: { mode: string }) {
+  const [code, setCode] = useState('12');
+  const bar = createRef<GlassKeyboardAccessoryElement>();
+  fixture.seen.state = code;
+  return (
+    <div>
+      <GlassDigitEntry
+        id="code"
+        aria-label="PIN"
+        length={4}
+        secure
+        value={code}
+        onInput={(e) => {
+          bump('input');
+          if (mode === 'accept') setCode(e.currentTarget.value);
+        }}
+        onChange={() => bump('change')}
+      />
+      <GlassKeyboardAccessory id="bar" ref={bar} htmlFor="code" label="PIN tools">
+        <GlassButton id="done" slot="trailing" onClick={() => bar.current?.dismiss()}>
+          Done
+        </GlassButton>
+      </GlassKeyboardAccessory>
+    </div>
+  );
+}
+
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
+  code: (o) => <Code mode={o.mode as string} />,
   hierarchy: () => <Hierarchy />,
   colorImage: () => <ColorImage />,
   field: (o) => <Field mode={o.mode as string} />,
