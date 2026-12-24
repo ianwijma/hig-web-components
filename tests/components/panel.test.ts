@@ -537,7 +537,10 @@ test('the HUD panel draws in all three renderers, and a switch keeps the place, 
   await h.page.fill('#field', 'typed');
   const active = (): Promise<string> => call((el) => (el.shadowRoot!.querySelector('glass-surface') as unknown as { activeRenderer: string }).activeRenderer);
   const svg = engineName === 'chromium' ? 'svg' : 'css';
-  for (const [renderer, expected] of [['css', 'css'], ['svg', svg], ['webgl', 'webgl'], ['css', 'css']] as const) {
+  // Firefox in the CI image has no WebGL (no GPU): there the panel must step down to css. Chromium always has it.
+  const hasWebgl = await h.page.evaluate(() => document.createElement('canvas').getContext('webgl2') !== null);
+  if (engineName === 'chromium') expect(hasWebgl).toBe(true);
+  for (const [renderer, expected] of [['css', 'css'], ['svg', svg], ['webgl', hasWebgl ? 'webgl' : 'css'], ['css', 'css']] as const) {
     await h.page.evaluate((name) => document.getElementById('d')!.setAttribute('renderer', name), renderer);
     await h.rest();
     expect([renderer, await active()]).toEqual([renderer, expected]);
