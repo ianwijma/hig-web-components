@@ -225,6 +225,18 @@ export const SPACING: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-tile-inline', ios: 4, macos: 4, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-block', ios: 6, macos: 6, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-gap', ios: 5, macos: 5, ref: 'D10:231 (iOS only layout)' },
+  // Point anchor (S19): the least distance of a menu opened at a point from the window edge. PROVISIONAL, not in the kit.
+  { name: 'menu-window-margin', ios: 8, macos: 8, ref: 'PROVISIONAL, not in the kit' },
+  // Menu buttons (S19). The pop-up button is iOS 65 x 44 with padding 13/0/13/0 and gap 3 (hig/10:120); macOS pop-up and pull-down are
+  // 100 x 24 with padding 0/0/0/12 and gap 8 (hig/10:292-293). PROVISIONAL, not in the kit: the iOS pull-down reuses the iOS pop-up values.
+  { name: 'menu-button-block', ios: 13, macos: 0, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  { name: 'menu-button-start', ios: 0, macos: 12, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  { name: 'menu-button-end', ios: 0, macos: 0, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  { name: 'menu-button-gap', ios: 3, macos: 8, ref: 'hig/10:120 / hig/10:292, iOS pull-down PROVISIONAL' },
+  // Edit menu bar (S19): padding 0 / 4 / 0 / 20 (top, right, bottom, left, hig/10:235). The kit has the iOS bar only; macOS reuses it, PROVISIONAL.
+  { name: 'edit-bar-block', ios: 0, macos: 0, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  { name: 'edit-bar-end', ios: 4, macos: 4, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  { name: 'edit-bar-start', ios: 20, macos: 20, ref: 'hig/10:235 / macOS PROVISIONAL' },
   { name: 'field-inline', ios: 10, macos: 8, ref: 'D10:116 / D10:339' },
   // Text input (S08): inline padding of a text field (iOS list row 16, macOS 8) and the gap to the clear / reveal button
   // (PROVISIONAL, not in the kit).
@@ -355,6 +367,13 @@ export const RADII: readonly PlatformLength[] = Object.freeze([
   // Menu item highlight (S10): the open row is r 100 on iOS (D10:232), the hover row r 8 on macOS (D10:401). The tile of the iOS control group is r 20 (D10:231).
   { name: 'menu-item', ios: 100, macos: 8, ref: 'D10:232 / D10:401' },
   { name: 'menu-tile', ios: 20, macos: 20, ref: 'D10:231 (iOS only layout)' },
+  // Context menu preview (S19): r 30 on iOS (hig/10:233). The kit has no macOS preview: PROVISIONAL, reuses it.
+  { name: 'context-preview', ios: 30, macos: 30, ref: 'hig/10:233 / macOS PROVISIONAL, not in the kit' },
+  // Edit menu bar (S19): a capsule (r 100, hig/10:235). The kit has the iOS bar only; macOS reuses it, PROVISIONAL.
+  { name: 'edit-bar', ios: 100, macos: 100, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  // Menu buttons (S19): pop-up and pull-down r 6 on macOS (hig/10:292-293); the iOS buttons are round (r 100), PROVISIONAL. Icon-only r 100 (hig/10:292).
+  { name: 'menu-button', ios: 100, macos: 6, ref: 'macOS hig/10:292 / iOS PROVISIONAL, not in the kit' },
+  { name: 'menu-button-icon-only', ios: 100, macos: 100, ref: 'hig/10:292' },
   // Size names for a surface that is not tied to one control (decisions G24a-d, G24a-e; chosen from a picture, not from the kit).
   { name: 'small', ios: 12, macos: 6, ref: 'G24a-e' },
   { name: 'medium', ios: 26, macos: 12, ref: 'G24a-e' },
@@ -426,6 +445,18 @@ export const SIZES: readonly PlatformLength[] = Object.freeze([
   { name: 'menu-item-height-subtitle', ios: 60, macos: 24, ref: 'D10:227 / macOS: not in the kit, the item height' },
   { name: 'menu-check-width', ios: 20, macos: 16, ref: 'PROVISIONAL, not in the kit' },
   { name: 'menu-tile-height', ios: 56, macos: 56, ref: 'D10:231 (iOS only layout)' },
+  // Context menu (S19): iOS width 250 (hig/10:224). macOS keeps the menu minimum (S10-e), no new value.
+  { name: 'context-menu-width', ios: 250, macos: 184, ref: 'hig/10:224 / macOS S10-e' },
+  // Edit menu bar (S19): 232 x 44 (hig/10:235). The kit has the iOS bar only; macOS reuses it, PROVISIONAL.
+  { name: 'edit-bar-width', ios: 232, macos: 232, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  { name: 'edit-bar-height', ios: 44, macos: 44, ref: 'hig/10:235 / macOS PROVISIONAL' },
+  // Menu buttons (S19). Pop-up: iOS 65 x 44 (hig/10:120), macOS 100 x 24 (hig/10:292), also the macOS pull-down (hig/10:293). The iOS
+  // pull-down reuses the iOS pop-up size, PROVISIONAL. Icon-only 24 x 24 (hig/10:292).
+  { name: 'pop-up-width', ios: 65, macos: 100, ref: 'hig/10:120 / hig/10:292' },
+  { name: 'pop-up-height', ios: 44, macos: 24, ref: 'hig/10:120 / hig/10:292' },
+  { name: 'pull-down-width', ios: 65, macos: 100, ref: 'hig/10:293 / iOS PROVISIONAL, reuses the pop-up' },
+  { name: 'pull-down-height', ios: 44, macos: 24, ref: 'hig/10:293 / iOS PROVISIONAL, reuses the pop-up' },
+  { name: 'menu-button-icon-only', ios: 24, macos: 24, ref: 'hig/10:292' },
   { name: 'field-height', ios: 44, macos: 24, ref: 'D10:116 search capsule / D10:339' },
   // Text input (S08): the text field row is 52 high on iOS (the radius `field` 26 makes it a capsule) and 24 on macOS.
   // The minimum width is the kit's background component (160) and the macOS text field (120). The glyph is the clear and
@@ -845,6 +876,9 @@ export const OVERLAY_METRICS: readonly PlatformValue[] = Object.freeze([
   { name: 'menu-tile-label-font-size', ios: TEXT_12, macos: TEXT_12, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-label-line-height', ios: TEXT_18, macos: TEXT_18, ref: 'D10:231 (iOS only layout)' },
   { name: 'menu-tile-label-font-weight', ios: '510', macos: '510', ref: 'D10:231 (iOS only layout)' },
+  // Menu buttons (S19): the iOS pop-up text is 18 / 590 (hig/10:120). The macOS text and the pull-down text are the menu item text, PROVISIONAL.
+  { name: 'menu-button-font-size', ios: TEXT_18, macos: TEXT_13, ref: 'hig/10:120 / macOS PROVISIONAL, the menu item text' },
+  { name: 'menu-button-font-weight', ios: '590', macos: '510', ref: 'hig/10:120 / macOS PROVISIONAL, the menu item text' },
   // Segmented control (S24): label weights (selected 590, not selected 510, kit iOS D10:101 / D10:652; macOS reuses them,
   // PROVISIONAL), letter spacing (iOS kit -0.08, macOS 0) and the thumb shadow (iOS kit x0 y2 blur20 #000 / 0.06, D10:100;
   // macOS reuses it, PROVISIONAL).

@@ -13,13 +13,14 @@ import Hierarchy from './fixtures/Hierarchy.vue';
 import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
 import HydrateScroll from './fixtures/HydrateScroll.vue';
+import PopUpButtonValue from './fixtures/PopUpButtonValue.vue';
 import Props from './fixtures/Props.vue';
 import Scroll from './fixtures/Scroll.vue';
 import Slots from './fixtures/Slots.vue';
 import Unmount from './fixtures/Unmount.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { AlertValue, ButtonForms, Code, Dialogs, Events, Fake, Hierarchy, Model, Props, Scroll, Slots, Unmount };
+const components = { AlertValue, ButtonForms, Code, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount };
 let app: App | undefined;
 let held: (() => void) | undefined;
 

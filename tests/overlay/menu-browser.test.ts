@@ -533,3 +533,17 @@ test('a submenu item is named by its own label, not by the text of its open subm
   // No name is the label of the item followed by the text of its submenu.
   expect(names.filter((name) => name.includes('Share') && name !== 'Share')).toEqual([]);
 });
+
+test('a menu without a label that opens at a point is named by its source', async () => {
+  await mount('<button id="src">Actions</button><glass-menu id="m" platform="ios"><glass-menu-item id="copy">Copy</glass-menu-item></glass-menu>');
+  await page().evaluate(() => {
+    const menu = document.getElementById('m') as unknown as { showPopoverAt(at: { x: number; y: number }, o: { source: HTMLElement }): void };
+    menu.showPopoverAt({ x: 100, y: 100 }, { source: document.getElementById('src')! });
+  });
+  await waitFocus('copy');
+  const names = await page().evaluate(() => {
+    const box = document.getElementById('m')!.shadowRoot!.querySelector('.menu') as Element & { ariaLabelledByElements?: Element[] | null };
+    return box.ariaLabelledByElements?.map((element) => element.id) ?? [];
+  });
+  expect(names).toEqual(['src']);
+});

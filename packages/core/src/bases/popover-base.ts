@@ -79,9 +79,11 @@ import {
   type GlassPopoverMode,
   type GlassPopoverPlacement,
   type GlassPopoverPresentation,
+  type PopoverPoint,
+  type PopoverPointAnchor,
 } from '../overlay/popover';
 
-export type { GlassPopoverMode, GlassPopoverPlacement, GlassPopoverPresentation };
+export type { GlassPopoverMode, GlassPopoverPlacement, GlassPopoverPresentation, PopoverPoint, PopoverPointAnchor };
 
 /** Which controls dismiss a sheet: the grabber (drag or press), the close button, or both. */
 export type GlassSheetDismiss = 'grabber' | 'close' | 'both';
@@ -202,6 +204,20 @@ export abstract class GlassPopoverBase extends GlassElement {
     return this.#layer.presentation;
   }
 
+  /**
+   * Opens the popover at a viewport point or rectangle instead of next to an element (S19: a context menu at the pointer, an edit
+   * menu at a selection). `at` is `{ x, y }` (client coordinates, like `PointerEvent.clientX`) or a `DOMRect` (a selection range
+   * rectangle). The popover opens below the point with its inline-start edge on it (to the left of it in right-to-left text), flips
+   * to the other side on each axis where it would leave the window, and stays `--glass-space-menu-window-margin` (8 px,
+   * PROVISIONAL) inside it. The `placement` `top` prefers above. There is no arrow, and the open motion grows from the point.
+   *
+   * `source` is the invoker, as for `showPopover({ source })`: focus returns to it on close and a parent popover stays open.
+   * A sheet (compact width, when the class has one) ignores the point. Calling it on an open popover does nothing.
+   */
+  showPopoverAt(at: PopoverPointAnchor, options: { source?: HTMLElement } = {}): void {
+    this.#layer.show({ at, source: options.source });
+  }
+
   /** Sets the anchor for every open from now on, until it is set again (S10 submenus). `null` goes back to the invoker. */
   protected setAnchor(anchor: Element | null): void {
     this.#layer.setAnchor(anchor);
@@ -214,7 +230,8 @@ export abstract class GlassPopoverBase extends GlassElement {
    * that opens. `null` for a script call without a source. The menu (S10) names itself by it and returns focus to it.
    */
   protected get layerAnchor(): Element | null {
-    return this.#layer.anchor;
+    // A point open has no element anchor, but its `source` is still the invoker.
+    return this.#layer.pointSource ?? this.#layer.anchor;
   }
 
   /**

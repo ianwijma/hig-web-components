@@ -112,6 +112,11 @@ export { GlassMenu } from './components/menu/menu';
 export { GlassMenuItem } from './components/menu-item/menu-item';
 export type { GlassMenuItemType } from './components/menu-item/menu-item';
 export { GlassMenuSection } from './components/menu-section/menu-section';
+export { GlassMenuButtonBase, menuButtonBaseStyles } from './bases/menu-button-base';
+export { GlassPullDownButton } from './components/pull-down-button/pull-down-button';
+export { GlassPopUpButton } from './components/pop-up-button/pop-up-button';
+export { GlassContextMenu } from './components/context-menu/context-menu';
+export { GlassEditMenu } from './components/edit-menu/edit-menu';
 export { GlassWidget, WIDGET_FAMILIES, WIDGET_RENDERING_MODES } from './components/widget/widget';
 export type { GlassWidgetFamily, GlassWidgetRenderingMode } from './components/widget/widget';
 export { GlassAppIcon, APP_ICON_APPEARANCES, APP_ICON_SIZES } from './components/app-icon/app-icon';
@@ -381,7 +386,12 @@ export type {
   GlassPopoverPlacement,
   GlassPopoverPresentation,
   PopoverControllerOptions,
+  PopoverPoint,
+  PopoverPointAnchor,
+  PopoverShowOptions,
 } from './overlay/popover';
+export { MenuTrigger } from './interaction/menu-trigger';
+export type { MenuTriggerOpen, MenuTriggerOptions, MenuTriggerReason } from './interaction/menu-trigger';
 export { ModalController, modalStyles } from './overlay/modal';
 export type { GlassModalClosedBy, ModalControllerOptions } from './overlay/modal';
 export { MEDIUM_DETENT_FRACTION, parseDetents, pickDetent, resolveDetentHeights, shouldDismiss } from './overlay/detents';
