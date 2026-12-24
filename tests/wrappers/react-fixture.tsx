@@ -248,7 +248,7 @@ function ColorImage() {
   fixture.seen.state = tint;
   return (
     <div>
-      <GlassColorWell id="well" aria-label="Tint" value={tint} onChange={() => bump('well')} />
+      <GlassColorWell id="well" aria-label="Tint" value={tint} onInput={(e) => setTint(e.currentTarget.value)} onChange={() => bump('well')} />
       <GlassColorPicker
         id="picker"
         aria-label="Picker"

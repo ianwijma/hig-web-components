@@ -93,6 +93,10 @@ export function colorImageHarness(): Harness {
     touch: async () => {
       await context.close();
       await newPage({ hasTouch: true, isMobile: engineName !== 'firefox' });
+      // Without it a mobile browser lays the page out 980 wide.
+      await page.evaluate(() => {
+        document.head.innerHTML += '<meta name="viewport" content="width=device-width, initial-scale=1">';
+      });
     },
     mount: (markup) =>
       page.evaluate(async (html) => {

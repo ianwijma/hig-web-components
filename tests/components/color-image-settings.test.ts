@@ -99,6 +99,21 @@ describe('glass-color-well', () => {
     }
   });
 
+  test('axe finds nothing in the open picker on every glass level and under Reduce Transparency, in light and dark', async () => {
+    await mount();
+    await openWell();
+    for (const colorScheme of ['light', 'dark']) {
+      await configure({ colorScheme, transparency: 'full' });
+      for (const level of ['frosted', 'thick', 'regular', 'thin', 'clear']) {
+        await attribute('glass-color-well', 'glass-level', level);
+        expect(await surface((el) => el.glassLevel)).toBe(level);
+        expect(await t.axe()).toEqual([]);
+      }
+      await configure({ transparency: 'reduced' });
+      expect(await t.axe()).toEqual([]);
+    }
+  }, 60_000);
+
   test('on dimmed clear glass the texts of the picker are light in light mode too; not under Reduce Transparency or Increase Contrast', async () => {
     await mount();
     await configure({ colorScheme: 'light' });
@@ -120,8 +135,11 @@ describe('glass-color-picker', () => {
   const state = (prefix: string, names: string[]) =>
     t.page.locator('glass-color-picker').evaluate((el, [p, list]) => (list as string[]).filter((name) => el.matches(`:state(${p}-${name})`)).join(), [prefix, names] as const);
 
-  test('platform and motion at the four steps', async () => {
+  test('platform, control-size and motion at the four steps', async () => {
     await mount('spectrum');
+    await fourSteps('glass-color-picker', 'controlSize', 'control-size', () => state('control-size', ['small', 'medium', 'large']), { initial: 'medium', global: 'small', area: 'large', own: 'small' });
+    // It reaches the parts inside.
+    expect(await t.page.locator('glass-color-picker .views').evaluate((el) => el.matches(':state(control-size-small)'))).toBe(true);
     await fourSteps('glass-color-picker', 'platform', 'platform', () => state('platform', ['ios', 'macos']), { initial: 'macos', global: 'ios', area: 'macos', own: 'ios' });
     await fourSteps('glass-color-picker', 'motion', 'motion', () => state('motion', ['full', 'reduced', 'none']), { initial: 'full', global: 'none', area: 'reduced', own: 'full' });
   });

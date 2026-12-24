@@ -100,11 +100,22 @@ export const colorWellStyles = css`
       inset 0 0 0 var(--glass-width-focus-ring-inner) color-mix(in srgb, var(--glass-color-accent) 50%, transparent);
   }
 
-  /* In a low window (a phone on its side) the grid and the spectrum get lower, so the picker stays in the window: what is left beside
-     the view control, the fields, the paddings and the well, which are together about seven fields high. */
-  .picker {
-    /* glass-allow-value: the height of the window, there is no token for it */
-    --_glass-color-panel-max: calc(100dvh - 7 * var(--glass-size-field-height) - var(--glass-space-content));
+  /* In a low window (a phone on its side) the picker keeps its size, so its colours stay large enough to touch, and scrolls. What is
+     taken off the window is the padding of the popover, the well and the arrow. The scroll box reaches into the padding, so it does not
+     cut off a focus ring or a thumb at the edge. */
+  /* glass-allow-value: a media query cannot read a token; the whole picker with its well is a little lower than this on iOS */
+  @media (max-height: 520px) {
+    .picker {
+      box-sizing: content-box;
+      margin: calc(-1 * var(--glass-space-content));
+      padding: var(--glass-space-content);
+      /* glass-allow-value: the height of the window, there is no token for it */
+      max-block-size: calc(100dvh - 2 * var(--glass-space-content) - 2 * var(--glass-size-field-height));
+      max-inline-size: none;
+      border-radius: var(--glass-radius-popover);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
   }
   /* As wide as its own token in the popover, and the whole width of a sheet. */
   .popover[data-glass-presentation='sheet'] .picker {

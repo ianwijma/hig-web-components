@@ -154,8 +154,9 @@ test('in a narrow window the picker is a sheet as wide as the window', async () 
   expect((await t.page.locator(`${WELL} .picker`).boundingBox())!.width).toBeGreaterThan(340);
 });
 
-test('in a low window (a phone on its side, a low sheet) every view stays inside the window', async () => {
-  for (const [width, height] of [[844, 390], [600, 480]] as const) {
+test('in a low window (a phone on its side, a low sheet) every view stays inside the window, keeps its size and scrolls', async () => {
+  await t.touch();
+  for (const [width, height] of [[844, 390], [844, 320], [600, 390]] as const) {
     await t.page.setViewportSize({ width, height });
     for (const view of ['grid', 'spectrum', 'sliders']) {
       await t.mount(`<div style="text-align:center"><${WELL} aria-label="Tint" platform="ios" motion="none"></${WELL}></div>`);
@@ -166,6 +167,17 @@ test('in a low window (a phone on its side, a low sheet) every view stays inside
       const box = (await t.page.locator(`${WELL} .picker`).boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(height);
+      // A usable part shows, and the whole picker can be reached.
+      expect(box.height).toBeGreaterThan(180);
+      const scrolled = await t.page.locator(`${WELL} .picker`).evaluate((el) => {
+        const sideways = el.scrollWidth - el.clientWidth;
+        el.scrollTop = el.scrollHeight;
+        const hex = el.shadowRoot!.querySelector('.hex')!.getBoundingClientRect();
+        return { sideways, hexInside: hex.bottom <= el.getBoundingClientRect().bottom };
+      });
+      expect(scrolled).toEqual({ sideways: 0, hexInside: true });
+      // The colours are still touch targets (28 on a coarse pointer).
+      if (view === 'grid') expect(await t.page.locator(`${WELL} .cell`).first().evaluate((el) => (el as HTMLElement).offsetHeight)).toBeGreaterThanOrEqual(28);
     }
   }
 });

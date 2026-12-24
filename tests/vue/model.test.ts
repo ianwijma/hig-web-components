@@ -34,6 +34,14 @@ test('S30: a colour well and picker on one v-model follow each other, a refused 
   await h.page.locator('#fixed .cell').first().click();
   await h.settle();
   expect((await values()).fixed).toBe('#112233');
+  // A pick in the open well goes back to the model, and from there to the picker.
+  await h.page.locator('#well').click();
+  await h.page.waitForTimeout(700);
+  await h.page.locator('#well .cell').nth(11).click();
+  await h.settle();
+  expect(await values()).toMatchObject({ state: '#000000', well: '#000000', picker: '#000000' });
+  await h.page.keyboard.press('Escape');
+  await h.page.waitForTimeout(700);
   await h.page.evaluate(() => void (window.vueFixture.state.tint = '#ABCDEF'));
   await h.settle();
   expect(await values()).toMatchObject({ well: '#abcdef', picker: '#abcdef' });
@@ -44,7 +52,7 @@ test('S30: a colour well and picker on one v-model follow each other, a refused 
   await h.page.evaluate(() => void (window.vueFixture.state.photo = ''));
   await h.settle();
   expect(await h.page.evaluate(() => (document.getElementById('photo') as unknown as { file: File | null }).file)).toBe(null);
-  expect((await h.state()).events).toEqual(['picker', 'photo']);
+  expect((await h.state()).events).toEqual(['picker', 'well', 'photo']);
   expect(h.messages).toEqual([]);
 });
 

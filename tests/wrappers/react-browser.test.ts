@@ -170,10 +170,18 @@ test('S30: a colour well and picker share one controlled value, a refused colour
   await page.locator('#fixed .cell').first().click();
   await wait();
   expect((await values()).fixed).toBe('#112233');
+  // A pick in the open well goes back to the app, and from there to the picker.
+  await page.locator('#well').click();
+  await wait(700);
+  await page.locator('#well .cell').nth(11).click();
+  await wait();
+  expect(await values()).toMatchObject({ state: '#000000', well: '#000000', picker: '#000000' });
+  await page.keyboard.press('Escape');
+  await wait(700);
   await page.locator('#photo input').setInputFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
   await wait();
   expect(await page.evaluate(() => window.reactFixture.seen.photo)).toBe('cat.png');
-  expect(await counts()).toEqual({ picker: 1, fixed: 1, photo: 1 });
+  expect(await counts()).toEqual({ picker: 1, fixed: 1, well: 1, photo: 1 });
   expect(reported()).toEqual([]);
 });
 
