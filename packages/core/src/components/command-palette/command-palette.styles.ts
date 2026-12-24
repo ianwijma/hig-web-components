@@ -7,7 +7,8 @@ import { css } from 'lit';
  */
 export const commandPaletteStyles = css`
   :host {
-    --_glass-row-height: var(--glass-size-command-palette-row-height);
+    /* With a finger a command is at least as high as the hit target (44), also in the macOS look. */
+    --_glass-row-height: max(var(--glass-size-command-palette-row-height), var(--glass-size-hit-target));
     --_glass-row-active-radius: var(--glass-radius-command-palette-inner);
     --_glass-row-sep-main: 0;
     --_glass-row-sep-row: 0;

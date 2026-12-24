@@ -961,6 +961,23 @@ describe('action sheet and activity view (S21)', () => {
   });
 });
 
+test.each([false, true])('S31: a command palette whose app filters on onInput: one onClick, onClose has the value, StrictMode %p', async (strict) => {
+  await mount('palette', { strict });
+  const rows = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement & { value: string; keywords: string }>('glass-list-row')].map((row) => [row.value, row.keywords]));
+  expect(await rows()).toHaveLength(3);
+  await page.evaluate(() => (document.getElementById('palette') as HTMLElement & { show(): Promise<boolean> }).show());
+  await page.keyboard.type('zo');
+  await page.waitForFunction(() => document.querySelectorAll('glass-list-row').length === 1);
+  await wait();
+  expect(await rows()).toEqual([['zoom', 'k-zoom']]);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.reactFixture.counts.close === 1);
+  await wait();
+  expect(await page.evaluate(() => [window.reactFixture.seen.command, window.reactFixture.counts['click-zoom']])).toEqual(['zoom', 1]);
+  expect(await rows()).toHaveLength(3);
+  expect(reported()).toEqual([]);
+});
+
 describe.each([false, true])('pop-up button value, StrictMode %p', (strict) => {
   const value = () => page.evaluate(() => (document.getElementById('pop') as HTMLElement & { value: string }).value);
   const choose = async (item: string) => {

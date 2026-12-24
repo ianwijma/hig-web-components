@@ -1,4 +1,4 @@
-import { html, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
+import { html, nothing, type CSSResultGroup, type PropertyValues, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { announce } from '../../a11y/announce';
 import { setAriaActiveDescendant, setAriaElements } from '../../a11y/aria';
@@ -25,6 +25,9 @@ export type GlassCommandPaletteFilter = 'contains' | 'none';
 
 const FILTERS: readonly GlassCommandPaletteFilter[] = ['contains', 'none'];
 
+/** How long the typing must pause before the result is announced: a screen reader says the letters and the active command first. */
+const RESULT_DELAY_MS = 500;
+
 /** What a change in the light DOM must touch to count: the text, the rows, and the attributes that hide, block or describe one. */
 const OBSERVED: MutationObserverInit = {
   childList: true,
@@ -47,7 +50,8 @@ const OBSERVED: MutationObserverInit = {
  *   `disabled` row is skipped, and its click reaches nobody. A palette that was cancelled closes with an empty `returnValue`.
  * - **Search.** Typing filters: a command stays when every typed word is somewhere in its text, its `keywords` attribute (words that are
  *   not shown) or the header of its section. Case and accents do not count. `filter="none"` turns it off for an app that searches
- *   itself (on a server): listen to the native `input`, read `query`, and replace the rows. The query is empty again after a close.
+ *   itself (on a server): listen to the native `input`, read `query`, and replace the rows. Set `loading` while it fetches, so an
+ *   empty list does not say "No results". The query is empty again after a close.
  * - **Shortcut.** `shortcut="mod+k"` opens the palette from anywhere on the page, and closes it again. There is none by default:
  *   the app picks one that is free. A key that something else handled (`preventDefault()`) is left alone, a shortcut without a
  *   modifier does not open while the user types, and none opens over a modal that the palette is not a part of. A button opens it with
@@ -56,7 +60,8 @@ const OBSERVED: MutationObserverInit = {
  *   active command. The first match is active, so Enter runs the best one. ArrowDown and ArrowUp move and stop at the ends, PageDown and
  *   PageUp move by what fits; Home, End, Left and Right stay in the text. Esc clears the text first (the search field), then closes.
  *   On a close the focus goes back to where it was.
- * - **Names.** `aria-label` or `aria-labelledby` on the host names the dialog, the search field and the list. "No results" is announced.
+ * - **Names.** `aria-label` or `aria-labelledby` on the host names the dialog, the search field and the list. When the typing pauses the
+ *   number of results is announced (`count-label`), or that there are none.
  * - **Place.** In the upper part of the window, so the field does not move while the list grows and shrinks; at the top edge in a narrow or
  *   low window. The list scrolls, and the palette ends above the on-screen keyboard. macOS does not dim the page, as Spotlight.
  * - **Motion.** It settles from a little smaller and fades. Reduce Motion: a fade.
@@ -134,6 +139,14 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
   @property({ attribute: 'empty-label' })
   accessor emptyLabel = '';
 
+  /** What a screen reader hears after a search, a template: `{count}` is the number of commands that show. Default `Results: {count}`. */
+  @property({ attribute: 'count-label' })
+  accessor countLabel = '';
+
+  /** The app is fetching commands (`filter="none"`): the list is `aria-busy`, and nothing says that there are no results. */
+  @property({ type: Boolean, reflect: true })
+  accessor loading = false;
+
   /** The commands that show, in order. */
   #visible: GlassListRow[] = [];
   #active: GlassListRow | null = null;
@@ -145,8 +158,13 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
   #pointer = '';
   #rowSettings: string | undefined;
   #detailWarned = false;
-  /** The screen reader was told that nothing matches: once, not again for every letter that follows. */
-  #saidEmpty = false;
+  /** The rows and sections that know this palette is their owner. */
+  readonly #adopted = new WeakSet<Element>();
+  /** The result of the search that a screen reader was told, or is about to be: the same one is not said again for the next letter. */
+  #result = '';
+  #resultTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The query at the start of the exit: it goes when the palette is opened again before it has closed. */
+  #leavingQuery: string | null = null;
 
   constructor() {
     super();
@@ -205,6 +223,10 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
 
   protected override didOpen(): void {
     super.didOpen();
+    // Opened again during the exit: there was no close, so what the last open took is still there. A query the app set since then stays.
+    this.#stopKeyboard?.();
+    if (this.#leavingQuery !== null && this.query === this.#leavingQuery) this.query = '';
+    this.#leavingQuery = null;
     this.#stopKeyboard = trackKeyboardInset(this);
     this.#moved = false;
     this.#pointer = '';
@@ -212,10 +234,17 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
     this.#field?.focus({ preventScroll: true });
   }
 
+  protected override exitMotion(): Promise<unknown> {
+    this.#leavingQuery = this.query;
+    return super.exitMotion();
+  }
+
   protected override didClose(): void {
     super.didClose();
     this.#stopKeyboard?.();
     this.#stopKeyboard = undefined;
+    this.#leavingQuery = null;
+    clearTimeout(this.#resultTimer);
     // After the `close` listeners of the app, which may read the query, and not over one they set.
     const last = this.query;
     queueMicrotask(() => {
@@ -236,7 +265,11 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     const keep = this.#moved && this.#active !== null && this.#visible.includes(this.#active) && !this.#active.disabled;
-    if (!keep) this.#setActive(this.#firstEnabled());
+    if (!keep) {
+      // Rows that arrive do not scroll a list the user may be scrolling. A new query does, and so does a highlight that lost its row.
+      this.#setActive(this.#firstEnabled(), { still: !changed.has('query') && !this.#moved });
+      this.#moved = false;
+    }
     // The rows and sections take these from the palette: they draw again when one changes.
     const settings = [this.resolvedPlatform, this.resolvedControlSize, resolveSetting(this, 'motion')].join(' ');
     if (this.#rowSettings !== undefined && this.#rowSettings !== settings) {
@@ -244,15 +277,28 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
       for (const section of this.#sections()) section.requestUpdate();
     }
     this.#rowSettings = settings;
-    // Through the announcer: Orca does not read a status that is filled inside this shadow root (S31-l).
-    const silent = this.open && this.#isEmpty;
-    if (silent && !this.#saidEmpty) {
-      const own = this.querySelector(':scope > [slot="empty"]')?.textContent?.replace(/\s+/g, ' ').trim();
-      announce(own || this.emptyLabel || DEFAULT_COMMAND_PALETTE_LABELS.empty);
-    }
-    this.#saidEmpty = silent;
+    this.#tellResult();
     // The input is there once the field has rendered.
     void this.#field?.updateComplete.then(() => this.#wireInput());
+  }
+
+  /**
+   * Announces what a search found, once the typing pauses: how many commands, or that there are none. Through the announcer: Orca does
+   * not read a status that is filled inside this shadow root (S31-l).
+   */
+  #tellResult(): void {
+    const result = this.open && !this.loading && this.query.trim() !== '' ? this.#resultText() : '';
+    if (result === this.#result) return;
+    this.#result = result;
+    clearTimeout(this.#resultTimer);
+    if (result !== '') this.#resultTimer = setTimeout(() => announce(result), RESULT_DELAY_MS);
+  }
+
+  #resultText(): string {
+    const labels = DEFAULT_COMMAND_PALETTE_LABELS;
+    if (this.#visible.length > 0) return (this.countLabel || labels.count).replace('{count}', String(this.#visible.length));
+    const own = this.querySelector(':scope > [slot="empty"]')?.textContent?.replace(/\s+/g, ' ').trim();
+    return own || this.emptyLabel || labels.empty;
   }
 
   protected override renderDialog(): TemplateResult {
@@ -276,6 +322,7 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
           role="listbox"
           tabindex="-1"
           aria-label=${name}
+          aria-busy=${this.loading ? 'true' : nothing}
           ?hidden=${none}
           @mousedown=${this.#keepFocus}
           @pointermove=${this.#onPointerMove}
@@ -316,7 +363,7 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
 
   /** Nothing matches what was typed. Without a query an empty palette says nothing: the app may still have to fill it. */
   get #isEmpty(): boolean {
-    return this.#visible.length === 0 && this.query.trim() !== '';
+    return this.#visible.length === 0 && this.query.trim() !== '' && !this.loading;
   }
 
   // Search
@@ -333,6 +380,11 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
     const left = new Set<Element>();
     this.#visible = [];
     for (const row of this.#rows()) {
+      // A row that was there before the palette was defined found no owner then: it asks for its role again.
+      if (!this.#adopted.has(row)) {
+        this.#adopted.add(row);
+        row._ownerChanged();
+      }
       const section = row.closest<GlassListSection>(GlassListSection.tagName);
       let matches = true;
       if (words.length > 0) {
@@ -346,7 +398,13 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
       if (section) left.add(section);
     }
     // A header over nothing goes too, also where the app hid all the rows of the section.
-    for (const section of this.#sections()) section._setFilteredOut(!left.has(section));
+    for (const section of this.#sections()) {
+      if (!this.#adopted.has(section)) {
+        this.#adopted.add(section);
+        section.requestUpdate();
+      }
+      section._setFilteredOut(!left.has(section));
+    }
   }
 
   readonly #onInput = (): void => {
@@ -387,7 +445,8 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
   }
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || isComposing(event)) return;
+    // The dialog still has the focus while it fades out: its keys run nothing any more.
+    if (!this.open || event.defaultPrevented || isComposing(event)) return;
     // Keys on the clear button are its own.
     if (!(event.composedPath()[0] instanceof HTMLInputElement)) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
@@ -444,8 +503,10 @@ export class GlassCommandPalette extends GlassDialogBase implements GlassRowOwne
 
   // Running a command
 
+  /** In the capture phase, before the listeners on the row: a disabled command, and any command while the palette is closed or fading out. */
   readonly #blockDisabled = (event: MouseEvent): void => {
-    if (!this.#rowOf(event)?.disabled) return;
+    const row = this.#rowOf(event);
+    if (!row || (this.open && !row.disabled)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };

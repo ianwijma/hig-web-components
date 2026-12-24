@@ -19,6 +19,11 @@ test('matchesKeys: exactly the modifiers and the key', () => {
   expect(matchesKeys(press('k', 'KeyK'), '')).toBe(false);
 });
 
+test('matchesKeys: a keydown without a key (autofill) matches nothing and does not throw', () => {
+  expect(matchesKeys({ type: 'keydown' } as KeyboardEvent, 'ctrl+k')).toBe(false);
+  expect(matchesKeys({ type: 'keydown' } as KeyboardEvent, '')).toBe(false);
+});
+
 test('matchesKeys: other layouts, Option, Shift with a digit, and named keys', () => {
   expect(matchesKeys(press('л', 'KeyK', { ctrlKey: true }), 'ctrl+k')).toBe(true);
   expect(matchesKeys(press('˚', 'KeyK', { altKey: true }), 'alt+k')).toBe(true);

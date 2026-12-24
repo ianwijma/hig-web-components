@@ -145,7 +145,8 @@ export abstract class GlassDialogBase extends GlassElement {
         '--request-close': (event) => void this.requestClose(commandValue(event)),
       },
     });
-    this.addEventListener('close', this.#onClose);
+    // Capture: before a listener that was there when the element upgraded (React adds `onClose` first), so it reads the new `returnValue`.
+    this.addEventListener('close', this.#onClose, { capture: true });
   }
 
   /** The value the last close came with, like the native `returnValue`. Cleared when the dialog opens. Setting it before a `close()` without a value keeps it. */

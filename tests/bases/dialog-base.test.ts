@@ -257,6 +257,21 @@ test('returnValue set before define() is kept when the dialog does not open', as
   expect(await onDialog((el) => el.returnValue)).toBe('later');
 });
 
+test('a close listener added before define() (as React does) reads the returnValue and open of this close', async () => {
+  await page.evaluate(() => {
+    const el = document.createElement('glass-dialog-test') as Dlg;
+    el.id = 'a';
+    el.setAttribute('aria-label', 'Test');
+    el.addEventListener('close', () => Object.assign(window, { __seen: [el.returnValue, el.open] }));
+    document.body.append(el);
+    window.glassDialog.define();
+  });
+  await onDialog((el) => el.show());
+  await onDialog((el) => el.close('mine'));
+  await closed();
+  expect(await page.evaluate(() => (window as unknown as { __seen: unknown }).__seen)).toEqual(['mine', false]);
+});
+
 test('open set before the first render and in the same task as creation opens after the render', async () => {
   await page.evaluate(() => {
     window.glassDialog.define();

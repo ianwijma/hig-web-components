@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, type BrowserContextOptions, chromium
 import { build, type Rollup } from 'vite';
 import { babelDecorators } from '../../build/babel-decorators';
 import type { GlassCommandPalette, GlassListRow } from '../../packages/core/src/index';
+import { forceCoarsePointer } from './coarse-pointer';
 
 setDefaultTimeout(30_000);
 
@@ -224,28 +225,45 @@ test('typing filters on every word, in the title, the subtitle, the keywords and
   }
 });
 
-test('no match is announced once, in the dialog, with the text that shows', async () => {
+test('the result is announced in the dialog when the typing pauses: the count, or that there is none, and never twice in a row', async () => {
   await mount();
   await show();
   await call((el) => {
     // Every text the live region gets, wherever the announcer puts it.
     const said: string[] = [];
     (window as unknown as { __said: string[] }).__said = said;
-    new MutationObserver(() => {
-      const text = el.shadowRoot!.querySelector('dialog > [data-glass-announcer="polite"]')?.textContent;
-      if (text) said.push(text);
+    new MutationObserver((records) => {
+      for (const { target, addedNodes } of records) {
+        if (target instanceof Element && target.matches('dialog > [data-glass-announcer="polite"]')) for (const node of addedNodes) said.push(node.textContent!);
+      }
     }).observe(el.shadowRoot!, { childList: true, subtree: true, characterData: true });
   });
   const said = (): Promise<string[]> => page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  const pause = (): Promise<void> => page.waitForTimeout(900);
   await type('zo');
+  await pause();
+  expect(await said()).toEqual(['Results: 1']);
+  await type('om');
+  await pause();
+  expect(await said()).toEqual(['Results: 1']);
   await type('xy');
-  await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.length > 0);
-  await page.waitForTimeout(250);
-  expect([...new Set(await said())]).toEqual(['No results']);
+  await pause();
+  expect(await said()).toEqual(['Results: 1', 'No results']);
   await page.keyboard.press('Escape');
-  await call((el) => el.insertAdjacentHTML('beforeend', '<b slot="empty">Nothing here</b>'));
+  await call((el) => {
+    el.countLabel = '{count} gevonden';
+    el.insertAdjacentHTML('beforeend', '<b slot="empty">Nothing here</b>');
+  });
+  await type('view');
+  await pause();
   await type('q');
-  await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.includes('Nothing here'));
+  await pause();
+  expect((await said()).slice(2)).toEqual(['2 gevonden', 'Nothing here']);
+  // Nothing is said about a search that was closed.
+  await page.keyboard.press('Backspace');
+  await call((el) => el.close());
+  await pause();
+  expect((await said()).length).toBe(4);
 });
 
 test('no match: the list goes, "No results" shows, Enter does nothing; empty-label and the empty slot replace it', async () => {
@@ -440,7 +458,106 @@ test('a command that opens another dialog: the palette closes, the dialog opens 
   await page.waitForFunction(() => document.activeElement?.id === 'opener');
 });
 
+test('during the exit nothing runs a second time: not Enter, not a click on a row', async () => {
+  await mount();
+  await show();
+  await page.evaluate(() => {
+    const el = document.getElementById('p') as GlassCommandPalette;
+    const input = el.shadowRoot!.querySelector('glass-search-field')!.shadowRoot!.querySelector('input')!;
+    const enter = (): boolean => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true }));
+    enter();
+    // The dialog still shows: the fade has only started.
+    if (el.open || !el.shadowRoot!.querySelector('dialog')!.open) throw new Error('not in the exit');
+    enter();
+    el.querySelector<HTMLElement>('[value="open"]')!.click();
+  });
+  expect(await closed()).toBe('new');
+  expect(await log()).toEqual(['click:new', 'close:new']);
+});
+
+test('opened again during the exit: the query is empty, and nothing is left behind after the close', async () => {
+  await mount();
+  await show();
+  await type('zoom');
+  await page.evaluate(async () => {
+    const el = document.getElementById('p') as GlassCommandPalette;
+    void el.close();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await el.show();
+    await el.updateComplete;
+  });
+  await opened();
+  expect(await call((el) => el.query)).toBe('');
+  expect((await shown()).length).toBe(5);
+  await call((el) => el.close());
+  await closed();
+  // A keyboard tracker that is still running writes the inset again when the visual viewport changes.
+  expect(await call((el) => el.style.getPropertyValue('--glass-env-keyboard-inset'))).toBe('');
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport!, 'height', { value: 100, configurable: true });
+    visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  expect(await call((el) => el.style.getPropertyValue('--glass-env-keyboard-inset'))).toBe('');
+});
+
+test('rows that were defined before the palette become its options', async () => {
+  await page.evaluate((html) => {
+    document.body.innerHTML = html;
+    window.glassPalette.defineRows();
+  }, markup());
+  await page.evaluate(() => document.querySelector<GlassListRow>('glass-list-row')!.updateComplete);
+  await page.evaluate(async () => {
+    window.glassPalette.defineAll();
+    await (document.getElementById('p') as GlassCommandPalette).updateComplete;
+    await Promise.all([...document.querySelectorAll<GlassListRow>('glass-list-row, glass-list-section')].map((row) => row.updateComplete));
+  });
+  await show();
+  const roles = await page.evaluate(() =>
+    ['glass-list-row', 'glass-list-section'].map((tag) => [
+      ...new Set([...document.querySelectorAll(tag)].map((el) => `${(el as unknown as { internals: ElementInternals }).internals.role} ${el.matches(':state(selectable)')}`)),
+    ]),
+  );
+  expect(roles).toEqual([['option true'], ['group false']]);
+});
+
+test('rows that arrive do not move a list the user is scrolling; a new query goes back to the start', async () => {
+  await mount(markup('filter="none"', Array.from({ length: 60 }, (_, i) => `<glass-list-row value="${i}">Command ${i}</glass-list-row>`).join('')));
+  await show();
+  const scrollTop = (): Promise<number> => call((el) => el.shadowRoot!.querySelector('.list')!.scrollTop);
+  await call(async (el) => {
+    el.shadowRoot!.querySelector('.list')!.scrollTop = 300;
+    el.insertAdjacentHTML('beforeend', '<glass-list-row value="late">Late</glass-list-row>');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(await scrollTop()).toBe(300);
+  await type('c');
+  expect(await scrollTop()).toBe(0);
+});
+
+test('loading: no "No results" and the list is busy; when it ends the result is what is there', async () => {
+  await mount(markup('filter="none"', '<glass-list-row value="a">Alpha</glass-list-row>'));
+  await show();
+  await call((el) => {
+    el.loading = true;
+    el.querySelector('[value="a"]')!.remove();
+  });
+  await type('zz');
+  const seen = (): Promise<unknown[]> => call((el) => [el.shadowRoot!.querySelector('.empty') !== null, el.shadowRoot!.querySelector('.list')!.getAttribute('aria-busy')]);
+  expect(await seen()).toEqual([false, 'true']);
+  await call((el) => {
+    el.loading = false;
+    return el.updateComplete;
+  });
+  expect(await seen()).toEqual([true, null]);
+});
+
 // Shortcut
+
+test('a keydown without a key (the autofill of Chrome sends one) is ignored', async () => {
+  await mount(markup('shortcut="ctrl+k"'));
+  await page.evaluate(() => document.getElementById('text')!.dispatchEvent(new Event('keydown', { bubbles: true })));
+  expect(await call((el) => el.open)).toBe(false);
+});
 
 test('the shortcut opens and closes it, from a text field too, and is off without the attribute', async () => {
   await mount(markup('shortcut="ctrl+k"'));
@@ -497,9 +614,17 @@ test('removed from the page: no shortcut, no listener left', async () => {
     (window as unknown as { __gone: Element }).__gone = el;
     el.remove();
   });
-  await page.keyboard.press('Control+k');
-  await page.waitForTimeout(50);
-  expect(await page.evaluate(() => (window as unknown as { __gone: GlassCommandPalette }).__gone.open)).toBe(false);
+  // A listener that is left would take the key (`preventDefault()`), whether or not the palette can still open.
+  const taken = (): Promise<boolean> =>
+    page.evaluate(() => {
+      const event = new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  expect(await taken()).toBe(false);
+  // Put back it listens again, so the check above can fail.
+  await page.evaluate(() => document.body.append((window as unknown as { __gone: GlassCommandPalette }).__gone));
+  expect(await taken()).toBe(true);
 });
 
 // Names, axe
@@ -550,6 +675,39 @@ test('macOS: 640 wide, centred, in the upper part of the window, and the field s
   await type('zzz');
   expect((await dialogBox()).top).toBe(box.top);
   expect(await call((el) => getComputedStyle(el.shadowRoot!.querySelector('dialog')!, '::backdrop').backgroundColor)).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+});
+
+/** The height of the search row and of a command, and the room round the commands. */
+const sizes = (): Promise<number[]> =>
+  call((el) => {
+    const height = (element: Element): number => Math.round(element.getBoundingClientRect().height);
+    return [
+      height(el.shadowRoot!.querySelector('.field')!),
+      height(el.querySelector('[value="new"]')!),
+      parseFloat(getComputedStyle(el.shadowRoot!.querySelector('.list')!).paddingLeft),
+    ];
+  });
+
+for (const [platform, expected] of [['ios', [56, 48, 8]], ['macos', [52, 36, 8]]] as const) {
+  test(`${platform}: the sizes of the search row and a command`, async () => {
+    await mount(markup(`platform="${platform}"`));
+    await show();
+    expect(await sizes()).toEqual([...expected]);
+  });
+}
+
+test('with a finger every command is at least 44 high, also in the macOS look', async () => {
+  await openPage(PHONE);
+  await mount(markup('platform="macos"'));
+  await forceCoarsePointer(page, '#p');
+  await show();
+  const heights = await call((el) => [...el.querySelectorAll('glass-list-row')].map((row) => row.getBoundingClientRect().height));
+  expect(heights.length).toBe(5);
+  for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
+  // A tap at the very edge of the row runs it.
+  const box = (await page.locator('[value="zoom"]').boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 1);
+  expect(await closed()).toBe('zoom');
 });
 
 test('a phone: at the top edge with a margin, inside the safe area, and above the on-screen keyboard', async () => {
@@ -642,6 +800,11 @@ test('switching the renderer and the level live keeps the query, the active comm
   await type('o');
   await page.keyboard.press('ArrowDown');
   const before = [await shown(), await combobox()];
+  // svg is Chromium only. WebGL steps down where the engine has none (headless Firefox), to svg in Chromium and css elsewhere.
+  const fallback = engineName === 'chromium' ? 'svg' : 'css';
+  const webgl = await page.evaluate(() => document.createElement('canvas').getContext('webgl2') !== null);
+  if (engineName === 'chromium') expect(webgl).toBe(true);
+  const resolved: Record<string, string> = { svg: fallback, webgl: webgl ? 'webgl' : fallback, css: 'css' };
   for (const renderer of ['svg', 'webgl', 'css']) {
     for (const level of ['clear', 'frosted']) {
       await page.evaluate(
@@ -654,6 +817,10 @@ test('switching the renderer and the level live keeps the query, the active comm
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         },
         [renderer, level] as const,
+      );
+      await page.waitForFunction(
+        (name) => (document.getElementById('p')!.shadowRoot!.querySelector('glass-surface') as unknown as { activeRenderer: string }).activeRenderer === name,
+        resolved[renderer]!,
       );
       expect([await shown(), await combobox()]).toEqual(before);
     }

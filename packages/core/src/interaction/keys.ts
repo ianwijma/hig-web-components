@@ -228,6 +228,8 @@ export function parseKeys(input: string, options: GlassKeyOptions = {}): GlassKe
  * character that needs it, such as `?`. `fn` is ignored: the browser does not report it.
  */
 export function matchesKeys(event: KeyboardEvent, keys: string): boolean {
+  // The autofill of Chrome sends a plain `Event` named `keydown`, without a key.
+  if (typeof event.key !== 'string' || typeof event.code !== 'string') return false;
   const parts = parseKeys(keys);
   const wanted = parts.filter((part) => !part.modifier);
   if (wanted.length !== 1) return false;

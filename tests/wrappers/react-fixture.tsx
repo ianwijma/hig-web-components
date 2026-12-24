@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassDigitEntry, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColumnView, GlassCommandPalette, GlassDigitEntry, GlassKeyboardAccessory, GlassListRow, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassCommandPaletteElement, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -292,7 +292,34 @@ function Code({ mode }: { mode: string }) {
   );
 }
 
+/** A command palette whose app does the search (S31): it reads `query` on input and renders the rows. */
+function Palette() {
+  const [query, setQuery] = useState('');
+  return (
+    <GlassCommandPalette
+      id="palette"
+      aria-label="Commands"
+      filter="none"
+      emptyLabel="Nothing"
+      onInput={(e) => setQuery((e.currentTarget as GlassCommandPaletteElement).query)}
+      onClose={(e) => {
+        bump('close');
+        fixture.seen.command = (e.currentTarget as GlassCommandPaletteElement).returnValue;
+        // The palette empties its own query without an event, as any change from code.
+        setQuery('');
+      }}
+    >
+      {['new', 'open', 'zoom'].filter((name) => name.includes(query)).map((name) => (
+        <GlassListRow key={name} value={name} keywords={`k-${name}`} onClick={() => bump(`click-${name}`)}>
+          {name}
+        </GlassListRow>
+      ))}
+    </GlassCommandPalette>
+  );
+}
+
 const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
+  palette: () => <Palette />,
   code: (o) => <Code mode={o.mode as string} />,
   hierarchy: () => <Hierarchy />,
   field: (o) => <Field mode={o.mode as string} />,

@@ -7,6 +7,8 @@ import {
   GlassCommandPalette,
   GlassConfig,
   GlassKbd,
+  GlassListRow,
+  GlassListSection,
   GlassSheet,
   GlassTablerIcon,
   registerRenderer,
@@ -19,6 +21,8 @@ const api = {
   configure,
   resetConfig,
   setGlassBackdrop,
+  /** Only the parts an app may define before the palette: rows in the page then upgrade without an owner. */
+  defineRows: () => define(GlassListRow, GlassListSection),
   defineAll: () => {
     registerRenderer(webglRenderer);
     define(GlassConfig, GlassCommandPalette, GlassKbd, GlassTablerIcon, GlassButton, GlassSheet, GlassAlert);
