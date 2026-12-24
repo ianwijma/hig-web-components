@@ -18,6 +18,44 @@ const dispatch = (id: string, checked: boolean, types: string[]) =>
 
 const checked = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLInputElement).checked, id);
 
+test('S30: a colour well and picker on one v-model follow each other, a refused colour goes back, and the image well gives the file name', async () => {
+  await h.mount('ColorImage');
+  const values = () =>
+    h.page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.vueFixture.state.tint, well: of('well'), picker: of('picker'), fixed: of('fixed') };
+    });
+  expect(await values()).toEqual({ state: '#0088ff', well: '#0088ff', picker: '#0088ff', fixed: '#112233' });
+  expect(await h.page.getByRole('grid', { name: 'Raster' }).count()).toBe(1);
+  await h.page.locator('#picker .cell').first().click();
+  await h.settle();
+  expect(await values()).toEqual({ state: '#ffffff', well: '#ffffff', picker: '#ffffff', fixed: '#112233' });
+  // The app never takes a colour from this one.
+  await h.page.locator('#fixed .cell').first().click();
+  await h.settle();
+  expect((await values()).fixed).toBe('#112233');
+  // A pick in the open well goes back to the model, and from there to the picker.
+  await h.page.locator('#well').click();
+  await h.page.waitForTimeout(700);
+  await h.page.locator('#well .cell').nth(11).click();
+  await h.settle();
+  expect(await values()).toMatchObject({ state: '#000000', well: '#000000', picker: '#000000' });
+  await h.page.keyboard.press('Escape');
+  await h.page.waitForTimeout(700);
+  await h.page.evaluate(() => void (window.vueFixture.state.tint = '#ABCDEF'));
+  await h.settle();
+  expect(await values()).toMatchObject({ well: '#abcdef', picker: '#abcdef' });
+  await h.page.locator('#photo input').setInputFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await h.settle();
+  expect((await h.state()).photo).toBe('cat.png');
+  // An empty model clears the file.
+  await h.page.evaluate(() => void (window.vueFixture.state.photo = ''));
+  await h.settle();
+  expect(await h.page.evaluate(() => (document.getElementById('photo') as unknown as { file: File | null }).file)).toBe(null);
+  expect((await h.state()).events).toEqual(['picker', 'well', 'photo']);
+  expect(h.messages).toEqual([]);
+});
+
 test('S17: a tree and a column view on one v-model follow each other', async () => {
   await h.mount('Hierarchy');
   const values = () =>
@@ -56,6 +94,27 @@ test('S27: wheel pickers on one v-model follow each other, and a refused change 
   await press('refused', 'ArrowUp');
   expect(await values()).toMatchObject({ refused: 'b' });
   expect((await h.state()).events).toEqual(['time', 'timer', 'refused a']);
+  expect(h.messages).toEqual([]);
+});
+
+test('S26: v-model of a digit entry: typing and the app both set it, change fires once; the accessory gets its props', async () => {
+  await h.mount('Code', { code: '12' });
+  const value = () => h.page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);
+  expect(await value()).toBe('12');
+  await h.page.locator('#code input').focus();
+  await h.page.keyboard.type('34');
+  await h.page.waitForFunction(() => window.vueFixture.state.events.length === 1);
+  await h.settle();
+  expect(await h.state()).toMatchObject({ code: '1234', events: ['change'] });
+  await h.page.evaluate(() => (window.vueFixture.state.code = '9'));
+  await h.settle();
+  expect(await value()).toBe('9');
+  expect((await h.state()).events).toEqual(['change']);
+  const props = await h.page.evaluate(() => {
+    const [code, bar] = ['code', 'bar'].map((id) => document.getElementById(id) as unknown as Record<string, unknown> & HTMLElement);
+    return [code!.length, code!.secure, bar!.htmlFor, bar!.shadowRoot!.querySelector('.bar')!.ariaLabel];
+  });
+  expect(props).toEqual([4, true, 'code', 'PIN tools']);
   expect(h.messages).toEqual([]);
 });
 

@@ -327,7 +327,7 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 - Known limit: an element inside a `content-visibility: hidden` subtree keeps its last size class states when the subtree is shown again, until the size class changes; read `horizontalSizeClass`/`verticalSizeClass` for the live value. (No native signal exists for `hidden`: `contentvisibilityautostatechange` covers only `auto`, and no animation restarts.)
 - Insets: read `--glass-space-safe-area-{top,right,bottom,left}` and `--glass-space-titlebar-{x,y,width,height}` in CSS (`0px` when there is nothing). An app or helper sets the hooks `--glass-env-safe-area-inset-*` and `--glass-env-titlebar-area-*` (px) on any ancestor. Without a hook the browser `env()` value is used.
 - Titlebar helpers are optional (D: Q9) and have no Linux or Tauri special case (D: Q22). `setTitlebarInsets({ x, y, width, height })` and `clearTitlebarInsets()` set the hooks, for Electron `hiddenInset` and Tauri `Overlay` on macOS where no `env()` exists. Never hard-code a titlebar height, it differs by OS version. `onTitlebarGeometryChange(cb)` follows `navigator.windowControlsOverlay` and does nothing without it.
-- On-screen keyboard (S11): `layout/keyboard-inset.ts`. `trackKeyboardInset(host)` writes `--glass-env-keyboard-inset` (px) on the host and keeps it up to date on `resize` and `scroll` of `visualViewport` until the returned function is called, which also removes the property. The inset is `innerHeight - visualViewport.height - visualViewport.offsetTop`, never below 0, in whole px (`readKeyboardInset()` is the plain read). A component starts it while it needs it (a sheet while it is open) and lifts its bottom by the property; nothing runs at import. `navigator.virtualKeyboard` is not switched on: the app owns `overlaysContent`. Pinch zoom also changes the visual viewport and is not told apart from a keyboard.
+- On-screen keyboard (S11): `layout/keyboard-inset.ts`. `trackKeyboardInset(host)` writes `--glass-env-keyboard-inset` (px) on the host and keeps it up to date on `resize` and `scroll` of `visualViewport` until the returned function is called, which also removes the property. The inset is `innerHeight - visualViewport.height - visualViewport.offsetTop`, never below 0, in whole px (`readKeyboardInset()` is the plain read). A component starts it while it needs it (a sheet while it is open) and lifts its bottom by the property; nothing runs at import. `navigator.virtualKeyboard` is not switched on: the app owns `overlaysContent`. Pinch zoom also changes the visual viewport and is not told apart from a keyboard by the inset; `isKeyboardOpen()` (S26) does tell: it takes the zoom out and wants at least `MIN_KEYBOARD_HEIGHT` (100 px).
 - Window state: `window-inactive` is set whenever the window is inactive. It changes nothing visually by itself. `window-inactive-dim` is set only when the global `windowInactiveDim` setting is on, and is what a component uses to dim: `:host(:state(window-inactive-dim))`. `getWindowState()` and `onWindowStateChange(cb)` give active, visible and fullscreen from native events. Focus inside an iframe keeps the window active; a same-origin iframe is watched for its `blur` and `focus` (re-attached on the iframe `load`), and `visibilitychange` re-checks too. Known limit: with focus in a cross-origin iframe (or one that navigates cross-origin), switching to another app without the page becoming hidden gives no event, so `active` stays `true`.
 
 ## 16. Interaction (G12a)
@@ -986,6 +986,18 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Look: tokens `table-*`, `outline-indent`, `size-outline-disclosure` (the chevron box, 20 macOS, 24 iOS) and `width-outline-disclosure-stroke` (2) in `metrics.ts`, all PROVISIONAL (S16-a). The header text is the secondary label colour, as on macOS (S16-e). Axe exceptions in `tests/visual/support/axe.ts` (D: S16-e, S16-i): the header cells (`thead th`) of `glass-table` and `glass-outline-view`, light mode only (about 3.4:1 on white, as S10-m and S32-r); and the cells of a selected row while the table has focus (white on the accent, about 3.5:1, as the list, S13-i and S13-p), both modes. Rows that are not selected, and an unfocused selection, are still checked. Both platforms draw the same look (S16-f). Selected row: accent fill, white text, as the list (S13-b).
 - Stories (G20): Default, States, Sizes, Sorting, plus LongTable (table) and Nested (outline). Tests: `tests/components/table.test.ts` and `outline-view.test.ts` with fixtures.
 
+## 54. Panels (S22)
+
+- `GlassPanelBase` (`src/bases/panel-base.ts`) extends `GlassDialogBase` (section 30) for `glass-panel` (solid) and `glass-hud-panel` (dark glass). A subclass answers `renderSurface(frame)`: the box around the title bar and the content, with the class and the part `surface`.
+- Modeless (D: S22-a): the Dialog base has the hook `isModeless()`, the modal layer the option `modeless` (section 25). Such a dialog is a manual popover that is never modal. It closes no other dialog when it opens, and has a parent only when its host sits inside another dialog.
+- Order (D: S22-b): `ModalController.raise()` takes the dialog out of the top layer and puts it back on top, in one task. The host sees no event and the scroll positions stay. With the focus elsewhere the dialog is `inert` for that moment, so `showPopover()` cannot take the focus; with the focus inside, it is put back. The panel calls it on `pointerdown`, `focusin` and `show()`.
+- Place and size: `#layout()` computes the box from `x`, `y`, `width`, `height`, the limits, the safe areas and the window, and writes plain numbers on the dialog. It runs after each update, on a window resize and when the dialog changes size. The properties keep what was asked for, so a panel goes back when there is room again. A subclass can change the room with `panelRoom()` (only the story preview does).
+- Handles (D: S22-d): `.mover` is a button that covers the title bar, below the title and the close button. `.edges` holds eight strips for the pointer; `.resizer` is the corner, a focusable `role="separator"` whose value is the width (`aria-valuetext` has both sizes), as the split view divider. Clicks are counted in the click handler, because not every engine sends `dblclick` for two taps, and a drag sends no click.
+- HUD: the template sits in a `<glass-config color-scheme="dark">` in the shadow root, so the tokens, the inner surface and slotted glass components are dark (areas follow the flat tree, section 4). Set text colours inside that area, not on the dialog: a colour is resolved where it is set.
+- Stories: `stories/overlay/panel-preview.ts` (never shipped) puts panels in 320 by 300 frames. The HUD stories have a dark page in both schemes, as in section 48. `Live` opens the real thing.
+- Tests: `tests/components/panel.test.ts` in 3 engines (page stays usable, place, moving, resizing, focus, order, modals next to a panel, settings, motion, axe). The finger test runs in Chromium only (CDP).
+- Known gaps: a panel that opens while a modal is open is drawn above its dim layer, out of reach (a press on it does nothing); put a panel that belongs to a modal inside it. See also S22-open-1, S22-known-1 and S22-known-2 in open-questions.md.
+
 ## 50. Page sheet, form sheet and full-screen cover (S20)
 
 - Three tags, one folder each (P14): `glass-page-sheet` (C4-13, `page-sheet/`), `glass-form-sheet` (C4-14, `form-sheet/`) and `glass-full-screen-cover` (C4-15, `full-screen-cover/`). No new base class.
@@ -995,6 +1007,22 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - `glass-detent-change` and `glass-detent-settle` are inherited from `glass-sheet` (compact width only). They are documented and listed once, on `glass-sheet` (G1-c): the manifest marks them `inheritedFrom`, so the subclasses have no own `@fires` line and no own entry in `custom-events.json`.
 - `glass-full-screen-cover` extends `GlassDialogBase`: an opaque dialog that fills the window, no glass, no drag (as SwiftUI `fullScreenCover`). The content (`part="content"`) scrolls and is padded by the safe areas (`--glass-full-screen-cover-padding-*`). Enter slides up, exit slides down (`spring.smooth`), a fade under Reduce Motion. `closedby` default `closerequest`. Focus trap, focus return, inert page and scroll lock come from the modal layer.
 - Tests: `tests/components/{page-sheet,form-sheet,full-screen-cover}.test.ts` (shared suite `page-sheet-suite.ts`; G3 settings in `sheet-variants-settings.test.ts`; fixtures `page-sheet-fixture.ts`, `full-screen-cover-fixture.ts`); stories use `stories/overlay/card-sheet-preview.ts` and `full-screen-cover-preview.ts`.
+
+## 53. Colour and image (S30)
+
+- Tags: `glass-color-picker` (C2-13), `glass-color-well` (C2-12) and `glass-image-well` (C2-18), all `FormAssociatedMixin(GlassElement)`. Colour maths (hex, HSL, the grid) is in `src/color/color-value.ts`.
+- None of them returns a `nativeControl` to the form mixin: the picker and the colour well have none, and the `value` of a file input cannot be set. The image well keeps its native input in step itself and works out `required` itself (the browser's own message for a file input).
+- Events: native only. The parts inside the picker fire their own `input` and `change` (a switch of the view, a half typed number); the base of the picker stops them all, and the picker fires one `input` per new colour and one `change` per commit (end of a drag, key press, click, leaving a field). The colour well lets the composed `input` of its picker through and fires `change` again.
+- Value (D: S30-c): `sanitizeValue` always gives `#rrggbb`, or `#rrggbbaa` with `alpha`. The picker keeps hue, saturation and lightness next to the value, because a hex value forgets the hue of black, white and grey.
+- Colours and positions are custom properties written through the CSSOM in `updated()`, never a `style` attribute (CSP, section 40). Colour surfaces set `forced-color-adjust: none`. `checkerboard` (exported by the picker styles) goes behind a see-through colour; it is a plain `conic-gradient`, because Firefox distorts a small repeating one.
+- Colour sliders are plain `glass-slider`s: the picker overrides their size tokens and paints `::part(track)`.
+- Colour well (D: S30-d): a native `<button>`, because WebKit's Tab skips `<input type="color">` whatever its `tabindex`. It is not drawn (`opacity: 0`) and is as large as the hit target; the ring is on the base. Focus goes into the picker on `toggle` and back to the button on `beforetoggle`, because Chromium leaves it in the popover while that fades out.
+- Image well: the native file input covers the box, so click, Space and Enter open the file dialog (the keyboard way of a drop, P11). Drops go through `DragAndDrop.target()` (section 21). The chosen file is also put in the native input (`DataTransfer`), so assistive technology reads its name. The object URL is made on render and released on change and disconnect.
+- A click on the host of either well (a `<label>`, `el.click()`) goes to the inner control once, as in section 27.
+- Text on `clear` glass (G24b-t): the parts of the picker set their own colours from the colour scheme, so the colour well gives its picker `color-scheme="dark"` while the popover is dimmed. In a low window the picker keeps its size (the colours stay touch targets) and scrolls inside the popover.
+- React: a controlled value is enforced after every `input` of a live control, so an app takes the colour in `onInput` (as with the slider), not only in `onChange`.
+- WebGL pictures need a declared backdrop, else a surface draws css: the `Webgl` story has one.
+- Tests: `tests/color/`, `tests/components/color-picker.test.ts`, `color-well.test.ts`, `image-well.test.ts`, `color-image-settings.test.ts` (settings, live renderer switch, touch targets; shared `color-image-harness.ts`), in three engines. Axe: no exception was added.
 
 ## 49. Tree and column view (S17)
 
@@ -1027,7 +1055,7 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Axe exceptions (D: S17-k): `color-contrast` for the text of the selected row (white on the accent, as the list) while the tree (macOS) or that column of the column view has focus. Add no other exception without a decision.
 - Nested items and Tab: browsers skip everything inside a shadow host with a negative `tabindex`. `RovingFocusController` therefore gives an item that holds the active one no `tabindex`. An item above the Tab stop is given one when it is pressed or focused from code.
 
-## 51. Wheel pickers and the Date base (S27)
+## 52. Wheel pickers and the Date base (S27)
 
 ### Wheel base
 
@@ -1053,3 +1081,27 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Stories: `stories/wheel-stories.ts` holds the shared ones. The svg pictures are only taken of `Sizes` and `GlassLevels`, which show the glass band. A story sets `lang` and a fixed value that is not near the current day, so the picture does not change with the date. `GlassLevels` stands on a `glass-backdrop`: use it for the WebGL check by hand.
 - Tests: `tests/bases/wheel-base.test.ts` (on `glass-picker`), `tests/bases/date-base.test.ts`, one file per picker, `tests/components/picker-touch.test.ts` (real touch, Chromium) and `tests/locale/date-value.test.ts`. They share `tests/bases/wheel-harness.ts`.
 - Axe: no exception was added for S27.
+
+## 51. Digit entry and keyboard accessory (S26)
+
+### Digit entry
+
+- `glass-digit-entry` (C2-16, `src/components/digit-entry/`) extends `FormAssociatedMixin(GlassElement)`, not the text input base: it has cells instead of a field box, slots and a placeholder. One native input (`autocomplete="one-time-code"`, `inputmode="numeric"`, a password input with `secure`) lies transparent over `length` drawn cells that are `aria-hidden` (D: S26-a, S26-e).
+- The active cell is the selection of the input: one selected digit in a filled cell (typing replaces it), a caret in the first empty one, never further. Our own keys (Left, Right, Home, End, Up, Down) and presses set it; `select` and `selectionchange` bring in every other move (Select All, a cursor gesture of a keyboard).
+- Every edit goes through the native `input` event: the listener on the input cleans the text up before the form mixin reads it. No `maxlength`, because it would cut "123 456" before the space is out. Do not call `requestUpdate()` in a listener on the inner input: for a key of the user, microtasks run between listeners, so the render would come before the mixin has read the value and write the old one back.
+- Shift with a move key selects from the cell where it started (own code: the browser sees the selected digit of the active cell as a selection). The hit area is at least `--glass-size-hit-target` high, centred on the cells. `secure-mark` is `dot` or `asterisk`, both drawn.
+- `change` (D: S26-c): once per committed value, when the code becomes complete or a whole code comes in at once, else on Enter or blur. The browser's own `change` on the inner input is stopped and replaced, because engines differ after a script wrote the value. Validity: `pattern` for a code that is not complete (D: S26-d). Enter does not submit, as in every text input here (section 26).
+- Motion: `enter` (scale and fade of a typed digit), `exit` (fade of a deleted one). No `state` key: moving the active cell is instant, so the ring never lags behind the typing.
+- Focus ring: on the active cell, next to the focused input. `focusIndicatorMissing` in the visual tests accepts an outline on `[part~="active-cell"]` for it.
+- No glass, so no renderer, level or Reduce Transparency look. Axe: no exception.
+- Tests: `tests/components/digit-entry.test.ts` (3 engines). Autofill is simulated with the events a browser fires.
+
+### Keyboard accessory
+
+- `glass-keyboard-accessory` (C2-19, `src/components/keyboard-accessory/`): a `role="group"` in a `popover="manual"` in its shadow root, with a `glass-surface` capsule. The slots are the default one and `trailing`. The host is `display: contents` and takes no room (D: S26-i, S26-k).
+- One function decides: open while `isKeyboardOpen()` and a text field has the focus (inside `for`, when set). It runs on `focusin`, after `focusout` (one task later, so moving between fields does not close it), and on every `resize` and `scroll` of the visual viewport, not only when the inset changes: iOS pans the page to a field at the bottom, and the inset is then 0 with the keyboard open. `open` is read-only; no events (D: S26-h).
+- The last inset stays on the bar (`--_inset`) while it leaves, so it slides out where it was. Keys `enter` and `exit`; Reduce Motion fades only.
+- `mousedown` on the bar is cancelled, except on text fields, `select` and range inputs, so the field keeps the focus (D: S26-j).
+- The WebGL and svg renderers work as in every surface; the glass text colours of `clear` reach slotted glass buttons.
+- Stories use `stories/overlay/keyboard-accessory-preview.ts` (never shipped): the bar in a frame with a drawn keyboard. `Live` is the real one, for a phone.
+- Tests: `tests/components/keyboard-accessory.test.ts` (3 engines) with a fake `visualViewport`. Known limits: S26-open-1 and S26-known-1 in open-questions.md. Axe: no exception.

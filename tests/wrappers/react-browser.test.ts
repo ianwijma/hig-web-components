@@ -154,6 +154,37 @@ describe('registration (D: G25-f)', () => {
   });
 });
 
+test('S30: a colour well and picker share one controlled value, a refused colour goes back, and the image well gives its file', async () => {
+  await mount('colorImage');
+  await wait();
+  const values = () =>
+    page.evaluate(() => {
+      const of = (id: string) => (document.getElementById(id) as unknown as { value: string }).value;
+      return { state: window.reactFixture.seen.state, well: of('well'), picker: of('picker'), fixed: of('fixed') };
+    });
+  expect(await values()).toEqual({ state: '#0088ff', well: '#0088ff', picker: '#0088ff', fixed: '#112233' });
+  expect(await page.getByRole('grid', { name: 'Raster' }).count()).toBe(1);
+  await page.locator('#picker .cell').first().click();
+  await wait();
+  expect(await values()).toEqual({ state: '#ffffff', well: '#ffffff', picker: '#ffffff', fixed: '#112233' });
+  await page.locator('#fixed .cell').first().click();
+  await wait();
+  expect((await values()).fixed).toBe('#112233');
+  // A pick in the open well goes back to the app, and from there to the picker.
+  await page.locator('#well').click();
+  await wait(700);
+  await page.locator('#well .cell').nth(11).click();
+  await wait();
+  expect(await values()).toMatchObject({ state: '#000000', well: '#000000', picker: '#000000' });
+  await page.keyboard.press('Escape');
+  await wait(700);
+  await page.locator('#photo input').setInputFiles({ name: 'cat.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await wait();
+  expect(await page.evaluate(() => window.reactFixture.seen.photo)).toBe('cat.png');
+  expect(await counts()).toEqual({ picker: 1, fixed: 1, well: 1, photo: 1 });
+  expect(reported()).toEqual([]);
+});
+
 test('S17: a tree and a column view share one controlled value; items is a property, and each choice fires onChange once', async () => {
   await mount('hierarchy');
   await wait();
@@ -195,6 +226,33 @@ test('S27: wheel pickers share one controlled value, a refused change goes back,
   await press('own', 'ArrowUp');
   expect(await values()).toMatchObject({ refused: 'b', own: 'a' });
   expect(await counts()).toEqual({ time: 1, timer: 1, refused: 1, own: 1 });
+  expect(reported()).toEqual([]);
+});
+
+test('S26: a controlled digit entry takes what the app accepts and goes back when it does not; the accessory gets its props and ref', async () => {
+  const value = () => page.evaluate(() => (document.getElementById('code') as HTMLInputElement).value);
+  await mount('code', { mode: 'accept' });
+  await wait();
+  await page.locator('#code input').focus();
+  await page.keyboard.type('34');
+  await page.waitForFunction(() => window.reactFixture.counts.change === 1);
+  await wait();
+  expect([await value(), await page.evaluate(() => window.reactFixture.seen.state)]).toEqual(['1234', '1234']);
+  expect(await counts()).toEqual({ input: 2, change: 1 });
+  const props = await page.evaluate(() => {
+    const [code, bar] = ['code', 'bar'].map((id) => document.getElementById(id) as unknown as Record<string, unknown> & HTMLElement);
+    return [code!.length, code!.secure, bar!.htmlFor, bar!.shadowRoot!.querySelector('.bar')!.ariaLabel];
+  });
+  expect(props).toEqual([4, true, 'code', 'PIN tools']);
+  // The bar is hidden (no on-screen keyboard), so its button is clicked from code. `dismiss()` takes the focus from the field.
+  await page.evaluate(() => document.getElementById('done')!.click());
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await mount('code', { mode: 'revert' });
+  await wait();
+  await page.locator('#code input').focus();
+  await page.keyboard.type('3');
+  await wait();
+  expect(await value()).toBe('12');
   expect(reported()).toEqual([]);
 });
 
@@ -956,6 +1014,21 @@ describe('action sheet and activity view (S21)', () => {
     });
     expect(activities).toEqual(['Save']);
     expect(await page.evaluate(() => window.reactFixture.counts.close)).toBe(1);
+  });
+});
+
+describe('panel (S22)', () => {
+  test('opens at the place and size of its props, leaves the page usable and calls onClose once', async () => {
+    await mount('panel');
+    const box = await page.evaluate(async () => {
+      const panel = document.getElementById('panel') as HTMLElement & { show(): Promise<boolean> };
+      await panel.show();
+      const dialog = panel.shadowRoot!.querySelector('dialog')!;
+      return [dialog.style.getPropertyValue('--_x'), dialog.style.getPropertyValue('--_y'), dialog.offsetWidth, dialog.matches(':modal'), document.activeElement!.id];
+    });
+    expect(box).toEqual(['40', '30', 300, false, 'field']);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.reactFixture.counts.close === 1);
   });
 });
 

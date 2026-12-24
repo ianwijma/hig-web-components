@@ -776,7 +776,8 @@ test('S37-39 collapse and open animate the width; the content slides toward the 
     const seen: number[] = [];
     side.collapse();
     const start = performance.now();
-    while (performance.now() - start < 700) {
+    // Until it is closed, not for a fixed time: a slow engine still has the last pixel to go after the nominal duration.
+    while (seen.at(-1) !== 0 && performance.now() - start < 5000) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       seen.push(Math.round(side.getBoundingClientRect().width));
       lefts.push(Math.round(document.getElementById('inbox')!.getBoundingClientRect().right));

@@ -32,6 +32,33 @@ export function readKeyboardInset(view: KeyboardInsetView = window): number {
   return Number.isFinite(inset) ? Math.max(0, Math.round(inset)) : 0;
 }
 
+/**
+ * The least height (px) that counts as an on-screen keyboard (S26). A keyboard is higher on every phone and tablet, also in
+ * landscape; browser bars, a horizontal scrollbar and the shortcut strip an iPad shows with a hardware keyboard are lower.
+ */
+export const MIN_KEYBOARD_HEIGHT = 100;
+
+/** What {@link isKeyboardOpen} reads: the view of the inset, with the zoom and the layout height where the view has them. */
+export interface KeyboardOpenView extends KeyboardInsetView {
+  readonly visualViewport: (EventTarget & { readonly height: number; readonly offsetTop: number; readonly scale?: number }) | null;
+  readonly document?: { readonly documentElement: { readonly clientHeight: number } };
+}
+
+/**
+ * True while an on-screen keyboard covers a part of the window (S26). {@link readKeyboardInset} cannot tell a keyboard from a
+ * pinch zoom, which shrinks the visual viewport too; here the zoom is taken out: the height the visual viewport would have
+ * without it is compared with the layout height. The layout height is the larger of `innerHeight` and the height of the
+ * document element, because `innerHeight` follows the zoom in some browsers.
+ *
+ * @param view - The window. Default `window`.
+ */
+export function isKeyboardOpen(view: KeyboardOpenView = window): boolean {
+  const viewport = view.visualViewport;
+  if (!viewport) return false;
+  const layout = Math.max(view.innerHeight, view.document?.documentElement.clientHeight ?? 0);
+  return layout - viewport.height * (viewport.scale ?? 1) >= MIN_KEYBOARD_HEIGHT;
+}
+
 /** Options of {@link trackKeyboardInset}. */
 export interface KeyboardInsetOptions {
   /** The window to read. Default `window`. */

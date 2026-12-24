@@ -17,7 +17,11 @@ import {
   GlassDateWheelPicker,
   GlassPicker,
   type GlassPickerElement,
+  GlassColorPicker,
+  GlassColorWell,
+  GlassImageWell,
   GlassAccordion,
+  GlassDigitEntry,
   GlassDisclosureButton,
   GlassDisclosureChevron,
   GlassDisclosureGroup,
@@ -26,6 +30,7 @@ import {
   GlassFormRow,
   GlassIconButton,
   GlassInspector,
+  GlassKeyboardAccessory,
   GlassLink,
   GlassList,
   GlassListRow,
@@ -53,6 +58,8 @@ import {
   GlassSurface,
   GlassToggleButton,
   type GlassAccordionElement,
+  type GlassDigitEntryElement,
+  type GlassKeyboardAccessoryElement,
   type GlassDisclosureButtonElement,
   type GlassDisclosureGroupElement,
   type GlassButtonElement,
@@ -282,6 +289,21 @@ export const rating = (
   />
 );
 
+// S30: the colour controls take a hex value and their texts; the image well takes and gives a `File`.
+export const colorAndImage = (
+  <>
+    <GlassColorPicker name="tint" view="spectrum" alpha defaultValue="#0088ff80" strings={{ grid: 'Raster', colorName: (hex) => hex }} onInput={(e) => e.currentTarget.value} />
+    <GlassColorWell name="tint" value="#0088ff" strings={{ title: 'Farben' }} onChange={(e) => e.currentTarget.value} aria-label="Tint" />
+    <GlassImageWell name="photo" src="/a.jpg" alt="Old" accept="image/png" fit="cover" required clearLabel="Remove" onChange={(e) => e.currentTarget.file?.size} aria-label="Photo" />
+  </>
+);
+
+// @ts-expect-error there are three views
+export const wrongPickerView = <GlassColorPicker view="wheel" />;
+
+// @ts-expect-error a picture fits by `contain` or `cover`
+export const wrongImageWellFit = <GlassImageWell fit="fill" />;
+
 // @ts-expect-error the number of stars is a number
 export const wrongRatingMax = <GlassRating max="five" />;
 
@@ -441,6 +463,34 @@ export const wrongFullSwipe = <GlassSwipeActions fullSwipe="all" />;
 
 // @ts-expect-error `invalid` is a boolean
 export const wrongInvalid = <GlassFormRow invalid="yes" />;
+
+// Digit entry and the keyboard accessory (S26): `length` is a number, `input` and `change` are React's own; the bar takes `htmlFor` and has no form props.
+export const digitEntry = (
+  <GlassDigitEntry
+    name="code"
+    length={4}
+    secure
+    required
+    readOnly={false}
+    autocomplete="off"
+    defaultValue="12"
+    aria-label="PIN"
+    onChange={(e) => e.currentTarget.value}
+    onInput={() => {}}
+    ref={(el: GlassDigitEntryElement | null) => void el?.checkValidity()}
+  />
+);
+export const keyboardAccessory = (
+  <GlassKeyboardAccessory htmlFor="amount" label="Amount tools" glassLevel="thick" ref={(el: GlassKeyboardAccessoryElement | null) => el?.dismiss()}>
+    <GlassButton slot="trailing">Done</GlassButton>
+  </GlassKeyboardAccessory>
+);
+
+// @ts-expect-error the number of digits is a number
+export const wrongDigitLength = <GlassDigitEntry length="six" />;
+
+// @ts-expect-error the bar opens with the keyboard, not by a prop
+export const openAccessory = <GlassKeyboardAccessory open />;
 
 // The split view, its panes and the inspector (S36): numbers for the widths, `onToggle` gets a ToggleEvent, the refs are the element classes.
 const splitRef = createRef<GlassSplitViewElement>();

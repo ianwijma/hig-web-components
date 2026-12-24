@@ -50,6 +50,8 @@
     "tests/components/tab-bar.test.ts": 12000,
     "tests/components/tab-bar-item.test.ts": 3000,
     "tests/components/tab-accessory.test.ts": 5000,
+    "tests/components/digit-entry.test.ts": 9000,
+    "tests/components/keyboard-accessory.test.ts": 28000,
     "tests/components/split-view.test.ts": 12000,
     "tests/components/toolbar.test.ts": 15000,
     "tests/components/bottom-toolbar.test.ts": 6000,

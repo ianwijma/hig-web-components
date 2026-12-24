@@ -5,9 +5,11 @@ import { define, GlassButton, GlassSwitch, GlassTablerIcon } from '../../package
 import { tablerShoppingCart } from '../../packages/core/src/icons/tabler.generated';
 import AlertValue from './fixtures/AlertValue.vue';
 import ButtonForms from './fixtures/ButtonForms.vue';
+import Code from './fixtures/Code.vue';
 import Dialogs from './fixtures/Dialogs.vue';
 import Events from './fixtures/Events.vue';
 import Fake from './fixtures/Fake.vue';
+import ColorImage from './fixtures/ColorImage.vue';
 import Hierarchy from './fixtures/Hierarchy.vue';
 import Hydrate from './fixtures/Hydrate.vue';
 import Model from './fixtures/Model.vue';
@@ -20,7 +22,7 @@ import Unmount from './fixtures/Unmount.vue';
 import Wheels from './fixtures/Wheels.vue';
 import { type FixtureState, fresh, state } from './fixtures/state';
 
-const components = { AlertValue, ButtonForms, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount, Wheels };
+const components = { AlertValue, ButtonForms, Code, ColorImage, Dialogs, Events, Fake, Hierarchy, Model, PopUpButtonValue, Props, Scroll, Slots, Unmount, Wheels };
 let app: App | undefined;
 let held: (() => void) | undefined;
 
