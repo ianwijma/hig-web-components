@@ -5,6 +5,7 @@ import { resolveSetting } from '../../config/resolve';
 import { devWarn } from '../../config/dev';
 import { DragTracker, type DragState } from '../../gestures/drag-tracker';
 import { flingTarget } from '../../gestures/fling';
+import { startsOnOwnDrag } from '../../gestures/own-drag';
 import { rubberBand } from '../../gestures/rubber-band';
 import { WHEEL_IDLE_MS, WHEEL_LINE_PX } from '../../gestures/scroll';
 import { project } from '../../gestures/thresholds';
@@ -112,25 +113,8 @@ function wheelScrolls(path: readonly EventTarget[], row: Element, dx: number): b
   return false;
 }
 
-/** A press that starts on one of these is theirs: a field to type in, or a control that is dragged itself. */
-const OWN_DRAG = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="switch"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="combobox"]';
-const OWN_DRAG_ROLES: readonly string[] = ['slider', 'switch', 'spinbutton', 'textbox', 'searchbox', 'combobox'];
-
 /** What the swipe actions need of the row they sit in (the row base, S13 and S14). */
 type SwipeRow = GlassRowBase;
-
-/** True when the press started on something that handles its own drag or typing, on the way from the target to the row. */
-function startsOnOwnDrag(path: readonly EventTarget[], row: Element): boolean {
-  for (const node of path) {
-    if (node === row) return false;
-    if (!(node instanceof Element)) continue;
-    if (node.matches(OWN_DRAG)) return true;
-    // The role of a glass element is on its `ElementInternals`, unless the author gave one.
-    const role = (node as unknown as { internals?: ElementInternals }).internals?.role;
-    if (node.localName.startsWith('glass-') && role != null && OWN_DRAG_ROLES.includes(role)) return true;
-  }
-  return false;
-}
 
 /**
  * Swipe actions (C3-04): the buttons a swipe of a list row reveals, like the SwiftUI `.swipeActions` modifier. Put one

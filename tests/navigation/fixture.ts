@@ -38,6 +38,8 @@ export class GlassNavTest extends GlassElement {
     restore: this.restore,
     // A test sets `window.glassNavEventsOff` before it mounts the host to try the `events: false` option.
     events: !window.glassNavEventsOff,
+    // And `window.glassNavNoViewTransition` for the `viewTransition` option.
+    viewTransition: () => !window.glassNavNoViewTransition,
     onNavigate: (change) => {
       this.changes.push(change);
       this.marks.push(document.documentElement.dataset.glassNav);
@@ -83,6 +85,7 @@ declare global {
     __navListeners: number;
     __historyCalls: number;
     glassNavEventsOff?: boolean;
+    glassNavNoViewTransition?: boolean;
   }
 }
 

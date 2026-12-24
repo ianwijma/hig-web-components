@@ -45,9 +45,9 @@ Stop and report `QUESTION:` instead of deciding these.
 ## Done when
 
 - [ ] Every component passes the definition of done in [registry A4](../component-registry.md#a4-definition-of-done-g23).
-- [ ] Large title collapses on scroll.
-- [ ] Push and pop animate and keep history in sync; back swipe follows the finger.
-- [ ] Any custom event is justified in the CEM, or none ships.
+- [x] Large title collapses on scroll.
+- [x] Push and pop animate and keep history in sync; back swipe follows the finger.
+- [x] Any custom event is justified in the CEM, or none ships. (None ships, S33-g.)
 
 ## Suggested names
 

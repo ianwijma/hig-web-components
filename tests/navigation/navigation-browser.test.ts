@@ -658,6 +658,67 @@ test('motion: full slides, reduced fades, none does not use a view transition', 
   expect(await page.evaluate(() => document.documentElement.dataset.glassNav)).toBeUndefined();
 });
 
+for (const api of [true, false]) {
+  test(`history: false marks only an entry of this stack: the entry of the app's own router is left alone (${api ? 'Navigation API' : 'fallback'})`, async () => {
+    await mount('', { api });
+    const states = await page.evaluate(async (hasApi) => {
+      const { nav } = document.getElementById('el') as GlassNavTest;
+      const native = (window as unknown as { navigation?: { currentEntry: { getState(): unknown }; navigate(url: string, options: object): { finished: Promise<unknown> } } }).navigation;
+      const read = () => JSON.parse(JSON.stringify((hasApi ? native!.currentEntry.getState() : history.state) ?? null)) as { route?: string; glassNavStacks?: Record<string, { key: string; depth: number }> } | null;
+      const depths = (state: ReturnType<typeof read>) => Object.values(state?.glassNavStacks ?? {}).map((mark) => `${mark.key} ${mark.depth}`);
+      await nav.push({ key: 'quiet' }, { history: false });
+      const own = depths(read());
+      // The router of the app moves on by itself.
+      if (hasApi) await native!.navigate('#route', { state: { route: 'theirs' } }).finished;
+      else history.pushState({ route: 'theirs' }, '', '#route');
+      await nav.push({ key: 'more' }, { history: false });
+      await nav.pop();
+      return { own, foreign: read() };
+    }, api);
+    expect(states).toEqual({ own: ['quiet 2'], foreign: { route: 'theirs' } });
+  });
+}
+
+test('viewTransition: a host that returns false gets its changes without a document view transition', async () => {
+  await page.evaluate(() => (window.glassNavNoViewTransition = true));
+  await mount('motion="full"');
+  await push('a');
+  const now = await snapshot();
+  expect(now.changes.map((c) => c.transition)).toEqual(['slide']);
+  expect(now.marks).toEqual([undefined]);
+});
+
+test('a pop with trigger button reports it, and settled waits for the steps that were asked for', async () => {
+  await mount();
+  const depths = await page.evaluate(async () => {
+    const { nav } = document.getElementById('el') as GlassNavTest;
+    void nav.push({ key: 'a' });
+    void nav.push({ key: 'b' });
+    void nav.pop({ trigger: 'button' });
+    const before = nav.depth;
+    await nav.settled;
+    return [before, nav.depth];
+  });
+  expect(depths).toEqual([1, 2]);
+  expect((await snapshot()).changes.map((c) => c.trigger)).toEqual(['api', 'api', 'button']);
+});
+
+test('a traversal without a state on its destination (WebKit), and one the browser drew itself', async () => {
+  await page.evaluate(() => {
+    // Added before the stack adds its own listener, so it runs first.
+    (window as unknown as { navigation: EventTarget }).navigation.addEventListener('navigate', (event) => {
+      const { destination } = event as unknown as { destination: object };
+      Object.defineProperty(destination, 'getState', { value: () => undefined });
+      Object.defineProperty(event, 'hasUAVisualTransition', { value: true });
+    });
+  });
+  await mount('motion="full"');
+  await push('a');
+  await page.evaluate(() => history.back());
+  await waitForDepth(1);
+  expect((await snapshot()).changes.at(-1)).toMatchObject({ direction: 'pop', trigger: 'browser', transition: 'none' });
+});
+
 test('motion auto follows prefers-reduced-motion', async () => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount();

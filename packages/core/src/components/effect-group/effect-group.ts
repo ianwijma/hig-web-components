@@ -266,6 +266,15 @@ export class GlassEffectGroup extends GlassElement {
     return false;
   }
 
+  /**
+   * The box the merged shapes are measured from: the containing block of `.shapes`. The host by default. A bar whose row moves inside the
+   * host (the navigation bar, whose row sticks while the large title scrolls away) returns that row, so its shapes move with it.
+   * @internal
+   */
+  protected get shapeOrigin(): HTMLElement {
+    return this;
+  }
+
   readonly #entries = new Map<GroupMember, Entry>();
   /** Members that were released since the last frame. A member that joins again in the same task did not leave. */
   readonly #limbo = new Map<GroupMember, Entry>();
@@ -698,8 +707,10 @@ export class GlassEffectGroup extends GlassElement {
     const sy = this.offsetHeight > 0 ? hostRect.height / this.offsetHeight || 1 : 1;
     // The shapes sit in the host's shadow root, in an absolute box that scrolls with the content when the host scrolls itself
     // (`overflow: auto`, also RTL, where `scrollLeft` is 0 or negative): the origin is where the content starts, not the padding box.
-    const originX = hostRect.left + (this.clientLeft - this.scrollLeft) * sx;
-    const originY = hostRect.top + (this.clientTop - this.scrollTop) * sy;
+    const origin = this.shapeOrigin;
+    const originRect = origin === this ? hostRect : origin.getBoundingClientRect();
+    const originX = originRect.left + (origin.clientLeft - origin.scrollLeft) * sx;
+    const originY = originRect.top + (origin.clientTop - origin.scrollTop) * sy;
     const frame: Frame = { shown: [], events: [], slides: [], animating: false, spacing: this.#effectiveSpacing() };
 
     // A member that changed its own size (a style, class or text change since the last read) can move its neighbours: they slide.

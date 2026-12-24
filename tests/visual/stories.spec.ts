@@ -71,8 +71,9 @@ const COLOR_WELL_WEBGL_STORY = /^components-color-well--webgl$/;
 const OVERLAY_STORIES = /^components-color-well--(open|glass-levels|webgl)$|^components-(popover|popover-tip|tooltip|inline-tip|menu|menu-item|menu-section)--|^components-(toolbar|bottom-toolbar|window-toolbar)--overflow-open$/;
 // The toolbar stories (S32) each draw many glass items, so the svg pictures are taken of the stories that show every bar once:
 // the sizes of the top and bottom bar, the three looks of the window toolbar and the states of the group. The css pictures of all stay.
-const TOOLBAR_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar|toolbar-group)--/;
-const TOOLBAR_SVG_STORIES = /^components-(toolbar|bottom-toolbar)--sizes$|^components-window-toolbar--styles$|^components-toolbar-group--states$/;
+// The navigation bar and stack (S33) are made of the same bar, so they follow the same rule.
+const TOOLBAR_STORIES = /^components-(toolbar|bottom-toolbar|window-toolbar|toolbar-group|nav-bar|nav-stack)--/;
+const TOOLBAR_SVG_STORIES = /^components-(toolbar|bottom-toolbar|nav-bar)--sizes$|^components-window-toolbar--styles$|^components-toolbar-group--states$/;
 // A popover or tip story picture is 4 to 6 times the size of a surface one (the arrow, the big shadow and the glass of every
 // popover), so the svg and WebGL pictures are taken only of the story that draws the arrow on every side; every other popover
 // story repeats what that shows. The css pictures of all stories stay. (The `renderers` story shows css and svg cells side
@@ -90,7 +91,7 @@ const POPOVER_WEBGL_STORIES = /^components-popover(-tip)?--placements$|^componen
 // The wheel pickers (S27) are flat unless `variant="glass"`: svg pictures only of the stories that show the glass band.
 const WHEEL_STORIES = /^components-(date-wheel-|countdown-)?picker--/;
 const WHEEL_SVG_STORIES = /--(sizes|glass-levels)$/;
-const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|command-palette-extra|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
+const WEBGL_STORIES = /^components-(backdrop|scroll-view)--|^components-(sheet|page-sheet|form-sheet)--webgl-backdrop$|^components-(alert|action-sheet|activity-view|command-palette-extra|hud-panel)--webgl-backdrop$|^components-popover(-tip)?--placements$|^components-menu--sections$|^components-(toolbar|bottom-toolbar|window-toolbar|nav-bar)--webgl$|^components-(context-menu|edit-menu)--sizes$|^components-(pull-down-button|pop-up-button)--webgl$/;
 for (const renderer of ['css', 'svg', 'webgl'] as const) {
   for (const story of stories) {
     if (renderer === 'webgl' && !WEBGL_STORIES.test(story.id) && !COLOR_WELL_WEBGL_STORY.test(story.id)) continue;

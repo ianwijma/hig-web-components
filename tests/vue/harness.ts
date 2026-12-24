@@ -13,7 +13,9 @@ export interface Harness {
   messages: string[];
   /** Mounts a fixture component. The wrapped elements, and the ones they are made of, are registered by the
    *  wrappers, unless `appDefines` makes the app do it first. The page registers nothing. */
-  mount(name: 'AlertValue' | 'ButtonForms' | 'Code' | 'ColorImage' | 'Dialogs' | 'Events' | 'Fake' | 'Hierarchy' | 'Model' | 'Palette' | 'PopUpButtonValue' | 'Props' | 'Scroll' | 'Slots' | 'Unmount' | 'Wheels', init?: Partial<FixtureState>, appDefines?: boolean): Promise<void>;
+  mount(name: 'AlertValue' | 'ButtonForms' | 'Code' | 'ColorImage' | 'Dialogs' | 'Events' | 'Fake' | 'Hierarchy' | 'Model' | 'Navigation' | 'Palette' | 'PopUpButtonValue' | 'Props' | 'Scroll' | 'Slots' | 'Unmount' | 'Wheels', init?: Partial<FixtureState>, appDefines?: boolean): Promise<void>;
+  /** Loads the fixture again on a real URL, for a component that writes history entries (about:blank cannot take them). Before `mount`. */
+  realUrl(): Promise<void>;
   /** Waits for every element to finish rendering and for Vue to flush. */
   settle(): Promise<void>;
   /** Reads the shared state (a copy). */
@@ -58,6 +60,11 @@ export function useFixture(entry = './fixture.ts'): Harness {
       [name, init, appDefines] as const,
     );
     await harness.settle();
+  };
+  harness.realUrl = async () => {
+    await context.route('https://glass.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await harness.page.goto('https://glass.test/');
+    await harness.page.addScriptTag({ content: code });
   };
   harness.settle = async () => {
     await harness.page.evaluate(async () => {
