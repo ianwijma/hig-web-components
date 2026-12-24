@@ -294,14 +294,21 @@ test('motion: Reduce Motion fades in place, motion="none" jumps', async () => {
   expect(await page().evaluate(() => document.getElementById('nav')!.matches(':state(moving)'))).toBe(false);
 });
 
-test('a step during a slide ends the slide and starts from its end', async () => {
+test('a step during a slide ends the slide, starts from its end and slides too', async () => {
   await mountStack();
-  await page().evaluate(async () => {
-    const nav = document.getElementById('nav') as StackEl;
-    await nav.push('list');
-    await nav.push('item');
-    await nav.pop();
-  });
+  /** What shows right after a step, while the slide before it has not ended. */
+  const step = (action: 'list' | 'item' | 'pop') =>
+    page().evaluate(async (to) => {
+      const nav = document.getElementById('nav') as StackEl;
+      await (to === 'pop' ? nav.pop() : nav.push(to));
+      return {
+        moving: nav.matches(':state(moving)'),
+        shown: [...nav.children].filter((screen) => getComputedStyle(screen).visibility === 'visible').map((screen) => screen.id),
+      };
+    }, action);
+  expect(await step('list')).toEqual({ moving: true, shown: ['s-home', 's-list'] });
+  expect(await step('item')).toEqual({ moving: true, shown: ['s-list', 's-item'] });
+  expect(await step('pop')).toEqual({ moving: true, shown: ['s-list', 's-item'] });
   await rest();
   expect(await read()).toMatchObject({ path: 'home list', shown: ['s-list'], active: ['s-list'] });
   expect(await x('s-list')).toBe(0);
@@ -362,17 +369,130 @@ test('focus: into the new bar on a push, back to the button after a pop; a focus
 });
 
 test('a covered screen keeps its scroll position, and an inert the app set', async () => {
-  await mountStack();
-  await page().evaluate(() => {
-    document.getElementById('s-home')!.scrollTop = 200;
-    document.getElementById('s-item')!.inert = true;
-  });
+  await mountStack('', (html) => html.replace('id="s-item"', 'id="s-item" inert'));
+  await page().evaluate(() => (document.getElementById('s-home')!.scrollTop = 200));
   await push('list');
   await rest();
   await pop();
   await rest();
   expect(await page().evaluate(() => document.getElementById('s-home')!.scrollTop)).toBe(200);
+  const inert = () => page().evaluate(() => document.getElementById('s-item')!.inert);
+  await push('item');
+  await rest();
+  // The current screen, and still inert: the app asked for it.
+  expect((await read()).shown).toEqual(['s-item']);
+  expect(await inert()).toBe(true);
+  await page().evaluate(() => (document.getElementById('s-item')!.inert = false));
+  await pop();
+  await rest();
+  expect(await inert()).toBe(true);
+  await push('item');
+  await rest();
+  expect(await inert()).toBe(false);
 });
+
+test('a deep link: a push and the browser Back go to the screen below, not past it', async () => {
+  await mountStack('path="home list"');
+  await push('item', '/item');
+  await rest();
+  await page().evaluate(() => history.back());
+  await page().waitForFunction(() => (document.getElementById('nav') as StackEl).path.length < 3);
+  await rest();
+  expect(await read()).toMatchObject({ path: 'home list', shown: ['s-list'], log: ['home list'], url: '/start' });
+  await push('item', '/item');
+  await rest();
+  await backButton('s-item').click();
+  await page().waitForFunction(() => (document.getElementById('nav') as StackEl).path.length < 3);
+  await rest();
+  expect(await read()).toMatchObject({ path: 'home list', shown: ['s-list'], url: '/start' });
+  // Back to the first screen of the deep link, and forward from there.
+  await backButton('s-list').click();
+  await page().waitForFunction(() => (document.getElementById('nav') as StackEl).path.length === 1);
+  await rest();
+  await push('list', '/list');
+  await rest();
+  await page().evaluate(() => history.back());
+  await page().waitForFunction(() => (document.getElementById('nav') as StackEl).path.length === 1);
+  await rest();
+  expect(await read()).toMatchObject({ path: 'home', shown: ['s-home'], url: '/start' });
+});
+
+test('the app refuses the traversal: nothing moves, path stays right, and no error is left unhandled', async () => {
+  await mountStack();
+  await push('list', '/list');
+  await rest();
+  const refused = await page().evaluate(async () => {
+    // Chromium lets a page cancel a traversal only after a gesture; a rejected `back()` is what the stack sees in every case.
+    const nav = (window as unknown as { navigation: { back: unknown } }).navigation;
+    Object.defineProperty(nav, 'back', { value: () => ({ finished: Promise.reject(new DOMException('refused', 'AbortError')) }) });
+    return (document.getElementById('nav') as StackEl).pop();
+  });
+  expect(refused).toBe(false);
+  await backButton('s-list').click();
+  await page().keyboard.press('Alt+ArrowLeft');
+  await page().waitForTimeout(200);
+  expect(await read()).toMatchObject({ path: 'home list', shown: ['s-list'], active: ['s-list'], log: [], url: '/list' });
+  expect(errors()).toEqual([]);
+});
+
+test('lang="ar" without a dir: the swipe starts at the right edge and the screen follows the finger', async () => {
+  await mountStack('lang="ar"');
+  await push('list');
+  await rest();
+  await page().mouse.move(395, 300);
+  await page().mouse.down();
+  await page().mouse.move(340, 300);
+  await page().mouse.move(295, 300);
+  expect(await x('s-list')).toBe(-100);
+  await page().mouse.up();
+});
+
+test(
+  'back swipe from the content (touch): the default; not on what has its own sideways drag; back-swipe="edge" limits it; a mouse needs the edge',
+  async () => {
+    if (engineName !== 'chromium') return;
+    await mountStack();
+    await push('list');
+    await rest();
+    await page().evaluate(() => {
+      const bar = document.querySelector('#s-list glass-nav-bar')!;
+      bar.insertAdjacentHTML(
+        'afterend',
+        `<div id="plain" style="block-size: 40px">Plain</div>
+         <div id="wide" style="overflow-x: auto; block-size: 40px"><div style="inline-size: 900px">Wide</div></div>
+         <input id="field" value="Text" style="display: block; block-size: 40px; inline-size: 300px">
+         <glass-slider id="slider" aria-label="Volume" style="display: block"></glass-slider>
+         <glass-list id="rows" aria-label="Rows"><glass-list-row id="row">Row<glass-swipe-actions slot="swipe-actions"><button slot="leading">Read</button></glass-swipe-actions></glass-list-row></glass-list>`,
+      );
+    });
+    await settle();
+    const cdp = await page().context().newCDPSession(page());
+    /** Drags from the middle of an element, 120 px to the right, and says how far the screen went. */
+    const drag = async (id: string, dx = 120): Promise<number> => {
+      const box = (await page().locator(`#${id}`).boundingBox())!;
+      const from = { x: Math.min(box.x + box.width / 2, 200), y: box.y + box.height / 2 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      for (let step = 1; step <= 8; step += 1) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (dx * step) / 8, y: from.y }] });
+        await page().waitForTimeout(16);
+      }
+      const moved = await x('s-list');
+      // Back to where it began, and still: nothing is popped.
+      for (let step = 7; step >= 0; step -= 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (dx * step) / 8, y: from.y }] });
+      await page().waitForTimeout(150);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await rest();
+      return moved;
+    };
+    expect(await drag('plain')).toBe(120);
+    expect(await drag('plain', -120)).toBe(0);
+    for (const id of ['wide', 'field', 'slider', 'row']) expect([id, await drag(id)]).toEqual([id, 0]);
+    expect((await read()).path).toBe('home list');
+    await page().evaluate(() => document.getElementById('nav')!.setAttribute('back-swipe', 'edge'));
+    expect(await drag('plain')).toBe(0);
+  },
+  { hasTouch: true },
+);
 
 test('screens may come late: the stack shows a pushed screen when the app adds it', async () => {
   await mountStack();

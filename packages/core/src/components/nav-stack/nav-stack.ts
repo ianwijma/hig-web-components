@@ -24,6 +24,9 @@ function toPath(value: unknown): readonly string[] {
   return Array.isArray(value) ? (value as string[]) : [];
 }
 
+/** Where a back swipe may start: anywhere in the `content`, or only at the leading `edge`. */
+export type GlassNavBackSwipe = 'content' | 'edge';
+
 /** The history details of a pushed screen. */
 export interface GlassNavPushOptions {
   /** The URL of the screen. Without it the current URL stays. Same origin only. */
@@ -62,7 +65,7 @@ interface Running {
  * work. The path the stack starts with writes none. It uses the Navigation API through `NavigationStack` (G18), and the History API where that is missing. No
  * custom event exists: `change` tells the same in every browser, so `glass-push` and `glass-pop` are switched off (D: P6, P17).
  *
- * Going back: a swipe from the leading edge follows the finger and hands its speed to the spring (setting `gestures`); Alt+ArrowLeft and
+ * Going back: a swipe (`back-swipe`) follows the finger and hands its speed to the spring (setting `gestures`); Alt+ArrowLeft and
  * Meta+[ do the same from the keyboard (P11), also with gestures off.
  *
  * Motion: the new screen slides in from the trailing edge over the old one, which moves a little and dims. Reduce Motion fades; a swipe
@@ -119,12 +122,21 @@ export class GlassNavStack extends GlassElement {
   @property({ type: Boolean, attribute: 'view-transition' })
   accessor viewTransition = false;
 
+  /**
+   * Where a touch or pen may start the back swipe: `content` (default, as on iOS) or `edge`, the strip of 20 px at the leading edge. In
+   * the content, what has a sideways drag of its own keeps it (swipe actions, sliders, carousels, text fields). A mouse always
+   * starts at the edge, so that it can select text.
+   */
+  @property({ reflect: true, attribute: 'back-swipe' })
+  accessor backSwipe: GlassNavBackSwipe = 'content';
+
   readonly #motion = new MotionController(this);
 
   readonly #stack = new NavigationStack(this, {
     // The name of the first screen is not known yet, and it cannot be popped, so its key is never read.
     root: { key: 'root' },
     events: false,
+    swipeFrom: () => (this.backSwipe === 'edge' ? 'edge' : 'content'),
     viewTransition: (change) => this.#usesViewTransition(change),
     onNavigate: (change) => this.#onNavigate(change),
     onBackSwipe: (progress, phase, velocity) => this.#onBackSwipe(progress, phase, velocity),
@@ -163,13 +175,13 @@ export class GlassNavStack extends GlassElement {
     await this.#synced();
   }
 
-  /** Goes back one screen. Resolves with `false` on the first screen. */
+  /** Goes back one screen. Resolves with `false` on the first screen, and when the app refused the navigation. */
   async pop(): Promise<boolean> {
     const path = this.#target();
     if (path.length < 2) return false;
     this.path = path.slice(0, -1);
     await this.#synced();
-    return true;
+    return this.#names().length < path.length;
   }
 
   async #synced(): Promise<void> {
@@ -204,9 +216,13 @@ export class GlassNavStack extends GlassElement {
     // A double click on the button is one step back: the browser answers a little later, or the screen is already on its way out.
     if (this.#backing || this.#screenOf(bar) !== this.#current()) return;
     this.#backing = true;
-    void this.#stack.pop({ trigger: 'button' }).finally(() => {
-      this.#backing = false;
-    });
+    this.#stack
+      .pop({ trigger: 'button' })
+      // The app may refuse the traversal (unsaved changes): then nothing changes.
+      .catch(() => undefined)
+      .finally(() => {
+        this.#backing = false;
+      });
   }
 
   #backing = false;
@@ -251,7 +267,11 @@ export class GlassNavStack extends GlassElement {
   #sync(): void {
     if (this.#syncing || !this.isConnected) return;
     this.#syncing = this.#runSync()
-      .catch((error: unknown) => devWarn(`<glass-nav-stack> could not move to its path: ${String(error)}`))
+      .catch((error: unknown) => {
+        devWarn(`<glass-nav-stack> could not move to its path: ${String(error)}`);
+        // The step was refused: `path` says again where the stack is.
+        this.path = this.#names();
+      })
       .finally(() => {
         this.#syncing = undefined;
         this.#silent = false;
@@ -301,8 +321,14 @@ export class GlassNavStack extends GlassElement {
 
   /** Shows the current screen: with a slide, or at once inside a view transition or without motion. */
   #show(change: NavigationChange): void {
-    this.#finish();
-    const outgoing = this.#shown;
+    // A step during a slide ends that slide at once and starts from the screen it brought in.
+    const interrupted = this.#stop();
+    let outgoing = this.#shown;
+    if (interrupted?.swipe) {
+      // A swipe that was still settling: the screen it uncovered is the one that goes now.
+      const position = change.direction === 'push' ? change.depth - 2 : change.depth;
+      outgoing = this.#screen(position === 0 ? this.#target()[0] : change.from.key, position) ?? outgoing;
+    }
     const incoming = this.#current();
     const drawn = this.#usesViewTransition(change) && 'startViewTransition' in document;
     if (!incoming || !outgoing || incoming === outgoing || !this.contains(outgoing) || drawn || change.transition === 'none') {
@@ -356,12 +382,20 @@ export class GlassNavStack extends GlassElement {
   /** Ends the running move at once (`run` left out), or when `run` is still the one that is running. */
   #finish(run: Running | undefined = this.#running): void {
     if (!run || run !== this.#running) return;
+    this.#stop();
+    this.#rest();
+  }
+
+  /** Stops the running move and puts the screens straight, without deciding which one shows. Returns the move it stopped. */
+  #stop(): Running | undefined {
+    const run = this.#running;
+    if (!run) return undefined;
     this.#running = undefined;
     this.setCustomState('moving', false);
     this.setCustomState('popping', false);
     for (const screen of this.#screens()) if (screen.hasAttribute(PLACE)) this.#motion.track({ x: 0, opacity: 1 }, { target: screen });
     this.#motion.track({ opacity: 0 }, { target: this.#dim() });
-    this.#rest();
+    return run;
   }
 
   /** Nothing moves: only the current screen shows, and a change by the user is reported. */

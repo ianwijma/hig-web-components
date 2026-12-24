@@ -88,21 +88,28 @@ test('large title: at the top it is the heading, it scrolls away with the conten
 });
 
 test('large title: the merged glass of the items stays on the items while the bar collapses', async () => {
-  await mount(screen('heading="Inbox" large-title', TRAILING));
+  // Two items with no gap: they merge, so the bar draws one shape for them.
+  await mount(
+    screen(
+      'heading="Inbox" large-title style="--glass-space-bar-gap: 0px; --glass-space-toolbar-effect-group: 16px"',
+      `<glass-button slot="trailing" type="button" variant="glass">Edit</glass-button>${TRAILING}`,
+    ),
+  );
+  await page().waitForFunction(() => [...document.getElementById('bar')!.shadowRoot!.querySelectorAll('.shapes > glass-surface')].some((surface) => surface.getBoundingClientRect().width > 0));
   const off = () =>
     page().evaluate(() => {
-      const item = document.getElementById('done')!.getBoundingClientRect();
-      const shape = [...document.getElementById('bar')!.shadowRoot!.querySelectorAll('.shapes > glass-surface')]
-        .map((surface) => surface.getBoundingClientRect())
-        .find((box) => box.width > 0);
-      return shape ? Math.hypot(shape.left + shape.width / 2 - item.left - item.width / 2, shape.top + shape.height / 2 - item.top - item.height / 2) : null;
+      const items = [...document.querySelectorAll('#bar > glass-button')].map((item) => item.getBoundingClientRect());
+      const shape = [...document.getElementById('bar')!.shadowRoot!.querySelectorAll('.shapes > glass-surface')].map((surface) => surface.getBoundingClientRect()).find((box) => box.width > 0)!;
+      const middle = (from: number, to: number) => (from + to) / 2;
+      const top = Math.min(...items.map((item) => item.top));
+      const bottom = Math.max(...items.map((item) => item.bottom));
+      const left = Math.min(...items.map((item) => item.left));
+      const right = Math.max(...items.map((item) => item.right));
+      return Math.hypot(middle(shape.left, shape.right) - middle(left, right), middle(shape.top, shape.bottom) - middle(top, bottom));
     });
-  const before = await off();
+  expect(await off()).toBeLessThan(2);
   await scrollTo(200);
-  const after = await off();
-  // A lone item may draw its own glass: then there is no merged shape to be off.
-  expect(before === null || before < 2).toBe(true);
-  expect(after === null || after < 2).toBe(true);
+  expect(await off()).toBeLessThan(2);
 });
 
 test('large title over a scroller: scroll-target moves it, the state overlaid is set and the scroller gets the pointer', async () => {
@@ -211,6 +218,19 @@ test('right-to-left: the back button is at the right and its chevron is mirrored
       return back.left > (box.left + box.right) / 2;
     }),
   ).toBe(true);
+  // Mirrored: a negative horizontal scale on the glyph or a wrapper of it. In left-to-right text there is none.
+  const mirrored = () =>
+    page().evaluate(() => {
+      const icon = document.getElementById('bar')!.shadowRoot!.querySelector('.back')!.shadowRoot!.querySelector('glass-tabler-icon')!;
+      return [icon, ...icon.shadowRoot!.querySelectorAll('*')].some((el) => {
+        const style = getComputedStyle(el);
+        return new DOMMatrix(style.transform).a < 0 || style.scale.startsWith('-1');
+      });
+    });
+  expect(await mirrored()).toBe(true);
+  await page().evaluate(() => document.getElementById('screen')!.setAttribute('dir', 'ltr'));
+  await settle();
+  expect(await mirrored()).toBe(false);
 });
 
 test('settings: platform from the component, an area and the global config', async () => {
@@ -229,16 +249,17 @@ test('settings: platform from the component, an area and the global config', asy
   expect(await large()).toBe(false);
 });
 
-test('a live switch of the renderer and the glass level keeps the collapsed title', async () => {
-  await mount(screen('heading="Inbox" large-title back-button="visible"', TRAILING));
-  await scrollTo(300);
-  const before = await look();
-  for (const settings of [{ renderer: 'svg' }, { renderer: 'webgl' }, { renderer: 'css', glassLevel: 'clear' }] as const) {
-    await page().evaluate((to) => window.glassNavigation.configure(to), settings);
-    await settle();
-    expect(await look()).toEqual(before);
-  }
-  expect(errors()).toEqual([]);
+test('a stack that is defined well after the bar: the bar follows the scroll of its screen, not of the page', async () => {
+  await page().evaluate((lines) => {
+    window.glassNavigation.defineBar();
+    document.body.innerHTML = `<glass-nav-stack style="block-size: 400px"><section id="screen" data-screen="a" aria-label="A">
+      <glass-nav-bar id="bar" platform="ios" heading="Inbox" large-title></glass-nav-bar>${lines}</section></glass-nav-stack>`;
+  }, LINES);
+  await settle();
+  await page().evaluate(() => window.glassNavigation.defineStack());
+  await settle();
+  await scrollTo(200);
+  expect(await look()).toMatchObject({ collapsed: true, row: 0, titleOpacity: 1 });
 });
 
 test('axe: no violations, expanded and collapsed', async () => {

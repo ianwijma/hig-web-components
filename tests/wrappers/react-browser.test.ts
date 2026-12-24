@@ -154,6 +154,37 @@ describe('registration (D: G25-f)', () => {
   });
 });
 
+test('S33: a navigation stack with its path in state: a new name slides in, the back button gives the path back, and the popped screen goes', async () => {
+  // A real URL: the stack writes history entries, which about:blank cannot take.
+  await context.route('https://glass.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body><div id="root"></div></body>' }));
+  await page.goto('https://glass.test/');
+  await page.addScriptTag({ content: code });
+  await mount('navigation');
+  await wait();
+  const look = () =>
+    page.evaluate(() => {
+      const nav = document.getElementById('nav') as HTMLElement & { path: readonly string[] };
+      return { state: window.reactFixture.seen.state, path: nav.path.join(' '), screens: [...nav.children].map((child) => child.id), moving: nav.matches(':state(moving)') };
+    });
+  const atRest = () => page.waitForFunction(() => !document.getElementById('nav')!.matches(':state(moving)'));
+  expect(await look()).toEqual({ state: 'home', path: 'home', screens: ['s-home'], moving: false });
+  await page.locator('#s-home button[slot]').click();
+  await page.waitForFunction(() => document.getElementById('nav')!.matches(':state(moving)'));
+  await atRest();
+  await wait();
+  expect(await look()).toEqual({ state: 'home mail', path: 'home mail', screens: ['s-home', 's-mail'], moving: false });
+  expect((await counts()).change ?? 0).toBe(0);
+  await page.locator('#s-mail .back').click();
+  await page.waitForFunction(() => document.getElementById('nav')!.matches(':state(popping)'));
+  // The screen that leaves is still there while it slides out.
+  expect((await look()).screens).toEqual(['s-home', 's-mail']);
+  await page.waitForFunction(() => document.getElementById('s-mail') === null);
+  await wait();
+  expect(await look()).toEqual({ state: 'home', path: 'home', screens: ['s-home'], moving: false });
+  expect((await counts()).change).toBe(1);
+  expect(reported()).toEqual([]);
+});
+
 test('S30: a colour well and picker share one controlled value, a refused colour goes back, and the image well gives its file', async () => {
   await mount('colorImage');
   await wait();

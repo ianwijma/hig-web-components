@@ -6,7 +6,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync, useFormStatus } from 'react-dom';
 import { GlassTestEvents, GlassTestField } from 'virtual:test-wrapper';
 import { tablerHome } from '../../packages/core/src/icons/tabler';
-import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
+import { GlassActionSheet, GlassActivityView, GlassAlert, GlassBackdrop, GlassButton, GlassColorPicker, GlassColorWell, GlassColumnView, GlassDigitEntry, GlassImageWell, GlassKeyboardAccessory, GlassMenu, GlassMenuItem, GlassNavBar, GlassNavStack, GlassPopUpButton, GlassSurface, GlassSwitch, GlassTablerIcon, GlassTree, GlassTreeItem, type GlassButtonProps, type GlassKeyboardAccessoryElement, type GlassSwitchElement } from '../../packages/react/src/index';
 import { closeGate, ConflictApp, gate, GradientApp, gradient as gradientValue, HydrationApp, NonDelegatedApp, nonDelegatedProps, ResetApp, ScrollApp, SuspenseApp, TextApp } from './react-app';
 
 export interface MountOptions {
@@ -271,6 +271,34 @@ function ColorImage() {
   );
 }
 
+/** A navigation stack whose path is app state: a push adds a name, `change` takes the path back from the stack (S33). */
+function Navigation() {
+  const [path, setPath] = useState<readonly string[]>(['home']);
+  fixture.seen.state = path.join(' ');
+  return (
+    <GlassNavStack
+      id="nav"
+      path={path}
+      style={{ inlineSize: 400, blockSize: 300 }}
+      onChange={(e) => {
+        if (e.target !== e.currentTarget) return;
+        bump('change');
+        setPath([...e.currentTarget.path]);
+      }}
+    >
+      {path.map((name) => (
+        <section key={name} id={`s-${name}`} data-screen={name} aria-label={name}>
+          <GlassNavBar heading={name} largeTitle>
+            <button slot="trailing" type="button" onClick={() => setPath([...path, 'mail'])}>
+              Next
+            </button>
+          </GlassNavBar>
+        </section>
+      ))}
+    </GlassNavStack>
+  );
+}
+
 /** A tree and a column view that share one controlled value (S17). */
 function Hierarchy() {
   const [file, setFile] = useState('notes');
@@ -327,6 +355,7 @@ const scenarios: Record<string, (o: MountOptions) => ReactNode> = {
   code: (o) => <Code mode={o.mode as string} />,
   hierarchy: () => <Hierarchy />,
   colorImage: () => <ColorImage />,
+  navigation: () => <Navigation />,
   field: (o) => <Field mode={o.mode as string} />,
   // property or attribute, for each kind of prop
   props: (o) => (

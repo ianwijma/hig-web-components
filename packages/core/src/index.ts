@@ -202,7 +202,7 @@ export { GlassToolbarGroup } from './components/toolbar-group/toolbar-group';
 export { GlassNavBar } from './components/nav-bar/nav-bar';
 export type { GlassNavBarBackButton } from './components/nav-bar/nav-bar';
 export { GlassNavStack } from './components/nav-stack/nav-stack';
-export type { GlassNavPushOptions } from './components/nav-stack/nav-stack';
+export type { GlassNavBackSwipe, GlassNavPushOptions } from './components/nav-stack/nav-stack';
 export { webglRenderer } from './glass/renderer-webgl';
 export { registerRenderer } from './glass/registry';
 export { setGlassBackdrop, getGlassBackdrop } from './glass/backdrop';

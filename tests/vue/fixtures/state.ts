@@ -45,6 +45,8 @@ export interface FixtureState {
   /** The ColorImage fixture: v-model of the colour well and picker, and of the image well (the file name). */
   tint: string;
   photo: string;
+  /** The path of the navigation stack of the Navigation fixture. */
+  path: string[];
   /** v-model of the digit entry of the Code fixture. */
   code: string;
   /** v-model of the checkbox of the Model fixture, which has a text field in its label. */
@@ -61,6 +63,7 @@ export const fresh = (): FixtureState => ({
   file: 'notes',
   tint: '#0088ff',
   photo: '',
+  path: ['home'],
   code: '',
   on: false,
   defaultChecked: false,

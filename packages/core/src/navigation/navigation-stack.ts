@@ -40,7 +40,9 @@ import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { REDUCED_MOTION_QUERY } from '../a11y/preferences';
 import { resolveSetting } from '../config/resolve';
 import { DragTracker, type DragState } from '../gestures/drag-tracker';
+import { ownsSidewaysDrag } from '../gestures/own-drag';
 import { DEFAULT_COMMIT_VELOCITY, passesThreshold } from '../gestures/thresholds';
+import { resolveDirection } from '../locale/resolve';
 import type { RestoreRegistry, RestoreSnapshot } from './restore-state';
 
 /** One screen of the stack. The app decides what the key means. */
@@ -89,6 +91,11 @@ export interface NavigationStackOptions<S = unknown> {
   backSwipe?: boolean;
   /** Width in px of the strip at the leading edge where a back swipe may start. Default 20. The HIG value is unverified. */
   edgeWidth?: number;
+  /**
+   * Where a touch or pen may start a back swipe: `edge` (default), or `content`, anywhere in the host except on something with a
+   * sideways drag of its own (`gestures/own-drag.ts`). Read at each press. A mouse always starts at the edge.
+   */
+  swipeFrom?: () => 'edge' | 'content';
   /**
    * Lets the host draw the interactive swipe. `progress` is 0 to 1 of the host width; `end` commits the pop, `cancel` returns.
    * `velocity` is the horizontal speed of the finger at the release in px per second (0 while it moves), to hand to a spring.
@@ -214,6 +221,8 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       this.#drag = new DragTracker(host, {
         axis: 'x',
         shouldStart: (event) => this.#shouldStartSwipe(event),
+        // Only towards the trailing side: the other way is the content's.
+        shouldBegin: (state) => state.dx * (this.#rtl ? -1 : 1) > 0,
         onStart: () => this.#onSwipeStart(),
         onMove: (state) => this.#onSwipeMove(state),
         onEnd: (state) => this.#onSwipeEnd(state),
@@ -285,6 +294,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       if (options.history === false) {
         this.#memoryOnly.add(entry);
         await this.#commitPush(entry, 'api');
+        this.#mark();
       } else if (nav) await this.#pushWithApi(nav, entry);
       else if (this.#hasApi()) await this.#commitPush(entry, 'api'); // Not connected: nothing intercepts a navigation, so the stack changes alone.
       else {
@@ -313,8 +323,10 @@ export class NavigationStack<S = unknown> implements ReactiveController {
       if (!this.canGoBack) return false;
       const index = this.#entries.length - 2;
       const nav = this.#api;
-      if (!history || this.#memoryOnly.has(this.current)) await this.#commitPop(index, trigger);
-      else if (nav) await this.#popWithApi(nav, index, trigger);
+      if (!history || this.#memoryOnly.has(this.current)) {
+        await this.#commitPop(index, trigger);
+        this.#mark();
+      } else if (nav) await this.#popWithApi(nav, index, trigger);
       else if (this.#hasApi()) await this.#commitPop(index, trigger);
       else await this.#popWithHistory(index, trigger);
       return true;
@@ -363,6 +375,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     if (previous?.depth !== index + 1 || previous.key !== this.#entries[index]!.key) {
       // The history entry before is not ours (for example after a reload): pop the stack alone.
       await this.#commitPop(index, trigger);
+      this.#mark();
       return;
     }
     const pending: Pending = { direction: 'pop', index, trigger };
@@ -517,15 +530,25 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     }
   }
 
-  /** Marks the history entry the page starts on as the root, once, so a traversal back to it is recognised. */
+  /** Marks the history entry the page starts on, once, so a traversal back to it is recognised. */
   #stamp(): void {
     if (this.#stamped) return;
     this.#stamped = true;
-    const own: StackMark = { key: this.#entries[0]!.key, depth: 1 };
+    this.#mark();
+  }
+
+  /**
+   * Marks the current history entry with the screen the stack is at. Also after a step that wrote no history: without it a deep link
+   * (screens put in place at the start) would leave the entry marked as the root, and a traversal back to it would skip them.
+   */
+  #mark(): void {
+    if (!this.host.isConnected) return;
+    const depth = this.#entries.length;
+    const own: StackMark = { key: this.current.key, depth, snapshot: this.#snapshots[depth - 1] };
     try {
       const nav = this.#api;
       if (nav) nav.updateCurrentEntry({ state: this.#state(nav.currentEntry?.getState(), own) });
-      else history.replaceState(this.#state(history.state, own), '');
+      else if (!this.#hasApi()) history.replaceState(this.#state(history.state, own), '');
     } catch {
       // No history to mark (for example a sandboxed or detached document).
     }
@@ -589,17 +612,23 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     const meta = event.metaKey && !event.altKey && !event.ctrlKey && event.key === '[';
     if (!alt && !meta) return;
     event.preventDefault();
-    void this.#pop('keyboard');
+    // The app may refuse the traversal (unsaved changes): then nothing changes.
+    this.#pop('keyboard').catch(() => undefined);
   };
 
-  /** Decided at pointerdown: only a press in the leading edge strip is tracked, so a drag elsewhere in the host is left to its content. */
+  /** Decided at pointerdown: a press in the leading edge strip, or one in the content that nothing there wants for itself (`swipeFrom`). */
   #shouldStartSwipe(event: PointerEvent): boolean {
     this.#edgeTouch = undefined;
     if (!this.canGoBack) return false;
     const rect = this.host.getBoundingClientRect();
-    const rtl = getComputedStyle(this.host).direction === 'rtl';
+    const rtl = resolveDirection(this.host) === 'rtl';
     const fromEdge = rtl ? rect.right - event.clientX : event.clientX - rect.left;
-    if (fromEdge < 0 || fromEdge > (this.#options.edgeWidth ?? 20)) return false;
+    if (fromEdge < 0) return false;
+    if (fromEdge > (this.#options.edgeWidth ?? 20)) {
+      // A mouse drag in the content selects text, so a mouse always starts at the edge.
+      if (this.#options.swipeFrom?.() !== 'content' || event.pointerType === 'mouse') return false;
+      if (ownsSidewaysDrag(event.composedPath(), this.host)) return false;
+    }
     this.#rtl = rtl;
     this.#swipeWidth = Math.max(rect.width, 1);
     if (event.pointerType === 'touch') this.#edgeTouch = { x: event.clientX, y: event.clientY };
@@ -649,7 +678,7 @@ export class NavigationStack<S = unknown> implements ReactiveController {
     const commit = distance > 0 && passesThreshold(distance, state.vx * sign, { distance: this.#swipeWidth / 2, velocity: DEFAULT_COMMIT_VELOCITY });
     if (commit) {
       this.#options.onBackSwipe?.(1, 'end', state.vx);
-      void this.#pop('swipe');
+      this.#pop('swipe').catch(() => undefined);
     } else {
       this.#options.onBackSwipe?.(0, 'cancel', state.vx);
     }

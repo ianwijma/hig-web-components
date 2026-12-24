@@ -163,7 +163,14 @@ export class GlassNavBar extends GlassToolbarBase {
       this._stackChanged();
     };
     if (typeof stack._addBar === 'function') join();
-    else void customElements.whenDefined('glass-nav-stack').then(join);
+    else {
+      void customElements.whenDefined('glass-nav-stack').then(async () => {
+        join();
+        // Only now the screen scrolls by itself (the styles of the stack): before, the bar found the page.
+        await (stack as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+        if (this.isConnected && this.#stack === stack) this.restartScroll();
+      });
+    }
   }
 
   /** @internal The stack moved: whether there is a screen below this one may have changed. */

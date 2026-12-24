@@ -42,7 +42,9 @@ export function navHarness(): NavHarness {
     });
     const bundle = (Array.isArray(output) ? output[0]! : output) as Rollup.RollupOutput;
     code = bundle.output.find((chunk) => chunk.type === 'chunk')!.code;
-    browser = await { chromium, webkit, firefox }[engineName].launch();
+    browser = await { chromium, webkit, firefox }[engineName].launch(
+      engineName === 'chromium' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {},
+    );
   };
 
   const settle = async (): Promise<void> => {

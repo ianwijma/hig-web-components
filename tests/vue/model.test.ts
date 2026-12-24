@@ -18,6 +18,30 @@ const dispatch = (id: string, checked: boolean, types: string[]) =>
 
 const checked = (id: string) => h.page.evaluate((i) => (document.querySelector(i) as HTMLInputElement).checked, id);
 
+test('S33: a navigation stack with its path in state: a new name slides in, the back button gives the path back, and the popped screen goes', async () => {
+  await h.realUrl();
+  await h.mount('Navigation');
+  const look = () =>
+    h.page.evaluate(() => {
+      const nav = document.getElementById('nav') as HTMLElement & { path: readonly string[] };
+      return { state: window.vueFixture.state.path.join(' '), path: nav.path.join(' '), screens: [...nav.children].map((child) => child.id), changes: window.vueFixture.state.events.length };
+    });
+  expect(await look()).toEqual({ state: 'home', path: 'home', screens: ['s-home'], changes: 0 });
+  await h.page.locator('#s-home button[slot]').click();
+  await h.page.waitForFunction(() => document.getElementById('nav')!.matches(':state(moving)'));
+  await h.page.waitForFunction(() => !document.getElementById('nav')!.matches(':state(moving)'));
+  await h.settle();
+  expect(await look()).toEqual({ state: 'home mail', path: 'home mail', screens: ['s-home', 's-mail'], changes: 0 });
+  await h.page.locator('#s-mail .back').click();
+  await h.page.waitForFunction(() => document.getElementById('nav')!.matches(':state(popping)'));
+  // The screen that leaves is still there while it slides out.
+  expect((await look()).screens).toEqual(['s-home', 's-mail']);
+  await h.page.waitForFunction(() => document.getElementById('s-mail') === null);
+  await h.settle();
+  expect(await look()).toEqual({ state: 'home', path: 'home', screens: ['s-home'], changes: 1 });
+  expect(h.messages).toEqual([]);
+});
+
 test('S30: a colour well and picker on one v-model follow each other, a refused colour goes back, and the image well gives the file name', async () => {
   await h.mount('ColorImage');
   const values = () =>

@@ -433,7 +433,9 @@ Record the result in the PR.
 - A host that declares no event of its own passes `events: false` (no `glass-push` or `glass-pop` even without the Navigation API). `push(entry, { history: false })` and `pop({ history: false })` change the stack without a history entry, and an entry pushed that way is popped alone (S36).
 - During a view transition `<html>` carries `data-glass-nav="<direction>-<transition>"` (for example `push-slide`) so app CSS can style `::view-transition-*`. Components ship no such CSS.
 - Added in S33 (D: S33-k): the option `viewTransition(change)` returns `false` for a host that moves its screens itself; `onBackSwipe` gets the release velocity as its third argument; `pop({ trigger: 'button' })` reports a back button of the host; `settled` resolves when every step asked for is over, also when one failed.
-- A touch that starts in the edge strip and goes sideways is kept from the scrollers inside the host with a non-passive `touchmove` listener, which is there only while there is a screen to go back to. `touch-action` on the host cannot do this: a scroller inside gives sideways panning back to the browser. Test a swipe with real touch events (CDP), not only with the mouse.
+- `swipeFrom: () => 'content'` lets a touch or pen start the back swipe anywhere (D: S33-l). `ownsSidewaysDrag()` in `gestures/own-drag.ts` says what keeps its own drag: fields and controls that are dragged, horizontal scrollers, draggable items, open overlays, and every element whose `touch-action` is `none` or `pan-y`, which `DragTracker` sets for a sideways drag. The edge strip always works.
+- A step without history (`history: false`, or a pop the stack makes alone) marks the current history entry with the current screen and depth.
+- A touch that may become a back swipe and goes sideways is kept from the scrollers inside the host with a non-passive `touchmove` listener, which is there only while there is a screen to go back to. `touch-action` on the host cannot do this: a scroller inside gives sideways panning back to the browser. Test a swipe with real touch events (CDP), not only with the mouse.
 
 ## 21. Scrolling and drag and drop (G16b)
 
@@ -1087,6 +1089,8 @@ The group is a `FrameClient`. It asks for a frame on: a change in its subtree or
 - Frameworks bind `path` and handle `change`. Remove a popped screen in `change`, not before: a screen that is gone cannot slide out. A control inside a screen fires its own `change` through the stack: check `event.target`.
 - `change` (D: S33-g) fires only for the user, once, when the screens are at rest.
 - Motion (D: S33-h, S33-i): keys `enter`, `exit` and `drag`; the dim is its own layer, because an opacity on a screen would cut its glass off from the page. Reduce Motion fades in place; the swipe still follows the finger. With `view-transition` the app styles `::view-transition-*` with `data-glass-nav`.
+- Back swipe (D: S33-l): `back-swipe` is `content` (default) or `edge`.
+- Set `inert` on a screen before the stack covers it, or while it is current: the stack gives back the value it found.
 - A screen has `contain: layout`, so a `position: fixed` child belongs to the screen, moving or not.
 - Not glass itself. No role: the screens carry the semantics.
-- Tests: `tests/components/nav-bar.test.ts` and `nav-stack.test.ts` (3 engines; `nav-harness.ts` opens a real URL, because history needs one). Stories follow the picture rules of the toolbars (section 43). Axe: no exception.
+- Tests: `tests/components/nav-bar.test.ts`, `nav-stack.test.ts` and `nav-settings.test.ts` (3 engines; `nav-harness.ts` opens a real URL, because history needs one). Stories follow the picture rules of the toolbars (section 43). Axe: no exception.
