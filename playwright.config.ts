@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+// CI sets this to `pr` in a pull request: the story snapshots then run in Chromium only (decision G21-b).
+// Without it, so also on your machine and in the nightly run, everything runs in all three browsers.
+const testIgnore = process.env.VISUAL_SCOPE === 'pr' ? ['**/stories.spec.ts'] : [];
+
 export default defineConfig({
   testDir: 'tests/visual',
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{projectName}{ext}',
@@ -12,8 +16,8 @@ export default defineConfig({
   // The Q21 floor browsers: Chrome, Firefox and Safari (WebKit).
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'firefox', use: { browserName: 'firefox' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'firefox', use: { browserName: 'firefox' }, testIgnore },
+    { name: 'webkit', use: { browserName: 'webkit' }, testIgnore },
   ],
   webServer: {
     command: 'vite preview --outDir storybook-static --port 6006 --strictPort',

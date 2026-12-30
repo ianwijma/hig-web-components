@@ -4,9 +4,15 @@ on:
   push:
     branches: [main, develop]
   pull_request:
+  # The full browser suite, once a night. Skipped when develop did not change since the last one.
+  schedule:
+    - cron: '17 16 * * *'
+  # The full browser suite, by hand, on any branch.
+  workflow_dispatch:
 
+# The event is in the name, so a merge into develop does not cancel the nightly run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -42,11 +48,54 @@ jobs:
       - run: bun run manifest:check
       - run: bun run typecheck
 
+  # Which browser tests this run needs (decision G21-b, conventions section 17):
+  #   none  only documents changed, or a merge into develop (the nightly run tests that)
+  #   pr    everything, but the story snapshots in Chromium only
+  #   full  everything in all three browsers: nightly, by hand, and on main
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              # HEAD is this pull request merged into its base, so HEAD^1 is the base.
+              files=$(git diff --name-only HEAD^1 HEAD)
+              scope=none
+              if grep -qvE '^(docs|\.claude)/|\.md$' <<< "$files"; then scope='pr'; fi
+              ;;
+            push)
+              scope=none
+              if [ "$GITHUB_REF_NAME" = main ]; then scope=full; fi
+              ;;
+            schedule)
+              tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&status=completed&per_page=20" \
+                --jq 'first(.workflow_runs[] | select(.conclusion != "cancelled") | .head_sha) // ""')
+              scope=full
+              if [ "$tested" = "$GITHUB_SHA" ]; then scope=none; fi
+              ;;
+            *) scope=full ;;
+          esac
+          echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
+
   # The G21 test runner. It fails on any snapshot, axe, reduced-motion or keyboard failure.
-  # Split over parallel jobs to keep CI under 5 minutes: the bun browser tests by file (`--shard`, balanced by
-  # tests/browser-timings.json), the Playwright suite with `--shard`. The `browser` job below gates on all of them.
+  # Split over parallel jobs: the bun browser tests by file (`--shard`, balanced by tests/browser-timings.json), the
+  # Playwright suite with `--shard`. In a pull request Firefox and WebKit have no snapshots, so there the Playwright
+  # jobs are split per browser (`pr`), to keep them about equally long. The `browser` job below gates on all of them.
   browser-shard:
     name: ${{ matrix.name }}
+    needs: scope
+    if: ${{ needs.scope.outputs.scope != 'none' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -60,14 +109,14 @@ jobs:
           - { name: 'bun webkit 2/2', script: 'test:browser:engines', browser: webkit, shard: 2/2 }
           - { name: 'bun firefox 1/2', script: 'test:browser:engines', browser: firefox, shard: 1/2 }
           - { name: 'bun firefox 2/2', script: 'test:browser:engines', browser: firefox, shard: 2/2 }
-          - { name: 'visual 1/8', visual: true, shard: 1/8 }
-          - { name: 'visual 2/8', visual: true, shard: 2/8 }
-          - { name: 'visual 3/8', visual: true, shard: 3/8 }
-          - { name: 'visual 4/8', visual: true, shard: 4/8 }
-          - { name: 'visual 5/8', visual: true, shard: 5/8 }
-          - { name: 'visual 6/8', visual: true, shard: 6/8 }
-          - { name: 'visual 7/8', visual: true, shard: 7/8 }
-          - { name: 'visual 8/8', visual: true, shard: 8/8 }
+          - { name: 'visual 1/8', visual: true, full: '--shard=1/8', pr: '--project=chromium --shard=1/4' }
+          - { name: 'visual 2/8', visual: true, full: '--shard=2/8', pr: '--project=chromium --shard=2/4' }
+          - { name: 'visual 3/8', visual: true, full: '--shard=3/8', pr: '--project=chromium --shard=3/4' }
+          - { name: 'visual 4/8', visual: true, full: '--shard=4/8', pr: '--project=chromium --shard=4/4' }
+          - { name: 'visual 5/8', visual: true, full: '--shard=5/8', pr: '--project=firefox --shard=1/2' }
+          - { name: 'visual 6/8', visual: true, full: '--shard=6/8', pr: '--project=firefox --shard=2/2' }
+          - { name: 'visual 7/8', visual: true, full: '--shard=7/8', pr: '--project=webkit --shard=1/2' }
+          - { name: 'visual 8/8', visual: true, full: '--shard=8/8', pr: '--project=webkit --shard=2/2' }
     # Must match the installed @playwright/test version exactly.
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
@@ -97,7 +146,9 @@ jobs:
       - if: ${{ matrix.visual }}
         run: bun run build:storybook
       - if: ${{ matrix.visual }}
-        run: bunx playwright test --pass-with-no-tests --shard=${{ matrix.shard }}
+        run: bunx playwright test --pass-with-no-tests ${{ matrix[needs.scope.outputs.scope] }}
+        env:
+          VISUAL_SCOPE: ${{ needs.scope.outputs.scope }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -107,11 +158,15 @@ jobs:
             test-results/
           if-no-files-found: ignore
 
-  # The required check in branch protection: passes only when every shard above passed.
+  # The required check in branch protection: passes only when every shard above passed, or when `scope` said that
+  # none is needed. A `scope` job that failed also skips the shards, but has no output, so this fails then.
   browser:
     name: Browser tests (Playwright)
     if: always()
-    needs: browser-shard
+    needs: [scope, browser-shard]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.browser-shard.result }}" = success
+      - run: test "$SHARDS" = success || { test "$SHARDS" = skipped && test "$SCOPE" = none; }
+        env:
+          SHARDS: ${{ needs.browser-shard.result }}
+          SCOPE: ${{ needs.scope.outputs.scope }}

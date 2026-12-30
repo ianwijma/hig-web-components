@@ -346,7 +346,20 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 
 ## 17. Tests (G21)
 
-Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI. Both CI jobs, `check` and `Browser tests (Playwright)`, are to be set as required checks in the branch protection of `develop`. That is done right after this PR merges (decision G21-a); until then a red run does not block a merge by itself.
+Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI. Both CI jobs, `check` and `Browser tests (Playwright)`, are required checks in the branch protection of `develop` (decision G21-a).
+
+What CI runs depends on the change (decision G21-b, job `scope` in `.github/workflows/ci.yml`). `check` always runs.
+
+| When | Browser tests |
+|---|---|
+| Pull request | Everything, but the story snapshots (with their axe run) in Chromium only |
+| Pull request that only changes `docs/`, `.claude/` or `.md` files | None |
+| Merge into `develop` | None |
+| Every night, if `develop` changed | Everything, in all three browsers |
+| By hand: `gh workflow run ci.yml --ref <branch>` | Everything, in all three browsers |
+
+- Always commit the snapshots of all three browsers (`bun run test:visual:update` makes them). The pull request does not check the Firefox and WebKit ones, the nightly run does.
+- A red nightly run comes from a pull request that merged the day before. Fix it before you start new work.
 
 - The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.
 - Axe runs in every cell, on `#storybook-root`.
@@ -378,7 +391,7 @@ Files, all in `tests/visual/`:
 
 - The helpers live under `tests/` and never ship (Q24).
 - Update snapshots with one command: `bun run test:visual:update`. It needs Docker and runs in the same image as CI, so the baselines match CI. Review the PNG diff before you commit.
-- Check locally like CI with `bun run test:visual:docker`.
+- Check locally like the nightly run with `bun run test:visual:docker`.
 - The CI job `Browser tests (Playwright)` also runs `bun run test:browser` (G2-c). It and `check` are the required checks (see the top of this section).
 
 ### WebGL: manual check
