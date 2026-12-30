@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { MAX_SECOND_CHANCES } from '../../scripts/ci/run-bun';
 import { type Change, type Repo, select, storyPrefix, testFiles } from '../../scripts/ci/select';
 import { BROWSERS, MAX_SLICES, plan, type Scope } from '../../scripts/ci/slices';
 import { storyRules } from '../visual/support/story-rules';
@@ -118,13 +119,14 @@ describe('select', () => {
 });
 
 describe('run-bun: a second chance for a failed file', () => {
-  /** Runs one small test file through the script, with bun itself as the runner. */
-  const run = (code: string): { status: number | null; out: string; runs: number } => {
+  /** Runs a small test file, or the same one a few times, through the script, with bun itself as the runner. */
+  const run = (code: string, count = 1): { status: number | null; out: string; runs: number } => {
     const folder = mkdtempSync(join(tmpdir(), 'run-bun-'));
     try {
-      writeFileSync(join(folder, 'sample.test.ts'), `import { beforeAll, expect, test } from 'bun:test';\nimport { existsSync, writeFileSync } from 'node:fs';\n${code}`);
+      const files = Array.from({ length: count }, (_, index) => (index === 0 ? 'sample.test.ts' : `sample-${index}.test.ts`));
+      for (const file of files) writeFileSync(join(folder, file), `import { beforeAll, expect, test } from 'bun:test';\nimport { existsSync, writeFileSync } from 'node:fs';\n${code}`);
       const script = resolve(import.meta.dir, '../../scripts/ci/run-bun.ts');
-      const { status, stdout, stderr } = spawnSync(process.execPath, [script, 'webkit', '2', process.execPath, 'test', '--', 'sample.test.ts'], { cwd: folder, encoding: 'utf8' });
+      const { status, stdout, stderr } = spawnSync(process.execPath, [script, 'webkit', process.execPath, 'test', '--', ...files], { cwd: folder, encoding: 'utf8' });
       const out = stdout + stderr;
       return { status, out, runs: out.match(/^Ran /gm)?.length ?? 0 };
     } finally {
@@ -145,6 +147,10 @@ describe('run-bun: a second chance for a failed file', () => {
   test('a real failure and a broken set-up fail again', () => {
     expect(run(`test('a', () => expect(1).toBe(2));`)).toMatchObject({ status: 1, runs: 2 });
     expect(run(`beforeAll(() => { throw new Error('x'); });\ntest('a', () => {});`)).toMatchObject({ status: 1, runs: 2 });
+  });
+
+  test('many failed files are no accident: no second chance', () => {
+    expect(run(`test('a', () => expect(1).toBe(2));`, MAX_SECOND_CHANCES + 1)).toMatchObject({ status: 1, runs: 1 });
   });
 
   test('without a failed test in the report there is no second chance', () => {
