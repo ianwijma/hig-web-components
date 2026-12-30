@@ -1,5 +1,7 @@
 # Open questions
 
+New open questions and known limits go in `open-questions/<task>.md`, one file per task, so pull requests do not conflict (see [AGENTS.md](../AGENTS.md)). Search that folder too.
+
 Full wording, options and sources for each item: [hig/README.md, section 6](hig/README.md). The `Q` numbers match that table.
 Nothing here is decided until the owner confirms it. Confirmed items move to [decisions.md](decisions.md).
 
