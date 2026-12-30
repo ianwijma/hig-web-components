@@ -376,7 +376,8 @@ What a change can affect (`scripts/ci/select.ts`; the summary of the CI run show
 
 - See what a branch would run: `bun scripts/ci-plan.ts pr origin/develop`, after a commit.
 - Put a rule for the snapshots of one component in `tests/visual/support/story-rules.ts`, not in `stories.spec.ts`: a change to that one runs every story.
-- `scripts/ci/slices.ts` spreads the tests over as many jobs as they need, about 20 minutes of tests each and never more than 15 jobs. Test files run three at a time in a job, so a test must not depend on another file, a fixed port or a fixed path.
+- `scripts/ci/slices.ts` spreads the tests over as many jobs as they need, about 20 minutes of tests each and never more than 15 jobs. Browser test files run three side by side in a job (decision G21-d), so a test must not depend on another file, a fixed port or a fixed path.
+- A failed test gets one second chance (decision G21-e). If it passes, the job is green and the run shows a `Flaky in <browser>` warning. Fix the test when your change caused it, otherwise note it in `docs/open-questions/`.
 - `tests/browser-timings.json` only balances the jobs. A new test file does not have to be in it.
 
 - The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.

@@ -16,7 +16,7 @@ export interface Slice {
   readonly minutes: number;
 }
 
-/** Test files side by side in one job. Measured on a GitHub runner (4 cores): a fourth makes it no faster (decision G21-c). */
+/** Test files side by side in one job. Measured on a GitHub runner (4 cores): a fourth makes it no faster (decision G21-d). */
 export const PARALLEL = 3;
 /** How much faster that is than one at a time. */
 const SPEEDUP = 2;
@@ -26,8 +26,11 @@ const TARGET = 20;
 export const MAX_SLICES = 15;
 /** How long a file takes in a browser, compared with the time in tests/browser-timings.json (Chromium). */
 const BUN_FACTOR: Record<Browser, number> = { chromium: 1, webkit: 1, firefox: 1.35 };
-/** Seconds per Playwright test, with four of them side by side (playwright.config.ts). */
-const PLAYWRIGHT_SECONDS: Record<Browser, number> = { chromium: 0.85, webkit: 1.15, firefox: 1.4 };
+/**
+ * Seconds per Playwright test, with the two side by side that Playwright does by itself. Four is 23% faster, but keeps the machine so
+ * busy that pictures and animation checks fail now and then: 9 failures in one run, none in the run before it (decision G21-d).
+ */
+const PLAYWRIGHT_SECONDS: Record<Browser, number> = { chromium: 1.1, webkit: 1.5, firefox: 1.8 };
 /** Per story: the keyboard run and two reduced motion runs. */
 const RUNS_PER_STORY = 3;
 
@@ -47,21 +50,31 @@ export interface Input {
 interface Work {
   readonly browser: Browser;
   readonly file: string;
+  /** How long the file takes by itself. */
   readonly minutes: number;
 }
 
-/** Longest first, each to the slice with the least work. */
-function spread(work: readonly Work[], count: number): Work[][] {
-  const slices = Array.from({ length: count }, () => ({ minutes: 0, work: [] as Work[] }));
-  for (const item of [...work].sort((a, b) => b.minutes - a.minutes || a.file.localeCompare(b.file))) {
-    const slice = slices.reduce((least, other) => (other.minutes < least.minutes ? other : least));
-    slice.work.push(item);
-    slice.minutes += item.minutes;
-  }
-  return slices.map((slice) => slice.work).filter((items) => items.length > 0);
+const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
+
+/** Minutes for the bun tests of a slice. It runs its browsers one after another, and each takes at least as long as its longest file. */
+function bunMinutes(work: readonly Work[]): number {
+  return sum(
+    BROWSERS.map((browser) => {
+      const minutes = work.filter((item) => item.browser === browser).map((item) => item.minutes);
+      return Math.max(0, ...minutes, sum(minutes) / SPEEDUP);
+    }),
+  );
 }
 
-const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
+/** Longest first, each to the slice that is done first with it. So short files fill the time next to a long one of the same browser. */
+function spread(work: readonly Work[], count: number): Work[][] {
+  const slices = Array.from({ length: count }, () => [] as Work[]);
+  for (const item of [...work].sort((a, b) => b.minutes - a.minutes || a.file.localeCompare(b.file))) {
+    const after = slices.map((slice) => bunMinutes([...slice, item]));
+    slices[after.indexOf(Math.min(...after))]!.push(item);
+  }
+  return slices.filter((slice) => slice.length > 0);
+}
 
 function bunWork({ selection, timings, engines }: Input): Work[] {
   const known = Object.values(timings).sort((a, b) => a - b);
@@ -69,7 +82,7 @@ function bunWork({ selection, timings, engines }: Input): Work[] {
   return BROWSERS.flatMap((browser) =>
     selection.tests
       .filter((file) => browser === 'chromium' || engines.has(file))
-      .map((file) => ({ browser, file, minutes: ((timings[file] ?? usual) * BUN_FACTOR[browser]) / 60_000 / SPEEDUP })),
+      .map((file) => ({ browser, file, minutes: ((timings[file] ?? usual) * BUN_FACTOR[browser]) / 60_000 })),
   );
 }
 
@@ -77,11 +90,11 @@ function bunSlices(input: Input, count: number, work: Work[]): Slice[] {
   return spread(work, count).map((items, index, all) => {
     const runs = BROWSERS.flatMap((browser) => {
       const files = items.filter((item) => item.browser === browser).map((item) => item.file);
-      return files.length > 0 ? [`BROWSER=${browser} ${input.runner} --parallel=${PARALLEL} ${files.join(' ')}`] : [];
+      return files.length > 0 ? [`bun scripts/ci/run-bun.ts ${browser} ${PARALLEL} ${input.runner} -- ${files.join(' ')}`] : [];
     });
     // Every browser runs, also after a failure in an earlier one.
     const command = ['failed=0', ...runs.map((run) => `${run} || failed=1`), 'exit $failed'].join('\n');
-    return { name: `bun ${index + 1}/${all.length}`, kind: 'bun', command, minutes: Math.round(sum(items.map((item) => item.minutes))) };
+    return { name: `bun ${index + 1}/${all.length}`, kind: 'bun', command, minutes: Math.round(bunMinutes(items)) };
   });
 }
 
@@ -114,7 +127,7 @@ function playwrightSlices({ scope, selection }: Input, count: number, work: Reco
 export function plan(input: Input): Slice[] {
   const bun = bunWork(input);
   const visual = playwrightWork(input);
-  const minutes = [sum(bun.map((item) => item.minutes)), sum(Object.values(visual))] as const;
+  const minutes = [bunMinutes(bun), sum(Object.values(visual))] as const;
   const wanted = minutes.map((value) => Math.ceil(value / TARGET));
   if (input.selection.playwright) wanted[1] = Math.max(1, wanted[1]!);
   let [forBun, forVisual] = wanted as [number, number];

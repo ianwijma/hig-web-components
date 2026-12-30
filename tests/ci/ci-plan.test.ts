@@ -1,8 +1,9 @@
 // scripts/ci-plan.ts: which browser tests a change needs, and how they are spread over jobs (decision G21-c).
 import { describe, expect, test } from 'bun:test';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { type Change, type Repo, select, storyPrefix, testFiles } from '../../scripts/ci/select';
 import { BROWSERS, MAX_SLICES, plan, type Scope } from '../../scripts/ci/slices';
 import { storyRules } from '../visual/support/story-rules';
@@ -116,6 +117,41 @@ describe('select', () => {
   });
 });
 
+describe('run-bun: a second chance for a failed file', () => {
+  /** Runs one small test file through the script, with bun itself as the runner. */
+  const run = (code: string): { status: number | null; out: string; runs: number } => {
+    const folder = mkdtempSync(join(tmpdir(), 'run-bun-'));
+    try {
+      writeFileSync(join(folder, 'sample.test.ts'), `import { beforeAll, expect, test } from 'bun:test';\nimport { existsSync, writeFileSync } from 'node:fs';\n${code}`);
+      const script = resolve(import.meta.dir, '../../scripts/ci/run-bun.ts');
+      const { status, stdout, stderr } = spawnSync(process.execPath, [script, 'webkit', '2', process.execPath, 'test', '--', 'sample.test.ts'], { cwd: folder, encoding: 'utf8' });
+      const out = stdout + stderr;
+      return { status, out, runs: out.match(/^Ran /gm)?.length ?? 0 };
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  };
+
+  test('all tests pass: one run', () => {
+    expect(run(`test('a', () => expect(process.env.BROWSER).toBe('webkit'));`)).toMatchObject({ status: 0, runs: 1 });
+  });
+
+  test('a flaky test passes the second time, with a warning', () => {
+    const result = run(`test('is "flaky" & odd', () => { const again = existsSync('seen'); writeFileSync('seen', ''); expect(again).toBe(true); });`);
+    expect(result).toMatchObject({ status: 0, runs: 2 });
+    expect(result.out).toContain('::warning file=sample.test.ts,title=Flaky in webkit::is "flaky" & odd');
+  });
+
+  test('a real failure and a broken set-up fail again', () => {
+    expect(run(`test('a', () => expect(1).toBe(2));`)).toMatchObject({ status: 1, runs: 2 });
+    expect(run(`beforeAll(() => { throw new Error('x'); });\ntest('a', () => {});`)).toMatchObject({ status: 1, runs: 2 });
+  });
+
+  test('without a failed test in the report there is no second chance', () => {
+    expect(run(`process.exit(3);`).status).toBe(1);
+  });
+});
+
 describe('the real repository', () => {
   const root = resolve(import.meta.dir, '../..');
   const files = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split('\n');
@@ -131,7 +167,7 @@ describe('the real repository', () => {
     const slices = slicesFor(scope, { tests, stories, everything: 'test' });
     expect(slices.length).toBeLessThanOrEqual(MAX_SLICES);
     for (const browser of BROWSERS) {
-      const run = slices.flatMap((slice) => slice.command.split('\n')).filter((line) => line.startsWith(`BROWSER=${browser} `));
+      const run = slices.flatMap((slice) => slice.command.split('\n')).filter((line) => line.startsWith(`bun scripts/ci/run-bun.ts ${browser} `));
       const ran = run.flatMap((line) => line.split(' ').filter((word) => word.startsWith('tests/')));
       expect(ran.sort()).toEqual(tests.filter((file) => browser === 'chromium' || engines.has(file)).sort());
       const shards = slices.filter((slice) => slice.command.includes(`--project=${browser}`)).map((slice) => slice.command.match(/--shard=(\S+)/)![1]!);
