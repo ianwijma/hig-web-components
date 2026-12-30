@@ -9,7 +9,7 @@ Changing an item is an owner decision. Change A4 first, then this file.
 | Name | What | Command or place |
 |---|---|---|
 | G20 | Storybook stories (conventions section 10) | `<name>.stories.ts`; `bun run storybook` |
-| G21 | Playwright matrix: axe, snapshots, reduced motion, keyboard (conventions section 17) | CI job `Browser tests (Playwright)`; `bun run test:visual` |
+| G21 | Playwright matrix: axe, snapshots, reduced motion, keyboard (conventions section 17) | CI job `Browser tests (Playwright)`, Firefox and WebKit snapshots in the nightly run; `bun run test:visual` |
 | G22 | Manifest check (conventions section 11) | `bun run manifest:check`, CI job `check` |
 | Conventions | Folder, tag, events, tokens, side effects (conventions section 7) | `bun run lint:conventions`, CI job `check` |
 | By hand | No automated check today | You check it and say so in the PR |
