@@ -9,6 +9,8 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{projectName}{ext}',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // A CI runner has 4 cores and nothing else to do. By itself Playwright uses half of them (decision G21-c).
+  workers: process.env.CI ? '100%' : undefined,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: 'http://localhost:6006',

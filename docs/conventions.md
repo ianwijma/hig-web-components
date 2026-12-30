@@ -350,11 +350,11 @@ The analyzer options live in one place, `scripts/cem/config.mjs`, used by the pa
 
 Playwright runs against every story in `storybook-static/index.json`. A new story is picked up with no test code. Any failure fails CI. Both CI jobs, `check` and `Browser tests (Playwright)`, are required checks in the branch protection of `develop` (decision G21-a).
 
-What CI runs depends on the change (decision G21-b, job `scope` in `.github/workflows/ci.yml`). `check` always runs.
+What CI runs depends on the change (decisions G21-b and [G21-c](decisions/G21.md), job `scope` in `.github/workflows/ci.yml`). `check` always runs.
 
 | When | Browser tests |
 |---|---|
-| Pull request | Everything, but the story snapshots (with their axe run) in Chromium only |
+| Pull request | What the change can affect, with the story snapshots (and their axe run) in Chromium only |
 | Pull request that only changes `docs/`, `.claude/` or `.md` files | None |
 | Merge into `develop` | None |
 | Every night, if `develop` changed | Everything, in all three browsers |
@@ -362,6 +362,22 @@ What CI runs depends on the change (decision G21-b, job `scope` in `.github/work
 
 - Always commit the snapshots of all three browsers (`bun run test:visual:update` makes them). The pull request does not check the Firefox and WebKit ones, the nightly run does.
 - A red nightly run comes from a pull request that merged the day before. Fix it before you start new work.
+
+What a change can affect (`scripts/ci/select.ts`; the summary of the CI run shows the result):
+
+| Changed | Runs |
+|---|---|
+| A module, story, test or fixture | Every test and story that imports it, also through other modules. An import by name from `src/index.ts` counts for that component only |
+| Only new lines in `tokens/metrics.ts`, `tokens/colors.ts`, `locale/strings.ts` or `tests/visual/support/axe.ts` | The token stories and tests |
+| `tests/visual/support/story-rules.ts` | The stories whose rules changed |
+| The test lists in `package.json` | The tests that were added |
+| Any other file in `tests/visual/`, or `.storybook/` | Every story |
+| Anything it does not know, `bun.lock`, `scripts/`, `.github/` | Everything |
+
+- See what a branch would run: `bun scripts/ci-plan.ts pr origin/develop`, after a commit.
+- Put a rule for the snapshots of one component in `tests/visual/support/story-rules.ts`, not in `stories.spec.ts`: a change to that one runs every story.
+- `scripts/ci/slices.ts` spreads the tests over as many jobs as they need, about 20 minutes of tests each and never more than 15 jobs. Test files run three at a time in a job, so a test must not depend on another file, a fixed port or a fixed path.
+- `tests/browser-timings.json` only balances the jobs. A new test file does not have to be in it.
 
 - The matrix is set only through the toolbar globals in the URL, never with `emulateMedia` for the colour scheme.
 - Axe runs in every cell, on `#storybook-root`.
@@ -373,7 +389,7 @@ What CI runs depends on the change (decision G21-b, job `scope` in `.github/work
 | svg | Chromium only | ios, macos | light, dark | axe, snapshot |
 
 - Size of the baselines: keep a story picture small (a PNG over a smooth gradient or noise is 5 to 10 times the size of one over flat colours). A story that needs a backdrop for the glass uses flat colour bands (`stories/glass-page.ts`), one backdrop per cell instead of one over the whole window.
-- The popover and the popover tip (S09) have large pictures (the arrow, the big shadow, the glass of every popover). Their svg and WebGL pictures are taken only of the `placements` story (the arrow on every side with each renderer); the css pictures of all their stories stay, and the `renderers` story shows a css and an svg cell with the css run only. Do not put a cell that asks for WebGL next to other cells in a story: that picture changed from run to run (a baseline written first did not match the later comparisons). The rule is in `tests/visual/stories.spec.ts`.
+- The popover and the popover tip (S09) have large pictures (the arrow, the big shadow, the glass of every popover). Their svg and WebGL pictures are taken only of the `placements` story (the arrow on every side with each renderer); the css pictures of all their stories stay, and the `renderers` story shows a css and an svg cell with the css run only. Do not put a cell that asks for WebGL next to other cells in a story: that picture changed from run to run (a baseline written first did not match the later comparisons). The rule is in `tests/visual/support/story-rules.ts`.
 
 Every story also gets these runs, in all three browsers (Q21):
 
@@ -389,7 +405,7 @@ Files, all in `tests/visual/`:
 | `reduced-motion.spec.ts` | The two reduced motion runs |
 | `keyboard.spec.ts` | The keyboard run |
 | `support.spec.ts` | Self-tests of the helpers on small fixtures in all three browsers, so the runs above can be shown to fail |
-| `support/` | Helpers: `stories.ts`, `axe.ts`, `keyboard.ts`, `motion.ts` |
+| `support/` | Helpers: `stories.ts`, `story-rules.ts` (which pictures a story has, and what to wait for), `axe.ts`, `keyboard.ts`, `motion.ts` |
 
 - The helpers live under `tests/` and never ship (Q24).
 - Update snapshots with one command: `bun run test:visual:update`. It needs Docker and runs in the same image as CI, so the baselines match CI. Review the PNG diff before you commit.
