@@ -1,5 +1,7 @@
 # Decisions
 
+New decisions go in `decisions/<task>.md`, one file per task, so pull requests do not conflict (see [AGENTS.md](../AGENTS.md)). Search that folder too.
+
 Append only. Each row is a decision the owner confirmed. Question numbers match [hig/README.md, section 6](hig/README.md).
 
 | # | Date | Decision | Written into |

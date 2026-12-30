@@ -1,5 +1,7 @@
 # Conventions
 
+New conventions go in `conventions/<task>.md`, one file per task, so pull requests do not conflict (see [AGENTS.md](../AGENTS.md)). Search that folder too.
+
 Rules for `packages/core`. Sections 1, 2, 3 and 6 are checked by a script (section 7). Section 11 is checked on the generated manifest. Sections 4 and 5 are guidance only, except the setting-name rule in section 4, which the script checks.
 Decision IDs are written as (D: Q23).
 The per-component checklist, with the check for each item, is in [definition-of-done.md](definition-of-done.md).

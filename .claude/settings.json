@@ -1,0 +1,4 @@
+{
+  "autoCompactWindow": 200000,
+  "subagentPromptCacheTtl": "1h"
+}
