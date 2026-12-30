@@ -11,7 +11,7 @@ import { css } from 'lit';
  */
 export const badgeStyles = css`
   :host {
-    --_glass-badge-height: var(--glass-size-badge-height-medium);
+    --_glass-badge-height: var(--glass-size-badge-height-small);
     --_glass-badge-text: var(--glass-size-badge-text-medium);
     --_glass-badge-padding: var(--glass-size-badge-padding-medium);
     --_glass-badge-dot: var(--glass-size-badge-dot-medium);
