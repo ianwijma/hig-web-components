@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test';
 interface IndexEntry {
   id: string;
   type: string;
+  /** The story file, from the repository root: `./packages/core/src/...`. */
+  importPath: string;
   /** Story tags. `focusable` declares that the story has at least one Tab stop. */
   tags?: string[];
 }
@@ -12,8 +14,15 @@ const index = JSON.parse(readFileSync('storybook-static/index.json', 'utf8')) as
   entries: Record<string, IndexEntry>;
 };
 
-/** Every story in the built Storybook (docs entries are left out). */
-export const stories = Object.values(index.entries).filter((entry) => entry.type === 'story');
+/** CI sets this to the story files that a pull request can affect (`scripts/ci/select.ts`), with spaces between them. */
+const files = process.env.STORY_FILES?.split(' ').filter(Boolean);
+const missing = files?.filter((file) => !Object.values(index.entries).some((entry) => entry.importPath === `./${file}`)) ?? [];
+if (missing.length > 0) throw new Error(`Not in the built Storybook: ${missing.join(', ')}`);
+
+/** Every story in the built Storybook, or in STORY_FILES when that is set (docs entries are left out). */
+export const stories = Object.values(index.entries).filter(
+  (entry) => entry.type === 'story' && (!files || files.includes(entry.importPath.slice(2))),
+);
 
 export const PLATFORMS = ['ios', 'macos'] as const;
 export const SCHEMES = ['light', 'dark'] as const;

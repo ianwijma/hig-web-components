@@ -48,17 +48,19 @@ jobs:
       - run: bun run manifest:check
       - run: bun run typecheck
 
-  # Which browser tests this run needs (decision G21-b, conventions section 17):
+  # Which browser tests this run needs (decisions G21-b and G21-c, conventions section 17):
   #   none  only documents changed, or a merge into develop (the nightly run tests that)
-  #   pr    everything, but the story snapshots in Chromium only
+  #   pr    what the change can affect, with the story snapshots in Chromium only
   #   full  everything in all three browsers: nightly, by hand, and on main
+  # `slices` is the list of jobs that run them: as many as the tests need.
   scope:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
     outputs:
-      scope: ${{ steps.scope.outputs.scope }}
+      scope: ${{ steps.plan.outputs.scope || steps.scope.outputs.scope }}
+      slices: ${{ steps.plan.outputs.slices }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,36 +89,36 @@ jobs:
             *) scope=full ;;
           esac
           echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
+      - if: ${{ steps.scope.outputs.scope != 'none' }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - if: ${{ steps.scope.outputs.scope != 'none' }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.BUN_INSTALL_CACHE_DIR }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - if: ${{ steps.scope.outputs.scope != 'none' }}
+        run: bun install --frozen-lockfile
+      - id: plan
+        if: ${{ steps.scope.outputs.scope != 'none' }}
+        run: bun scripts/ci-plan.ts "$SCOPE" "$BASE"
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          BASE: ${{ steps.scope.outputs.scope == 'pr' && 'HEAD^1' || '' }}
 
   # The G21 test runner. It fails on any snapshot, axe, reduced-motion or keyboard failure.
-  # Split over parallel jobs: the bun browser tests by file (`--shard`, balanced by tests/browser-timings.json), the
-  # Playwright suite with `--shard`. In a pull request Firefox and WebKit have no snapshots, so there the Playwright
-  # jobs are split per browser (`pr`), to keep them about equally long. The `browser` job below gates on all of them.
+  # One job per slice of `scripts/ci-plan.ts`. The `browser` job below gates on all of them.
   browser-shard:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.slice.name }}
     needs: scope
     if: ${{ needs.scope.outputs.scope != 'none' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # test:browser in Chromium; test:browser:engines (layout, glass, listbox, popover, modal) in WebKit and Firefox.
-          - { name: 'bun chromium 1/3', script: 'test:browser', browser: chromium, shard: 1/3 }
-          - { name: 'bun chromium 2/3', script: 'test:browser', browser: chromium, shard: 2/3 }
-          - { name: 'bun chromium 3/3', script: 'test:browser', browser: chromium, shard: 3/3 }
-          - { name: 'bun webkit 1/2', script: 'test:browser:engines', browser: webkit, shard: 1/2 }
-          - { name: 'bun webkit 2/2', script: 'test:browser:engines', browser: webkit, shard: 2/2 }
-          - { name: 'bun firefox 1/2', script: 'test:browser:engines', browser: firefox, shard: 1/2 }
-          - { name: 'bun firefox 2/2', script: 'test:browser:engines', browser: firefox, shard: 2/2 }
-          - { name: 'visual 1/8', visual: true, full: '--shard=1/8', pr: '--project=chromium --shard=1/4' }
-          - { name: 'visual 2/8', visual: true, full: '--shard=2/8', pr: '--project=chromium --shard=2/4' }
-          - { name: 'visual 3/8', visual: true, full: '--shard=3/8', pr: '--project=chromium --shard=3/4' }
-          - { name: 'visual 4/8', visual: true, full: '--shard=4/8', pr: '--project=chromium --shard=4/4' }
-          - { name: 'visual 5/8', visual: true, full: '--shard=5/8', pr: '--project=firefox --shard=1/2' }
-          - { name: 'visual 6/8', visual: true, full: '--shard=6/8', pr: '--project=firefox --shard=2/2' }
-          - { name: 'visual 7/8', visual: true, full: '--shard=7/8', pr: '--project=webkit --shard=1/2' }
-          - { name: 'visual 8/8', visual: true, full: '--shard=8/8', pr: '--project=webkit --shard=2/2' }
+        slice: ${{ fromJSON(needs.scope.outputs.slices || '[]') }}
     # Must match the installed @playwright/test version exactly.
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
@@ -139,16 +141,11 @@ jobs:
           key: bun-playwright-${{ hashFiles('bun.lock') }}
           restore-keys: bun-playwright-
       - run: bun install --frozen-lockfile
-      - if: ${{ !matrix.visual }}
-        run: bun run ${{ matrix.script }} --shard=${{ matrix.shard }} --timings=tests/browser-timings.json
-        env:
-          BROWSER: ${{ matrix.browser }}
-      - if: ${{ matrix.visual }}
+      - if: ${{ matrix.slice.kind == 'playwright' }}
         run: bun run build:storybook
-      - if: ${{ matrix.visual }}
-        run: bunx playwright test --pass-with-no-tests ${{ matrix[needs.scope.outputs.scope] }}
+      - run: bash -c "$COMMAND"
         env:
-          VISUAL_SCOPE: ${{ needs.scope.outputs.scope }}
+          COMMAND: ${{ matrix.slice.command }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
